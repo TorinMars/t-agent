@@ -219,8 +219,9 @@ function createSessionMessages({
 
   // body: { target, text, wait_min?, open? (default true), shell?, plain? } -> { run_id, state: 'waiting', target }
   // `options` is for the server's own callers, never the request: { origin (the line in front of the text instead of the one of tcli), note (the record's first
-  // words), textMax, limits, live (a deleted session is not continued) }.
-  async function send(caller, body = {}, options = {}) {
+  // words), textMax, limits, live (a deleted session is not continued), onEnd(view) (told when the run ends, before status() answers it) }.
+  // Everything send() refuses before it starts a delivery: the body, the target and the limits.
+  async function prepare(caller, body, options) {
     const textMax = options.textMax || TEXT_MAX;
     const given = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
     if (typeof given.text !== 'string' || !given.text.trim()) throw new SessionError('TEXT_REQUIRED', 'The message is empty', 400);
@@ -239,6 +240,12 @@ function createSessionMessages({
     const senderKey = `${me.instance_id}|${caller.task_id}|${caller.terminal_id}`;
     const pairKey = `${senderKey}>${engine.instance_id}|${entry.task_id}|${entry.terminal_id}`;
     checkLimits(senderKey, pairKey, options.limits || limits);
+    return { given, wait, engine, entry, me, senderKey, pairKey };
+  }
+  // Whether send() would be refused now; nothing is sent or counted.
+  const check = async (caller, body = {}, options = {}) => { await prepare(caller, body, options); };
+  async function send(caller, body = {}, options = {}) {
+    const { given, wait, engine, entry, me, senderKey, pairKey } = await prepare(caller, body, options);
     let names = { task_title: '', title: '' };
     try { names = senderNames(caller.task_id, caller.terminal_id) || names; } catch { /* the ids are enough */ }
     const origin = given.plain === true || entry.agent !== 'claude' ? '' : `${options.origin || originLine({ engine: me.name, taskId: caller.task_id, terminalId: caller.terminal_id, taskTitle: names.task_title, terminalTitle: names.title })}\n`;
@@ -266,7 +273,14 @@ function createSessionMessages({
           agent_session: result.agent_session || null, wait_until: result.wait_until || run.view.wait_until,
           ...(result.state === 'sent' ? {} : { reason: result.reason || 'open_failed', ...(result.minutes ? { minutes: result.minutes } : {}), ...(result.message ? { message: oneLine(result.message, 200) } : {}) }),
         };
-        const finish = recorded => { run.view = { ...view, ...(view.state === 'sent' ? { recorded } : {}) }; run.endedAt = now(); wakeAll(run); };
+        const finish = recorded => {
+          run.view = { ...view, ...(view.state === 'sent' ? { recorded } : {}) };
+          const end = () => { run.endedAt = now(); wakeAll(run); };
+          const failed = error => { log.warn(`[tcli session] the end of a message was not handled: ${error.message}`); end(); };
+          let after = null;
+          try { after = options.onEnd ? options.onEnd(run.view) : null; } catch (error) { failed(error); return; }
+          if (after && typeof after.then === 'function') after.then(end, failed); else end();
+        };
         if (view.state !== 'sent') { finish(false); return; }
         const conversation = (view.agent_session && view.agent_session.id) || entry.conversation;
         writeRecord(conversation, note).then(finish, () => finish(false));
@@ -299,7 +313,7 @@ function createSessionMessages({
     return { ...viewOf(String(id), run), ...(run.endedAt ? {} : { cancel_requested: true }) };
   }
 
-  return { list, resolve, send, status, cancel, engines, size: () => runs.size };
+  return { list, resolve, check, send, status, cancel, engines, size: () => runs.size };
 }
 
 // ---- This server's instance ----

@@ -34,9 +34,9 @@ const scheduling = require('./attention-schedule');
 const STATUSES = Object.freeze(['todo', 'working', 'waiting_user', 'review', 'done', 'failed', 'cancelled']);
 const FINISHED = new Set(['done', 'failed', 'cancelled']);
 const PRIORITIES = Object.freeze(['high', 'medium', 'low', 'none']);
-const ACTIVITY_KINDS = Object.freeze(['prompt', 'permission', 'question', 'resumed', 'turn_end', 'error', 'session_end', 'note']);
+const ACTIVITY_KINDS = Object.freeze(['prompt', 'permission', 'question', 'resumed', 'turn_end', 'error', 'session_end', 'note', 'instruction']);
 const PENDING_KINDS = Object.freeze(['permission', 'question', 'error']);
-const LIMITS = Object.freeze({ customStatus: 100, result: 500, contextBytes: 32768, excerptBytes: 8192, activityText: 500, contextFiles: 50, summaryText: 600, title: 300, notes: 20000, externalRef: 200, attentionReason: 500, linkUrl: 2000, linkLabel: 200, source: 64, metaBytes: 8192, tokenName: 80, listDefault: 200, listMax: 1000, events: 100 });
+const LIMITS = Object.freeze({ customStatus: 100, result: 500, contextBytes: 32768, excerptBytes: 8192, activityText: 500, instructionText: 4000, contextFiles: 50, summaryText: 600, title: 300, notes: 20000, externalRef: 200, attentionReason: 500, linkUrl: 2000, linkLabel: 200, source: 64, metaBytes: 8192, tokenName: 80, listDefault: 200, listMax: 1000, events: 100 });
 // The fields a create / update body may carry. Anything else in a body is ignored (newer callers may send more).
 const CHILDREN_MODES = Object.freeze(['lift', 'delete']);
 // attention:delete-children: DELETE /api/attention/:id?children=lift|delete (routes/attention.js, /v1 and the proxy). An older engine answers 409 HAS_CHILDREN.
@@ -313,7 +313,22 @@ function shape(name, parts, { nullable = true, required = [] } = {}) {
     return out;
   };
 }
+// context.command of a task made by a command to an assignee (docs/design/attention-assignees.md). `tag` and `sent_at` may be null and are kept so.
+function commandContext(value) {
+  if (value === null) return null;
+  plainObject('command', value);
+  if (value.via !== 'text' && value.via !== 'voice') throw invalid("context.command.via must be 'text' or 'voice'");
+  return {
+    tag: value.tag ? clip('command.tag', 40)(value.tag) : null,
+    via: value.via,
+    auto: value.auto === true,
+    sent_at: value.sent_at ? isoTime('command.sent_at')(value.sent_at) : null,
+    ...(value.text ? { text: clip('command.text', LIMITS.instructionText)(value.text) } : {}),
+  };
+}
 const CONTEXT_KEYS = {
+  assignee: value => clip('assignee', 32)(value),
+  command: commandContext,
   goal: clip('goal', 2000),
   latest_prompt: clip('latest_prompt', 2000),
   last_reply: clip('last_reply', 2000),
@@ -364,7 +379,7 @@ function activity(value) {
   if (!ACTIVITY_KINDS.includes(value.kind)) throw invalid(`activity.kind must be one of: ${ACTIVITY_KINDS.join(', ')}`);
   const textValue = value.text === undefined || value.text === null ? '' : value.text;
   if (typeof textValue !== 'string') throw invalid('activity.text must be text');
-  return { kind: value.kind, text: textValue.replace(new RegExp(CONTROL.source, 'g'), '').slice(0, LIMITS.activityText) };
+  return { kind: value.kind, text: textValue.replace(new RegExp(CONTROL.source, 'g'), '').slice(0, value.kind === 'instruction' ? LIMITS.instructionText : LIMITS.activityText) };
 }
 // The end of the session transcript: the last 8 KiB are kept (in memory only).
 function excerpt(value) {
@@ -1066,6 +1081,105 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       throw error;
     }
     return { restored: result.restored, item: result.item };
+  }
+
+  // ---- Commands to assignees (docs/design/attention-assignees.md, services/attention-commands.js) ----
+  const itemMissing = () => new AttentionError('ITEM_NOT_FOUND', 'Task not found', 404);
+  const needItem = id => selectItem.get(Number(id)) || (() => { throw itemMissing(); })();
+  const contextOf = row => parseJson(row.context) || {};
+  const instructionOf = (row, eventId) => {
+    const event = rowToEvent(selectEvent.get(Number(eventId)));
+    if (!event || event.item_id !== row.id || event.type !== 'activity' || !event.data || event.data.kind !== 'instruction') throw new AttentionError('EVENT_NOT_FOUND', 'The task has no such instruction', 404);
+    return event;
+  };
+  function instructionData({ text: words, tag = null, via = 'text', assignee = null, sent_at: sent = null } = {}) {
+    if (typeof words !== 'string' || !words.trim()) throw invalid('text cannot be empty');
+    const command = commandContext({ tag, via, sent_at: sent });
+    return { kind: 'instruction', text: words.replace(new RegExp(CONTROL.source, 'g'), '').slice(0, LIMITS.instructionText), tag: command.tag, via, assignee: assignee ? String(assignee).slice(0, 32) : null, sent_at: command.sent_at };
+  }
+  // An instruction on a task: a timeline event; a finished or To do task goes to Working. `undo` is what removeInstruction needs to take it back.
+  function addInstruction(id, data, { actor } = {}) {
+    const entry = instructionData(data);
+    const change = db.transaction(() => {
+      const before = needItem(id);
+      const reopen = FINISHED.has(before.status) || before.status === 'todo';
+      const result = updateRow(before, { fields: reopen ? { status: 'working' } : {}, context: undefined, activity: entry, tagent: null }, actor);
+      const columns = reopen ? { status: before.status, completed_at: before.completed_at, next_at: before.next_at, schedule_state: before.schedule_state } : null;
+      return { ...result, undo: { columns, status_event: reopen && result.event ? result.event.id : null } };
+    })();
+    emit(change);
+    syncGrants(change.previous, change.item);
+    settleDelivery(change);
+    return { item: change.item, event: change.activity.id, undo: change.undo };
+  }
+  // A change of this module's own that no writer above covers: published as 'updated' with no status change, so no notifier takes it for one.
+  function touched(id) {
+    db.prepare('UPDATE attention_items SET updated_at = ? WHERE id = ?').run(stamp(), Number(id));
+    const item = get(id);
+    emit({ kind: 'updated', item, previous: item, event: null });
+    return item;
+  }
+  function setInstructionSent(id, eventId, sent) {
+    const row = needItem(id);
+    const event = instructionOf(row, eventId);
+    const data = { ...event.data, sent_at: isoTime('command.sent_at')(sent) };
+    db.prepare('UPDATE attention_events SET data = ? WHERE id = ?').run(JSON.stringify(data), event.id);
+    return { item: touched(row.id) };
+  }
+  function removeInstruction(id, eventId, undoInfo = null) {
+    db.transaction(() => {
+      const row = needItem(id);
+      const event = instructionOf(row, eventId);
+      db.prepare('DELETE FROM attention_events WHERE id = ?').run(event.id);
+      const columns = undoInfo && undoInfo.columns;
+      // The status is put back only while it is still the one the instruction set.
+      if (columns && row.status === 'working' && STATUSES.includes(columns.status)) {
+        db.prepare('UPDATE attention_items SET status = ?, completed_at = ?, next_at = ?, schedule_state = ? WHERE id = ?')
+          .run(columns.status, columns.completed_at ?? null, columns.next_at ?? null, columns.schedule_state ?? null, row.id);
+        if (undoInfo.status_event) db.prepare('DELETE FROM attention_events WHERE id = ? AND item_id = ?').run(Number(undoInfo.status_event), row.id);
+      }
+    })();
+    return { item: touched(id) };
+  }
+  // Whether a task belongs to the assignee of a command task: its context.assignee, or a session the assignee has (`sessions`: now and at the command).
+  function ofAssignee(target, assignee, sessions, instance) {
+    const context = contextOf(target);
+    if (assignee && context.assignee === assignee) return true;
+    const tagent = context.tagent;
+    return Boolean(tagent && sessions.some(ref => ref && String(ref.task_id ?? ref.task) === String(tagent.task_id) && String(ref.terminal_id ?? ref.terminal) === String(tagent.terminal_id)
+      && (tagent.instance || instance || null) === (ref.instance || instance || null)));
+  }
+  // A command task becomes an instruction on `into`, and is deleted. Its sub-tasks move under `into`. `session`: the assignee's session now.
+  function joinCommand(id, into, { actor, session = null, instance = null } = {}) {
+    const source = needItem(id);
+    const target = needItem(into);
+    const context = contextOf(source);
+    const command = context.command;
+    if (!command) throw new AttentionError('NOT_A_COMMAND', 'This task was not made by a command', 409);
+    if (source.id === target.id) throw invalid('A task cannot be added to itself');
+    if (!ofAssignee(target, context.assignee, [session, context.tagent], instance)) throw new AttentionError('OTHER_ASSIGNEE', 'That task belongs to another assignee', 409);
+    const added = addInstruction(target.id, { text: command.text || source.notes || source.title, tag: command.tag, via: command.via, assignee: context.assignee, sent_at: command.sent_at }, { actor });
+    // A target under the source cannot take the source's sub-tasks: they go up to the source's parent (children: 'lift').
+    let under = false;
+    for (let row = target, seen = new Set(); row && row.parent_id && !seen.has(row.id); row = selectItem.get(row.parent_id)) { seen.add(row.id); if (row.parent_id === source.id) under = true; }
+    if (!under) for (const child of db.prepare('SELECT id FROM attention_items WHERE parent_id = ?').all(source.id)) update(child.id, { parent_id: target.id }, { actor });
+    remove(source.id, { actor, children: 'lift' });
+    return { item: get(target.id), event: added.event, undo: added.undo };
+  }
+  // The reverse: an instruction becomes a task of its own and leaves the timeline. `session`: the assignee's session now.
+  function splitInstruction(id, eventId, { actor, session = null } = {}) {
+    const row = needItem(id);
+    const event = instructionOf(row, eventId);
+    const { text: words, tag, via, assignee, sent_at: sent } = event.data;
+    const tagent = session ? { task_id: String(session.task), terminal_id: session.terminal, instance: session.instance } : contextOf(row).tagent;
+    const { title, notes } = require('../lib/assignee-command').commandFields(words);
+    const made = create({
+      title, ...(notes ? { notes } : {}), status: 'working', source: 'user',
+      context: { ...(assignee ? { assignee } : {}), ...(tagent ? { tagent } : {}), command: { tag, via: via || 'text', auto: false, sent_at: sent, text: words } },
+    }, { actor, defaultSource: 'user' });
+    db.prepare('DELETE FROM attention_events WHERE id = ?').run(event.id);
+    touched(row.id);
+    return { item: get(made.id) };
   }
 
   // The body of a move: exactly one of before / after (a task id) or position ('top' | 'bottom'); optional status and reason.
@@ -2286,7 +2400,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   const setSessions = adapter => { promptSessions = adapter || null; };
   const setRemotePrompts = value => { remotePrompts = value || null; };
 
-  return { list, get, sourceStats, getByRef, events, detail, detailByRef, create, update, upsertByRef, remove, removeUndoable, restoreDeleted, move, onChange, onChangeInternal, listTokens, createToken, revokeToken, verifyToken, tokenActive,
+  return { addInstruction, setInstructionSent, removeInstruction, joinCommand, splitInstruction, list, get, sourceStats, getByRef, events, detail, detailByRef, create, update, upsertByRef, remove, removeUndoable, restoreDeleted, move, onChange, onChangeInternal, listTokens, createToken, revokeToken, verifyToken, tokenActive,
     fireDue, nextDueAt, snooze, restore, runNow, runNowRecord, runs, runLog, finishScript, recoverScripts, recoverPrompts, pause, resume, stopWaiting, bound, sessionDeleted, warningsOf, preview, setSessions, setRemotePrompts, setGrants, settleGrants, grantInfo, revokeGrant, reissueGrant, timeZone: zone,
     issueTerminalToken, revokeTerminalToken, terminalTokenCount, createPairing, pairingStatus, cancelPairing, claimPairing, getGuide: guide.get, saveGuide: guide.save };
 }

@@ -18,6 +18,8 @@ const Database = require('better-sqlite3');
 const { createAttentionService } = require('../services/attention');
 const { createAttentionRoutes, createEngineAttentionRouter } = require('../routes/attention');
 const { createAttentionHomeRouter } = require('../routes/attention-home');
+const { createAttentionAssignees } = require('../services/attention-assignees');
+const { createAttentionCommands, createItemsPort } = require('../services/attention-commands');
 const { createAttentionMain, allowsHomeRequest, ownsRequest, remotePrompts, FEATURE, CAPABILITY, TEMP_BASE } = require('../services/attention-main');
 const { createTransfer } = require('../services/attention-transfer');
 const { createAttentionScheduler } = require('../services/attention-scheduler');
@@ -104,7 +106,9 @@ async function makeNetwork(t, names, { links: pairs, capabilities = {}, grants =
     side.home.register(FEATURE, { allow: allowsHomeRequest });
     side.transfer = createTransfer({ db, now: () => new Date(side.clock), instance: () => instanceId, dataDir: () => dir });
     side.attention = createAttentionMain({ db, service: side.service, transfer: side.transfer, home: side.home, identity, now: () => new Date(side.clock), log: { warn: message => side.logs.push(message), info() {} }, retryMs: 20, changesWaitS: 1 });
-    side.routes = createAttentionRoutes({ service: side.service, instanceId: () => instanceId, main: () => side.attention });
+    side.assignees = createAttentionAssignees({ db, identity });
+    side.commands = createAttentionCommands({ assignees: side.assignees, messages: {}, items: createItemsPort({ service: side.service, main: () => side.attention, instance: () => instanceId }) });
+    side.routes = createAttentionRoutes({ service: side.service, instanceId: () => instanceId, main: () => side.attention, assignees: side.assignees, commands: side.commands });
     routerApp = createInnerApp([['/attention-home', createAttentionHomeRouter({ items: () => side.routes.router, main: side.attention })]], { owner: () => 'me' });
     const app = express();
     app.use('/api/attention', side.routes.bearer);
@@ -1023,4 +1027,38 @@ test('an engine that is offline: the grant of its script cannot be read or chang
   assert.equal(B.grants.get(grant.id).revoked_at, null);
   setOnline(A, 'B', true);
   assert.equal((await A.page('GET', `/${id}/grant`)).body.state, 'active');
+});
+
+test('commands through the main: the task, its instructions, join and split live on the main engine', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  markEverywhere({ A, B }, 'A');
+  const port = createItemsPort({ service: B.service, main: () => B.attention, instance: () => B.instanceId });
+  const command = { tag: null, via: 'text', auto: true, sent_at: null, text: 'One' };
+  const context = { assignee: 'as_00000001', tagent: { task_id: '7', terminal_id: 'term-1', instance: B.instanceId }, command };
+  const first = await port.create({ title: 'First', status: 'working', context });
+  const second = await port.create({ title: 'Second', status: 'done', context });
+  assert.deepEqual(B.rows(), [], 'B stores nothing');
+
+  const added = await port.addInstruction(second.id, { text: 'More', via: 'text', assignee: 'as_00000001' });
+  assert.equal(added.item.status, 'working');
+  await port.setInstructionSent(second.id, added.event, '2026-12-05T09:00:00.000Z');
+  assert.equal(A.service.events(second.id).find(event => event.id === added.event).data.sent_at, '2026-12-05T09:00:00.000Z');
+  await port.removeInstruction(second.id, added.event, added.undo);
+  assert.equal(A.service.get(second.id).status, 'done');
+
+  const joined = await port.join(first.id, second.id, 'user');
+  assert.equal(joined.item.id, second.id);
+  assert.equal(A.service.get(first.id), null);
+  const split = await port.split(second.id, joined.event, 'user');
+  assert.equal(split.item.context.command.auto, false);
+  await assert.rejects(port.join(split.item.id, 999999, 'user'), { code: 'ITEM_NOT_FOUND', statusCode: 404 });
+
+  // The page's own join on B goes through too.
+  const page = await B.page('POST', `/${split.item.id}/join`, { into: second.id });
+  assert.equal(page.status, 200);
+  assert.equal(A.service.get(split.item.id), null);
+  assert.deepEqual(B.rows(), []);
+  for (const [method, route] of [['POST', '/attention-home/5/join'], ['POST', '/attention-home/5/split'], ['POST', '/attention-home/5/instructions'], ['POST', '/attention-home/5/instructions/3'], ['POST', '/attention-home/5/instructions/3/remove']]) {
+    assert.equal(allowsHomeRequest(method, route), true, route);
+  }
 });

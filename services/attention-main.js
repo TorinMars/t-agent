@@ -36,7 +36,7 @@ const ALLOWED = [
   ['GET', /^\/by-ref\/[^/]+$/], ['PUT', /^\/by-ref\/[^/]+$/],
   ['POST', /^\/schedule\/preview$/],
   ['GET', new RegExp(`^/${ID}$`)], ['PATCH', new RegExp(`^/${ID}$`)], ['DELETE', new RegExp(`^/${ID}$`)],
-  ['POST', new RegExp(`^/${ID}/(?:move|run-now|snooze|restore|summarize|pause|resume|stop-waiting|undoable-delete|undo-delete)$`)],
+  ['POST', new RegExp(`^/${ID}/(?:move|run-now|snooze|restore|summarize|pause|resume|stop-waiting|undoable-delete|undo-delete|join|split|instructions|instructions/\\d{1,15}|instructions/\\d{1,15}/remove)$`)],
   // The prompt schedules bound to sessions, and the event of a session that was deleted (the engine of the session tells the main).
   ['GET', /^\/bound$/], ['POST', /^\/session-deleted$/],
   ['GET', new RegExp(`^/${ID}/runs$`)], ['GET', new RegExp(`^/${ID}/runs/\\d{1,15}/log$`)],
@@ -151,7 +151,7 @@ function createAttentionMain({ db, service, transfer, home, identity, now = () =
         // A prompt is typed into a session of this engine, a script runs in a task of it: the main sends them here when their time comes.
         if ((action.kind === 'prompt' || action.kind === 'script') && !action.instance) out.then_action = { ...action, instance: me() };
       }
-      for (const key of ['parent_id', 'before', 'after']) if (out[key] !== undefined && out[key] !== null) out[key] = mapId(out[key]);
+      for (const key of ['parent_id', 'before', 'after', 'into']) if (out[key] !== undefined && out[key] !== null) out[key] = mapId(out[key]);
     }
     const parts = rest.split('?')[0].split('/');
     if (parts[1] && /^\d{1,15}$/.test(parts[1])) parts[1] = String(mapId(parts[1]));
@@ -211,8 +211,8 @@ function createAttentionMain({ db, service, transfer, home, identity, now = () =
       if (clean.endsWith('/undoable-delete') && (outbox().size() || (first && isTemp(first)))) return { status: 409, body: { error: 'DELETE_UNDO_UNSUPPORTED', message: 'Ask before this delete', reason: 'waiting' } };
       try { return await send(method, prepared.path, prepared.body, via); } catch (error) { log.warn(`[attention-main] a request failed (${codeOf(error)})`); return offlineAnswer(); }
     }
-    if (method === 'POST' && /\/(?:run-now|summarize|stop-waiting)$/.test(clean)) {
-      // These act on the main engine's own state (a prompt, the AI summary) right now: never queued.
+    if (method === 'POST' && /\/(?:run-now|summarize|stop-waiting|join|split|instructions|instructions\/\d+\/remove)$/.test(clean)) {
+      // These act on the main engine's own state (a prompt, the AI summary, the timeline of a command) right now: never queued.
       try { return await send(method, prepared.path, prepared.body, via); } catch (error) { log.warn(`[attention-main] a request failed (${codeOf(error)})`); return offlineAnswer(); }
     }
     return write({ method, rest: prepared.path, body: prepared.body, via, clean, first, original: body });

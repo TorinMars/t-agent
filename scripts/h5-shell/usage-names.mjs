@@ -168,6 +168,7 @@ const LABELS = {
   'h5-proto-version-restore': 'Restore this version', 'h5-proto-versions': 'Versions', 'h5-proto-versions-close': 'Close', 'h5-proto-wrap': 'Wrap', 'h5-proto-zoom-chip': 'Zoom to fit',
   'h5-proto-zoom-fit': 'Fit to screen', 'h5-proto-zoom-in': 'Zoom in', 'h5-proto-zoom-level': 'Zoom level', 'h5-proto-zoom-out': 'Zoom out', 'h5-public-address-save': 'Save',
   'h5-quick-sound': 'Reminder sound', 'h5-quick-voice': 'Voice input', 'h5-recent-clear': 'Clear list', 'h5-recent-main': 'Open a session', 'h5-recent-more': 'Terminal actions',
+  'h5-recent-tile': 'Open a session',
   'h5-recent-remove': 'Remove from Recent', 'h5-reconnect-now': 'Reconnect now', 'h5-refresh': 'Refresh the page', 'h5-restart': 'Restart T-Agent', 'h5-restart-cancel': 'Close',
   'h5-restart-close': 'Close', 'h5-restart-confirm': 'Restart', 'h5-restart-continue': 'Continue interrupted sessions after a restart', 'h5-restart-continue-all': 'Continue all',
   'h5-restart-engine': 'Restart an engine', 'h5-restart-menu': 'Interrupted by the restart', 'h5-restart-open': 'Open', 'h5-restart-refresh': 'Refresh now', 'h5-retain-copy': 'Copy',

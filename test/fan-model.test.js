@@ -267,7 +267,7 @@ test('the actions: each button runs the page\'s own action, read at the lift, an
   const voice = { disabled: false, click: () => calls.push('voice') };
   const doc = { getElementById: id => (id === 'h5-voice' ? voice : id === 'h5-image-picker' ? {} : null), documentElement: { hasAttribute: () => false } };
   const env = fanEnv(ui, doc);
-  assert.deepEqual(env, { touch: true, sessions: true, needs: true, newSession: true, docs: true, commands: true, voice: true, copy: true, width: true, study: false, studyOn: false, floatOn: false });
+  assert.deepEqual(env, { touch: true, sessions: false, needs: true, newSession: true, docs: true, commands: true, voice: true, copy: true, width: true, study: false, studyOn: false, floatOn: false });
   assert.equal(fanEnv(ui, doc, { study: true }).study, true, 'Study mode: the learning settings have the field (the setting itself may be off)');
   assert.equal(fanEnv(ui, doc, { study: true, studyOn: true }).studyOn, true, 'Study mode: the button is switched on');
   assert.equal(fanEnv({ actions, get: () => ({ input: 'touch', learnEnabled: false }) }, doc, { study: true }).study, false, 'the Learn app is off: no Study mode');
@@ -279,6 +279,7 @@ test('the actions: each button runs the page\'s own action, read at the lift, an
   assert.equal(runFan(ui, 'scroll', doc), false, 'the handle\'s own buttons are not page actions');
   // Left out: a computer has no touch keys, voice turned off or missing, no picker, a missing action.
   assert.equal(fanEnv({ actions, get: () => ({ input: 'pointer' }) }, doc).touch, false);
+  assert.equal(fanEnv({ actions, get: () => ({ input: 'pointer' }) }, doc).sessions, true, 'Recent sessions: with a pointer; a phone has the Recent row');
   assert.equal(fanEnv(ui, { ...doc, documentElement: { hasAttribute: name => name === 'data-voice-off' } }).voice, false);
   assert.equal(fanEnv({ actions: {}, get: () => ({ input: 'touch' }) }, doc).commands, false);
   assert.equal(fanEnv({ actions, get: () => ({ input: 'touch' }) }, doc).width, false, 'no width state: no Terminal width');

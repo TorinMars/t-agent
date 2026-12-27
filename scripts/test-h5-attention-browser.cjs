@@ -330,7 +330,7 @@ const editLayout = page => page.evaluate(() => {
       assert.equal(await page.locator('#h5-design').getAttribute('aria-label'), 'Docs');
       const buttons = await row2(page);
       // T-Attention is a destination of the rail (on a phone in the drawer), no tool of row 2.
-      assert.deepEqual(buttons.map(b => b.id).slice(-2), ['h5-voice', 'h5-design'], 'no Recent button in touch input mode: a swipe up from the rows opens the sheet');
+      assert.deepEqual(buttons.map(b => b.id).slice(-2), ['h5-voice', 'h5-design'], 'no Recent button in touch input mode: the Recent row is there');
       assert.equal(buttons.length, 6);
       assert.ok(buttons.every(b => b.width >= 43.99 && b.height >= 43.99), `six 44px buttons at 390px: ${JSON.stringify(buttons.map(b => [b.width, b.height]))}`);
       assert.notEqual(await page.locator('#h5-open-tasks').getAttribute('data-mark'), 'none', 'the menu button carries a mark (a number for waiting sessions, else a dot for T-Attention)');

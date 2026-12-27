@@ -35,13 +35,11 @@ const OPEN_KEYS = ['recent', 'shownTarget', 'taskList', 'terminalActivity', 'ter
 const SHEET_WIDE = 560; // the sheet on a computer
 const SHEET_SHARE = 0.6; // at most this part of the screen's height, then the list scrolls
 const NO_TASKS = [];
-// Where the focus goes when the sheet closes: the Recent button of the tools row (a pointer), else the header's title, which opens the sheet too (touch
-// input mode has no button; "Swipe up for Recent sessions" in docs/design/session-switcher.md). The input row over the prompt keeps the button in the tree
-// without showing it: then the header's title, or a computer's field.
+// Where the focus goes when the sheet closes: the Recent button of the tools row (a pointer), else the header's title (touch input mode has no button;
+// Cmd/Ctrl+J of a hardware keyboard opens the sheet there, "Session switcher" in docs/design/session-switcher.md). The input row over the prompt keeps the
+// button in the tree without showing it: then the header's title, or a computer's field.
 const seen = node => (node && node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden' ? node : null);
 const opener = () => seen(document.getElementById('h5-cycle')) || seen(document.getElementById('h5-title-switch')) || seen(document.getElementById('h5-translate-input'));
-const OUT_OF_SIGHT = { transform: 'translateY(100%)' };
-const UNSEEN = { opacity: 0 };
 
 // The row `li` in view inside the list `list`, moved as little as possible: only the list scrolls. Both boxes are read the same way, so the sheet's own
 // motion (it is still on its way up when it opens) does not count.
@@ -69,12 +67,12 @@ function useArea(touch) {
       const box = app.getBoundingClientRect();
       const terminal = document.getElementById('h5-terminal');
       const top = touch || !terminal ? box.top : terminal.getBoundingClientRect().top;
-      // Touch: the sheet covers the bottom rows too and stands on the bottom edge, in a terminal as in a chat: the finger that pulls it up starts on those
-      // rows, and there is no Recent button to keep in sight (2026-12-24). A computer: it ends above the one row, whose Recent button stays reachable.
+      // Touch: the sheet covers the bottom rows and the Recent row too and stands on the bottom edge. A computer: it ends above the one row, whose Recent
+      // button stays reachable.
       const bar = document.getElementById('h5-bottom');
       // The input row over the prompt lies inside the terminal, with the footer under it: the sheet covers it and stands on the terminal's bottom edge.
       const floats = bar && rowOverTerminal(bar.getAttribute('data-block'));
-      const bottom = !bar ? box.bottom : floats ? (touch || !terminal ? box.bottom : terminal.getBoundingClientRect().bottom) : touch ? bar.getBoundingClientRect().bottom : bar.getBoundingClientRect().top;
+      const bottom = touch || !bar ? box.bottom : floats ? (terminal ? terminal.getBoundingClientRect().bottom : box.bottom) : bar.getBoundingClientRect().top;
       const next = { left: Math.round(box.left), top: Math.round(top), width: Math.round(box.width), height: Math.max(0, Math.round(bottom - top)) };
       setArea(before => (before && before.left === next.left && before.top === next.top && before.width === next.width && before.height === next.height ? before : next));
     };
@@ -123,9 +121,6 @@ function OpenSwitcher({ ui, switcher }) {
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const leaving = useRef(false);
-  // Opened by a finger that pulls it up (a chat's composer, ComposerGestures.jsx): it starts out of sight, without the opening motion, and the finger
-  // puts it where it is (`data-sheet-id`, `useSheetDrag`). `switcher.finger` goes false when the finger lifted before the sheet was there.
-  const [pulled] = useState(() => Boolean(switcher.finger));
   // "Next session that needs you · <name>": the session that has waited longest (waiting.mjs); it opens that session.
   const next = nextWaitingRow({ terminalActivity: state.terminalActivity, shownTarget: state.shownTarget, waitSince: state.waitSince, recent: state.recent, waitNames: state.waitNames });
   useEffect(() => { if (next && !next.name && ui.actions.nameWaiting) void ui.actions.nameWaiting(next); }, [next && next.key, next && next.name]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -201,8 +196,7 @@ function OpenSwitcher({ ui, switcher }) {
   const left = area.left + Math.round((area.width - width) / 2);
   const sheet = (
     <Paper
-      ref={setSheetNode} className="h5-switcher-sheet" elevation={8} square data-sheet-id="h5-switcher-sheet"
-      style={switcher.finger ? OUT_OF_SIGHT : undefined}
+      ref={setSheetNode} className="h5-switcher-sheet" elevation={8} square
       sx={{
         width: '100%', maxHeight, display: 'flex', flexDirection: 'column', overflow: 'hidden', borderTopLeftRadius: 8, borderTopRightRadius: 8,
         '& .h5-switcher-head': { touchAction: 'none' },
@@ -253,12 +247,12 @@ function OpenSwitcher({ ui, switcher }) {
       sx={{ position: 'fixed', left: area.left, top: area.top, width: area.width, height: area.height, zIndex: 1100, overflow: 'hidden', '@supports (overflow: clip)': { overflow: 'clip' }, outline: 'none', color: 'text.primary' }}
     >
       {/* The scrim: the drawer's 32% black over the terminal area; a tap on it closes the sheet. */}
-      <Fading in appear={!pulled} timeout={motion}>
-        <Box ref={scrimRef} className="h5-switcher-scrim" onClick={close} style={switcher.finger ? UNSEEN : undefined} sx={{ position: 'absolute', inset: 0, bgcolor: 'rgba(0, 0, 0, 0.32)' }} />
+      <Fading in appear timeout={motion}>
+        <Box ref={scrimRef} className="h5-switcher-scrim" onClick={close} sx={{ position: 'absolute', inset: 0, bgcolor: 'rgba(0, 0, 0, 0.32)' }} />
       </Fading>
       {/* The sheet rises from the bottom (MUI's standard sheet motion); with reduced motion it fades in. */}
       <Box className="h5-switcher-pull" sx={{ position: 'absolute', left: left - area.left, bottom: 0, width }}>
-        {pulled ? sheet : reduced ? <SoftFade in appear>{sheet}</SoftFade> : <Slide in appear direction="up" timeout={motion}>{sheet}</Slide>}
+        {reduced ? <SoftFade in appear>{sheet}</SoftFade> : <Slide in appear direction="up" timeout={motion}>{sheet}</Slide>}
       </Box>
     </Box>
   );

@@ -2,7 +2,8 @@
 // and 1440x900 with a mouse, against a stand-in engine (test-support/claude-chat-fixtures.js; Claude is never started):
 // - the block at the place of the record call, the strip on the input box (one question, then three, several turns and a reload later), the list
 //   (a phone's sheet, a computer's panel); an answer from each of the three places, "Other…", "Not needed" with Undo, "Jump to the question";
-// - a request card at the same time, an answer that came from another device first (409), an engine without decisions, a queued answer; the conversation stays at its end, or where a reader left it, when the strip comes and goes.
+// - a request card at the same time, an answer that came from another device first (409), an engine without decisions, a queued answer and the line
+//   under the waiting messages; the conversation stays at its end, or where a reader left it, when the strip comes and goes.
 // SCREENSHOTS=<dir> saves the pictures.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -273,11 +274,20 @@ async function run(browser, base, chat, wide) {
   assert.ok(s.y + s.height <= card.y + 1, 'the strip is over the request card');
   await shot(page, `${name}-request.png`);
   await press(t, strip(page).locator('.h5-chat-decision-option[data-option="1"]'));
+  const hint = page.locator('.h5-chat-queue-hint');
   await page.locator('.h5-chat-queued').waitFor(WAIT);
+  assert.equal(await hint.textContent(), 'Goes in after you answer');
   chat.resolve(fx.PERMISSION.id);
+  await until(async () => (await hint.textContent()) === 'Goes in when this step ends', 'the step');
+  const chip = await page.locator('.h5-chat-queued').boundingBox();
   await shot(page, `${name}-queued.png`);
+  chat.offerSendNow();
+  await page.locator('.h5-chat-send-now').waitFor(WAIT);
+  assert.equal(await hint.isVisible(), false);
+  assert.equal((await page.locator('.h5-chat-queued').boundingBox()).y, chip.y, 'the chip does not move');
+  chat.offerSendNow(false);
   chat.handOver(chat.queue[0].id);
-  await page.locator('.h5-chat-queued').waitFor({ state: 'detached', ...WAIT });
+  await hint.waitFor({ state: 'detached', ...WAIT });
   chat.setState('idle');
 
   assert.deepEqual(t.errors, []);

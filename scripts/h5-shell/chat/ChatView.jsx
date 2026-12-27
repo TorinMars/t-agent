@@ -19,6 +19,7 @@ import { ChatFooter } from './ChatFooter.jsx';
 import { ChatStatusRow } from './ChatStatusRow.jsx';
 import { DecisionStrip } from './ChatDecisions.jsx';
 import { openDecisions, questionLang, quoted } from './decision-model.mjs';
+import { queueHint } from './queue-hint.mjs';
 import { blockEnabled, footerSlot, subscribe as subscribeBlock } from '../input-block-state.mjs';
 import { isActive, queuedMessages, toRows } from './chat-state.mjs';
 import { useStore } from '../use-store.mjs';
@@ -70,7 +71,7 @@ const Hello = () => (
 );
 
 // What waits in the server's queue: a chip per message, above the composer.
-function Queue({ items, takeBack, sendNowId, sendNow }) {
+function Queue({ items, takeBack, sendNowId, sendNow, hint }) {
   const [sending, setSending] = useState(false);
   const now = async id => {
     setSending(true);
@@ -90,6 +91,8 @@ function Queue({ items, takeBack, sendNowId, sendNow }) {
           <IconButton size="small" className="h5-chat-take-back" {...named(t('Take back'))} onClick={() => takeBack(item.id)} sx={{ flex: '0 0 auto', color: 'text.secondary' }}><Icon name="close" size={15} /></IconButton>
         </Box>
       ))}
+      {/* When they go in, while no "Send now" says it. The line keeps its room, so the chips do not move when the button comes. */}
+      <Box className="h5-chat-queue-hint" sx={{ flex: '0 0 auto', minHeight: 18, lineHeight: '18px', fontSize: 12, color: 'text.secondary', visibility: hint && !sendNowId ? 'visible' : 'hidden' }}>{hint ? t(hint) : null}</Box>
     </Box>
   );
 }
@@ -185,7 +188,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
         {view.olderFailed ? <Line name="h5-chat-history-failed" text={view.olderFailed} retry={() => { void controller.retryOlder(); }} /> : null}
         {view.switched ? <Line name="h5-chat-switched" text="This session is a terminal session now" retry={() => controller.retry()} /> : null}
         {empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onReachTop={older} memory={memory} jump={jump} />}
-        <Queue items={queued} takeBack={id => controller.takeBack(id)} sendNowId={sendNowId} sendNow={id => controller.sendNow(id)} />
+        <Queue items={queued} takeBack={id => controller.takeBack(id)} sendNowId={sendNowId} sendNow={id => controller.sendNow(id)} hint={queueHint(chat)} />
         {view.unsupported || view.failed ? null : footer ? createPortal(<ChatFooter ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />, footer)
           : inRow ? null : <ChatStatusRow ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />}
         {view.unsupported || view.failed ? null : <DecisionStrip open={waiting} request={request} sheet={phone || embedded} viewHeight={height} actions={decide} canJump={canJump} />}

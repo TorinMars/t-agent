@@ -221,6 +221,7 @@ A question Claude recorded while it went on working has its own block in the con
 - While the server says `send_now` (claude-chat.md), the first queued `next` chip has a text button "Send now" before its take-back button (44px high in
   touch input mode): it sends all `next` messages, and what runs goes on as a background task. It is disabled while its request is on the way; a
   refusal is a capsule with the server's words.
+- One dim 12px line under the waiting messages says when they go in, while no "Send now" is offered: "Goes in after you answer" while a request waits, "Goes in when this step ends" for `next` messages of a running turn, "Goes in when this turn ends" for a `later` one ("One goes in each time a turn ends" for several); nothing while the process starts. The line keeps its room, so nothing moves when "Send now" comes (`queueHint` in `chat/queue-hint.mjs`).
 - With only background sub-agents and commands left, the chat is not running: no "Working…", no Stop, and a message is not queued ("State" in
   claude-chat.md). The calls of a background sub-agent stay shown as running until its task ends.
 - A send that fails keeps the text. A sent message is a message at once; when the server queues it, it is a chip above the status line ("Queued", with a button to take it back) until the `user` event says Claude was handed it. A take-back that comes too late reads the queue again.

@@ -71,15 +71,15 @@ export function StewardTile({ ui, page, open, picked, onPick }) {
   const steward = state.steward;
   const look = stewardLook(steward, useFound(ui, steward && steward.session));
   const tile = page.input !== 'pointer' ? sizes.touchTile : sizes.tile;
-  if (!state.supported) return null;
+  // Always there; an engine without the route says so in its pane.
   return (
     <>
       <ButtonBase
-        id="h5-steward" className="h5-steward" data-look={look.look || undefined} data-state={look.word} aria-current={picked ? 'true' : undefined} {...named(t('Steward'))}
+        id="h5-steward" className="h5-steward" data-look={look.look || undefined} data-state={state.supported ? look.word : 'unsupported'} aria-current={picked ? 'true' : undefined} {...named(t('Steward'))}
         onClick={() => onPick('chat')} onContextMenu={event => { event.preventDefault(); setMenu({ left: event.clientX, top: event.clientY }); }}
         sx={{ flex: '0 0 auto', width: sizes.column, height: sizes.target, ...(picked ? { bgcolor: 'action.selected' } : null), '&:focus-visible': { bgcolor: 'action.focus' }, '@media (hover: hover)': { '&:hover': { bgcolor: picked ? 'action.selected' : 'action.hover' } } }}
       >
-        <Box component="span" className="h5-steward-tile" sx={{ position: 'relative', width: tile, height: tile, borderRadius: sizes.radius, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'action.hover', opacity: look.dim ? 0.4 : 1 }}>
+        <Box component="span" className="h5-steward-tile" sx={{ position: 'relative', width: tile, height: tile, borderRadius: sizes.radius, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'action.hover', opacity: look.dim || !state.supported ? 0.4 : 1 }}>
           <Icon name="robot" size={sizes.glyph} />
           <TileState look={look.look === 'off' ? null : look.look} />
         </Box>
@@ -120,13 +120,34 @@ function TimeField({ id, value, onCommit, disabled }) {
     <TextField
       id={id} type="time" size="small" value={shown} disabled={disabled} onChange={event => setTyped(event.target.value)} onBlur={commit}
       onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); commit(); } }} slotProps={{ htmlInput: { 'aria-label': t('Daily brief at') } }}
-      sx={{ width: 120 }}
+      sx={{ width: 140 }}
     />
   );
 }
 
-// Not set up (or its session is gone): what it does, the two choices and the button.
-function SetUp({ ui, steward, gone }) {
+// Its session is gone: that, and the button that makes a new one with the choices as they are.
+function Gone({ ui, steward }) {
+  const store = stewardOf(ui);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const start = async () => {
+    setBusy(true);
+    setError('');
+    try { await store.setup({ time: (steward.brief || {}).time || BRIEF_TIME, briefOn: (steward.brief || {}).enabled !== false, tidy: steward.tidy !== false }); }
+    catch (failed) { setError(errorText(failed)); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Box id="h5-steward-gone" sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1.5, fontSize: 13 }}>
+      <Box role="status" sx={{ color: 'warning.light' }}>{t('The steward\u2019s session is gone.')}</Box>
+      {error ? <Box id="h5-steward-error" role="alert" sx={{ color: 'error.light' }}>{error}</Box> : null}
+      <Button id="h5-steward-again" variant="contained" size="small" disabled={busy} onClick={() => void start()} sx={{ minHeight: 32, [TOUCH]: { minHeight: 44 } }}>{t('Start it again')}</Button>
+    </Box>
+  );
+}
+
+// Not set up: what it does, the two choices and the button.
+function SetUp({ ui, steward }) {
   const store = stewardOf(ui);
   const brief = steward.brief || {};
   const [time, setTime] = useState(brief.time || BRIEF_TIME);
@@ -143,7 +164,6 @@ function SetUp({ ui, steward, gone }) {
   };
   return (
     <Box id="h5-steward-setup" sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, fontSize: 13, lineHeight: 1.5 }}>
-      {gone ? <Box className="h5-steward-gone" role="status" sx={{ color: 'warning.light' }}>{t('The steward’s session is gone. Start it again to make a new one.')}</Box> : null}
       <Box component="ul" sx={{ m: 0, pl: 2.25 }}>
         <li>{t('Chat: say in plain words what you need. It files tasks, hands them out, sets reminders and answers from the tasks’ records.')}</li>
         <li>{t('Manage: give a line to “Auto” and it decides whose it is and whether it continues an open task.')}</li>
@@ -297,17 +317,20 @@ export function StewardPane({ ui, page, head = true, speakRef = null }) {
       </Box>
     );
   } else if (!steward) body = <LinearProgress aria-label={t('Loading…')} sx={{ flex: '0 0 auto' }} />;
-  else if (!setUp) body = <Box sx={scroll}><Box sx={{ maxWidth: theme.desk.reading }}><SetUp ui={ui} steward={steward} gone={gone} /></Box></Box>;
+  else if (!setUp) body = <Box sx={scroll}><Box sx={{ maxWidth: theme.desk.reading }}>{gone ? <Gone ui={ui} steward={steward} /> : <SetUp ui={ui} steward={steward} />}</Box></Box>;
   else if (settings) body = <Box sx={scroll}><Box sx={{ maxWidth: theme.desk.reading }}><Settings ui={ui} steward={steward} at={at} /></Box></Box>;
   else if (!at) body = <Box id="h5-steward-unreachable" sx={{ ...scroll, fontSize: 13, color: 'text.secondary' }}>{t('This page cannot reach the engine the steward runs on.')}</Box>;
   else body = <Conversation key={at.base} ui={ui} sources={page.sources} session={session} at={at} touch={touch} speakRef={speakRef} />;
   return (
     <Box id="h5-steward-pane" data-view={settings ? 'settings' : setUp ? 'chat' : 'setup'} sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       {head ? (
-        <Box component="header" id="h5-steward-head" sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 1, px: `${theme.desk.gutter}px`, minHeight: theme.desk.capture, borderBottom: 1, borderColor: 'divider' }}>
-          <Typography component="h3" sx={{ m: 0, fontSize: theme.desk.title, fontWeight: 500 }}>{t('Steward')}</Typography>
-          <Box sx={{ flex: '1 1 auto', minWidth: 0 }}><StewardWord ui={ui} /></Box>
-          <StewardMore ui={ui} sources={page.sources} />
+        <Box component="header" id="h5-steward-head" sx={{ flex: '0 0 auto', borderBottom: 1, borderColor: 'divider' }}>
+          {/* Over the conversation it stands in the chat's centred column, else at the desk's gutter as a task's header does. */}
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: theme.desk.capture, boxSizing: 'border-box', ...(setUp && !settings ? { maxWidth: theme.chat.column, mx: 'auto', px: 2 } : { px: `${theme.desk.gutter}px` }) }}>
+            <Typography component="h3" sx={{ m: 0, fontSize: theme.desk.title, fontWeight: 500 }}>{t('Steward')}</Typography>
+            <Box sx={{ flex: '1 1 auto', minWidth: 0 }}><StewardWord ui={ui} /></Box>
+            <StewardMore ui={ui} sources={page.sources} />
+          </Box>
         </Box>
       ) : null}
       {state.error && setUp ? <Box role="alert" sx={{ px: 2, py: 0.5, typography: 'caption', color: 'warning.light', display: 'flex', alignItems: 'center', gap: 1 }}><span>{state.error}</span><Button size="small" onClick={() => void store.load()}>{t('Try again')}</Button></Box> : null}

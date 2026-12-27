@@ -462,6 +462,7 @@ export function DeskTask({ ctx, row, speakRef, title = true, more = true }) {
   const speaks = hasSession(item) && canSend(item);
   const askable = canSend(item) && canAsk(steward.steward);
   const toSteward = askable && (!hasSession(item) || wantsSteward);
+  const switchedOff = canSend(item) && Boolean(steward.steward && steward.steward.set_up && !steward.steward.enabled && steward.steward.state !== 'missing');
   const reason = elsewhere(ctx, item);
   const ask = storedAsk(item);
   const busy = ctx.busy.has(key);
@@ -498,7 +499,7 @@ export function DeskTask({ ctx, row, speakRef, title = true, more = true }) {
           ) : null}
         </Box>
       </Box>
-      {speaks || toSteward ? (
+      {speaks || toSteward || switchedOff ? (
         <Box sx={{ flex: '0 0 auto', px: ctx.side ? `${theme.desk.gutter}px` : 1.5 }}>
           <Box sx={{ maxWidth: theme.desk.reading }}>
             {toSteward ? (
@@ -510,12 +511,18 @@ export function DeskTask({ ctx, row, speakRef, title = true, more = true }) {
                   </Box>
                 )}
               />
-            ) : (
+            ) : speaks ? (
               <SpeakBox
                 key={key} feed={feed} draftKey={key} inputRef={speakRef || field} touch={ctx.touch} placeholder={placeholder} mode={mode} onClearMode={() => setMode(null)} onSend={send}
                 hint={ctx.touch ? '' : tfill('Enter sends \u00b7 {1} reads it at the next step', keep(name))}
               />
-            )}
+            ) : null}
+            {switchedOff ? (
+              <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1, typography: 'caption', color: 'text.secondary' }}>
+                <Button className="h5-desk-ask-steward" size="small" disabled sx={{ ml: -0.5, minHeight: 24, typography: 'caption', fontWeight: 500, [TOUCH]: { minHeight: 44 } }}>{t('Ask the steward instead')}</Button>
+                <span className="h5-desk-steward-off">{t('The steward is switched off (\u201cStop waking it\u201d).')}</span>
+              </Box>
+            ) : null}
             {speaks && askable && !toSteward ? (
               <Button className="h5-desk-ask-steward" size="small" onClick={() => { setMode(null); setWantsSteward(true); }} sx={{ ml: -0.5, minHeight: 24, typography: 'caption', fontWeight: 500, [TOUCH]: { minHeight: 44 } }}>{t('Ask the steward instead')}</Button>
             ) : null}

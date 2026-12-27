@@ -133,6 +133,7 @@
 | [attention-notifiers.md](docs/design/attention-notifiers.md) | Telling the user on another channel: rules, the wait before a message, one Telegram sender, direct messages, Telegram, email, the desktop bubble, the Android app. | 48 KB |
 | [attention-updates.md](docs/design/attention-updates.md) | Updates of agent sessions (the list that does not interrupt) and the ask of an item that waits for the person. | 6 KB |
 | [attention-desk.md](docs/design/attention-desk.md) | The T-Attention desk: the stored ask and report agents write, the report's ticks, saying a line in a task and handing a task out; the Desk view on a computer and a phone (sections, task pane, capture box). | 10 KB |
+| [attention-steward.md](docs/design/attention-steward.md) | The steward of T-Attention, one Claude chat session with its own rules: its tile and pane on the desk, its conversation, "Auto" and questions about a task. | 3 KB |
 | [attention-assignees.md](docs/design/attention-assignees.md) | T-Attention assignees and commands: the shared assignee list, commands as a new task or an instruction on one, delivery into a session, the routes, join and split, `t-attention join`. | 8 KB |
 | [attention-desktop-window.md](docs/design/attention-desktop-window.md) | The native macOS window: launch, auth, API and merge rules, notices, panel look, live activity, settings, page link to a terminal. | 34 KB |
 

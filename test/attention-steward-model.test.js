@@ -16,21 +16,28 @@ const item = (title, status, extra = {}) => {
 const titles = rows => rows.map(row => row.item.title);
 const agent = { tagent: { task_id: '1', terminal_id: 't1' } };
 
-test('the steward\'s own tasks are in neither Your turn nor In progress', async () => {
+test('the steward\'s own listener task is not on the desk; what it added for the person is', async () => {
   const { deskSections } = await desk();
   const own = { context: { ...agent, steward: true } };
-  const parent = item('tree', 'working', own);
   const rows = [
-    item('steward waits', 'waiting_user', own), item('steward reports', 'review', own), item('steward runs', 'working', own),
-    item('steward brief', 'todo', { ...own, schedule: { kind: 'repeat' }, schedule_state: 'waiting', next_at: ago(-60) }),
-    item('theirs', 'working', { context: agent }), parent, item('a part asks', 'waiting_user', { parent_id: parent.id }),
+    item('steward waits', 'waiting_user', own), item('steward reports', 'review', own), item('steward runs', 'working', own), item('steward done', 'done', own),
+    item('added for the person', 'todo', { context: { steward_made: true } }),
+    item('Daily brief', 'todo', { external_ref: 'steward:brief', schedule: { kind: 'repeat' }, schedule_state: 'waiting', next_at: ago(-60) }),
+    item('theirs', 'working', { context: agent }),
   ];
   const sections = deskSections(rows, { now: NOW });
-  assert.deepEqual(titles(sections.turn), ['tree'], 'a tree with another open member is listed by that member');
-  assert.equal(sections.turn[0].lead.title, 'a part asks');
+  assert.deepEqual(titles(sections.turn), []);
   assert.deepEqual(titles(sections.progress), ['theirs']);
-  assert.deepEqual(titles(sections.scheduled), ['steward brief']);
-  assert.equal(sections.done.length + sections.earlier.length, 0, 'an open one is not listed as done');
+  assert.deepEqual(titles(sections.mine), ['added for the person']);
+  assert.deepEqual(titles(sections.scheduled), ['Daily brief']);
+  assert.equal(sections.done.length + sections.earlier.length, 0);
+});
+
+test('the steward\'s own task counts for no assignee', async () => {
+  const { tasksOf } = await import('../scripts/h5-shell/attention-assignees-model.mjs');
+  const assignee = { id: 'as_1', session: { instance: 'i1', task: 1, terminal: 't1' } };
+  const rows = [item('mine', 'working', { context: { assignee: 'as_1' } }), item('own', 'waiting_user', { context: { assignee: 'as_1', steward: true } })];
+  assert.deepEqual(tasksOf(assignee, rows, () => 'i1').map(entry => entry.title), ['mine']);
 });
 
 test('the thread: the steward\'s notes and the person\'s questions to it', async () => {
@@ -43,8 +50,14 @@ test('the thread: the steward\'s notes and the person\'s questions to it', async
   assert.deepEqual(lines.map(line => line.type), ['turns', 'me', 'steward', 'latest']);
   assert.equal(lines[1].toSteward, true);
   assert.equal(lines[2].text, 'It is half done.');
-  const stored = deskThread(task, [event(2, 10, { kind: 'instruction', to: 'steward', text: 'How far is it?' })], asked);
-  assert.equal(stored.filter(line => line.type === 'me').length, 1, 'a line the history holds is not drawn twice');
+  const question = event(2, 10, { kind: 'note', to: 'steward', text: 'How far is it?', via: 'text' });
+  const stored = deskThread(task, [question], asked).filter(line => line.type === 'me');
+  assert.equal(stored.length, 1, 'a line the history holds is not drawn twice');
+  assert.equal(stored[0].toSteward, true);
+  const again = deskThread(task, [question], [...asked, { id: 'q2', at: ago(9), text: 'How far is it?', via: 'text' }]).filter(line => line.type === 'me');
+  assert.equal(again.length, 2, 'asked twice, stored once');
+  const older = deskThread(task, [event(5, 90, { kind: 'note', to: 'steward', text: 'How far is it?' })], asked).filter(line => line.type === 'me');
+  assert.equal(older.length, 2, 'an old question with the same words is not this one');
 });
 
 test('the capture choices with and without a steward', async () => {
@@ -61,7 +74,7 @@ test('the capture choices with and without a steward', async () => {
 });
 
 test('the tile, the brief row and where the session is', async () => {
-  const { BRIEF_PROMPT, canAsk, chatBaseOf, isBrief, isTime, stewardLook } = await load();
+  const { canAsk, chatBaseOf, isBrief, isTime, stewardLook } = await load();
   assert.equal(stewardLook(null).look, null);
   assert.deepEqual(stewardLook({ set_up: false }), { look: null, word: 'not set up', dim: false });
   assert.equal(stewardLook({ set_up: true, state: 'waiting' }).look, 'need');
@@ -73,9 +86,8 @@ test('the tile, the brief row and where the session is', async () => {
   assert.equal(canAsk({ set_up: true, enabled: false, state: 'idle' }), false);
   assert.equal(canAsk({ set_up: true, enabled: true, state: 'missing' }), false);
   assert.equal(canAsk(null), false);
-  assert.equal(isBrief({ then_action: { kind: 'prompt', text: BRIEF_PROMPT } }), true);
-  assert.equal(isBrief({ then_action: { kind: 'prompt', text: 'other' } }), false);
-  assert.equal(isBrief({ context: { steward: true } }), false);
+  assert.equal(isBrief({ external_ref: 'steward:brief' }), true);
+  assert.equal(isBrief({ external_ref: 'other' }), false);
   const sources = [{ key: 'local', instanceId: 'a' }, { key: 'remote:3', instanceId: 'b' }];
   assert.equal(chatBaseOf({ instance: 'a', task: 7, terminal: 't' }, sources).base, '/api/tasks/7/terminals/t/chat');
   assert.equal(chatBaseOf({ instance: 'b', task: 7, terminal: 't' }, sources).base, '/api/remote-servers/3/tasks/7/terminals/t/chat');

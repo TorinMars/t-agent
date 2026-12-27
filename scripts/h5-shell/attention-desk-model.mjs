@@ -15,6 +15,7 @@ export const SECTIONS = Object.freeze([
 ]);
 export const EVENT_LIMIT = 100; // what GET <engine>/:id answers at most
 export const REPLY_LINES = 12;
+const ASKED_SKEW_MS = 5 * 60000;
 
 const parentKeyOf = item => {
   const raw = item && item.parent_id;
@@ -38,8 +39,8 @@ function urgency(item) {
   return hasSession(item) ? 5 : 6;
 }
 const sectionOfRank = rank => (rank <= 3 ? 'turn' : rank <= 5 ? 'progress' : 'mine');
-// A task of the steward's own session (`context.steward`, set by the server; docs/design/attention-steward.md): the desk lists it neither in Your turn nor
-// in In progress.
+// The steward's own listener task (`context.steward`, set by the server; docs/design/attention-steward.md): the desk does not list it. A task it added for
+// the person (`steward_made`) is the person's and is listed as any other.
 export const isStewards = item => contextOf(item).steward === true;
 
 // The tree under a root, depth first, as [{ item, depth }] without the root. Never loops.
@@ -66,7 +67,7 @@ const engineRank = engines => {
 // The desk: { turn: [row], progress: [row], mine: [row], scheduled: [row], done: [row], earlier: [row] }. A row is { key, item, lead, parts, section }:
 // `item` the top-level task, `lead` the member of its tree that speaks for it (the ask or the report is its), `parts` its sub-tasks [{ item, depth }].
 export function deskSections(items, { engines = null, now = new Date() } = {}) {
-  const list = (items || []).filter(item => item && item.id != null);
+  const list = (items || []).filter(item => item && item.id != null && !isStewards(item));
   const known = new Set(list.map(keyOf));
   const rank = engineRank(engines);
   const compare = (a, b) => rank(a) - rank(b) || compareItems(a, b);
@@ -89,7 +90,6 @@ export function deskSections(items, { engines = null, now = new Date() } = {}) {
     let lead = null;
     let best = Infinity;
     let timed = null;
-    let hidden = false; // an open member that is the steward's own
     for (const member of members) {
       if (isWaiting(member)) {
         if (!CLOSED_STATUSES.includes(member.status) && (!timed || nextAt(member) < nextAt(timed))) timed = member;
@@ -98,13 +98,12 @@ export function deskSections(items, { engines = null, now = new Date() } = {}) {
       // A failed task asks for the person; one under a task that is over does not any more.
       if (ENDED.includes(member.status) || (member.status === 'failed' && ended)) continue;
       const value = urgency(member);
-      if (value <= 5 && isStewards(member)) { hidden = true; continue; }
       if (value < best || (value === best && lead && compare(member, lead) < 0)) { best = value; lead = member; }
     }
     const base = { key: keyOf(root), item: root, parts };
     if (lead) out[sectionOfRank(best)].push({ ...base, lead, section: sectionOfRank(best), rank: best });
     else if (timed) out.scheduled.push({ ...base, lead: timed, section: 'scheduled' });
-    else if (!hidden) {
+    else {
       const changed = members.reduce((latest, member) => (timeOf(member.updated_at) > timeOf(latest) ? member.updated_at : latest), root.updated_at);
       out[dayOf(changed) === day ? 'done' : 'earlier'].push({ ...base, lead: root, section: 'done', changed });
     }
@@ -239,8 +238,15 @@ const AGENT_TEXT = new Set(['question', 'permission', 'error']);
 // | { type: 'latest', text } | { type: 'earlier' } (the route gave its most: there is more in Edit details).
 // `asked`: the lines this page sent to the steward about the task that no event holds ([{ id, at, text, via }]); they take their place by time.
 export function deskThread(item, events, asked = []) {
-  const held = new Set((events || []).filter(event => dataOf(event).to === 'steward').map(event => String(dataOf(event).text || '')));
-  const own = (asked || []).filter(line => !held.has(line.text)).map(line => ({ id: line.id, at: line.at, type: 'activity', data: { kind: 'instruction', text: line.text, via: line.via, to: 'steward' } }));
+  // A stored question takes the place of one line of this page with its words that was sent at about its time (the clocks of two machines may differ).
+  const held = (events || []).filter(event => dataOf(event).to === 'steward');
+  const stored = line => {
+    const at = held.findIndex(event => String(dataOf(event).text || '') === line.text && timeOf(event.at) >= timeOf(line.at) - ASKED_SKEW_MS);
+    if (at < 0) return false;
+    held.splice(at, 1);
+    return true;
+  };
+  const own = (asked || []).filter(line => !stored(line)).map(line => ({ id: line.id, at: line.at, type: 'activity', data: { kind: 'instruction', text: line.text, via: line.via, to: 'steward' } }));
   const sorted = [...(events || []), ...own].filter(Boolean)
     .sort((a, b) => timeOf(a.at) - timeOf(b.at) || (Number(a.id) || 0) - (Number(b.id) || 0));
   const ask = item ? storedAsk(item) : null;
@@ -260,7 +266,7 @@ export function deskThread(item, events, asked = []) {
     if (kind === 'note' && data.by === 'steward') {
       close();
       if (text) out.push({ type: 'steward', id: event.id, at: event.at, text });
-    } else if (PERSON.has(kind) || note) {
+    } else if (PERSON.has(kind) || note || data.to === 'steward') {
       close();
       if (!text) continue;
       const toSteward = data.to === 'steward';

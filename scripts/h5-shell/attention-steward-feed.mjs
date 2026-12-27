@@ -4,6 +4,7 @@
 import { BASE } from './attention-feed.mjs';
 import { followRun } from './attention-assignees-feed.mjs';
 import { runReason } from './attention-assignees-model.mjs';
+import { UNDO_MS } from './undoable-delete.mjs';
 import { api, errorText, keep, t, tfill } from './common.jsx';
 
 export const ROUTE = `${BASE}/steward`;
@@ -42,10 +43,7 @@ export function createStewardStore(ui) {
 
   // Start it. `brief` { enabled, time } and `tidy` as chosen on the page. Throws the server's refusal.
   async function setup({ time, briefOn, tidy }) {
-    const answer = await api('POST', `${ROUTE}/setup`, { brief_time: time, tidy });
-    await take(answer);
-    // The setup route takes no off switch for the brief: it is switched off right after.
-    if (!briefOn) await patch({ brief: { enabled: false, time } });
+    await take(await api('POST', `${ROUTE}/setup`, { brief: { enabled: briefOn, time }, tidy }));
     emit({ view: 'chat' });
   }
   // A choice of the settings. Throws, and reads the state again, when the server refuses.
@@ -55,14 +53,24 @@ export function createStewardStore(ui) {
   }
 
   const name = () => t('Steward');
-  const capsule = (message, type) => ui.notify(message, type, { key: CAPSULE_KEY });
-  // Says "Given to the steward" and follows the run to its end.
-  function follow(run) {
+  const capsule = (message, type, options = {}) => ui.notify(message, type, { key: CAPSULE_KEY, ...options });
+  // Says "Given to the steward" and follows the run to its end; while it waits the capsule offers Undo (`taken`: what the page takes back with it).
+  function follow(run, taken = () => {}) {
     const failed = done => ui.notify(`${tfill('Not sent to {1}', keep(name()))}: ${t(runReason(done))}`, 'error');
     if (run && (run.state === 'failed' || run.state === 'cancelled')) { failed(run); return false; }
-    capsule(t('Given to the steward'), run && run.state === 'sent' ? 'success' : 'info');
-    if (run && run.state !== 'sent' && run.run_id) {
+    const waits = Boolean(run && run.state !== 'sent' && run.run_id);
+    let undone = false;
+    const undo = async () => {
+      try { await api('POST', `${RUNS}/commands/undo`, { run_id: run.run_id }); }
+      catch (error) { ui.notify(errorText(error), 'error'); return; }
+      undone = true;
+      taken();
+      capsule(t('Not sent: the command was taken back'), 'info');
+    };
+    capsule(t('Given to the steward'), waits ? 'info' : 'success', waits ? { ms: UNDO_MS, actions: [{ label: 'Undo', run: () => { void undo(); } }] } : {});
+    if (waits) {
       void followRun(api, RUNS, run.run_id).then(done => {
+        if (undone) return;
         if (done.state === 'sent') capsule(t('Given to the steward'), 'success');
         else if (done.state !== 'unknown') failed(done);
       });
@@ -85,8 +93,9 @@ export function createStewardStore(ui) {
     let answer;
     try { answer = await api('POST', `${ROUTE}/messages`, { text, via, about: item.id }); }
     catch (error) { put((state.asked[key] || []).filter(entry => entry.id !== line.id)); ui.notify(errorText(error), 'error'); return false; }
-    const ok = follow(answer && answer.run);
-    if (!ok) put((state.asked[key] || []).filter(entry => entry.id !== line.id));
+    const drop = () => put((state.asked[key] || []).filter(entry => entry.id !== line.id));
+    const ok = follow(answer && answer.run, drop);
+    if (!ok) drop();
     return ok;
   }
 

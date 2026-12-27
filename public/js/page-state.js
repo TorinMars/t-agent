@@ -276,6 +276,7 @@
     if (local.get('ta-lang') !== wanted) return;
     if (keysOf.get('ta-lang-applied', 'session') === wanted || !keysOf.set('ta-lang-applied', wanted, 'session')) return;
     applyingLang = true;
+    if (root.TANoteOwnReload) root.TANoteOwnReload(); // a reload of the page's own, not a new start
     try { i18n.set(wanted); } finally { applyingLang = false; }
   }
 

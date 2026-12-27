@@ -53,7 +53,7 @@ export function RestartRow({ restart, bootId }) {
       bootId: (answer && answer.boot_id) || bootId || null,
       read: () => api('GET', '/api/system/version'),
       onSlow: () => { if (alive.current) setSlow(true); },
-      onBack: () => { if (!alive.current) return; setView({ phase: 'back' }); location.reload(); },
+      onBack: () => { if (!alive.current) return; setView({ phase: 'back' }); if (window.TANoteOwnReload) window.TANoteOwnReload(); location.reload(); },
     });
   };
   const why = supported ? null : UNSUPPORTED[restart.reason] || 'Needs a process manager such as PM2';

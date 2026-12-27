@@ -129,10 +129,10 @@ async function run(browser, { phone, zh }) {
   const size = phone ? { width: 390, height: 844, touch: true } : { width: 1440, height: 900 };
   const tag = `${phone ? 'phone' : 'desktop'}-${zh ? 'zh' : 'en'}`;
   const { context, page, errors } = await openPage(browser, { ...size, zh });
-  const words = zh ? await page.evaluate(() => ({ t: window.I18n.t('When to tell me'), calm: window.I18n.t('Staying calm'), more: window.I18n.t('More'), notifiers: window.I18n.t('Notifiers') })) : { t: 'When to tell me', calm: 'Staying calm', more: 'More', notifiers: 'Notifiers' };
+  const words = zh ? await page.evaluate(() => ({ start: window.I18n.t('Start'), t: window.I18n.t('When to tell me'), calm: window.I18n.t('Staying calm'), more: window.I18n.t('More'), notifiers: window.I18n.t('Notifiers') })) : { start: 'Start', t: 'When to tell me', calm: 'Staying calm', more: 'More', notifiers: 'Notifiers' };
   await openAttention(page);
   // The four parts.
-  assert.deepEqual(await page.locator(`${PAGE} .h5-setting-subheading`).allTextContents(), [words.notifiers, words.t, words.calm, words.more]);
+  assert.deepEqual(await page.locator(`${PAGE} .h5-setting-subheading`).allTextContents(), [words.start, words.notifiers, words.t, words.calm, words.more]);
   assert.equal(await page.locator(`${PAGE} .h5-plugin-notifier`).count(), 3);
   // The state line of each notifier (the server's English) is in the person's language, their names kept.
   const english = ['Logged in as Account One \u2192 account 2 not chosen', '2 phones are connected', 'Not set up'];

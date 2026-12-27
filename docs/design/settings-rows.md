@@ -93,8 +93,9 @@ A device's tab of Engines is rows (`Engines.jsx`), and so are its Shared tab and
 
 ## T-Attention's page
 
-The owner's request (2026-12-25, the same prototypes). The page (`NotifyRules.jsx`; pure part `notify-rules-model.mjs`) says what it is in one line under its title ("Built in" and the description) and has four parts. The page of the rules is gone; it is a part here.
+The owner's request (2026-12-25, the same prototypes). The page (`NotifyRules.jsx`; pure part `notify-rules-model.mjs`) says what it is in one line under its title ("Built in" and the description) and has five parts. The page of the rules is gone; it is a part here.
 
+- **Start** (`#h5-sec-attention-start`): "Open at start", T-Attention or The last session ([page-attention-settings.md](page-attention-settings.md)).
 - **Notifiers**: a `LinkRow` for each (`GET /api/attention/plugins`): name, what it is set up with (the server drops a summary that holds a secret), its state ("Configured", "Running" for the desktop window, "Connected" for the Android app, "Not configured", "Disabled", "Failed to load", "Login in progress") and a chevron. The row opens the notifier's page over this one.
 - **When to tell me** (`#h5-sec-notify-rules`): a table on a computer, a row for each status (Needs you, Failed, Finished (ready for review), Working, To do, Done, Cancelled) and a column for each notifier that is set up (`configured` is not false and it loaded); each cell is a select of the modes the notifier allows (Message, Call, Off), named "<event>: <notifier>". A line under it names the notifiers without a column, each a link to its page. On a phone there is no table: an event is a row whose dim line says what each notifier does ("Call: Android · Message: Window, Telegram", or "Off") and which opens its selects in place.
 - **Staying calm** (`#h5-sec-attention-calm`): "Updates from agents" (Quiet or Bubble, side by side), the switch for agent messages, the waits before a message and before a call (minutes), quiet hours (a switch; on, a row with From and To), messages and calls per hour.

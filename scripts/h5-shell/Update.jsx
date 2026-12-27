@@ -88,6 +88,7 @@ export function UpdateButton({ ui }) {
       clearInterval(reloadCheck);
       if (!claimReload(target)) { target = null; return; }
       reloading = true;
+      if (window.TANoteOwnReload) window.TANoteOwnReload(); // the next load puts back what is shown, not T-Attention
       if (ui.actions.refresh) void ui.actions.refresh(); else location.reload();
     };
     const observe = next => {

@@ -39,7 +39,7 @@ export function Part({ part, entry, ctx, onOpen }) {
     case 'browser-ext': return <InTab part={part}><BrowserExtSection opened={opened} /></InTab>;
     // T-Attention's page is one component: it draws the four parts itself (NotifyRules.jsx); the other ids of it are anchors within.
     case 'notifier-plugins': return <TaskPage ctx={ctx} onOpen={onOpen} />;
-    case 'notify-rules': case 'attention-calm': case 'attention-summary': case 'attention-guide': return null;
+    case 'notify-rules': case 'attention-calm': case 'attention-summary': case 'attention-guide': case 'attention-start': return null;
     case 'mail-accounts': return <InTab part={part}><MailSection ui={ui} opened={opened} /></InTab>;
     case 'engine-proxy': return <EngineProxySection ui={ui} active={Boolean(opened)} />;
     case 'clipboard': return <ClipboardDevices ui={ui} active={Boolean(opened)} />;

@@ -140,6 +140,13 @@ const TARestart = (() => {
   const entryKey = entry => (entry ? `${entry.sourceKey}|${entry.taskId}|${entry.terminalId}` : null);
   // The session to open: the first of `recent` that `usable` accepts, else the first of `own` (what this window showed last) that it accepts, else null.
   // `usable(entry)`: its engine can be reached and the task is there (the terminal itself is checked when the task's list is read).
+  // Whether the T-Attention panel opens over the session a start chose ("Which session opens at start" in docs/design/shared-page-state.md). `setting`:
+  // the shared "Open at start" (`attention`, the default when nothing is stored, or `session`). `link`: the address asked for a target of its own.
+  // `reload`: what the page showed when it reloaded by itself ('attention' or 'session'), null for any other start: such a reload only puts back.
+  function opensAttention({ setting = null, link = false, reload = null } = {}) {
+    if (setting === 'session' || link) return false;
+    return !reload || reload === 'attention';
+  }
   function chooseStart({ recent = [], own = [], usable = () => true } = {}) {
     for (const entry of Array.isArray(recent) ? recent : []) if (entry && usable(entry)) return { entry, via: 'recent' };
     for (const entry of Array.isArray(own) ? own : []) if (entry && usable(entry)) return { entry, via: 'own' };
@@ -157,6 +164,6 @@ const TARestart = (() => {
     return wantedKey !== openedKey;
   }
 
-  return { rowParts, canContinue, rowName, shortName, openRows, needNames, stoppedNames, refusalWords, REPORT_POLL_MS, REPORT_POLL_TRIES, REPORT_MAX_AGE_MS, REPORT_TITLE, reportState, reportSentences, FAST_MS, SLOW_MS, FAST_WINDOW_MS, GIVE_UP_MS, EXIT_WATCH_MS, SWITCH_WINDOW_MS, pollDelay, bootChanged, watched, engines, toReconnect, entryKey, chooseStart, startsFromRecent, shouldSwitch };
+  return { rowParts, canContinue, rowName, shortName, openRows, needNames, stoppedNames, refusalWords, REPORT_POLL_MS, REPORT_POLL_TRIES, REPORT_MAX_AGE_MS, REPORT_TITLE, reportState, reportSentences, FAST_MS, SLOW_MS, FAST_WINDOW_MS, GIVE_UP_MS, EXIT_WATCH_MS, SWITCH_WINDOW_MS, pollDelay, bootChanged, watched, engines, toReconnect, entryKey, chooseStart, opensAttention, startsFromRecent, shouldSwitch };
 })();
 if (typeof module !== 'undefined') module.exports = TARestart;

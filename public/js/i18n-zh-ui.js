@@ -609,6 +609,8 @@ I18n.add({
   "Task list": "任务列表",
   "Session menu": "会话菜单",
   "T-Attention": "T-Attention",
+  "Open at start": "打开时先显示",
+  "The last session": "上次的会话",
   "Switcher": "切换器",
   "Chat": "对话",
   "Notice": "通知",

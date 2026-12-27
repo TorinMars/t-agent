@@ -444,14 +444,18 @@ async function computer(browser, base, engine) {
 
   await selectorMenu(engine, page);
 
-  // Plus has every tool of the terminal's row; slash has the session's commands.
+  // "+" opens the file picker at once; a right click on the box has every tool; "/" has the session's commands and the saved ones.
+  const chosen = page.waitForEvent('filechooser', WAIT);
   await page.locator('#h5-line-tools').click();
+  await chosen;
+  assert.equal(await page.locator('#h5-chat-plus-menu:not(.MuiModal-hidden)').count(), 0, 'no menu at the plus');
+  await page.locator('#h5-translate-input').click({ button: 'right' });
   for (const id of ['h5-chat-add-image', 'h5-chat-commands', 'h5-chat-add-commands', 'h5-chat-add-docs', 'h5-chat-add-recent', 'h5-attention', 'h5-translate-button']) await page.locator(`#${id}`).waitFor(WAIT);
   assert.match(await page.locator('.h5-chat-context-line').textContent(), /38% used.*76k \/ 200k/);
   assert.equal(await page.locator('#h5-line-mic').isVisible(), true);
   assert.deepEqual(await page.locator('#h5-image, #h5-design, #h5-cycle, #h5-more, #h5-commands').evaluateAll(nodes => nodes.filter(node => node.getBoundingClientRect().width > 1).map(node => `${node.id} ${node.getBoundingClientRect().width}`)), [], 'the old tool row is gone');
   await page.keyboard.press('Escape');
-  await page.locator('#h5-line-tools').click();
+  await page.locator('#h5-translate-input').click({ button: 'right' });
   await page.locator('#h5-chat-commands').click();
   await page.locator('.h5-chat-command', { hasText: '/review' }).click();
   await page.waitForFunction(() => document.getElementById('h5-translate-input').value.startsWith('/review'), null, WAIT);
@@ -460,8 +464,16 @@ async function computer(browser, base, engine) {
   await page.locator('#h5-translate-input').pressSequentially('/');
   const offered = page.locator('#h5-chat-slash-suggest .h5-chat-suggest');
   await offered.first().waitFor(WAIT);
-  assert.equal(await offered.count(), 2);
+  const own = page.locator('#h5-chat-slash-suggest .h5-chat-suggest:not([data-saved])');
+  const saved = page.locator('#h5-chat-slash-suggest .h5-chat-suggest[data-saved]');
+  assert.equal(await own.count(), 2);
+  assert.ok((await saved.count()) > 0, 'the saved commands follow');
   await shot(page, 'chat-slash.png');
+  const first = await saved.first().locator('div').first().textContent();
+  await saved.first().click();
+  await page.waitForFunction(value => document.getElementById('h5-translate-input').value === value, first, WAIT);
+  await page.locator('#h5-translate-input').fill('');
+  await page.locator('#h5-translate-input').pressSequentially('/');
   await page.locator('#h5-translate-input').pressSequentially('te');
   await until(async () => (await offered.count()) === 1, 'filtered');
   await page.keyboard.press('Tab');
@@ -840,11 +852,17 @@ async function quiet(browser, base, engine, width = 393, classic = false) {
     const status = await page.locator('.h5-chat-statusrow').boundingBox();
     assert.ok(Math.abs(status.height - 29) <= 0.5, `one line (${status.height})`);
     assert.ok(await page.locator('.h5-chat-statusrow > div').evaluate(node => node.scrollWidth <= node.clientWidth), 'it fits');
-    // The default mode is in the plus menu; More is a terminal's: no item of a chat's own.
+    // The default mode is in the header's More menu; the plus opens the file picker.
     setInfo(engine, { permission_mode: 'default' });
     await page.locator('#h5-chat-mode').waitFor({ state: 'detached', ...WAIT });
+    const chosen = page.waitForEvent('filechooser', WAIT);
     await page.locator('#h5-chat-plus').tap();
-    await page.locator('#h5-chat-add-mode').tap();
+    await chosen;
+    assert.equal(await page.locator('#h5-chat-plus-menu').count(), 0, 'no menu in the classic composer');
+    await page.locator('#h5-header-more').tap();
+    await page.locator('#h5-more-chat-docs').waitFor(WAIT);
+    assert.equal(await page.locator('#h5-more-chat-translate').count(), 1, 'translating typed text has no button here');
+    await page.locator('#h5-more-chat-mode').tap();
     await page.locator('#h5-chat-mode-menu [data-mode="plan"]').waitFor(WAIT);
     await page.keyboard.press('Escape');
     await page.locator('#h5-chat-mode-menu').waitFor({ state: 'detached', ...WAIT });
@@ -905,8 +923,8 @@ async function narrowLine(browser, base, engine, { width, zh }) {
   assert.ok(results.warned.boxes.some(box => box.what.includes('h5-chat-status')), 'what goes on stays');
   await shot(page, `narrow-${width}${zh ? '-zh' : ''}-limit.png`);
   if (results.warned.drop.includes('model')) {
-    await page.locator('#h5-chat-plus').tap();
-    await page.locator('#h5-chat-add-model').tap();
+    await page.locator('#h5-header-more').tap();
+    await page.locator('#h5-more-chat-model').tap();
     await page.locator('#h5-chat-model').waitFor(WAIT);
     await page.keyboard.press('Escape');
     await page.locator('#h5-chat-settings').waitFor({ state: 'detached', ...WAIT });

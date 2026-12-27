@@ -7,7 +7,7 @@
 //   on the box, images in the box, the model, mode and limit of the rows;
 // - the two rows: one row at rest, the draft over the controls with the focus or a draft, "+" at the left, nothing shifting sideways while typing,
 //   reduced motion, the conversation staying over the box;
-// - the tools: a phone's plus opens the floating window (the commands, an image, Docs), a computer's plus and a right click the dense menu;
+// - "+" opens the file picker at once; a computer's right click keeps the dense menu of tools; the header's More menu has the chat's own rows;
 // - Recent sessions by a pull up on the box and on the rows; the microphone held and released sends as spoken;
 // - the rows of the background tasks under them ("Background task rows" there): the three kinds, their alignment, five and "+1 more", what gives way at
 //   320px, a press opens the panel on its task, an ended task's row goes, none while a phone's keyboard is up, the conversation does not jump;
@@ -322,27 +322,42 @@ async function look(browser, base, engine, view) {
   await page.locator('#h5-chat-mode', { hasText: '\u25b8\u25b8' }).waitFor(WAIT);
   await page.locator('#h5-chat-mode-menu').waitFor({ state: 'detached', ...WAIT });
 
-  // Tools.
+  // "+": one press opens the file picker, with no menu and no window in between; the focus and the draft stay.
   const tools = page.locator('#h5-line-tools');
   await tools.waitFor(WAIT);
-  if (touch) {
-    await tools.tap();
-    await page.locator('#h5-float-keys[data-chat] #h5-float-tools').waitFor(WAIT);
-    await settled(page);
-    const offered = await page.locator('#h5-float-tools [data-tool]').evaluateAll(nodes => nodes.map(node => node.dataset.tool));
-    for (const id of ['image', 'slash', 'commands', 'voice', 'docs']) assert.ok(offered.includes(id), `${name}: ${id} of ${offered}`);
-    await shot(page, `${name}-tools`);
-    await page.locator('#h5-float-tools [data-tool="slash"]').tap();
-    await page.locator('.h5-chat-command', { hasText: '/review' }).tap();
-    await until(async () => (await input.inputValue()).startsWith('/review'), 'a command into the row');
-    await input.fill('');
-    if (!(await page.locator('#h5-float-keys').count())) await tools.tap();
-    await page.locator('#h5-float-hide').tap();
-    await page.locator('#h5-float-keys').waitFor({ state: 'detached', ...WAIT });
-  } else {
+  assert.equal(await tools.getAttribute('aria-label'), zh ? '\u4e0a\u4f20\u56fe\u7247\u6216\u6587\u4ef6' : 'Upload image or file', name);
+  await input.fill('');
+  await input.click();
+  await input.pressSequentially('keep me');
+  const chooser = page.waitForEvent('filechooser', WAIT);
+  await t.press(tools);
+  const picker = await chooser;
+  assert.ok(picker.isMultiple(), `${name}: several files at once`);
+  assert.equal(await page.locator('#h5-float-keys').count() + await page.locator('#h5-chat-plus-menu:not(.MuiModal-hidden)').count(), 0, `${name}: no menu and no window`);
+  await picker.setFiles(['one.png', 'two.png'].map(file => ({ name: file, mimeType: 'image/png', buffer: Buffer.from(PNG, 'base64') })));
+  await until(async () => (await page.locator('#h5-chat-images .h5-chat-image').count()) === 2, `${name}: thumbnails`);
+  await settled(page);
+  assert.deepEqual(await page.evaluate(() => [document.activeElement.id, document.getElementById('h5-translate-input').value]), ['h5-translate-input', 'keep me'], `${name}: the focus and the draft stay`);
+  const [pictures, form, holder] = [await rect(page, '#h5-chat-images'), await rect(page, '#h5-translate'), await rect(page, '#h5-bottom .h5-composer')];
+  assert.ok(pictures.top >= holder.top && pictures.bottom <= form.top + 0.5 && pictures.left >= holder.left && pictures.right <= holder.right, `${name}: the pictures are in the box, over the text`);
+  near((await rect(page, '#h5-translate .h5-translate-input')).height, touch ? 36 : 28, 1, `${name}: the line keeps its height`);
+  near(form.height, touch ? 76 : 58, 1, `${name}: images make it two rows`);
+  near((await rect(page, '#h5-chat-images .h5-chat-image')).left, (await geometryOf(page)).answer, 1.5, `${name}: the pictures start at the text`);
+  await shot(page, `${name}-images`);
+  await input.fill('');
+  if (!touch) { // the plus is a control of its own for the keyboard too
+    await tools.focus();
+    const again = page.waitForEvent('filechooser', WAIT);
+    await page.keyboard.press('Enter');
+    await again;
+  }
+
+  // With a pointer a right click on the box keeps its menu of tools.
+  if (!touch) {
     const menu = page.locator('#h5-chat-plus-menu .MuiMenu-paper');
     const items = ['h5-chat-add-image', 'h5-chat-commands', 'h5-chat-add-commands', 'h5-chat-add-docs', 'h5-chat-add-recent', 'h5-attention', 'h5-translate-button', 'h5-line-voice'];
-    await tools.click();
+    const at = await rect(page, '#h5-translate');
+    await page.mouse.click(at.left + 200, (at.top + at.bottom) / 2, { button: 'right' });
     for (const id of items) await page.locator(`#${id}`).waitFor(WAIT);
     await settled(page);
     const opened = await menu.boundingBox();
@@ -351,12 +366,17 @@ async function look(browser, base, engine, view) {
     await shot(page, `${name}-tools`);
     await page.keyboard.press('Escape');
     await page.locator('#h5-chat-add-docs').waitFor({ state: 'hidden', ...WAIT });
-    const at = await rect(page, '#h5-translate');
-    await page.mouse.click(at.left + 200, (at.top + at.bottom) / 2, { button: 'right' });
-    for (const id of items) await page.locator(`#${id}`).waitFor(WAIT);
-    await page.keyboard.press('Escape');
-    await page.locator('#h5-chat-add-docs').waitFor({ state: 'hidden', ...WAIT });
   }
+  // The header's More menu has the chat's own rows.
+  await t.press(page.locator('#h5-header-more'));
+  await page.locator('#h5-more-chat-docs').waitFor(WAIT);
+  assert.equal(await page.locator('#h5-more-chat-terminal').count(), view.width < 600 ? 1 : 0, `${name}: the switch, on a phone`);
+  assert.match(await page.locator('#h5-header-more-menu .h5-chat-context-line').textContent(), zh ? /\u4e0a\u4e0b\u6587/ : /Context/);
+  assert.equal(await page.locator('#h5-more-chat-model, #h5-more-chat-mode, #h5-more-chat-translate').count(), 0, `${name}: the box and its rows have these`);
+  await t.press(page.locator('#h5-more-chat-docs'));
+  await page.locator('#h5-design-sheet').waitFor(WAIT);
+  await page.keyboard.press('Escape');
+  await page.locator('#h5-design-sheet').waitFor({ state: 'hidden', ...WAIT });
   // Typing "/" offers the commands above the row.
   await input.fill('');
   await input.click();
@@ -368,24 +388,6 @@ async function look(browser, base, engine, view) {
   assert.ok(list.y + list.height <= (await rect(page, '#h5-bottom .h5-composer')).top + 1, `${name}: the list is above the box`);
   await shot(page, `${name}-slash`);
   await input.fill('');
-
-  // Thumbnails in the box, over the text.
-  await tools.click();
-  const upload = page.locator(touch ? '#h5-float-tools [data-tool="image"]' : '#h5-chat-add-image');
-  await upload.waitFor(WAIT);
-  await settled(page);
-  const chooser = page.waitForEvent('filechooser');
-  await t.press(upload);
-  await (await chooser).setFiles(['one.png', 'two.png'].map(file => ({ name: file, mimeType: 'image/png', buffer: Buffer.from(PNG, 'base64') })));
-  await until(async () => (await page.locator('#h5-chat-images .h5-chat-image').count()) === 2, `${name}: thumbnails`);
-  if (touch) await page.locator('#h5-float-hide').tap();
-  await settled(page);
-  const [pictures, form, holder] = [await rect(page, '#h5-chat-images'), await rect(page, '#h5-translate'), await rect(page, '#h5-bottom .h5-composer')];
-  assert.ok(pictures.top >= holder.top && pictures.bottom <= form.top + 0.5 && pictures.left >= holder.left && pictures.right <= holder.right, `${name}: the pictures are in the box, over the text`);
-  near((await rect(page, '#h5-translate .h5-translate-input')).height, touch ? 36 : 28, 1, `${name}: the line keeps its height`);
-  near(form.height, touch ? 76 : 58, 1, `${name}: images make it two rows`);
-  near((await rect(page, '#h5-chat-images .h5-chat-image')).left, (await geometryOf(page)).answer, 1.5, `${name}: the pictures start at the text`);
-  await shot(page, `${name}-images`);
 
   // Sending: the text is translated, the pictures go with it.
   await input.fill('look again');
@@ -543,12 +545,19 @@ async function twoRows(browser, base, engine, view) {
   if (touch) await page.touchscreen.tap(card.left + 4, (card.top + card.bottom) / 2); else await page.mouse.click(card.left + 4, (card.top + card.bottom) / 2);
   await rowsAre(page, true);
   const two = await boxOf(page);
-  if (touch) await page.touchscreen.tap(two.box.left + two.box.width / 2, two.plus.top + 4);
-  else {
+  if (touch) {
+    await page.touchscreen.tap(two.box.left + two.box.width / 2, two.plus.top + 4);
+    await blur();
+    await rowsAre(page, false);
+    const chosen = page.waitForEvent('filechooser', WAIT);
+    await page.locator('#h5-line-tools').tap();
+    await chosen;
+    assert.notEqual(await page.evaluate(() => document.activeElement.id), 'h5-translate-input', `${name}: a finger's "+" leaves the focus where it was`);
+  } else {
     await page.mouse.click(two.box.left + two.box.width / 2, two.plus.top + 4);
     assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-translate-input', `${name}: the second row's room keeps the focus`);
-    // A menu from "+" leaves the box as it is.
-    await page.locator('#h5-line-tools').click();
+    // A menu (a right click on the box) leaves the box as it is.
+    await page.locator('#h5-translate-input').click({ button: 'right' });
     await page.locator('#h5-chat-add-docs').waitFor(WAIT);
     await settled(page);
     assert.equal((await boxOf(page)).two, true, `${name}: two rows under the menu`);
@@ -556,13 +565,14 @@ async function twoRows(browser, base, engine, view) {
     await page.locator('#h5-chat-add-docs').waitFor({ state: 'hidden', ...WAIT });
     await blur();
     await rowsAre(page, false);
-    // "+" of the resting box: the box does not move under the pointer.
+    // "+" of the resting box opens the file picker, and with a pointer the caret goes into the box.
+    const chosen = page.waitForEvent('filechooser', WAIT);
     await page.locator('#h5-line-tools').click();
-    await page.locator('#h5-chat-add-docs').waitFor(WAIT);
-    await settled(page);
-    assert.equal((await boxOf(page)).two, false, `${name}: still one row`);
-    await page.keyboard.press('Escape');
-    await page.locator('#h5-chat-add-docs').waitFor({ state: 'hidden', ...WAIT });
+    await chosen;
+    await rowsAre(page, true);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-translate-input', `${name}: the caret is in the box`);
+    await blur();
+    await rowsAre(page, false);
     await input.focus();
     await rowsAre(page, true);
     await page.mouse.move(view.width / 2, 200);

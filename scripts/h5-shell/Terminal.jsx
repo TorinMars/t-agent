@@ -541,7 +541,7 @@ const CHAT_CARD = theme => {
   };
 };
 // A press on an empty part of the box (not on a control, a picture or the field) puts the focus into the field.
-const emptyPart = event => !event.target.closest('button, a, input, textarea, img, [role="menu"], .MuiPopover-root') && event.currentTarget.contains(event.target);
+const emptyPart = event => !event.target.closest('button, label, a, input, textarea, img, [role="menu"], .MuiPopover-root') && event.currentTarget.contains(event.target);
 const CARD_EVENTS = {
   onMouseDown: event => { if (emptyPart(event)) event.preventDefault(); },
   onClick: event => { if (emptyPart(event)) focusBox(); },
@@ -888,7 +888,7 @@ export function BottomArea({ ui }) {
   // it shows and hides the handle's floating window of keys and tools (FloatKeysGate.jsx, part of the first screen, registers the action).
   const rowTools = !block ? null : pointer ? anchor => {
     const box = anchor.getBoundingClientRect();
-    if (!chatRow) focusBox(); // a chat's box stays as it is: "+" would leave for the second row while its menu opens
+    focusBox();
     lineAt.current = Math.max(0, Math.round(box.right - root.current.getBoundingClientRect().left - 336));
     setLineMenu(at => (at ? null : { left: Math.round(box.right), top: Math.round(box.top) }));
   } : () => { if (typeof ui.actions.toggleKeysTools === 'function') ui.actions.toggleKeysTools(); };
@@ -917,7 +917,7 @@ export function BottomArea({ ui }) {
           elements h5.js and voice-input.js hold are never remounted. */}
       <Box ref={composer} className="h5-composer" sx={state.chat && !block ? CHAT_BOX : chatRow ? CHAT_CARD : { display: 'contents' }} {...(chatRow ? CARD_EVENTS : null)}>
         {state.chat ? <PartBoundary ui={ui} inline resetKey={state.chatImages} sx={block ? { flex: '0 0 auto', bgcolor: 'transparent' } : { order: -2, flex: '1 0 100%', bgcolor: 'transparent' }}><ChatImages row={block} images={state.chatImages} ui={ui} /></PartBoundary> : null}
-        <TranslateBar state={state} pointer={pointer} single={rowTree} line={block} ui={ui} end={lineOn ? <LineEnd ui={ui} chat={chatRow} two={twoRows} voice={voice} pointer={pointer} translating={state.translating} draft={state.draftHeld || Boolean(chatRow && state.chatImages && state.chatImages.length)} chinese={state.draftChinese} tools={rowTools}
+        <TranslateBar state={state} pointer={pointer} single={rowTree} line={block} ui={ui} end={lineOn ? <LineEnd ui={ui} chat={chatRow} two={twoRows} voice={voice} pointer={pointer} translating={state.translating} draft={state.draftHeld || Boolean(chatRow && state.chatImages && state.chatImages.length)} chinese={state.draftChinese} tools={rowTools} upload={chatRow}
           before={chatRow && state.chatRunning ? <RowStop chat two={twoRows} onStop={() => ui.actions.chatStop()} /> : null} /> : null} />
         {rowTree || state.chat ? null : <KeyBar state={state} ui={ui} />}
         <CompactTools state={state} ui={ui} onMenu={onMenu} menu={menu} pointer={pointer} mode={rowTree ? 'single' : 'phone'} narrowBy={block ? false : null}
@@ -1286,7 +1286,7 @@ const CHAT_INPUT = {
 };
 // The toolbar's buttons stand in the composer's own row, around the box.
 const CHAT_TOOLS = { display: 'contents' };
-// The image button of a terminal's bar is not shown in a chat (the plus menu has its label); its file input stays in the page.
+// The image button of a terminal's bar is not shown in a chat (the chat's plus is a label of its input); its file input stays in the page.
 const CHAT_HIDDEN = { position: 'absolute', width: '1px', height: '1px', minWidth: 0, minHeight: 0, p: 0, opacity: 0, overflow: 'hidden', pointerEvents: 'none', [TOUCH]: { width: '1px', height: '1px', minWidth: 0, minHeight: 0 } };
 // A 36px round mark with a pointer; to touch a 44px target that draws a 32px mark with small corners (`markSx`). The targets are as high as the
 // composer, over its hairline by 1px above and below.

@@ -132,6 +132,8 @@ export const FloatKeysScreen = screen(mouseBall, 'FloatKeys', (state, props) => 
 
 // The parts of a Claude chat's composer (ChatComposer.jsx): drawn only while one is shown.
 export const ChatToolsScreen = screen(() => import('./ChatComposer.jsx'), 'ChatTools', state => Boolean(state.chatView), () => {});
+// The chat's rows of the header's More menu (the same chunk, loaded while a chat is shown).
+export const ChatMoreScreen = screen(() => import('./ChatComposer.jsx'), 'ChatMoreItems', state => Boolean(state.chat), () => {});
 export const ChatSuggestionsScreen = screen(() => import('./ChatComposer.jsx'), 'ChatSuggestions', state => Boolean(state.chat), () => {});
 
 // "Terminal" and "Chat" of a Claude session (ViewSwitch.jsx), one chunk: the header's control, the bar and switching state over the terminal, and the

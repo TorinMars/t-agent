@@ -61,7 +61,7 @@ export function fitFooter(line) {
 }
 
 // The folder's own name, whole while there is room for it (else cut at its end); the title has the whole path. With a pointer a click opens the folder's
-// documents; on a touch screen that is "Docs" of the floating window, so the words are only words there and the taps of the row belong to its other parts.
+// documents; on a touch screen that is "Docs" of the header's More menu, so the words are only words there and the taps of the row belong to its other parts.
 function Folder({ ui, cwd, touch }) {
   const words = keep(folderLabel(cwd));
   const text = <Box component="span" className="h5-chat-folder-name" translate="no" sx={{ ...CUT, display: 'block' }}>{folderName(cwd)}</Box>;

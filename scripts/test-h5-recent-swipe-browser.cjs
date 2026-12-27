@@ -258,17 +258,17 @@ async function phone(browser, base, { zh, viewport, chatFirst }) {
   await page.locator('#h5-translate-input').fill('');
   await page.evaluate(() => document.activeElement && document.activeElement.blur());
 
-  // ── A chat: the same gesture, and no Recent entry in its plus menu ──
+  // ── A chat: the same gesture, and its plus opens the file picker, no menu ──
   await show(t, 't1');
   const composer = await centre(page, '#h5-translate-input');
   await shot(page, `chat-${t.name}.png`);
   await opens(t, composer, "the chat's composer");
   await shot(page, `sheet-chat-${t.name}.png`);
   await closeSheet(page);
+  const chosen = page.waitForEvent('filechooser', WAIT);
   await page.locator('#h5-chat-plus').tap();
-  await page.locator('#h5-chat-plus-menu:not(.MuiModal-hidden)').waitFor(WAIT);
-  assert.equal(await page.locator('#h5-chat-add-recent').count(), 0, `no Recent sessions in the plus menu in touch input mode (${t.name})`);
-  await page.keyboard.press('Escape');
+  await chosen;
+  assert.equal(await page.locator('#h5-chat-plus-menu').count(), 0, `no menu at the plus (${t.name})`);
   await quiet(page);
   // The header's title still opens the sheet (the way without a gesture).
   await page.locator('#h5-title-switch').tap();
@@ -292,10 +292,10 @@ async function computer(browser, base) {
   await atRest(page);
   await closeSheet(page);
   await show(t, 't1');
+  const chosen = page.waitForEvent('filechooser', WAIT);
   await page.locator('#h5-chat-plus').click();
-  await page.locator('#h5-chat-plus-menu:not(.MuiModal-hidden)').waitFor(WAIT);
-  assert.equal(await page.locator('#h5-chat-add-recent').count(), 1, 'the plus menu keeps Recent sessions with a pointer');
-  await page.keyboard.press('Escape');
+  await chosen;
+  assert.equal(await page.locator('#h5-chat-plus-menu').count(), 0, 'no menu at the plus with a pointer');
   await page.waitForTimeout(3000);
   assert.equal((await tipCount(page, false)) + (await tipCount(page, true)), 0, 'no tip on a computer');
   await t.context.close();

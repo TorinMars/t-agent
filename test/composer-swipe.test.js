@@ -56,5 +56,7 @@ test('one gesture, a zone per view: the chat and the terminal share the code, an
   assert.match(gestures, /RECENT_ZONE/);
   assert.doesNotMatch(gestures, /state\.chat/, 'no branch by the kind of session');
   assert.match(read('scripts/h5-shell/Terminal.jsx'), /state\.chat \|\| phone \? null : <IconButton\s+id="h5-cycle"/, 'the Recent button only with a pointer');
-  assert.match(read('scripts/h5-shell/ChatComposer.jsx'), /pointer \? item\('h5-chat-add-recent'/);
+  // A chat's only menu with "Recent sessions" is the right click's, which a touch screen does not have.
+  assert.match(read('scripts/h5-shell/Terminal.jsx'), /openLineMenu = block && pointer \?/);
+  assert.match(read('scripts/h5-shell/ChatComposer.jsx'), /item\('h5-chat-add-recent'/);
 });

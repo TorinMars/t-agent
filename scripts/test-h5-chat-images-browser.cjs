@@ -48,9 +48,7 @@ async function images(browser, base, { width, height, touch, zh }, task, termina
     const pictures = page.locator('#h5-chat-images .h5-chat-image');
     const add = async (names, kind) => {
       if (!touch) { await give(page, kind, names); return; }
-      const upload = page.locator('#h5-float-keys [data-tool="image"]');
-      if (!(await upload.isVisible())) await page.locator('#h5-line-tools').tap();
-      await upload.waitFor();
+      const upload = page.locator('#h5-line-tools');
       await settled(page);
       const chooser = page.waitForEvent('filechooser');
       await upload.tap();

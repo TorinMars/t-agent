@@ -28,6 +28,8 @@ function createItemsPort({ service, main = () => null, instance = () => null, se
   };
   const sessionOf = id => (id ? session(id) : null);
   return {
+    // The open tasks, and a note on one (the steward's commands).
+    list: async () => (through() ? (await call('GET', '/')).items : service.list({ limit: 1000 })),
     // The engine that holds the tasks: a `tagent` without an engine means a session there.
     home: () => (through() ? through().status().instance_id : instance()),
     say: async (id, data) => (through() ? call('POST', `/${id}/say/record`, data) : service.addSaid(id, data, { actor: 'user' })),
@@ -134,15 +136,16 @@ function createAttentionCommands({ assignees, messages, items, now = () => new D
   // The best view of a task after the send: the stored one, or the one the write answered (the main engine may be away).
   const reread = async (id, fallback) => { try { return await items.get(id); } catch { return fallback; } };
 
-  async function command(who, assigneeId, body) {
+  // by: 'steward' when the steward passes the person's text on: recorded, and said in the line the session gets.
+  async function command(who, assigneeId, body, { by = null } = {}) {
     const assignee = store().need(assigneeId);
     const { text, tag, via, auto, into } = readCommand(assignee, body);
     const check = message => service().check(who, sendBody(assignee, message.body), optionsOf(message.header, null));
     if (into === null) {
-      const frame = id => newTaskMessage({ name: assignee.name, tag, id, text, auto });
+      const frame = id => newTaskMessage({ name: assignee.name, tag, id, text, auto, by });
       await check(frame(0));
       const fields = commandFields(text);
-      const context = { tag, via, auto, sent_at: null, text };
+      const context = { tag, via, auto, sent_at: null, text, ...(by ? { by } : {}) };
       const made = await items.create({
         title: fields.title, ...(fields.notes ? { notes: fields.notes } : {}), status: 'working', source: 'user',
         context: { assignee: assignee.id, tagent: tagentOf(assignee), command: context },
@@ -152,10 +155,10 @@ function createAttentionCommands({ assignees, messages, items, now = () => new D
       return { filed: 'new', item: await reread(made.id, made), event: null, auto, run };
     }
     const target = await items.get(into);
-    const message = instructionMessage({ name: assignee.name, tag, id: target.id, title: target.title, text });
+    const message = instructionMessage({ name: assignee.name, tag, id: target.id, title: target.title, text, by });
     await check(message);
-    const added = await items.addInstruction(target.id, { text, tag, via, assignee: assignee.id, sent_at: null });
-    const record = { filed: 'joined', itemId: target.id, eventId: added.event, undo: added.undo, command: { tag, via, auto: false, sent_at: null, text }, ended: false };
+    const added = await items.addInstruction(target.id, { text, tag, via, assignee: assignee.id, sent_at: null, ...(by ? { by } : {}) });
+    const record = { filed: 'joined', itemId: target.id, eventId: added.event, undo: added.undo, command: { tag, via, auto: false, sent_at: null, text, ...(by ? { by } : {}) }, ended: false };
     const run = await deliver(who, assignee, message, record, () => items.removeInstruction(target.id, added.event, added.undo));
     return { filed: 'joined', item: await reread(target.id, added.item), event: added.event, auto: false, run };
   }
@@ -198,20 +201,33 @@ function createAttentionCommands({ assignees, messages, items, now = () => new D
   }
 
   // POST /:id/handout: a task that has no session becomes a command task of the assignee.
-  async function handout(who, id, body) {
+  async function handout(who, id, body, { by = null } = {}) {
     const assigneeId = body && typeof body.assignee === 'string' ? body.assignee : '';
     const assignee = store().need(assigneeId);
     const item = await items.get(id);
     const context = item.context || {};
     if (context.tagent || context.assignee) throw fault('HAS_SESSION', 'This task already has a session', 409);
     const text = handoutText(item.title, item.notes);
-    const message = newTaskMessage({ name: assignee.name, id: item.id, text });
+    const message = newTaskMessage({ name: assignee.name, id: item.id, text, by });
     await service().check(who, sendBody(assignee, message.body), optionsOf(message.header, null));
-    const command = { tag: null, via: 'text', auto: false, sent_at: null, text };
+    const command = { tag: null, via: 'text', auto: false, sent_at: null, text, ...(by ? { by } : {}) };
     const made = await items.handout(item.id, { assignee: assignee.id, tagent: tagentOf(assignee), command });
     const record = { filed: 'handout', itemId: item.id, eventId: null, undo: made.undo, command, ended: false };
     const run = await deliver(who, assignee, message, record, () => items.undoHandout(item.id, made.undo));
     return { item: await reread(item.id, made.item), run };
+  }
+
+  // A message into a session with no task written for it (the wake-ups of the steward, services/attention-steward.js): `header` is the line in front,
+  // or none (the text goes as it is). Its run is followed, and cancelled while it waits, like the others'.
+  async function post(who, { target, header = null, text }) {
+    const record = { filed: 'message', resend: true, ended: false };
+    const body = { target, text, wait_min: WAIT_MAX_MIN, ...(header ? {} : { plain: true }) };
+    const options = { ...(header ? { origin: header } : {}), note: 'Message of T-Attention', textMax: MESSAGE_MAX, live: true, limits: PERSON_LIMITS, onEnd: () => { record.ended = true; } };
+    const run = await service().send(who, body, options);
+    remember(run.run_id, record);
+    let status = null;
+    try { status = await service().status(who, run.run_id, SEND_WAIT_MS); } catch { status = null; }
+    return { run_id: run.run_id, state: status ? status.state : run.state, ...(status && status.reason ? { reason: status.reason } : {}) };
   }
 
   const runMissing = () => fault('RUN_NOT_FOUND', 'No such message run (it ended more than an hour ago, or T-Agent restarted)', 404);
@@ -274,7 +290,7 @@ function createAttentionCommands({ assignees, messages, items, now = () => new D
     const assignee = store().need(context.assignee);
     const command = context.command;
     const text = command.text || item.notes || item.title;
-    const message = newTaskMessage({ name: assignee.name, tag: command.tag, id: item.id, text, auto: command.auto });
+    const message = newTaskMessage({ name: assignee.name, tag: command.tag, id: item.id, text, auto: command.auto, by: command.by });
     await service().check(who, sendBody(assignee, message.body), optionsOf(message.header, null));
     // The assignee may have another session now: the task is that session's from here on.
     await items.patch(item.id, { context: { tagent: tagentOf(assignee) } });
@@ -282,7 +298,7 @@ function createAttentionCommands({ assignees, messages, items, now = () => new D
     return { run: await deliver(who, assignee, message, record, async () => {}) };
   }
 
-  return { command, say, handout, run, undo, join, split, resend, items };
+  return { command, say, handout, post, run, undo, join, split, resend, items };
 }
 
 let shared = null;

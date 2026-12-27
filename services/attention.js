@@ -324,6 +324,7 @@ function commandContext(value) {
     auto: value.auto === true,
     sent_at: value.sent_at ? isoTime('command.sent_at')(value.sent_at) : null,
     ...(value.text ? { text: clip('command.text', LIMITS.instructionText)(value.text) } : {}),
+    ...(value.by === 'steward' ? { by: 'steward' } : {}),
   };
 }
 const CONTEXT_KEYS = {
@@ -504,6 +505,13 @@ function readBody(body, tagent = null) {
   if (ask && report) throw invalid('Give an ask or a report, not both');
   return { fields, context: contextPatch(body.context), activity: activity(body.activity), excerpt: excerpt(body.excerpt), plainTurnEnd: body.plain_turn_end === true, tagent, ask, report };
 }
+// The Claude listener's task of a session.
+const LISTENER_REF = /^claude:/;
+// The steward's own writes (docs/design/attention-steward.md; `steward` of create / update / upsertByRef is set by the routes, never by a body). Its
+// session's listener task is tied to it and marked `context.steward`, so the desk leaves it out and nothing notifies. A task it makes for the person
+// is marked `context.steward_made` and tied to no session: it stays the person's. Its updates tie nothing either.
+const stewardListener = (parts, ref) => Boolean(parts.steward) && LISTENER_REF.test(ref || '');
+const tagentFor = (parts, ref) => (parts.steward && !stewardListener(parts, ref) ? null : parts.tagent);
 // A write with a terminal token ties the item to that terminal: context.tagent is set from the token when the item has none and the patch does
 // not name it (also not to remove it) and does not clear the whole context. An existing tagent is never overwritten. Returns the context patch.
 function tieToTerminal(patch, current, tagent) {
@@ -912,7 +920,8 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   const dataOf = (field, value) => (JSON_FIELDS.has(field) ? parseJson(value) : value);
 
   // Inside a transaction. fields: validated (readFields).
-  function insertItem({ fields: rawFields, context: rawContext, activity: entry, tagent, ask, report }, actor, defaultSource) {
+  function insertItem(parts, actor, defaultSource) {
+    const { fields: rawFields, context: rawContext, activity: entry, tagent, ask, report } = parts;
     const desk = deskParts({ fields: rawFields, context: rawContext, ask, report }, stamp());
     const context = desk.context;
     const fields = resolveParent(desk.fields);
@@ -957,7 +966,8 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       Object.assign(row, scheduleStart(row.schedule, status, now().getTime()));
       row.completed_at = FINISHED.has(row.status) ? at : null;
     }
-    let mergedContext = mergeContext(null, tieToTerminal(context, null, tagent));
+    let mergedContext = mergeContext(null, tieToTerminal(context, null, tagentFor(parts, fields.external_ref)));
+    if (parts.steward) mergedContext = { ...(mergedContext || {}), [stewardListener(parts, fields.external_ref) ? 'steward' : 'steward_made']: true };
     if (row.status !== 'waiting_user') mergedContext = withoutAsk(mergedContext);
     row.context = mergedContext ? JSON.stringify(mergedContext) : null;
     const columns = Object.keys(row);
@@ -973,7 +983,8 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   }
 
   // Inside a transaction. Returns null when nothing changed. extra: more keys for the event's data (a move's placement and reason).
-  function updateRow(before, { fields: rawFields, context: rawContext, activity: entry, tagent, ask, report }, actor, extra = null) {
+  function updateRow(before, parts, actor, extra = null) {
+    const { fields: rawFields, context: rawContext, activity: entry, tagent, ask, report } = parts;
     const beforeContext = parseJson(before.context);
     const desk = deskParts({ fields: ask || report ? rawFields : keepDesk(rawFields, before, beforeContext, entry), context: rawContext, ask, report }, stamp());
     const context = desk.context;
@@ -1008,7 +1019,8 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
         if (settled !== before.then_action) changes.then_action = settled;
       }
     }
-    let afterContext = mergeContext(beforeContext, tieToTerminal(context, beforeContext, tagent));
+    let afterContext = mergeContext(beforeContext, tieToTerminal(context, beforeContext, tagentFor(parts, before.external_ref)));
+    if (stewardListener(parts, before.external_ref) && tagent && afterContext && afterContext.tagent && afterContext.tagent.terminal_id === tagent.terminal_id && String(afterContext.tagent.task_id) === String(tagent.task_id)) afterContext = { ...afterContext, steward: true };
     let changedKeys = contextKeysChanged(beforeContext, afterContext);
     if (changedKeys.length) changes.context = afterContext ? JSON.stringify(afterContext) : null;
     const atMs = now().getTime();
@@ -1066,16 +1078,16 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   }
 
   // tagent (create, update, upsertByRef): the terminal of a terminal token (routes/attention.js), see tieToTerminal.
-  function create(body, { actor, defaultSource, tagent } = {}) {
-    const parts = readBody(body, tagent);
+  function create(body, { actor, defaultSource, tagent, steward = false } = {}) {
+    const parts = { ...readBody(body, tagent), steward };
     const change = db.transaction(() => insertItem(parts, actor, defaultSource))();
     emit(change, parts);
     syncGrants(null, change.item);
     return withWarnings(change.item, parts);
   }
 
-  function update(id, body, { actor, tagent } = {}) {
-    const parts = readBody(body, tagent);
+  function update(id, body, { actor, tagent, steward = false } = {}) {
+    const parts = { ...readBody(body, tagent), steward };
     const change = db.transaction(() => {
       const before = selectItem.get(Number(id));
       if (!before) throw new AttentionError('NOT_FOUND', 'Task not found', 404);
@@ -1093,10 +1105,10 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   }
 
   // The listener path: create the item of this external_ref when it is missing, else update it. Returns { created, item }.
-  function upsertByRef(ref, body, { actor, defaultSource, tagent } = {}) {
+  function upsertByRef(ref, body, { actor, defaultSource, tagent, steward = false } = {}) {
     const externalRef = VALIDATORS.external_ref(ref);
     if (!externalRef) throw invalid('external_ref cannot be empty');
-    const parts = readBody(body, tagent);
+    const parts = { ...readBody(body, tagent), steward };
     delete parts.fields.external_ref; // the address names the item; a different body value cannot move it
     const change = db.transaction(() => {
       const before = selectByRef.get(externalRef);
@@ -1214,10 +1226,10 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     if (!event || event.item_id !== row.id || event.type !== 'activity' || !event.data || event.data.kind !== 'instruction') throw new AttentionError('EVENT_NOT_FOUND', 'The task has no such instruction', 404);
     return event;
   };
-  function instructionData({ text: words, tag = null, via = 'text', assignee = null, sent_at: sent = null } = {}) {
+  function instructionData({ text: words, tag = null, via = 'text', assignee = null, sent_at: sent = null, by = null } = {}) {
     if (typeof words !== 'string' || !words.trim()) throw invalid('text cannot be empty');
     const command = commandContext({ tag, via, sent_at: sent });
-    return { kind: 'instruction', text: words.replace(new RegExp(CONTROL.source, 'g'), '').slice(0, LIMITS.instructionText), tag: command.tag, via, assignee: assignee ? String(assignee).slice(0, 32) : null, sent_at: command.sent_at };
+    return { kind: 'instruction', text: words.replace(new RegExp(CONTROL.source, 'g'), '').slice(0, LIMITS.instructionText), tag: command.tag, via, assignee: assignee ? String(assignee).slice(0, 32) : null, sent_at: command.sent_at, ...(by === 'steward' ? { by } : {}) };
   }
   // A line the person said in a task: an instruction, or the answer to its stored ask.
   const saidOf = (row, eventId) => {
@@ -1252,6 +1264,16 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     syncGrants(change.previous, change.item);
     settleDelivery(change);
     return { item: change.item, event: change.activity.id, undo: change.undo };
+  }
+  // A note on a task's timeline. `by: 'steward'` marks the steward's own: how it answers a question about the task ("The commands" in
+  // docs/design/attention-steward.md).
+  function addNote(id, body, { actor, by = null } = {}) {
+    const words = body && typeof body.text === 'string' ? body.text.replace(new RegExp(CONTROL.source, 'g'), '').trim() : '';
+    if (!words) throw invalid('text cannot be empty');
+    const entry = { kind: 'note', text: words.slice(0, LIMITS.instructionText), ...(by === 'steward' ? { by } : {}) };
+    const change = db.transaction(() => updateRow(needItem(id), { fields: {}, context: undefined, activity: entry, tagent: null }, actor))();
+    emit(change);
+    return { item: change.item, event: change.activity.id };
   }
   // A step of a stored report, ticked or not.
   function setReportCheck(id, body, { actor } = {}) {
@@ -2620,7 +2642,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   const setSessions = adapter => { promptSessions = adapter || null; };
   const setRemotePrompts = value => { remotePrompts = value || null; };
 
-  return { addSaid, setReportCheck, handout, undoHandout, addInstruction, setInstructionSent, removeInstruction, joinCommand, splitInstruction, list, get, sourceStats, getByRef, events, detail, detailByRef, create, update, upsertByRef, remove, removeUndoable, restoreDeleted, move, onChange, onChangeInternal, listTokens, createToken, revokeToken, verifyToken, tokenActive,
+  return { addSaid, addNote, setReportCheck, handout, undoHandout, addInstruction, setInstructionSent, removeInstruction, joinCommand, splitInstruction, list, get, sourceStats, getByRef, events, detail, detailByRef, create, update, upsertByRef, remove, removeUndoable, restoreDeleted, move, onChange, onChangeInternal, listTokens, createToken, revokeToken, verifyToken, tokenActive,
     fireDue, nextDueAt, snooze, restore, runNow, runNowRecord, runs, runLog, finishScript, recoverScripts, recoverPrompts, pause, resume, stopWaiting, bound, sessionDeleted, warningsOf, preview, setSessions, setRemotePrompts, setGrants, settleGrants, grantInfo, revokeGrant, reissueGrant, timeZone: zone,
     issueTerminalToken, revokeTerminalToken, terminalTokenCount, createPairing, pairingStatus, cancelPairing, claimPairing, getGuide: guide.get, saveGuide: guide.save };
 }

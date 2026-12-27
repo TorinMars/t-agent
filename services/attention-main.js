@@ -36,7 +36,9 @@ const ALLOWED = [
   ['GET', /^\/by-ref\/[^/]+$/], ['PUT', /^\/by-ref\/[^/]+$/],
   ['POST', /^\/schedule\/preview$/],
   ['GET', new RegExp(`^/${ID}$`)], ['PATCH', new RegExp(`^/${ID}$`)], ['DELETE', new RegExp(`^/${ID}$`)],
-  ['POST', new RegExp(`^/${ID}/(?:move|run-now|snooze|restore|summarize|pause|resume|stop-waiting|undoable-delete|undo-delete|join|split|instructions|instructions/\\d{1,15}|instructions/\\d{1,15}/remove|report/checks|say/record|handout/record|handout/record/remove)$`)],
+  ['POST', new RegExp(`^/${ID}/(?:move|run-now|snooze|restore|summarize|pause|resume|stop-waiting|undoable-delete|undo-delete|join|split|instructions|instructions/\\d{1,15}|instructions/\\d{1,15}/remove|report/checks|say/record|handout/record|handout/record/remove|note)$`)],
+  // The steward lives where the tasks are (docs/design/attention-steward.md).
+  ['GET', /^\/steward$/], ['PATCH', /^\/steward$/], ['POST', /^\/steward\/setup$/],
   // The prompt schedules bound to sessions, and the event of a session that was deleted (the engine of the session tells the main).
   ['GET', /^\/bound$/], ['POST', /^\/session-deleted$/],
   ['GET', new RegExp(`^/${ID}/runs$`)], ['GET', new RegExp(`^/${ID}/runs/\\d{1,15}/log$`)],
@@ -211,7 +213,7 @@ function createAttentionMain({ db, service, transfer, home, identity, now = () =
       if (clean.endsWith('/undoable-delete') && (outbox().size() || (first && isTemp(first)))) return { status: 409, body: { error: 'DELETE_UNDO_UNSUPPORTED', message: 'Ask before this delete', reason: 'waiting' } };
       try { return await send(method, prepared.path, prepared.body, via); } catch (error) { log.warn(`[attention-main] a request failed (${codeOf(error)})`); return offlineAnswer(); }
     }
-    if (method === 'POST' && /\/(?:run-now|summarize|stop-waiting|join|split|instructions|instructions\/\d+\/remove|report\/checks|say\/record|handout\/record|handout\/record\/remove)$/.test(clean)) {
+    if (method === 'POST' && /\/(?:run-now|summarize|stop-waiting|join|split|instructions|instructions\/\d+\/remove|report\/checks|say\/record|handout\/record|handout\/record\/remove|note)$/.test(clean) || (method !== 'GET' && /^\/steward(?:\/setup)?$/.test(clean))) {
       // These act on the main engine's own state (a prompt, the AI summary, the timeline of a command) right now: never queued.
       try { return await send(method, prepared.path, prepared.body, via); } catch (error) { log.warn(`[attention-main] a request failed (${codeOf(error)})`); return offlineAnswer(); }
     }

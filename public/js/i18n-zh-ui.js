@@ -5955,6 +5955,7 @@ I18n.add({
   "No to-do list": "没有待办",
   "Sub-agents": "子代理",
   "Background tasks": "后台任务",
+  "More background tasks": "更多后台任务",
   "Background task finished": "后台任务已完成",
   "Background task failed": "后台任务失败",
   "Background task stopped": "后台任务已停止",

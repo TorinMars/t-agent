@@ -235,7 +235,7 @@ const CHAT_TYPE = {
 const CHAT_BOX = {
   side: 8, sideTouch: 4, padY: 7, padYTouch: 0, padRight: 9, padRightTouch: 2, textLine: 20, textLineTouch: 18, line: 28, lineTouch: 36,
   control: 28, controlWidthTouch: 40, controlGap: 2, controlGapTouch: 4, icon: 18, iconTouch: 20, mark: 28, markIcon: 16, markGap: 2, tap: 44,
-  thumb: 56, thumbGap: 8, rowFont: 12, row: 18, rowTouch: 20, rowGap: 6, rowGapTouch: 4, above: 4, aboveTouch: 2, below: 8, belowKeyboard: 4, requestSide: 12,
+  thumb: 56, thumbGap: 8, rowsGap: 2, rowsGapTouch: 4, rowFont: 12, row: 18, rowTouch: 20, rowGap: 6, rowGapTouch: 4, above: 4, aboveTouch: 2, below: 8, belowKeyboard: 4, requestSide: 12,
 };
 const CHAT = {
   box: CHAT_BOX,

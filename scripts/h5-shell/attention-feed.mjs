@@ -352,6 +352,8 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
     if (change && change.kind === 'owners') { if (entry.local) void load(entry); return; }
     // The list of assignees changed (this machine's own stream): the column reads it again (attention-assignees-feed.mjs).
     if (change && change.kind === 'assignees') { if (entry.local) patch({ assigneesRev: (current().assigneesRev || 0) + 1 }); return; }
+    // The steward changed (its settings or its session): the tile and the pane read it again (attention-steward-feed.mjs).
+    if (change && change.kind === 'steward') { if (entry.local) patch({ stewardRev: (current().stewardRev || 0) + 1 }); return; }
     if (change && change.kind === 'updates') {
       if (!entry.local) return;
       if (Number.isFinite(change.unread)) setUpdates(state => ({ ...state, supported: true, unread: change.unread }));
@@ -409,7 +411,7 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
       entry.retry = 0;
       entry.live = true;
       patch();
-      if (Date.now() - entry.loadedAt > 1500) { void load(entry); if (entry.local) { void loadUpdates(); patch({ assigneesRev: (current().assigneesRev || 0) + 1 }); } }
+      if (Date.now() - entry.loadedAt > 1500) { void load(entry); if (entry.local) { void loadUpdates(); patch({ assigneesRev: (current().assigneesRev || 0) + 1, stewardRev: (current().stewardRev || 0) + 1 }); } }
     });
     es.addEventListener('error', () => {
       if (entry.es !== es) return;

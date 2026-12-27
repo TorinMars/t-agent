@@ -92,16 +92,19 @@ function Queue({ items, takeBack, sendNowId, sendNow }) {
   );
 }
 
-// `memory`: kept by chat-mount.jsx while the session is not shown (`open`, `more`, `place`).
-export function ChatView({ ui, controller, openFile, fileSource, openChange, openLink, onStatus, edit, panel, memory = {} }) {
+// `memory`: kept by chat-mount.jsx while the session is not shown (`open`, `more`, `place`). `embedded`: in another page's pane, without the page's input box
+// and its footer slot (the status line is the view's own) and with the activity panel as a sheet, which stands over that page.
+export function ChatView({ ui, controller, openFile, fileSource, openChange, openLink, onStatus, edit, panel, memory = {}, embedded = false }) {
   const touch = useStore(ui, state => state.input === 'touch');
   const view = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const panelOpen = useSyncExternalStore(panel.subscribe, panel.get);
   const panelFocus = useSyncExternalStore(panel.subscribe, panel.focus);
   const phone = !useMediaQuery('(min-width: 900px)', { noSsr: true });
   const { chat } = view;
-  const inRow = useSyncExternalStore(subscribeBlock, blockEnabled);
-  const footer = useSyncExternalStore(subscribeBlock, footerSlot);
+  const blockOn = useSyncExternalStore(subscribeBlock, blockEnabled);
+  const slot = useSyncExternalStore(subscribeBlock, footerSlot);
+  const inRow = blockOn && !embedded;
+  const footer = embedded ? null : slot;
   const [open, setOpen] = useState(() => memory.open || new Set());
   const [more, setMore] = useState(() => memory.more || new Map());
   memory.open = open;
@@ -150,7 +153,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
         {view.unsupported || view.failed ? null : footer ? createPortal(<ChatFooter ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />, footer)
           : inRow ? null : <ChatStatusRow ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />}
         <ChatRequest row={inRow} pending={chat.pending} cwd={cwd} viewHeight={height} respond={(id, body) => controller.respond(id, body)} />
-        <ChatPanel open={panelOpen} takeFocus={panel.takeFocus} phone={phone} chat={chat} cwd={cwd} onClose={panel.close} focus={panelFocus} stopTask={stopTask} output={output} />
+        <ChatPanel open={panelOpen} takeFocus={panel.takeFocus} phone={phone || embedded} chat={chat} cwd={cwd} onClose={panel.close} focus={panelFocus} stopTask={stopTask} output={output} />
       </Box>
     </ChatFilesContext.Provider>
   );

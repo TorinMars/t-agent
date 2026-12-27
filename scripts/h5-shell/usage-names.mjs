@@ -201,6 +201,9 @@ const LABELS = {
   'h5-workflow-new-close': 'Close', 'h5-workflow-new-next': 'Reading…', 'h5-workflow-run': 'Run', 'h5-workflow-run-again': 'Check again', 'h5-workflow-run-cancel': 'Cancel', 'h5-workflow-run-go': 'Run',
   'h5-workflow-save': 'Saving…',
   'h5-assignee': 'Assignee', 'h5-assignee-add': 'Add an assignee', 'h5-assignee-more': 'More', 'h5-assignee-tag': 'Tag', 'h5-assignee-to': 'File under', 'h5-assignee-send': 'Send', 'h5-assignee-save': 'Save',
+  'h5-steward': 'Steward', 'h5-steward-more': 'More', 'h5-steward-start': 'Start the steward', 'h5-steward-retry': 'Try again', 'h5-steward-back': 'Back to the conversation',
+  'h5-steward-setup-brief': 'Daily brief', 'h5-steward-setup-tidy': 'Rewrite asks and reports into the fixed format', 'h5-steward-brief-on': 'Daily brief', 'h5-steward-tidy': 'Rewrite asks and reports into the fixed format',
+  'h5-steward-stop': 'Stop waking it', 'h5-steward-input': 'Message the steward', 'h5-steward-interrupt': 'Stop', 'h5-desk-steward-chip': 'To the steward', 'h5-desk-ask-steward': 'Ask the steward instead', 'action:settings': 'Settings',
   'h5-attention-send-now': 'Send now', 'action:edit': 'Edit', 'action:open': 'Open', 'action:up': 'Move up', 'action:down': 'Move down', 'action:remove': 'Remove',
   'h5-backend-switch-go': 'Switch', 'h5-workflow-open': 'Open', 'action:attention': 'Attention', 'action:confirm': 'Confirm',
   'action:paste': 'Paste', 'action:all': 'All', 'action:reload': 'Reload', 'action:deleted': 'Deleted', 'action:clear': 'Clear',
@@ -234,7 +237,7 @@ export const words = () => [...Object.values(LABELS), ...Object.values(NAMES), .
 const AREAS = [
   [/^h5-(tasklink|header-links)/, 'Links'],
   [/^h5-(access|authenticator|passkey)/, 'Sign-in'], [/^h5-(backend|claude-code|claude-chat-limit)/, 'Agents'], [/^h5-(all-apps|app-|apps-|phone-apps)/, 'Apps'], [/^h5-android/, 'Android app'], [/^h5-iphone/, 'iPhone app'],
-  [/^h5-(attention|assignee|desk|guide|browser-request|needs)/, 'T-Attention'], [/^h5-cal/, 'Calendar'], [/^h5-(browser|site-)/, 'Browser'], [/^h5-workflow|^h5-browser-workflows/, 'Workflows'], [/^h5-chat/, 'Chat'], [/^h5-clip/, 'Clipboard'],
+  [/^h5-(attention|assignee|desk|guide|browser-request|needs|steward)/, 'T-Attention'], [/^h5-cal/, 'Calendar'], [/^h5-(browser|site-)/, 'Browser'], [/^h5-workflow|^h5-browser-workflows/, 'Workflows'], [/^h5-chat/, 'Chat'], [/^h5-clip/, 'Clipboard'],
   [/^h5-command/, 'Search'], [/^h5-(design|file-|files-)/, 'Docs'], [/^h5-viewer/, 'Picture viewer'], [/^h5-editor/, 'Editor'], [/^h5-(engine-proxy|subscription)/, 'Engine proxy'],
   [/^h5-(engine|info-|devices-|shown-device|link-|peer-fs|linked-|sign-in)/, 'Devices'], [/^h5-learn/, 'Learn'], [/^h5-listen/, 'Listen'], [/^h5-study/, 'Study'], [/^h5-mail/, 'Mail'],
   [/^h5-(market|plugin|catalog|device-plugin)/, 'Plugins'], [/^h5-mesh/, 'Private network'], [/^h5-mind|^mm-/, 'Mind maps'], [/^h5-(tg-|notify)/, 'Notifications'], [/^h5-pairing/, 'Pairing'], [/^h5-proto/, 'Prototypes'],

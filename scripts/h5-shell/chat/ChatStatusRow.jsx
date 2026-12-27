@@ -189,7 +189,7 @@ export function ChatStatusRow({ ui, chat, view, phone, onPanel }) {
                 sx={{ ...CONTROL, display: 'flex', alignItems: 'center', flex: '0 1 auto', minWidth: 0, ...(now.error ? { height: 'auto', py: 0.5, color: 'error.main', lineHeight: '18px', [TOUCH]: { height: 'auto' } } : null) }}>
                 {now.body}
               </Box>
-              {now.stopped ? <Button size="small" className="h5-chat-continue" onClick={() => document.getElementById('h5-translate-input')?.focus()} sx={{ ...REACH, py: 0, px: 0.5, fontSize: 12, [TOUCH]: { ...REACH[TOUCH], minHeight: 28 } }}>{t('Continue')}</Button> : null}
+              {now.stopped ? <Button size="small" className="h5-chat-continue" onClick={() => (ui.actions.chatContinue ? ui.actions.chatContinue() : document.getElementById('h5-translate-input')?.focus())} sx={{ ...REACH, py: 0, px: 0.5, fontSize: 12, [TOUCH]: { ...REACH[TOUCH], minHeight: 28 } }}>{t('Continue')}</Button> : null}
             </>
           ) : (
             <>

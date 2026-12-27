@@ -36,6 +36,7 @@ import { itemWords } from './keep.mjs';
 import { defaultShort, instanceLookup, openTasks, tileState } from './attention-assignees-model.mjs';
 import { createAssigneeStore } from './attention-assignees-feed.mjs';
 import { createRecorder } from './assignee-voice.mjs';
+import { StewardTile } from './AttentionSteward.jsx';
 
 const stores = new WeakMap();
 export function assigneesOf(ui) {
@@ -85,7 +86,8 @@ export function NotSent({ ui, item, itemKeyName, sx }) {
   );
 }
 // ---- The column ----
-export function AssigneeColumn({ ui, state: page, items, open, dense }) {
+// `steward`: { picked, onPick(view) } of the tile over the assignees (AttentionSteward.jsx).
+export function AssigneeColumn({ ui, state: page, items, open, dense, steward }) {
   const [state, store] = useAssignees(ui);
   const links = useLinks(ui.mapSessions);
   const theme = useTheme();
@@ -213,6 +215,7 @@ export function AssigneeColumn({ ui, state: page, items, open, dense }) {
       id="h5-attention-assignees" ref={column} data-no-edge-swipe="" role="toolbar" aria-orientation="vertical" aria-label={t('Assignees')}
       sx={{ flex: `0 0 ${sizes.column}px`, width: sizes.column, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', display: 'flex', flexDirection: 'column', alignItems: 'center', py: 0.5, borderRight: 1, borderColor: 'divider', scrollbarWidth: 'none' }}
     >
+      {steward ? <StewardTile ui={ui} page={page} open={open} picked={steward.picked} onPick={steward.onPick} /> : null}
       {list.map(assignee => {
         const found = links ? links.resolve(assignee.session) : null;
         const look = tileState(assignee, items, instanceOf, found);

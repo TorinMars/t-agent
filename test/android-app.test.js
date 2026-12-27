@@ -307,8 +307,8 @@ test('notifications: the live connection and the VPN share one ongoing row (one 
   assert.match(vpn, /ServiceCompat\.startForeground\(this, Notices\.ID_ONGOING, OngoingNotice\.forStart\(this, vpn = true\), [^\n]*FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED/);
   // A state change of either side and the stop of either posts the row again from both states; the VPN leaves the row with STOP_FOREGROUND_REMOVE and
   // posts it again at once (Android keeps a row another foreground service of the app still uses).
-  assert.match(service, /publish\(next\)\s*OngoingNotice\.refresh\(this\)/);
-  assert.match(service, /publish\(NotifyConnection\.OFF\)\s*\/\/[^\n]*\n\s*OngoingNotice\.refresh\(this\)\s*super\.onDestroy\(\)/);
+  assert.match(service, /publish\(this, next\)\s*OngoingNotice\.refresh\(this\)/);
+  assert.match(service, /publish\(this, NotifyConnection\.OFF\)\s*\/\/[^\n]*\n\s*OngoingNotice\.refresh\(this\)\s*super\.onDestroy\(\)/);
   assert.match(vpn, /STOP_FOREGROUND_REMOVE\)\s*OngoingNotice\.refresh\(this\)\s*stopSelf\(\)/);
   assert.match(vpn, /private fun showNotification\(\) = OngoingNotice\.refresh\(this\)/);
   // No second id, no channel of its own, no notification built anywhere else.
@@ -1041,7 +1041,10 @@ test('the floating ball\'s status on the edge: in-process states through listene
   const strip = text => text.split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
   // The watch reads the states in this process and writes nothing: no network, no engine call, no timer or polling.
   const watch = strip(read(path.join(KOTLIN, 'BallStatusWatch.kt')));
-  for (const word of ['HttpCall', 'HttpURLConnection', 'java.net', 'Socket', 'WebView', 'CookieManager', 'Live.', 'postDelayed', 'Timer', 'Executor',
+  // The one delay is the deadline of a short break of the connection ("Short breaks stay calm" in docs/design/android-app.md).
+  assert.deepEqual(watch.match(/postDelayed\([^)]*\)/g), ['postDelayed(deadline, it)']);
+  assert.match(watch, /main\.removeCallbacks\(deadline\)\s+PowerCounters\.offScreenOn\(screenCameOn\)/);
+  for (const word of ['HttpCall', 'HttpURLConnection', 'java.net', 'Socket', 'WebView', 'CookieManager', 'Live.', 'Timer(', 'Executor',
     'Thread', 'ValueAnimator', 'ObjectAnimator', 'Choreographer', 'putString', 'putBoolean', 'remove(', '.edit(', 'startService', 'sync(']) {
     assert.ok(!watch.includes(word), `BallStatusWatch.kt refers to ${word}`);
   }

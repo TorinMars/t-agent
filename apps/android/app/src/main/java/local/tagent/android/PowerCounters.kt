@@ -98,6 +98,9 @@ object PowerCounters {
         extra.mapValues { it.value.get() }, synchronized(failures) { failures.toList() },
     )
 
+    /** Whether the screen is on, as the broadcast last said (after [init]). */
+    fun screenOn(): Boolean = screenOffAt == 0L
+
     /** The current stretch with the screen off, in ms (0 while it is on). */
     fun screenOffNowMs(): Long = screenOffAt.let { if (it == 0L) 0L else SystemClock.elapsedRealtime() - it }
 
@@ -154,6 +157,8 @@ object PowerCounters {
 
     /** Adds a listener for the screen turning on (the same broadcast). */
     fun onScreenOn(listener: () -> Unit) { if (!screenOnListeners.contains(listener)) screenOnListeners.add(listener) }
+
+    fun offScreenOn(listener: () -> Unit) { screenOnListeners.remove(listener) }
 
     private fun watchScreen(app: Context) {
         if (watching) return

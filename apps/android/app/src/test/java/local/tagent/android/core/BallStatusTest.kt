@@ -76,6 +76,15 @@ class BallStatusTest {
     }
 
     @Test
+    fun aConnectionWithNothingKnownYetAddsNothingUnlessThePersonIsNeeded() {
+        assertNull(BallStatus.of(true, false, false, null, BallVpn.OFF, null, SkipAdsState.OFF))
+        val withVpn = BallStatus.of(true, false, false, null, BallVpn.ON, null, SkipAdsState.OFF)!!
+        assertEquals(PartLook.OFF, withVpn.look(BallPart.NOTIFICATIONS))
+        assertEquals(StatusLevel.NEEDS_YOU, BallStatus.of(true, true, false, null, BallVpn.OFF, null, SkipAdsState.OFF)!!.level)
+        assertEquals(StatusLevel.NEEDS_YOU, BallStatus.of(true, false, true, null, BallVpn.OFF, null, SkipAdsState.OFF)!!.level)
+    }
+
+    @Test
     fun theMainEngineFlagNeedsThePersonLikeTheState() {
         val status = BallStatus.of(true, false, true, NotifyConnection.CONNECTING, BallVpn.OFF, null, SkipAdsState.OFF)!!
         assertEquals(StatusPart(StatusLevel.NEEDS_YOU, StatusPart.Kind.MAIN_ENGINE_ONLY, StatusScreen.NOTIFICATIONS), status.parts.single())

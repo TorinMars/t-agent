@@ -241,6 +241,10 @@ Commands
     | --bottom [--status S] [--reason T]
                           reorder inside its group
   upsert --ref R          create or update by ref
+  join <id|ref:R> <into>  a task made by a command of
+                          the user becomes an
+                          instruction on another task
+                          of the same assignee
   pause <id|ref:R>        pause a scheduled task (no
                           next time until resume)
   resume <id|ref:R>       resume it from now; the
@@ -823,6 +827,17 @@ async function run(argv, { env = process.env, print, printError, ask = defaultAs
     addNote(body, flags);
     const result = await connect(flags, env).upsertByRef(flags.ref, body);
     show(result.item, `${result.created ? 'Added' : 'Updated'} #${result.item.id} ${oneLine(result.item.title)} (${STATUS_LABELS[result.item.status] || result.item.status})`);
+    return EXIT.ok;
+  }
+
+  if (command === 'join') {
+    only(flags, [], command);
+    if (args.length !== 2) throw new UsageError('join needs the task made by the command and the task it continues: t-attention join <id> <into>');
+    const api = connect(flags, env);
+    const id = await resolveId(api, target(args[0], command));
+    const into = await resolveId(api, target(args[1], command));
+    const answer = await api.join(id, into);
+    show(answer, `Added #${id} to #${answer.item.id} ${oneLine(answer.item.title)}`);
     return EXIT.ok;
   }
 

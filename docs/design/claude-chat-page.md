@@ -116,7 +116,7 @@ The bottom is still the page's one bottom area: `inputRowKind` answers `chat`, `
   - Commands: typing "/" (all of the session's commands, then the saved ones; "The composer"). "Mention a file": typing "@".
   - Saved commands: the same "/" list, under its "Saved commands" heading, and the chips of an empty chat.
   - Model and effort, permission mode: the rows under the box. Classic composer only: the header's More menu has "Model and effort" while the status line has no room for the model, and on a phone "Permission mode" while the mode is the default one.
-  - Translate and send: the "EN" button of the box (touch, while the text holds Chinese), Option/Alt+Enter (keyboard); in the classic composer on a touch screen the More menu.
+  - Translate and send: the "EN" button of the box (touch, while the text holds Chinese), Option/Alt+Enter (keyboard); in the classic composer also the More menu.
   - Switch to terminal: the header's "Terminal | Chat" (wide layout); on a phone the More menu.
   - Docs and Context ("38% used · 76k / 200k"): the header's More menu (also: a click on the folder's name in the rows, with a pointer).
   - The More menu's rows are `ChatMoreItems` of `ChatComposer.jsx` (`#h5-more-chat-terminal`, `-docs`, `-model`, `-mode`, `-translate`).

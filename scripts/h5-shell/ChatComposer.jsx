@@ -103,7 +103,7 @@ function ContextLine({ info }) {
 
 // The chat's rows of the header's More menu (Header.jsx): what the plus no longer offers and the page shows nowhere else on that device or layout.
 // The classic composer (the input row switched off) is told by its status line, which also leaves out what its width has no room for.
-const MORE_PICK = state => ({ chat: state.chat, wide: state.wide, touch: state.input !== 'pointer', viewSwitch: state.viewSwitch, viewBusy: state.viewBusy, translating: state.translating });
+const MORE_PICK = state => ({ chat: state.chat, wide: state.wide, viewSwitch: state.viewSwitch, viewBusy: state.viewBusy, translating: state.translating });
 export function ChatMoreItems({ ui, onClose }) {
   const state = useStore(ui, MORE_PICK, shallowEqual);
   if (!state.chat) return null;
@@ -121,8 +121,8 @@ export function ChatMoreItems({ ui, onClose }) {
     statusRow && statusRow.matches('[data-drop~="model"]') ? item('h5-more-chat-model', 'chatSession', 'Model and effort', () => document.getElementById('h5-chat-selector')?.click()) : null,
     // A phone's status line says the mode only when it is not the default one.
     statusRow && !state.wide && (info.permission_mode || 'default') === 'default' ? item('h5-more-chat-mode', 'shield', 'Permission mode', () => ui.actions.openChatMode?.(document.getElementById('h5-header-more')), { 'aria-haspopup': 'menu' }) : null,
-    // The input row has a button of its own for it on a touch screen; a keyboard has Option/Alt+Enter.
-    statusRow && state.touch ? item('h5-more-chat-translate', 'send', 'Translate and send', () => ui.actions.translateDraft(), { disabled: state.translating }) : null,
+    // The classic composer has no button for it (the input box has one on a touch screen); a keyboard also has Option/Alt+Enter.
+    statusRow ? item('h5-more-chat-translate', 'send', 'Translate and send', () => ui.actions.translateDraft(), { disabled: state.translating }) : null,
     <ContextLine key="context" info={info} />,
     <Divider key="end" />,
   ];

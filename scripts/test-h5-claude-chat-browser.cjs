@@ -381,7 +381,8 @@ async function computer(browser, base, engine) {
   assert.equal(await page.locator('#h5-translate-input').getAttribute('placeholder'), 'Enter to queue');
   assert.equal(await page.locator('#h5-translate-send').isVisible(), true, 'Send beside Stop');
   await page.locator('#h5-translate-input').fill('');
-  await page.locator('#h5-translate-send').waitFor({ state: 'hidden', ...WAIT });
+  // The two-row box keeps the send mark's place: a dim ring with nothing to send.
+  await page.locator('#h5-translate-send[aria-disabled="true"]:not([data-shown])').waitFor(WAIT);
   await page.locator('#h5-chat-stop').click();
   await until(() => calls(engine, '/interrupt').length === 1, 'interrupt');
   await send(page, 'Also update the docs.');
@@ -981,8 +982,10 @@ async function row(browser, base, engine, { wide, width = 390, zh = false, class
   const bottom = page.locator(classic ? '.h5-composer' : '#h5-bottom');
   const hint = classic ? (zh ? '\u7ed9 Claude \u53d1\u6d88\u606f' : 'Message Claude') : await placeholder();
   const height = async () => (await composer.boundingBox()).height;
+  // The input box with the focus is two rows: the field and the controls under it.
+  if (!classic) await input.focus();
   const empty = await height();
-  assert.ok(Math.abs(empty - (classic ? 44 : wide ? 28 : 36)) <= 1, `one line (${empty})`);
+  assert.ok(Math.abs(empty - (classic ? 44 : wide ? 58 : 76)) <= 1, `one line (${empty})`);
   assert.equal(await page.locator('#h5-chat-slash').count(), 0);
   await input.fill('one\ntwo\nthree');
   await until(async () => (await height()) > empty + (classic ? 40 : 20), 'it grows');

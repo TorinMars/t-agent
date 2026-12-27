@@ -24,7 +24,7 @@ const GROUPS = [
 const STATUS_LABELS = { todo: 'To do', working: 'Working', waiting_user: 'Needs you', review: 'Review', done: 'Done', failed: 'Failed', cancelled: 'Cancelled' };
 const VALUE_FLAGS = new Set(['target', 'url', 'token', 'title', 'notes', 'priority', 'due', 'status', 'ref', 'reason', 'link', 'label', 'note', 'q', 'limit', 'timeout', 'name', 'kind', 'parent', 'custom-status', 'result', 'before', 'after', 'source',
   'at', 'every', 'time', 'starts', 'ends', 'duration', 'prompt', 'session', 'script', 'script-file', 'task', 'timeout-min', 'wait-min',
-  'question', 'why', 'option', 'recommend', 'unanswered', 'plan', 'plan-file', 'conclusion', 'did', 'verified', 'unverified', 'needs', 'output']);
+  'to', 'tag', 'into', 'question', 'why', 'option', 'recommend', 'unanswered', 'plan', 'plan-file', 'conclusion', 'did', 'verified', 'unverified', 'needs', 'output']);
 // The flags that may be given several times; their values are kept in order.
 const REPEAT_FLAGS = new Set(['option', 'did', 'verified', 'unverified', 'needs', 'output']);
 const ASK_FLAGS = ['question', 'why', 'option', 'recommend', 'unanswered', 'plan', 'plan-file'];
@@ -258,6 +258,18 @@ Commands
     | --bottom [--status S] [--reason T]
                           reorder inside its group
   upsert --ref R          create or update by ref
+  assignees               every assignee: tags, session
+                          state, open tasks
+  send --to A [--tag T] [--into <id|ref:R>] "<text>"
+                          steward only: a new task for
+                          that assignee, or an
+                          instruction on a task
+  handout <id|ref:R> --to A
+                          steward only: give a task
+                          without a session to them
+  note <id|ref:R> "<text>"
+                          a note on the task's
+                          timeline
   join <id|ref:R> <into>  a task made by a command of
                           the user becomes an
                           instruction on another task
@@ -925,6 +937,49 @@ async function run(argv, { env = process.env, print, printError, ask = defaultAs
     addNote(body, flags);
     const result = await connect(flags, env).upsertByRef(flags.ref, body);
     show(result.item, `${result.created ? 'Added' : 'Updated'} #${result.item.id} ${oneLine(result.item.title)} (${STATUS_LABELS[result.item.status] || result.item.status})`);
+    return EXIT.ok;
+  }
+
+  if (command === 'assignees') {
+    only(flags, [], command);
+    if (args.length) throw new UsageError('assignees takes no arguments');
+    const answer = await connect(flags, env).assignees();
+    const lines = answer.assignees.flatMap(entry => [
+      `${entry.id}  ${oneLine(entry.name)} (${entry.short})${entry.tags.length ? `  tags: ${entry.tags.map(oneLine).join(', ')}` : ''}  session: ${entry.state}`,
+      ...entry.tasks.map(task => `    #${task.id} ${STATUS_LABELS[task.status] || task.status}: ${oneLine(task.title)}`),
+    ]);
+    show(answer, lines.length ? lines.join('\n') : 'No assignees.');
+    return EXIT.ok;
+  }
+
+  if (command === 'send') {
+    only(flags, ['to', 'tag', 'into'], command);
+    if (!flags.to || args.length !== 1) throw new UsageError('send needs an assignee and the text in quotes: t-attention send --to <name> "<text>"');
+    const api = connect(flags, env);
+    const body = { to: flags.to, text: args[0] };
+    if (flags.tag) body.tag = flags.tag;
+    if (flags.into !== undefined) body.into = await resolveId(api, target(flags.into, '--into'));
+    const answer = await api.stewardSend(body);
+    const where = answer.filed === 'joined' ? `Added to #${answer.item.id}` : `Task #${answer.item.id}`;
+    show(answer, `${where} for ${oneLine(answer.assignee.name)}: ${answer.run.state === 'sent' ? 'the session has it' : answer.run.state === 'waiting' ? 'it is sent when the session is free' : `not sent (${answer.run.reason || answer.run.state})`}`);
+    return EXIT.ok;
+  }
+
+  if (command === 'handout') {
+    only(flags, ['to'], command);
+    if (!flags.to || args.length !== 1) throw new UsageError('handout needs a task and an assignee: t-attention handout <id> --to <name>');
+    const api = connect(flags, env);
+    const answer = await api.stewardHandout({ id: await resolveId(api, target(args[0], command)), to: flags.to });
+    show(answer, `Handed out #${answer.item.id} ${oneLine(answer.item.title)}`);
+    return EXIT.ok;
+  }
+
+  if (command === 'note') {
+    only(flags, [], command);
+    if (args.length !== 2) throw new UsageError('note needs a task and the text in quotes: t-attention note <id> "<text>"');
+    const api = connect(flags, env);
+    const answer = await api.note(await resolveId(api, target(args[0], command)), args[1]);
+    show(answer, `Noted on #${answer.item.id} ${oneLine(answer.item.title)}`);
     return EXIT.ok;
   }
 

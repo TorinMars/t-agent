@@ -16,6 +16,7 @@ const { AttentionError, recentFinishedOf } = require('../services/attention');
 const { fromThisMachine } = require('../lib/terminal-relay-auth');
 const { addUpdateRoutes } = require('./attention-updates');
 const { addAssigneeRoutes } = require('./attention-assignees');
+const { addStewardRoutes, addStewardHomeRoutes } = require('./attention-steward');
 
 // The origin a page stream was opened on (the address the browser has in its tab), for the browser extension to find that tab; null when the Host
 // header is not a plain host name or address with an optional port.
@@ -142,7 +143,7 @@ function createCounter({ windowMs, max, now = Date.now }) {
 // ?children=lift|delete of DELETE /:id (capability attention:delete-children): what happens to the sub-tasks; the service refuses any other value.
 const childrenParam = req => (typeof req.query.children === 'string' && req.query.children ? req.query.children : undefined);
 
-function createAttentionRoutes({ service, summary = null, plugins = null, installer = null, market = null, vscodeInstaller = null, instanceId = null, pairingClaims = { windowMs: 60 * 1000, max: 5, lockMs: 60 * 1000, requests: 30 }, heartbeatMs = 25000, failedAuth = { windowMs: 15 * 60 * 1000, max: 20 }, tokenRequests = { windowMs: 60 * 1000, max: 600 }, now = Date.now, isLocal = fromThisMachine, pages = null, copies = null, main = null, updates = null, assignees = null, commands = null } = {}) {
+function createAttentionRoutes({ service, summary = null, plugins = null, installer = null, market = null, vscodeInstaller = null, instanceId = null, pairingClaims = { windowMs: 60 * 1000, max: 5, lockMs: 60 * 1000, requests: 30 }, heartbeatMs = 25000, failedAuth = { windowMs: 15 * 60 * 1000, max: 20 }, tokenRequests = { windowMs: 60 * 1000, max: 600 }, now = Date.now, isLocal = fromThisMachine, pages = null, copies = null, main = null, updates = null, assignees = null, commands = null, steward = null } = {}) {
   if (!service) throw new Error('createAttentionRoutes needs the attention service');
   const failures = createCounter({ ...failedAuth, now });
   const perToken = createCounter({ ...tokenRequests, now });
@@ -172,6 +173,8 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
     next();
   });
 
+  // The steward (routes/attention-steward.js): its refusals before every route, its messages and commands here.
+  if (steward) addStewardRoutes(router, { steward, sessionOnly });
   // Assignees and commands (routes/attention-assignees.js): before the forwarding below, which they do themselves where a task is involved.
   if (assignees && commands) addAssigneeRoutes(router, { assignees, commands, sessionOnly });
   // Tasks on the main engine (services/attention-main.js): while another engine is the main one, this engine stores no task and the item routes go to it
@@ -186,6 +189,9 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
       return answer.body === null || answer.body === undefined ? res.status(answer.status).end() : res.status(answer.status).json(answer.body);
     }).catch(error => sendFailure(res, error));
   });
+
+  // The state of the steward and notes: where the tasks are.
+  if (steward) addStewardHomeRoutes(router, { steward, service, sessionOnly, actor });
 
   // Tokens: the browser session only.
   router.get('/tokens', sessionOnly, wrap((req, res) => res.json({ tokens: service.listTokens() })));
@@ -320,7 +326,10 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
     const listed = list ? { onChange: fn => { const own = tasks.onChange(fn); const other = list.onChange(fn); return () => { own(); other(); }; } } : tasks;
     // The assignee list is not a task's: { kind: 'assignees' } when it changes (services/attention-assignees.js).
     const names = typeof assignees === 'function' ? assignees() : assignees;
-    const source = names ? { onChange: fn => { const own = listed.onChange(fn); const other = names.onChange(fn); return () => { own(); other(); }; } } : listed;
+    const named = names ? { onChange: fn => { const own = listed.onChange(fn); const other = names.onChange(fn); return () => { own(); other(); }; } } : listed;
+    // { kind: 'steward' } when the steward's state changes, here or through the sync.
+    const stewardFeed = steward ? steward() : null;
+    const source = stewardFeed ? { onChange: fn => { const own = named.onChange(fn); const other = stewardFeed.onChange(fn); return () => { own(); other(); }; } } : named;
     const stream = serveChangeStream(req, res, source, {
       heartbeatMs,
       active: () => tokenId === null || service.tokenActive(tokenId),
@@ -393,7 +402,7 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
   router.post('/copies/:owner/:itemId/grant/revoke', copyCall('POST', '/grant/revoke'));
   router.post('/copies/:owner/:itemId/grant/reissue', copyCall('POST', '/grant/reissue'));
 
-  router.post('/', wrap((req, res) => res.status(201).json(service.create(req.body, { actor: actor(req), defaultSource: defaultSource(req), tagent: tagentOf(req) }))));
+  router.post('/', wrap((req, res) => res.status(201).json(service.create(req.body, { actor: actor(req), defaultSource: defaultSource(req), tagent: tagentOf(req), steward: req.stewardCall }))));
 
   // Schedules ("Scheduled and recurring tasks" in docs/design/attention-schedules.md), the session and tokens. { schedule } -> { next: [ISO x3], text,
   // error? } (200 also for a schedule that is not valid: `error` says why, for the edit view's "Next" line while the person types).
@@ -411,7 +420,7 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
   }));
 
   router.put('/by-ref/:ref', wrap((req, res) => {
-    const { created, item } = service.upsertByRef(req.params.ref, req.body, { actor: actor(req), defaultSource: defaultSource(req), tagent: tagentOf(req) });
+    const { created, item } = service.upsertByRef(req.params.ref, req.body, { actor: actor(req), defaultSource: defaultSource(req), tagent: tagentOf(req), steward: req.stewardCall });
     res.status(created ? 201 : 200).json(item);
   }));
 
@@ -425,7 +434,7 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
   router.patch('/:id', wrap((req, res) => {
     const id = idOf(req.params.id);
     if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
-    return res.json(service.update(id, req.body, { actor: actor(req), tagent: tagentOf(req) }));
+    return res.json(service.update(id, req.body, { actor: actor(req), tagent: tagentOf(req), steward: req.stewardCall }));
   }));
 
   // { index, done } -> { item }: a step of the stored report ("The stored ask and report" in docs/design/attention-desk.md).

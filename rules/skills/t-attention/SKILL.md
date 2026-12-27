@@ -21,6 +21,8 @@ In this file `t-attention` stands for this command. Use it exactly like this in 
 - Elsewhere the part after `:-` is the path written when T-Agent installed this skill, and the server and token come from `t-attention login`.
 - Shell variables do not survive between your tool calls, so write the full command each time.
 
+`assignees` lists the person's standing agent sessions, their tags and open tasks.
+
 Add `--json` to any command when you need to read the answer. The id of a new task is printed by `add`.
 
 Exit codes: `0` ok, `1` wrong usage, `2` token or login problem, `3` no such task, `4` server not reachable. `127` means the command was not found.

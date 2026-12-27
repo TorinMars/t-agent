@@ -373,6 +373,8 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
     if (Array.isArray(change.dropped_now) && change.dropped_now.length) notifyEvent({ title: t(`Not sent to ${keep(engineName(engineOf(change.item)))}`), message: `${keep(change.item.title)} — ${t('it was changed there in the meantime')}`, type: 'warning', kind: 'device', open: () => ui.actions.openAttention({ item: keyOf(change.item) }) });
     // An update sent without `previous` is compared with the copy the page had (so a change of the order alone is never a reminder).
     const known = change.kind === 'updated' && !change.previous ? (current().items || []).find(item => keyOf(item) === keyOf(change.item)) : null;
+    // A line added to a task's history (a note) leaves its `updated_at` alone: `thread_rev` tells an open thread to read the history again.
+    if (change.activity != null) change = { ...change, item: { ...change.item, thread_rev: change.activity } };
     patch({ items: applyChange(current().items || [], change) });
     if (ui.onAttentionChange) ui.onAttentionChange(change.item); // an answer kept for a task outside the list is stale now
     remind(known ? { ...change, previous: known } : change, entry);

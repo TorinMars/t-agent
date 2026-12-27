@@ -452,7 +452,7 @@ export function DeskTask({ ctx, row, speakRef, title = true, more = true }) {
   useEffect(() => { if (mode) setWantsSteward(false); }, [mode]);
   const detail = store.details[key];
   // Read when it is selected and again when a change of it arrives.
-  useEffect(() => { void feed.load(item); }, [key, item.updated_at]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void feed.load(item); }, [key, item.updated_at, item.thread_rev]); // eslint-disable-line react-hooks/exhaustive-deps
   const asked = steward.asked[key];
   const lines = useMemo(() => deskThread(item, detail && detail.events, asked), [item, detail, asked]);
   const pending = store.pending[key] || [];

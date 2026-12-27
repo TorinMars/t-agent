@@ -127,23 +127,19 @@ The list must never be left stale: no child stays `working` after its sub-agent 
 
 ### 3. If you are a sub-agent
 
-Your brief names your task id. Report only on that task, with the commands from your brief. Do not look up or change the session's task, and do not create a main task of your own. Use `--note` for progress that changes nothing about the task's state. A sub-agent never sets `review`, `done` or `confirm`: it records its result and the main session closes the task.
+Your brief names your task id. Report only on that task, with the commands from your brief. Do not look up or change the session's task, and do not create a main task of your own. Use `--note` for progress that changes nothing about the task's state. A sub-agent never sets `review`, `done` or `confirm` (nor writes a `report`): it records its result and the main session closes the task.
 
-### 4. Finishing: review, never confirm
+### 4. Finishing: report, never confirm
 
-The main task's finished work goes to `review` with a one-sentence result (a sub-agent's task only by the decision in rule 2):
-
-```bash
-"${TA_ATTENTION_CLI:-t-attention}" update <id> --status review --result "<the outcome in one sentence>" --reason "<one sentence>"
-```
-
-The short form, when there is no result to record:
+Finish the main task with `report` (a sub-agent's task only by the decision in rule 2). It sends the task to `review` and the user reads it in parts: the conclusion first, then what was done, what was verified and what was **not**, the steps the user must check (none: leave `--needs` out), and the outputs (`"<label> :: <url>"`). Repeat a flag for each line. Never list as verified what you did not run.
 
 ```bash
-"${TA_ATTENTION_CLI:-t-attention}" review <id> --reason "<one sentence>"
+"${TA_ATTENTION_CLI:-t-attention}" report <id> --conclusion "<the outcome in one sentence>" --did "<what was done>" --verified "<what was checked>" --unverified "<what was not>" --needs "<a step the user checks>" --output "<label> :: <url>"
 ```
 
-`review` puts the task in the user's "Needs you" group, so the user sees that it needs a check.
+`review <id> --reason "<one sentence>"` still works for a result with nothing to read.
+
+`report` and `review` put the task in the user's "Needs you" group, so the user sees that it needs a check.
 
 On the main task, `done` records that the user has confirmed the work. Only the main session sets it, with `confirm`, and only after the user has actually said it is done (a sub-agent's task it sets with `done` after its own check, rule 2):
 
@@ -166,7 +162,15 @@ Never confirm on the user's behalf, never confirm because the tests passed, and 
   ```
 
   When it is unblocked, clear both: `update <id> --custom-status '' --result ''`.
-- **Needs the user** (an answer, a decision, a login, an approval): move it to `waiting_user` with what the user must do, in one sentence the user can act on:
+- **Needs the user** (an answer, a decision, an approval): ask with `ask`: one question, why you ask, two to four options with what follows from each, one recommended (its number), and what happens without an answer (`--plan "<text>"` or `--plan-file <path>` for a plan to approve):
+
+  ```bash
+  "${TA_ATTENTION_CLI:-t-attention}" ask <id> --question "<one sentence>" --why "<why>" --option "<label> :: <what follows>" --option "<label> :: <what follows>" --recommend 1 --unanswered "<what happens>"
+  ```
+
+  Then end your turn and wait: the answer arrives as a message that starts with `[T-Attention: the user's answer for task #<id> …]`. A message that starts with `[T-Attention: a message from the user for task #<id> …]`, or says the user sent your report for it back, belongs to that task too: work on it there.
+
+  For something the user must do rather than answer (a login, a plug to pull), `wait <id> --reason "<what the user must do>"`:
 
   ```bash
   "${TA_ATTENTION_CLI:-t-attention}" wait <id> --reason "<what the user must do>"

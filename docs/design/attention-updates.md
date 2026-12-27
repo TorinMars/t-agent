@@ -37,6 +37,8 @@ The first kind that fits:
 | `permission` (Permission) | waiting, pending kind permission | pending text, else reason, else "It asks for a permission."; detail: the command (`detail_kind` `command`) | open_session, reply (when live), handled (quiet) |
 | `question` (Question) | any other waiting | pending text, else reason, else "Open it to see what it asks." | as permission; without a session: open_link, else handled |
 
+A waiting item with a stored ask (`context.ask`, "The stored ask and report" in [attention-desk.md](attention-desk.md)) is a `question` whose `text` is the question, with the label "Plan" when it has a plan, else "Question", and the actions of `question`. It comes before the error and permission rows; a sign-in check and an interrupted-sessions item keep their own.
+
 A waiting item whose scheduled prompt was not sent or whose scheduled script failed (`schedule_state` due, `then_action` of kind `prompt` or `script`) is an `error` too, with the reason as its text and the error row's actions.
 
 An item with no agent session behind it (no `context.tagent` and no session) has done "Mark as done" where the table says handled.

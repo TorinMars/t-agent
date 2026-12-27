@@ -91,7 +91,7 @@ const PLAN = { id: 'req-3', kind: 'plan', tool_name: 'ExitPlanMode', tool_use_id
 function createChatStub({ history = historyMessages(), info = INFO, state = 'idle', pageSize = 100 } = {}) {
   const chat = {
     seq: 0, events: [], streams: new Set(), calls: [], history, info: { ...info }, state, pending: [], queue: [], sendNow: false, refuseSendNow: false, opened: 0, unsupported: false, turnStartedAt: null,
-    todos: [], tasks: [], usage: null, commands: [{ name: 'review', description: 'Review the change', argument_hint: '' }, { name: 'test', description: 'Run the tests', argument_hint: '' }],
+    todos: [], tasks: [], usage: null, decisions: null, commands: [{ name: 'review', description: 'Review the change', argument_hint: '' }, { name: 'test', description: 'Run the tests', argument_hint: '' }],
     push(event) {
       const full = { seq: (chat.seq += 1), at: event.at || Date.now(), ...event };
       chat.events.push(full);
@@ -116,11 +116,14 @@ function createChatStub({ history = historyMessages(), info = INFO, state = 'idl
     // A program opened a link: the host sends it to the streams without a `seq` and keeps no copy. `taken: false`: another page answered first.
     taken: true,
     offer(id, url) { for (const res of chat.streams) res.write(`data: ${JSON.stringify({ at: Date.now(), type: 'open-link', id, url, agent: 'claude' })}\n\n`); },
+    // Decisions that wait for the person (docs/design/claude-chat-decisions.md); null: an engine without them.
+    setDecisions(list) { chat.decisions = list; chat.push({ type: 'decisions', decisions: list }); },
+    decide(id, change) { chat.setDecisions(chat.decisions.map(item => (item.id === id ? { ...item, ...change } : item))); return chat.decisions.find(item => item.id === id); },
     reset(reason = 'conversation_reset') { chat.push({ type: 'reset', reason, session_id: chat.info.session_id }); },
     mount(app, path, express) {
       const json = express.json({ limit: '60mb' });
       const note = (req, extra) => chat.calls.push({ method: req.method, path: req.path, body: req.body, ...extra });
-      app.get(path, (req, res) => (chat.unsupported ? res.status(501).json({ error: 'CHAT_UNSUPPORTED' }) : res.json({ ui: 'chat', session_id: chat.info.session_id, live: true, state: chat.state, turn_started_at: chat.turnStartedAt, info: chat.info, pending: chat.pending, queue: chat.queue, send_now: chat.sendNow, todos: chat.todos, tasks: chat.tasks, usage: chat.usage, first_seq: chat.seq + 1, last_seq: chat.seq })));
+      app.get(path, (req, res) => (chat.unsupported ? res.status(501).json({ error: 'CHAT_UNSUPPORTED' }) : res.json({ ui: 'chat', session_id: chat.info.session_id, live: true, state: chat.state, turn_started_at: chat.turnStartedAt, info: chat.info, pending: chat.pending, queue: chat.queue, send_now: chat.sendNow, todos: chat.todos, tasks: chat.tasks, usage: chat.usage, ...(chat.decisions ? { decisions: chat.decisions } : {}), first_seq: chat.seq + 1, last_seq: chat.seq })));
       app.get(`${path}/commands`, (req, res) => { note(req); res.json({ commands: chat.commands, known: 'session' }); });
       app.get(`${path}/history`, (req, res) => {
         note(req, { before: req.query.before || null });
@@ -146,6 +149,23 @@ function createChatStub({ history = historyMessages(), info = INFO, state = 'idl
         // A busy session keeps it in the queue; the `user` event comes when it is handed to Claude (`handOver`).
         if (queued) chat.setQueue([...chat.queue, { id, text: value, images: (images || []).length, priority: 'next' }]);
         else chat.push({ type: 'user', id, text: value, images: (images || []).length, source: 'page' });
+      });
+      app.post(`${path}/decisions/:decision/:action`, json, (req, res) => {
+        note(req);
+        const found = (chat.decisions || []).find(item => item.id === req.params.decision);
+        if (!found) return res.status(404).json({ error: 'DECISION_NOT_FOUND' });
+        const { action } = req.params;
+        if (action === 'drop') return res.json({ decision: found.state === 'dropped' ? found : chat.decide(found.id, { state: 'dropped' }) });
+        if (action === 'reopen') return res.json({ decision: found.state === 'open' ? found : chat.decide(found.id, { state: 'open' }) });
+        if (found.state !== 'open') return res.status(409).json({ error: 'DECISION_NOT_OPEN', message: 'This decision was settled already', decision: found });
+        const { id, option = null, text = null, message } = req.body;
+        const queued = chat.state === 'running';
+        const said = message || `About "${found.question.replace(/[\s?.!:]+$/, '')}": ${option === null ? text : `I choose ${found.options[option].label}.`}`;
+        const decision = { ...found, state: 'answered', answer: { option, text, by: 'page' } };
+        res.status(202).json({ id, queued, decision });
+        if (queued) chat.setQueue([...chat.queue, { id, text: said, images: 0, priority: 'next' }]);
+        else chat.push({ type: 'user', id, text: said, images: 0, source: 'page' });
+        chat.decide(found.id, decision);
       });
       app.delete(`${path}/queue/:id`, (req, res) => {
         note(req);

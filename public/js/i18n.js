@@ -115,7 +115,25 @@
   // Translate, speech and upload call the server from separate scripts with no shared request helper, so they all come here.
   const errorOf = body => (body && body.error === 'LINKED_PROVIDER_OFFLINE' && body.provider ? `${body.provider} is offline, so this is not available right now` : body && body.error);
 
-  const api = { t, keep, add, set, get: () => lang, toggle: () => set(lang === 'en' ? 'zh' : 'en'), languages: () => LANGS.slice(), errorOf };
+  // A sentence in Chinese whatever the language of the page is: a message the page writes for the person follows the language of what it answers
+  // ("Decisions that wait for the person", docs/design/claude-chat-decisions.md). `loadZh` fetches the dictionary for a page that came without it and
+  // resolves whether it is there; `zh` returns the English text until then.
+  const zh = text => translateCore(norm(text).trim(), 0);
+  let zhAsked = null;
+  const loadZh = () => {
+    if (!HAS_DOM || exact.size) return Promise.resolve(exact.size > 0);
+    zhAsked = zhAsked || new Promise(resolve => {
+      const script = document.createElement('script');
+      const src = '/js/i18n-zh-ui.js';
+      script.src = typeof window.TAAsset === 'function' ? window.TAAsset(src) : src;
+      script.onload = () => resolve(true);
+      script.onerror = () => { zhAsked = null; script.remove(); resolve(false); };
+      document.head.append(script);
+    });
+    return zhAsked;
+  };
+
+  const api = { t, keep, add, set, zh, loadZh, get: () => lang, toggle: () => set(lang === 'en' ? 'zh' : 'en'), languages: () => LANGS.slice(), errorOf };
 
   if (HAS_DOM) {
     const ATTRS = ['title', 'placeholder', 'aria-label', 'data-tip', 'alt'];

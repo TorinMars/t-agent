@@ -12,7 +12,7 @@ import { Icon } from '../Icons.jsx';
 import { usePlanFigure } from '../PlanUsage.jsx';
 import { TOUCH } from '../theme.mjs';
 import { useStore } from '../use-store.mjs';
-import { AGENT_TOOLS, contextPercent, folderLabel, folderName, inBackground, statusShape, taskList, workingWords } from './chat-format.mjs';
+import { AGENT_TOOLS, contextPercent, folderLabel, folderName, inBackground, statusShape, taskList, turnWords } from './chat-format.mjs';
 import { errorSentence } from './chat-api.mjs';
 import { isActive } from './chat-state.mjs';
 import { ModeControl, Selector } from './ChatModelMenu.jsx';
@@ -59,9 +59,10 @@ export function fitStatus(row) {
   }
 }
 
-// What goes on now: the turn and how long it has run, the sub-agents and background tasks at work, what Claude waits for, why it stopped. Null when
-// nothing does. A tap opens the panel while such tasks run; on a phone at any time.
-// `Busy`: the progress mark of the line that says it. `apart`: the background tasks are said by a part of their own (the footer rows), not here.
+// What goes on now: the turn and how long it has run, the sub-agents and background tasks at work (not in the footer rows, `apart`, which count them
+// themselves), what Claude waits for, why it stopped. Null when nothing does. A tap opens the panel while such tasks run; on a phone at any time.
+// `Busy`: the progress mark of the line that says it. `apart`: the background tasks are said by a part of their own (the footer rows), and nothing is
+// counted here (`turnWords`).
 export function activity(chat, view, Busy = Spinner, apart = false) {
   if (chat.state === 'error' && chat.error) {
     const signedOut = chat.error.code === 'CHAT_SIGNED_OUT';
@@ -71,7 +72,7 @@ export function activity(chat, view, Busy = Spinner, apart = false) {
     };
   }
   const running = taskList(chat.items, chat.tasks).filter(entry => entry.state === 'running' && !(apart && inBackground(entry)));
-  const working = workingWords(running).map(([words, count]) => tfill(words, count)).join(' · ');
+  const working = turnWords(running, apart).map(([words, count]) => tfill(words, count)).join(' · ');
   const tap = running.length > 0;
   if (!view.loading && !view.connected) return { state: chat.state, tap, body: <span>{t('Reconnecting…')}</span> };
   if (chat.state === 'starting') return { state: chat.state, tap, body: <><Busy /><span>{t('Starting…')}</span></> };

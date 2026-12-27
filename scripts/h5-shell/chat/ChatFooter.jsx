@@ -1,18 +1,20 @@
 // The two rows under a Claude chat's input box ("The input box and the rows under it" in docs/design/claude-chat-page.md): what Claude Code's own footer
 // says in a terminal, in the page's font at 12px. The first: the model and the effort (and the plan's usage near its limit), bold, one button for the menu
 // of the model; at its right end, dim, the working folder's own name, its git branch and the context used. The second: the permission mode in Claude Code's words, the background
-// tasks at work, and what goes on now (the turn, what Claude waits for, an error). Drawn by the chat view into the bottom area (`#h5-chat-footer`,
+// tasks at work, and what goes on now (the turn, what Claude waits for, an error); under them one row for each background task (ChatTaskRows.jsx). Drawn by the chat view into the bottom area (`#h5-chat-footer`,
 // Terminal.jsx `BottomArea`), which gives them their column, their font and their height (`--h5-ib-row`).
 import { useLayoutEffect, useRef, useState } from 'react';
+import { useTheme } from '@mui/material/styles';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import CircularProgress from '@mui/material/CircularProgress';
 import { keep, t, tfill } from '../common.jsx';
 import { TOUCH } from '../theme.mjs';
 import { useStore } from '../use-store.mjs';
-import { contextPercent, folderLabel, folderName, inBackground, statusShape, taskList, workingWords } from './chat-format.mjs';
+import { contextPercent, folderLabel, folderName, inBackground, statusShape, taskList, taskRows, workingWords } from './chat-format.mjs';
 import { isActive } from './chat-state.mjs';
 import { ModeControl, Selector } from './ChatModelMenu.jsx';
+import { ChatTaskRows } from './ChatTaskRows.jsx';
 import { activity, useFooterLimit } from './ChatStatusRow.jsx';
 
 const ROW = 'var(--h5-ib-row, 16px)';
@@ -22,13 +24,13 @@ const Busy = () => <CircularProgress size={10} thickness={6} color="inherit" ari
 
 // A control of a row looks like its text. A finger gets at least 44px of width and the height there is (`::after`): the two rows stand close over each
 // other, so each has its own band, the first from the input box's bottom edge (`--h5-chat-gap`) to its own bottom, the second from its top to the bottom
-// of the page's area (`--h5-chat-foot`).
-const control = up => theme => ({
+// of the page's area (`--h5-chat-foot`). With the rows of the background tasks under it, the second one's band ends with the row (`last` false).
+const control = (up, last = true) => theme => ({
   position: 'static', minWidth: 0, height: ROW, p: 0, m: 0, borderRadius: 0, font: 'inherit', letterSpacing: 0, color: 'inherit', whiteSpace: 'nowrap', justifyContent: 'flex-start',
   '@media (hover: hover)': { '&:hover': { color: theme.palette.text.primary } }, '&.Mui-focusVisible': { outline: `1px solid ${theme.palette.primary.main}` },
   [TOUCH]: {
     position: 'relative', minHeight: 0, minWidth: 0, overflow: 'visible', '& > *': { position: 'relative', zIndex: 1 },
-    '&::after': { content: '""', position: 'absolute', zIndex: 0, left: 0, right: 0, minWidth: 44, ...(up ? { top: 'calc(var(--h5-chat-gap, 4px) * -1)', bottom: 0 } : { top: 0, bottom: 'calc(var(--h5-chat-foot, 8px) * -1)' }) },
+    '&::after': { content: '""', position: 'absolute', zIndex: 0, left: 0, right: 0, minWidth: 44, ...(up ? { top: 'calc(var(--h5-chat-gap, 4px) * -1)', bottom: 0 } : { top: 0, bottom: last ? 'calc(var(--h5-chat-foot, 8px) * -1)' : 0 }) },
   },
 });
 const LINE = { display: 'flex', alignItems: 'center', minWidth: 0, height: ROW, whiteSpace: 'nowrap' };
@@ -69,9 +71,11 @@ function Folder({ ui, cwd, touch }) {
   );
 }
 
-export function ChatFooter({ ui, chat, view, phone, onPanel }) {
+export function ChatFooter({ ui, chat, view, phone, onPanel, onTask, selected }) {
   const wide = useStore(ui, state => state.wide);
   const touch = useStore(ui, state => state.input !== 'pointer');
+  const typing = useStore(ui, state => state.softKeyboard); // only ever set in touch input mode
+  const { limit: rowLimit } = useTheme().chat.taskRows;
   const line = useRef(null);
   const state = useRef(null);
   const [width, setWidth] = useState(0);
@@ -91,7 +95,11 @@ export function ChatFooter({ ui, chat, view, phone, onPanel }) {
   const limit = useFooterLimit(ui, chat);
   const now = activity(chat, view, Busy, true);
   const tap = now && !now.stopped && !now.error && (phone || now.tap);
-  const beside = taskList(chat.items, chat.tasks).filter(inBackground);
+  const tasks = taskList(chat.items, chat.tasks);
+  const beside = tasks.filter(inBackground);
+  // While a keyboard is up on a touch screen only the count stays.
+  const listed = touch && typing ? { rows: [], more: 0 } : taskRows(tasks, rowLimit);
+  const below = listed.rows.length > 0;
   const chosen = { info, running: isActive(chat.state) };
   const mode = info.permission_mode || 'default';
   const percent = contextPercent(info);
@@ -111,12 +119,12 @@ export function ChatFooter({ ui, chat, view, phone, onPanel }) {
         {parts.map(([name, part], index) => <Box key={name} component="span" data-part={name} sx={index ? undefined : { ml: 'auto', pl: '2ch' }}>{index ? DOT : null}{part}</Box>)}
       </Box>
       <Box ref={state} className="h5-chat-footer-mode" sx={{ ...LINE, ...STATE_DROPS, ...(now && now.error ? { height: 'auto', alignItems: 'flex-start', whiteSpace: 'normal' } : null) }}>
-        <ModeControl ui={ui} chat={chosen} phone={!wide} line sx={[control(false), { flex: '0 0 auto', '& > .h5-chat-mode-words': CUT }, theme => (theme.inputRow.mode[mode] ? { color: theme.inputRow.mode[mode], '@media (hover: hover)': { '&:hover': { color: theme.inputRow.mode[mode], textDecoration: 'underline', textUnderlineOffset: '2px' } } } : null)]} />
+        <ModeControl ui={ui} chat={chosen} phone={!wide} line sx={[control(false, !below), { flex: '0 0 auto', '& > .h5-chat-mode-words': CUT }, theme => (theme.inputRow.mode[mode] ? { color: theme.inputRow.mode[mode], '@media (hover: hover)': { '&:hover': { color: theme.inputRow.mode[mode], textDecoration: 'underline', textUnderlineOffset: '2px' } } } : null)]} />
         {beside.length ? (
           <>
             {DOT}
             <ButtonBase id="h5-chat-tasks" className="h5-chat-tasks" aria-haspopup="dialog" title={workingWords(beside).map(([words, count]) => tfill(words, count)).join(' \u00b7 ')} data-count={beside.length} onClick={onPanel}
-              sx={[control(false), theme => ({ flex: '0 0 auto', color: theme.inputRow.tasks, '@media (hover: hover)': { '&:hover': { color: theme.inputRow.tasks, textDecoration: 'underline', textUnderlineOffset: '2px' } } })]}>
+              sx={[control(false, !below), theme => ({ flex: '0 0 auto', color: theme.inputRow.tasks, '@media (hover: hover)': { '&:hover': { color: theme.inputRow.tasks, textDecoration: 'underline', textUnderlineOffset: '2px' } } })]}>
               <span translate="no">{tfill(beside.length === 1 ? '{1} background task' : '{1} background tasks', beside.length)}</span>
             </ButtonBase>
           </>
@@ -125,13 +133,14 @@ export function ChatFooter({ ui, chat, view, phone, onPanel }) {
           <>
             {DOT}
             <Box component={tap ? ButtonBase : 'div'} className="h5-chat-status" role="status" data-state={now.state} {...(tap ? { onClick: onPanel, 'aria-haspopup': 'dialog' } : {})}
-              sx={[control(false), { display: 'flex', alignItems: 'center', gap: '1ch', flex: '0 1 auto', '&::after': { minWidth: 0 }, '& .h5-chat-since': { font: 'inherit', color: 'inherit' } }, now.error ? { height: 'auto', whiteSpace: 'normal', color: 'error.main', overflowWrap: 'anywhere' } : null]}>
+              sx={[control(false, !below), { display: 'flex', alignItems: 'center', gap: '1ch', flex: '0 1 auto', '&::after': { minWidth: 0 }, '& .h5-chat-since': { font: 'inherit', color: 'inherit' } }, now.error ? { height: 'auto', whiteSpace: 'normal', color: 'error.main', overflowWrap: 'anywhere' } : null]}>
               {now.body}
             </Box>
-            {now.stopped ? <>{DOT}<ButtonBase className="h5-chat-continue" onClick={() => document.getElementById('h5-translate-input')?.focus()} sx={[control(false), { color: 'primary.main' }]}><span>{t('Continue')}</span></ButtonBase></> : null}
+            {now.stopped ? <>{DOT}<ButtonBase className="h5-chat-continue" onClick={() => document.getElementById('h5-translate-input')?.focus()} sx={[control(false, !below), { color: 'primary.main' }]}><span>{t('Continue')}</span></ButtonBase></> : null}
           </>
         ) : null}
       </Box>
+      <ChatTaskRows rows={listed.rows} more={listed.more} selected={selected} words={!touch} onTask={onTask} />
     </Box>
   );
 }

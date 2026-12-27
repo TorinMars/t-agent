@@ -408,10 +408,12 @@ function forwardChat(upstream, { success = 200, capability } = {}) {
       res.status(success).set('Cache-Control', 'no-store').json(result);
     } catch (error) {
       const message = error.peerBody && typeof error.peerBody.message === 'string' ? error.peerBody.message.slice(0, 300) : null;
-      res.status(error.statusCode || 502).json({ error: safeError(error), ...(message ? { message } : {}), ...busyOf(error) });
+      res.status(error.statusCode || 502).json({ error: safeError(error), ...(message ? { message } : {}), ...busyOf(error), ...decisionOfError(error) });
     }
   };
 }
+// A refused answer of a decision carries the decision as it is now.
+const decisionOfError = error => (/^DECISION_NOT_(OPEN|DROPPED)$/.test(error.message) && error.peerBody?.decision ? { decision: error.peerBody.decision } : {});
 // What the page's question shows when the Engine refused a switch of a busy session ("One kind, two views" in docs/design/claude-chat-page.md).
 function busyOf(error) {
   if (error.message !== 'CHAT_SESSION_BUSY' || !error.peerBody) return {};
@@ -437,6 +439,10 @@ router.get(`${CHAT_ROUTE}/events`, async (req, res) => {
 router.post(`${CHAT_ROUTE}/messages`, express.json({ limit: '72mb' }), forwardChat(req => `${chatPath(req)}/messages`, { success: 202 }));
 router.delete(`${CHAT_ROUTE}/queue/:messageId`, forwardChat(req => `${chatPath(req)}/queue/${encodeURIComponent(req.params.messageId)}`));
 router.post(`${CHAT_ROUTE}/queue/:messageId/now`, smallBody, forwardChat(req => `${chatPath(req)}/queue/${encodeURIComponent(req.params.messageId)}/now`));
+for (const [action, success] of [['answer', 202], ['drop', 200], ['reopen', 200]]) {
+  router.post(`${CHAT_ROUTE}/decisions/:decisionId/${action}`, smallBody,
+    forwardChat(req => `${chatPath(req)}/decisions/${encodeURIComponent(req.params.decisionId)}/${action}`, { success, capability: 'terminal:claude-chat-decisions' }));
+}
 router.post(`${CHAT_ROUTE}/interrupt`, smallBody, forwardChat(req => `${chatPath(req)}/interrupt`));
 router.post(`${CHAT_ROUTE}/requests/:requestId`, smallBody, forwardChat(req => `${chatPath(req)}/requests/${encodeURIComponent(req.params.requestId)}`));
 router.post(`${CHAT_ROUTE}/open-link-result`, smallBody, forwardChat(req => `${chatPath(req)}/open-link-result`));

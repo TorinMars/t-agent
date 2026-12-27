@@ -246,7 +246,16 @@ const CHAT = {
   // A referenced file of an answer ("Files in an answer" in docs/design/claude-chat-page.md): the thumbnail's height and least width, the least height
   // of a very wide picture's frame, the least width of a caption, the space between files, and a file chip's height.
   file: { thumb: 120, thumbMin: 80, thumbLow: 24, captionMin: 120, gap: 8, chip: 32, chipTouch: 44 },
+  // Decisions that wait for the person ("The page" in docs/design/claude-chat-decisions.md; the owner's request of 2026-12-28, prototype
+  // pr-n7acmc58ij, the strip of its variant A). `text`: the labels (the notice colour is too dark for text on the dark ground); `dot`: the strip's dot
+  // and the block's rule; `button` / `stripButton`: the drawn height of an option, whose tap area is 44px in touch input mode; `strip`: the strip's
+  // height; `list`: the most the list takes of the screen on a phone and in px on a computer.
+  decision: { text: blue[200], dot: blue[400], label: 11, button: 28, stripButton: 24, stripButtonTouch: 26, strip: 32, stripTouch: 36, radius: 12, listPhone: '78dvh', list: 480 },
   step: 32, status: 28, // the height of a step row, and of the classic composer's status line (its 1px hairline is on top of it)
+  // The rows of the background tasks under the chat's two rows ("Background task rows" in docs/design/claude-chat-page.md): at most `limit`; the
+  // mark's column and the mark; the type column's widest (`type`) and, when descriptions have under `least` px, narrowed width, in characters; the
+  // type's colour, the colour of what follows the time, and the highlight of a row.
+  taskRows: { limit: 5, mark: 14, dot: 7, type: 16, typeNarrow: 9, least: 105, name: '#cccccc', extra: '#777777', hover: 'rgba(255, 255, 255, 0.08)' },
 };
 
 // The state of a session ("The state of a session" in docs/design/page-task-list.md): the colours of its border: the open line, the turning arc (its

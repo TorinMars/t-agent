@@ -141,6 +141,14 @@ db.exec(`
   CREATE TRIGGER IF NOT EXISTS claude_chat_queue_row_deleted AFTER DELETE ON task_terminals BEGIN
     DELETE FROM claude_chat_queue WHERE task_id = OLD.task_id AND terminal_id = OLD.terminal_id;
   END;
+  -- The decisions of a chat that wait for the person, and the finished ones (docs/design/claude-chat-decisions.md).
+  CREATE TABLE IF NOT EXISTS claude_chat_decisions (
+    task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, terminal_id TEXT NOT NULL, id TEXT NOT NULL, question TEXT NOT NULL, reason TEXT,
+    options TEXT NOT NULL, recommended INTEGER NOT NULL, going_with INTEGER, state TEXT NOT NULL, answer TEXT, note TEXT, tool_use_id TEXT,
+    created_at INTEGER NOT NULL, resolved_at INTEGER, PRIMARY KEY (task_id, terminal_id, id));
+  CREATE TRIGGER IF NOT EXISTS claude_chat_decisions_row_deleted AFTER DELETE ON task_terminals BEGIN
+    DELETE FROM claude_chat_decisions WHERE task_id = OLD.task_id AND terminal_id = OLD.terminal_id;
+  END;
 `);
 // Schema 28: a plain terminal keeps its start command. Older terminals start with an empty command.
 if (!terminalColumns.includes('start_command')) {

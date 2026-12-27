@@ -243,6 +243,9 @@ function infoHandler(req, res) {
       'terminal:claude-chat-switch-gate',
       // .../chat/tasks/:id/stop stops one running sub-agent or background command.
       'terminal:claude-chat-stop-task',
+      // Decisions that wait for the person (docs/design/claude-chat-decisions.md): Claude's decision tools, `decisions` in the snapshot and as events,
+      // and .../chat/decisions/:id/answer, /drop, /reopen.
+      'terminal:claude-chat-decisions',
       // terminal:claude-backend: POST /v1/tasks/:id/terminals takes `backend: 'deepseek'` for agent 'claude' (a Claude terminal that runs the Claude Code CLI on DeepSeek's
       // Anthropic-compatible API), GET /v1/tasks/:id/terminals lists it as `backend`, and agent-sessions of claude name the backend of a session. An older Engine ignores
       // the field and would start Anthropic's Claude, so a Client refuses the create for it (docs/design/claude-backends.md).

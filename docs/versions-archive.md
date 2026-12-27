@@ -460,3 +460,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.360.0 Settings: Engines, its Shared tab and Connection details as rows, the pages opened from Settings drawn inside Settings, and the grip of a phone's top layer keeps its touch
 > v2.361.0 The terminal asks for its size again when a history's pause ends (rows no longer stay short after a load or a restart), T-Attention's settings page as rows with the rules as one table, and dialog fixes: text buttons, one confirm dialog, exits, Back for small surfaces
 > v2.362.0 Settings: the last groups as rows (Usage recording, Phone and Mac apps, Changes by agent sessions, Version and updates, Environment)
+> v2.362.1 The terminal's rows after a load, second part: the size sent when the connection opens counts as asked, so a late answer no longer leaves the terminal short

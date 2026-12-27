@@ -10,7 +10,7 @@ export const SECTIONS = Object.freeze([
   Object.freeze({ key: 'turn', label: 'Your turn' }),
   Object.freeze({ key: 'progress', label: 'In progress' }),
   Object.freeze({ key: 'mine', label: 'Mine' }),
-  Object.freeze({ key: 'scheduled', label: 'Scheduled' }),
+  Object.freeze({ key: 'scheduled', label: 'Planned' }),
   Object.freeze({ key: 'done', label: 'Done today' }),
 ]);
 export const EVENT_LIMIT = 100; // what GET <engine>/:id answers at most

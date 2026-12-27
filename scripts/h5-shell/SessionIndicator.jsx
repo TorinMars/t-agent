@@ -18,9 +18,10 @@ export function TileState({ look }) {
 
 // A small empty rounded square in the tile's shape with the same border: the end of a task row, a T-Attention session chip, "Next session that needs
 // you". `data-look` is on the square too.
-export const StateSquare = React.forwardRef(function StateSquare({ look, size = 12, sx, ...rest }, ref) {
+export const StateSquare = React.forwardRef(function StateSquare({ look, size = 12, sx, children, ...rest }, ref) {
   return (
     <Box ref={ref} component="span" data-look={look} {...rest} sx={[{ position: 'relative', flex: '0 0 auto', display: 'inline-block', width: size, height: size, borderRadius: 0.5, bgcolor: 'action.hover' }, sx]}>
+      {children}
       <TileState look={look} />
     </Box>
   );

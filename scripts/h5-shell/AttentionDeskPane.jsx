@@ -125,7 +125,7 @@ function AskBlock({ ctx, row, ask, onOption, busy, reason }) {
   const lead = leadOption(ask.options);
   return (
     <>
-      <Part title="Your answer"><Box className="h5-desk-question" translate="no" sx={theme => ({ ...PLAIN, fontSize: theme.desk.question, fontWeight: 700, lineHeight: 1.47 })}>{ask.question}</Box></Part>
+      <Part title="You are asked"><Box className="h5-desk-question" translate="no" sx={theme => ({ ...PLAIN, fontSize: theme.desk.question, fontWeight: 700, lineHeight: 1.47 })}>{ask.question}</Box></Part>
       {ask.why ? <Part title="Why it asks"><Box translate="no" sx={PLAIN}>{ask.why}</Box></Part> : null}
       {ask.plan ? (
         <Part>
@@ -175,7 +175,7 @@ function PlainAsk({ ctx, row }) {
   const text = item.source === 'restart' ? itemText(item, found.text, t) : isDefaultText(found.text) ? t(found.text) : found.text;
   return (
     <>
-      <Part title="Your answer"><Box className="h5-desk-question" translate="no" sx={{ ...PLAIN, fontSize: 15, fontWeight: 500 }}>{text}</Box></Part>
+      <Part title="You are asked"><Box className="h5-desk-question" translate="no" sx={{ ...PLAIN, fontSize: 15, fontWeight: 500 }}>{text}</Box></Part>
       {found.detail ? (
         <Box
           translate="no"
@@ -394,6 +394,17 @@ function Parts({ ctx, row }) {
   );
 }
 
+// Who is on a task: the assignee column's small tile with a person in it, the session's state its border.
+export function PersonTile({ session }) {
+  const theme = useTheme();
+  return (
+    <StateSquare
+      className="h5-desk-tile" size={theme.desk.tile} look={session && session.status ? sessionLook(session) : null} data-state={session ? session.status || undefined : undefined}
+      sx={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'text.secondary' }}
+    ><Icon name="user" size={12} /></StateSquare>
+  );
+}
+
 export function TaskHeader({ ctx, row, title = true, more = true }) {
   const item = row.lead;
   const session = ctx.sessionFor(item);
@@ -410,7 +421,7 @@ export function TaskHeader({ ctx, row, title = true, more = true }) {
           </Box>
         ) : null}
         <Box className="h5-desk-state" sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.75, typography: 'caption', color: 'text.secondary' }}>
-          {session && session.status ? <StateSquare size={theme => theme.desk.tile} look={sessionLook(session)} data-state={session.status} /> : null}
+          {session ? <PersonTile session={session} /> : null}
           <span>{person ? <span translate="no">{person}</span> : null}{person ? ' \u00b7 ' : ''}<span className="h5-desk-state-word">{t(STATE_WORDS[word])}</span></span>
           {tag ? <Box component="span" translate="no" sx={{ px: 0.75, borderRadius: 1, bgcolor: 'action.selected' }}>{tag}</Box> : null}
           {engine ? <DeviceTag device={engine} /> : null}

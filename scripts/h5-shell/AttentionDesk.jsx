@@ -23,8 +23,6 @@ import { LayerSub } from './TopLayer.jsx';
 import { DeviceTag } from './TaskDrawer.jsx';
 import { Held } from './held-dialog.jsx';
 import { PickTimeDialog } from './AttentionLater.jsx';
-import { StateSquare } from './SessionIndicator.jsx';
-import { sessionLook } from './session-look.mjs';
 import { itemText } from './keep.mjs';
 import { Words } from './AttentionDialogs.jsx';
 import { AttentionGuide } from './AttentionGuide.jsx';
@@ -40,7 +38,7 @@ import {
   progressWords, rowHolding, storedAsk, storedReport, visibleKeys,
 } from './attention-desk-model.mjs';
 import { deskOf } from './attention-desk-feed.mjs';
-import { DeskTask, KindLabel, More, elsewhere, waitedText } from './AttentionDeskPane.jsx';
+import { DeskTask, KindLabel, More, elsewhere, waitedText, PersonTile } from './AttentionDeskPane.jsx';
 
 export const TO_KEY = 'h5-attention-desk-to';
 const CUT = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
@@ -85,11 +83,6 @@ export function useDesk(base, { open, active, order, selected, setSelected, requ
 }
 
 // ---- Rows ----
-function Tile({ session }) {
-  const theme = useTheme();
-  return <StateSquare size={theme.desk.tile} look={session && session.status ? sessionLook(session) : null} data-state={session ? session.status || undefined : undefined} />;
-}
-
 function Row({ desk, row, onOpen, onDone }) {
   const { ctx } = desk;
   const { item, lead, section } = row;
@@ -103,7 +96,7 @@ function Row({ desk, row, onOpen, onDone }) {
   let trailing = null;
   if (section === 'turn') leading = <KindLabel kind={kindOf(lead)} />;
   else if (section === 'progress') {
-    leading = <Tile session={session} />;
+    leading = <PersonTile session={session} />;
     // The custom status and the notes are the person's and the agent's own words: the page's Chinese leaves them alone, as the List does.
     const parts = progressWords(lead, { unsent: isUnsent(lead) });
     words = parts.length ? parts.map((part, index) => <span key={index} translate={part.translate ? undefined : 'no'}>{index ? ' \u00b7 ' : ''}{part.translate ? t(part.text) : part.text}</span>) : null;
@@ -281,7 +274,7 @@ export function Capture({ desk, sheet = false, draft = null, onAdded = null, eng
     <Button
       id="h5-desk-capture-send" type="submit" variant="contained" size="small" disabled={busy || !text.trim()}
       sx={{ flex: '0 0 auto', height: theme.desk.field, [TOUCH]: { height: theme.desk.rowTouch }, ...(sheet ? { alignSelf: 'flex-end', minWidth: 88 } : null) }}
-    >{t(assignee ? 'Hand out' : 'Save')}</Button>
+    >{t(assignee ? 'Hand out' : 'Note it')}</Button>
   );
   const input = (
     <InputBase

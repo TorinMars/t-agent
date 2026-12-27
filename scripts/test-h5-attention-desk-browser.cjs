@@ -279,7 +279,7 @@ async function pointerChecks(browser, lang) {
 
 // Nothing of the desk's own words is left in English (the fixtures' titles and the assignees' names are the person's).
 async function assertChinese(page) {
-  const own = ['Your turn', 'In progress', 'Scheduled', 'Done today', 'Earlier', 'Your answer', 'Why it asks', 'Options', 'Recommended', 'If you do not answer', 'Show plan', 'Conclusion', 'What was done', 'Verified', 'Not verified', 'Needs you', 'Output', 'Got it', 'Say more', 'Send back', 'All pass', 'Problem', 'Hand out', 'Save', 'Nothing waits', 'Latest reply', 'Report', 'Plan', 'Question', 'Edit details', 'Open session', 'Delete', 'Mark as done', 'Write a task', 'Enter sends', 'Ask ', 'turns', 'Mine'];
+  const own = ['Your turn', 'In progress', 'Scheduled', 'Planned', 'Done today', 'Earlier', 'Your answer', 'You are asked', 'Note it', 'Why it asks', 'Options', 'Recommended', 'If you do not answer', 'Show plan', 'Conclusion', 'What was done', 'Verified', 'Not verified', 'Needs you', 'Output', 'Got it', 'Say more', 'Send back', 'All pass', 'Problem', 'Hand out', 'Save', 'Nothing waits', 'Latest reply', 'Report', 'Plan', 'Question', 'Edit details', 'Open session', 'Delete', 'Mark as done', 'Write a task', 'Enter sends', 'Ask ', 'turns', 'Mine'];
   const text = await page.locator('#h5-attention-sheet').innerText();
   const fixtures = [...freshItems().map(entry => [entry.title, entry.notes, entry.result, JSON.stringify(entry.context)].join(' ')), 'Buy a new cable', 'Check the VPN certificate'].join(' ');
   const left = own.filter(word => text.includes(word) && !fixtures.includes(word));

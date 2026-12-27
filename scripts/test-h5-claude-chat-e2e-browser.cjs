@@ -125,6 +125,7 @@ async function openPage(browser, wide, { zh = false } = {}) {
   page.on('pageerror', error => errors.push(error.message));
   page.on('request', request => requests.push(request.url()));
   if (zh) await context.addInitScript(() => { try { localStorage.setItem('ta-lang', 'zh'); } catch { /* not the page origin */ } });
+  await page.addInitScript(() => { if (!localStorage.getItem('h5-attention-view')) localStorage.setItem('h5-attention-view', 'all'); }); // the List view, not the Desk
   await page.goto(`${base}/h5`);
   const view = { context, page, errors, requests, wide, press: locator => (wide ? locator.click() : locator.tap()) };
   pages.push(page);

@@ -174,7 +174,7 @@ function suggestions(list, typed) {
 // Down move, Tab takes the marked one (Enter too once it was moved to), Escape puts the list away until the box starts anew.
 function SlashSuggest({ ui }) {
   const [typed, setTyped] = useState(null); // the box's text while it is a command being typed
-  const [list, setList] = useState([]);
+  const [list, setList] = useState(null); // the session's commands; null until they are read, so the saved ones do not jump down when they come
   const [mark, setMark] = useState(0);
   const moved = useRef(false);
   const off = useRef(false);
@@ -196,7 +196,7 @@ function SlashSuggest({ ui }) {
     input.addEventListener('focus', change);
     return () => { input.removeEventListener('input', change); input.removeEventListener('blur', leave); input.removeEventListener('focus', change); };
   }, [ui]);
-  const found = typed === null ? [] : suggestions(list, typed);
+  const found = typed === null || !list ? [] : suggestions(list, typed);
   const open = found.length > 0;
   useEffect(() => { if (moved.current) document.querySelector('#h5-chat-slash-suggest [aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [mark]); // the list scrolls with the mark
   const take = entry => {

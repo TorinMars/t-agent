@@ -4,7 +4,7 @@
 // request with "Allow once", and saves three pictures of each size.
 const fs = require('node:fs');
 const path = require('node:path');
-const { settled } = require('./browser-test-wait.cjs');
+const { settled, markSessionView } = require('./browser-test-wait.cjs');
 
 const PAGE_STEPS = ['page-answer', 'page-request', 'page-phone-answer', 'page-phone-request', 'page-status', 'page-mode', 'page-running'];
 const SIZES = {
@@ -32,6 +32,7 @@ function createPageSteps(check, { chromium }) {
     if (views[size]) return views[size];
     browser ||= await chromium.launch();
     const context = await browser.newContext(SIZES[size]);
+    await context.addInitScript(markSessionView); // the session view, whatever this server's "Open at start" says (the setting is left as it is)
     const page = await context.newPage();
     page.setDefaultTimeout(check.limit);
     const errors = [];

@@ -104,7 +104,9 @@ function Row({ desk, row, onOpen, onDone }) {
   if (section === 'turn') leading = <KindLabel kind={kindOf(lead)} />;
   else if (section === 'progress') {
     leading = <Tile session={session} />;
-    words = progressWords(lead, { unsent: isUnsent(lead) }).map(part => (part.translate ? t(part.text) : part.text)).join(' \u00b7 ');
+    // The custom status and the notes are the person's and the agent's own words: the page's Chinese leaves them alone, as the List does.
+    const parts = progressWords(lead, { unsent: isUnsent(lead) });
+    words = parts.length ? parts.map((part, index) => <span key={index} translate={part.translate ? undefined : 'no'}>{index ? ' \u00b7 ' : ''}{part.translate ? t(part.text) : part.text}</span>) : null;
   } else if (section === 'mine') {
     leading = (
       <IconButton

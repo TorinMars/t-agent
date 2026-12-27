@@ -140,7 +140,7 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
       } else if (next.stage === 'completed' || (next.status !== 'updating' && restarted)) {
         clearInterval(timer.current);
         setView(previous => ({ ...previous, phase: 'updating', message: 'Update complete, reloading…' }));
-        setTimeout(() => location.reload(), 1500);
+        setTimeout(() => { if (window.TANoteOwnReload) window.TANoteOwnReload(); location.reload(); }, 1500);
       } else {
         if (next.stage === 'restarting' && !restartingAt) { restartingAt = Date.now(); setTimeout(() => { if (alive.current) setSlow(true); }, SLOW_RESTART_MS); }
         setView(previous => ({ ...previous, phase: 'updating', message: next.stage === 'restarting' ? 'Restarting the PC service, this page reloads when it is back…' : (next.message || 'Updating…') }));

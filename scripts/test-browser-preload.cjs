@@ -1,6 +1,6 @@
 // Preload for the headless browser scripts (scripts/test-*-browser.cjs). Not a test itself: scripts/run-tests.js passes it with `--require` to the
 // browser scripts it starts, and only to them (never through NODE_OPTIONS, which every child process would inherit, such as a fake TUI started
-// inside a PTY). See "Browser preload" in docs/design/page-bundles-and-tests.md. Two independent features, each off without its variable:
+// inside a PTY). See "Browser preload" in docs/design/page-bundles-and-tests.md. Features, the first two off without their variable:
 //
 // - CHROME_PATH: every `chromium.launch(...)` that does not name an `executablePath` itself uses that browser. Many scripts already pass
 //   CHROME_PATH on their own; the older ones launch Playwright's default Chromium, which is not installed on every machine.
@@ -13,6 +13,10 @@
 //   page's own animations ("The page's own motion" in docs/design/page-motion.md: a page that fades out while it goes, a list row's copy that fades
 //   where it was, a page that grows from 92%) do not race the script's checks of places, sizes and elements. A script that names `reducedMotion` or
 //   `emulateMedia` anywhere in its source decides for itself and is left alone (the motion scripts measure the motion).
+// - The session view at start (on unless the script asks otherwise): the page opens T-Attention over the session of a fresh load by default ("Open at
+//   start", "Which session opens at start" in docs/design/shared-page-state.md), which the scripts written for the session view do not expect. Every
+//   document of every context gets the page's own one-shot mark "reloaded by itself, showing the session" (`h5-reload-view` in sessionStorage) before
+//   its scripts run, so each load behaves as with "The last session". A script that names `h5-open-at-start` anywhere in its source decides for itself.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -23,9 +27,14 @@ const loadsFile = process.env.TA_TEST_LOADS_FILE;
 // The browser script this process runs, and whether it decides the motion itself.
 const script = process.argv.slice(1).find(arg => /-browser\.cjs$/.test(arg));
 let reduceMotion = Boolean(script);
-try { if (script && /reducedMotion|emulateMedia\(/.test(fs.readFileSync(path.resolve(script), 'utf8'))) reduceMotion = false; } catch { /* unreadable: leave it on */ }
+let sessionStart = Boolean(script);
+try {
+  const source = script ? fs.readFileSync(path.resolve(script), 'utf8') : '';
+  if (/reducedMotion|emulateMedia\(/.test(source)) reduceMotion = false;
+  if (source.includes('h5-open-at-start')) sessionStart = false;
+} catch { /* unreadable: leave both on */ }
 
-if (chromePath || loadsFile || reduceMotion) {
+if (chromePath || loadsFile || reduceMotion || sessionStart) {
   let playwright = null;
   for (const base of [path.join(process.cwd(), 'node_modules'), path.join(__dirname, '..', 'node_modules')]) {
     try { playwright = require(path.join(base, 'playwright')); break; } catch { /* try the next place */ }
@@ -86,6 +95,31 @@ if (chromePath || loadsFile || reduceMotion) {
       };
       defaults(chromium, 'launchPersistentContext', 1);
       wrap(chromium, 'launch', reduceBrowser);
+    }
+    if (sessionStart) {
+      const mark = () => { try { window.sessionStorage.setItem('h5-reload-view', 'session'); } catch { /* a sandboxed frame */ } };
+      // Wraps a method that resolves with a context or a page: the init script is in place before the caller gets it.
+      const marked = (target, name) => {
+        try {
+          const original = target[name];
+          if (typeof original !== 'function') return;
+          target[name] = function (...args) {
+            const result = original.apply(this, args);
+            if (!result || typeof result.then !== 'function') return result;
+            return result.then(async value => { if (value && typeof value.addInitScript === 'function') await value.addInitScript(mark); return value; });
+          };
+        } catch { /* a frozen object: skip */ }
+      };
+      const markBrowser = browser => {
+        try {
+          if (!browser || browser.__taMarked) return;
+          Object.defineProperty(browser, '__taMarked', { value: true });
+          marked(browser, 'newContext');
+          marked(browser, 'newPage');
+        } catch { /* ignore */ }
+      };
+      marked(chromium, 'launchPersistentContext');
+      wrap(chromium, 'launch', markBrowser);
     }
     if (chromePath) {
       const launch = chromium.launch.bind(chromium);

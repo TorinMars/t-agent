@@ -81,6 +81,7 @@ The person may work on engine K01 with a session that runs on engine TM1 (the ow
 | `voice.model` | normal | shared | Voice input model |
 | `voice.hot-words` | normal | shared | Hot words |
 | `voice.api-key` | page | shared | Voice input API key (Settings, Translation and voice input) |
+| `attention.open-at-start` | normal | shared | Open at start |
 | `attention.setup-guide-closed` | normal | shared | Setup guide closed |
 | `notifiers.email` | normal | shared | Notifier: email |
 | `notifiers.telegram` | normal | shared | Notifier: telegram |

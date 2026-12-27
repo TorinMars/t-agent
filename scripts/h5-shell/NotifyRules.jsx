@@ -21,7 +21,7 @@ import { BASE as ATTENTION_BASE } from './attention-feed.mjs';
 import { AttentionGuide } from './AttentionGuide.jsx';
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 import { CoreLock, LocalOnly, SharedLock } from './DeviceTarget.jsx';
-import { FormActions, FormColumn, FormRows, LinkRow, NoteRow, RowAnchor, RowNotes, RowState, SavedMark, SettingRow, SettingsPart, SwitchSettingRow, selectSx, useRowSave } from './SettingRows.jsx';
+import { ChoiceRow, FormActions, FormColumn, FormRows, LinkRow, NoteRow, RowAnchor, RowNotes, RowState, SavedMark, SettingRow, SettingsPart, SwitchSettingRow, selectSx, useRowSave } from './SettingRows.jsx';
 import { pageTitle } from './plugin-catalog.mjs';
 import { notifierSummary, pluginRow } from './plugins-model.mjs';
 import { MODE_LABELS, SHORT_NAMES, STATUS_LABELS, STATUS_ORDER, bodyOf, columnsOf, eventSummary, formOf, modesFor, notifierState, withMode, withValue } from './notify-rules-model.mjs';
@@ -495,13 +495,39 @@ function RecentRow({ entries }) {
   );
 }
 
-// The four parts of the page. `ctx`: PluginMarketGroup.jsx; `onOpen(name)` pushes a notifier's page.
+// "Open at start": what the page shows first ("Which session opens at start" in docs/design/shared-page-state.md). Kept in the shared page state, so
+// every device and engine sees one choice.
+const START_KEY = 'h5-open-at-start';
+const startChoice = () => (window.TAPageState && window.TAPageState.get(START_KEY) === 'session' ? 'session' : 'attention');
+function StartPart() {
+  const [value, setValue] = useState(startChoice);
+  useEffect(() => (window.TAPageState ? window.TAPageState.subscribe(() => setValue(startChoice())) : undefined), []);
+  const save = next => {
+    if (!window.TAPageState) return false;
+    window.TAPageState.set(START_KEY, next);
+    setValue(startChoice());
+    return true;
+  };
+  return (
+    <SettingsPart name="attention-start" title="Start">
+      <RowAnchor sec="attention-start">
+        <ChoiceRow
+          id="h5-open-at-start" title={t('Open at start')} side={<ScopeLabel id="attention-start" scope="shared" />} value={value}
+          options={[['attention', 'T-Attention'], ['session', 'The last session']]} save={save}
+        />
+      </RowAnchor>
+    </SettingsPart>
+  );
+}
+
+// The five parts of the page. `ctx`: PluginMarketGroup.jsx; `onOpen(name)` pushes a notifier's page.
 export function TaskPage({ ctx, onOpen }) {
   const { ui, opened } = ctx;
   const rules = useRules(opened, ctx.reload);
   const recent = (rules.data && rules.data.recent) || [];
   return (
     <>
+      <StartPart />
       <Notifiers ctx={ctx} onOpen={onOpen} />
       <CoreLock part="notify-rules" note>
         <WhenPart rules={rules} ctx={ctx} onOpen={onOpen} synced={rules.synced} />

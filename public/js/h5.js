@@ -3922,6 +3922,7 @@
     if (!deskKeys()) return;
     setTimeout(() => {
       if (session !== s || s.disposed || modalOpen() || editing(document.activeElement)) return;
+      if (ui.get().wide && ui.get().attention && ui.get().attention.open) return; // the T-Attention panel lies over it (the panel's close hands the focus back)
       if (!own && bottomArea.getAttribute('data-block') === 'open') translateInput.focus({ preventScroll: true });
       else s.term.focus();
     }, 0);
@@ -6630,6 +6631,28 @@
     }
   }
 
+  // T-Attention over the session of the start (the shared setting "Open at start"; `opensAttention` in restart-recover.js). A reload the page does by
+  // itself (after an update or a restart, a language from another device) is noted just before it, so that the next load puts back what was shown.
+  const RELOAD_VIEW_KEY = 'h5-reload-view';
+  const reloadedFrom = LocalKeys.get(RELOAD_VIEW_KEY, 'session');
+  LocalKeys.set(RELOAD_VIEW_KEY, null, 'session');
+  window.TANoteOwnReload = () => LocalKeys.set(RELOAD_VIEW_KEY, ui.get().attention && ui.get().attention.open ? 'attention' : 'session', 'session');
+  // The setting may have been changed on another device: the server's state is awaited, for this long at most (then the cached copy decides).
+  const SETTING_WAIT_MS = 3000;
+  const settingKnown = () => new Promise(resolve => {
+    if (!PageState || PageState.answered() || PageState.supported() === false) { resolve(); return; }
+    let stop = null;
+    const done = () => { clearTimeout(timer); stop(); resolve(); };
+    const timer = setTimeout(done, SETTING_WAIT_MS);
+    stop = PageState.subscribe(() => { if (PageState.answered()) done(); });
+  });
+  // Once per load, after the session is chosen. Not over something the person did or opened meanwhile.
+  async function openAttentionAtStart({ link, pageShown }) {
+    await settingKnown();
+    if (startInteracted || pageShown() || !ui.actions.openAttention || typeof TARestart === 'undefined') return;
+    if (TARestart.opensAttention({ setting: PageState ? PageState.get('h5-open-at-start') : null, link, reload: reloadedFrom })) ui.actions.openAttention();
+  }
+
   // ── Start ──
   // How long the page waits for the service of the remembered task before it falls back to this machine (a slow or offline one must not hold the page).
   const REMEMBER_WAIT_MS = 5000;
@@ -6746,5 +6769,6 @@
     evaluateStart();
     // A wide screen always has the sidebar. A phone opens the sheet only when no task is shown, and not over a destination's page.
     if (isWide() || (!task && !pageAsked && !pageShown())) openTasks();
+    void openAttentionAtStart({ link: Object.keys(asked).length > 0, pageShown });
   })();
 })();

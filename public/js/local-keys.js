@@ -83,6 +83,7 @@
     ['ta-device-id', 'local', 'browser', 'a random id of this browser: it names this device in the access log of Settings → Account and security, and keeps the "Continue" hint and the drafts from offering this device its own session or text', false],
     ['terminal-client-id', 'session', 'browser', 'names this tab as one terminal client', true],
     ['h5-auto-reloaded-versions', 'session', 'browser', 'the server processes this tab reloaded for by itself after "Update all", so it never reloads twice', false],
+    ['h5-reload-view', 'session', 'browser', 'what this tab showed (the T-Attention panel or the session) when the page reloaded by itself: the next load puts it back instead of treating it as a new start; read and removed at once', false],
     ['ta-code-login', 'session', 'browser', 'the one-time marker the login page leaves in this tab after a sign-in with an authenticator code; the page reads and removes it at start, to offer a passkey once (a passkey works per browser and address)', false],
     ['ta-passkey-hint-shown', 'local', 'browser', 'the "Sign in faster next time" passkey hint was shown on this browser: it is about what this browser can do (its passkeys are its own), so it is offered once per device', false],
     ['ta-lang-applied', 'session', 'browser', 'a language from another device is applied once per tab', false],

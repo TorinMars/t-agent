@@ -104,3 +104,14 @@ test('the sentences of the notice: how many were interrupted, continued and wait
   assert.deepEqual(sentences({ enabled: false, interrupted: 2, continued: 0, waiting: 0 }), ['The service restarted and interrupted 2 sessions.']);
   assert.equal(R.REPORT_TITLE, 'Service restarted');
 });
+
+test('T-Attention opens over the session of a start unless the setting, a link or a reload of the page\'s own says otherwise', () => {
+  assert.equal(R.opensAttention(), true, 'nothing stored: the default');
+  assert.equal(R.opensAttention({ setting: 'attention' }), true);
+  assert.equal(R.opensAttention({ setting: 'session' }), false);
+  assert.equal(R.opensAttention({ setting: 'attention', link: true }), false, 'the link has its own target');
+  assert.equal(R.opensAttention({ reload: 'session' }), false, 'it reloaded by itself over a session');
+  assert.equal(R.opensAttention({ reload: 'attention' }), true, 'it was shown: put back');
+  assert.equal(R.opensAttention({ setting: 'session', reload: 'attention' }), false, 'as before this setting');
+  assert.equal(R.opensAttention({ reload: 'attention', link: true }), false);
+});

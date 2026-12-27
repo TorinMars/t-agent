@@ -282,7 +282,15 @@ Capability `terminal:claude-chat-progress`. In the snapshot and as events:
   cost (a subscription login may report none); `info.cost_usd` stays 0 then. The totals count the turns of this chat, not of a terminal.
 - `todos: [{ id, content, status, active_form? }]`, from `TodoWrite` or `TaskCreate` / `TaskUpdate` / `TaskList` of the main thread.
 - `tasks: [{ id, tool_use_id, type, description, status, background, output_file, summary, started_at, ended_at }]`, the last 50, from the SDK's
-  `task_*` messages. `GET …/chat/tasks/<id>/output` -> `{ id, output, truncated }`: the last 64 KiB of the reported file, secrets masked; 404
+  `task_*` messages; each of the following only when known (an older engine sends none, so the page needs no capability):
+  - `agent_type`: a sub-agent's own type (`subagent_type` of `task_started` / `task_progress`).
+  - `tokens`: `usage.total_tokens` of `task_progress` and `task_notification`.
+  - `monitor: true`: the task of a `Monitor` call. The SDK reports it as `task_type: 'local_bash'`, so the call's `tool_use` id says it.
+  - `last_event_at` (ms): a monitor's newest event. The SDK's stream carries no message for an event (also not with replayed user messages); the
+    transcript does (the queued `<task-notification>` with an `<event>`), so while a monitor runs the host reads what the transcript gained every 5s
+    (`lib/chat-monitor-events.js`). A sub-agent's monitor writes into the sub-agent's transcript and has none.
+- `GET …/chat/tasks/<id>/output` -> `{ id, output, truncated }`, terminal codes removed and secrets masked. Of a command that runs: Claude Code's own
+  `get_task_output` (the SDK's `getTaskOutput`: the last 8 KiB; at most 4s); of an ended one: the last 64 KiB of the reported file. 404
   `CHAT_TASK_NOT_FOUND`.
 
 Capability `terminal:claude-chat-stop-task`. `POST …/chat/tasks/<id>/stop` stops one running sub-agent or background command with the SDK's
@@ -291,7 +299,7 @@ no process), 409 `CHAT_TASK_NOT_STOPPABLE` (the SDK refuses it). `info.stop_task
 
 **Stop of a turn and background tasks.** The SDK option `perTaskStopAffordance` is declared, so Stop of a turn ends the turn only, as Esc does in the
 terminal: background sub-agents and commands go on. With only background tasks left there is no turn and so no Stop button; the interrupt route then
-changes nothing. The line above the box keeps saying what runs ("2 subagents working"), and the panel stops them one
+changes nothing. The chat keeps saying what runs (the footer's count and task rows; the classic status line "2 subagents working"), and the panel stops them one
 at a time or all ("Stop all tasks"). The SDK allows this only where a `stop_task` can be delivered (it still ends the tasks of a run whose input is
 closed); the host's input is a stream that stays open as long as the process. The process is not ended for being idle while a task runs. What ends the
 process (closing or restarting the session, switching it to the terminal) still ends its tasks.

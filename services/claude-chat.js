@@ -22,6 +22,7 @@ const { createEventLog } = require('../lib/chat-event-log');
 const { lastMessageUuid } = require('../lib/claude-transcript');
 const { readAttachments, contentOf, fileView } = require('../lib/chat-attachments');
 const { createUsage, createTodos, createTasks } = require('../lib/chat-progress');
+const { readMonitorEvents } = require('../lib/chat-monitor-events');
 const { describeCommands } = require('../lib/chat-commands');
 const { runInWorker } = require('../lib/chat-transcript-worker');
 const { MAX_QUERY } = require('../lib/chat-search');
@@ -46,6 +47,10 @@ const LEAF_AFTER_MS = 1500;
 const EXIT_KILL_MS = 6000;
 const EXIT_GIVE_UP_MS = 10000;
 const TASK_OUTPUT_BYTES = 64 * 1024;
+const TASK_OUTPUT_MS = 4000; // the longest wait for the output of a command that runs
+const MONITOR_MS = 5000; // how often the last event of a running monitor is looked for
+// Colours and other terminal codes in a command's output: it is shown as plain text.
+const TERMINAL_CODES = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-Z\\-_])/g;
 const SEARCH_MS = 10000;
 const MAX_SUGGESTION = 2000; // characters of a suggested next message
 const EXPORT_MS = 30000;
@@ -162,7 +167,7 @@ const bytesOf = item => [...item.images, ...(item.files || [])].reduce((total, p
 
 function createClaudeChatHost({
   adapter, loadSdk = () => claudeSdk.loadSdk(), programVersion = claudeSdk.programVersion, now = Date.now, timers = { setTimeout, clearTimeout }, maxLive = () => MAX_LIVE, idleMs = IDLE_MS, deltaMs = DELTA_MS,
-  logLimits = {}, spawn = childProcess.spawn, log = console,
+  logLimits = {}, spawn = childProcess.spawn, log = console, monitorMs = MONITOR_MS, taskOutputMs = TASK_OUTPUT_MS,
 }) {
   const entries = new Map(); // "task:terminal" -> entry
   let disposed = false;
@@ -415,6 +420,29 @@ function createClaudeChatHost({
 
   // ---- the process ----
   const busy = entry => entry.turnActive || entry.starting || entry.pending.size > 0 || entry.background.size > 0 || entry.queue.length > 0;
+  // While a monitor runs, the transcript is read every few seconds for the time of its last event (lib/chat-monitor-events.js).
+  function watchMonitors(entry) {
+    if (!entry.query || !entry.tasks.monitors().length) {
+      cancelTimer(entry.monitorTimer);
+      entry.monitorTimer = null;
+      return;
+    }
+    if (entry.monitorTimer) return;
+    entry.monitorTimer = later(monitorMs, () => {
+      entry.monitorTimer = null;
+      const file = adapter.historyFile(entry.taskId, entry.terminalId);
+      if (file) {
+        if (entry.monitorFile !== file) { entry.monitorFile = file; entry.monitorOffset = 0; }
+        const { offset, events } = readMonitorEvents(file, entry.monitorOffset);
+        entry.monitorOffset = offset;
+        let changed = null;
+        for (const [id, at] of events) changed = entry.tasks.event(id, at) || changed;
+        if (changed) emit(entry, { type: 'tasks', tasks: entry.tasks.list() });
+      }
+      watchMonitors(entry);
+    });
+  }
+
   function armRecycle(entry) {
     cancelTimer(entry.recycleTimer);
     entry.recycleTimer = null;
@@ -442,6 +470,7 @@ function createClaudeChatHost({
     entry.leaf = null;
     const tasks = entry.tasks.ended();
     if (tasks) emit(entry, { type: 'tasks', tasks });
+    watchMonitors(entry);
     if (query) { try { query.close(); } catch { /* ended already */ } }
     const cut = entry.turnActive;
     if (cut) entry.tracker.report('end');
@@ -629,6 +658,7 @@ function createClaudeChatHost({
         handleSystem(entry, gen, message);
         break;
       case 'assistant':
+        entry.tasks.note(message);
         entry.resumable = true;
         if (message.error === 'authentication_failed' || message.error === 'oauth_org_not_allowed') entry.signedOut = true;
         if (!message.parent_tool_use_id) beginTurn(entry);
@@ -664,7 +694,7 @@ function createClaudeChatHost({
 
   function handleSystem(entry, gen, message) {
     const tasks = entry.tasks.read(message);
-    if (tasks) emit(entry, { type: 'tasks', tasks });
+    if (tasks) { emit(entry, { type: 'tasks', tasks }); watchMonitors(entry); }
     switch (message.subtype) {
       case 'task_started': {
         const call = message.is_backgrounded === false && entry.calls.get(message.tool_use_id);
@@ -874,10 +904,30 @@ function createClaudeChatHost({
     return { ok: true };
   }
 
-  // The last part of the output of a background task, from the file Claude Code reported for it, secrets masked.
+  const plainTail = text => text.replace(TERMINAL_CODES, '').split('\n').map(redactLine).join('\n');
+
+  // The end of what a command that still runs has written, from Claude Code itself (the SDK's `get_task_output`: its last 8 KiB, no file path needed).
+  // An older program refuses it or says nothing: then there is no output, as before.
+  async function runningOutput(query, id) {
+    let timer;
+    try {
+      const answer = await Promise.race([query.getTaskOutput(id), new Promise((resolve, reject) => { timer = later(taskOutputMs, () => reject(new Error('no answer'))); })]);
+      return { id, output: plainTail(String((answer && answer.output) || '')), truncated: Boolean(answer && answer.truncated) };
+    } catch {
+      throw fail('CHAT_TASK_NOT_FOUND', 404);
+    } finally {
+      cancelTimer(timer);
+    }
+  }
+
+  // The last part of the output of a background task, secrets masked: of a command that runs, a promise (`runningOutput`); of an ended one, the end of
+  // the file Claude Code reported for it.
   function taskOutput(taskId, terminalId, id) {
     rowOf(taskId, terminalId);
-    const file = known(taskId, terminalId)?.tasks.output(id);
+    const entry = known(taskId, terminalId);
+    const task = entry && entry.tasks.list().find(item => item.id === id);
+    if (task && task.status === 'running' && !/agent|workflow/i.test(task.type || '') && typeof entry.query?.getTaskOutput === 'function') return runningOutput(entry.query, id);
+    const file = entry?.tasks.output(id);
     if (!file) throw fail('CHAT_TASK_NOT_FOUND', 404);
     let descriptor;
     try {
@@ -887,7 +937,7 @@ function createClaudeChatHost({
       const size = Math.min(stat.size, TASK_OUTPUT_BYTES);
       const buffer = Buffer.alloc(size);
       fs.readSync(descriptor, buffer, 0, size, stat.size - size);
-      return { id, output: buffer.toString('utf8').split('\n').map(redactLine).join('\n'), truncated: stat.size > size };
+      return { id, output: plainTail(buffer.toString('utf8')), truncated: stat.size > size };
     } catch {
       throw fail('CHAT_TASK_NOT_FOUND', 404);
     } finally {

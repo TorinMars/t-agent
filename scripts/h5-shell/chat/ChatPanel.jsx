@@ -15,7 +15,7 @@ import { BottomSheet } from '../BottomSheet.jsx';
 import { Icon } from '../Icons.jsx';
 import { CHAT_TEXT, TOUCH } from '../theme.mjs';
 import { Since } from './Since.jsx';
-import { agentReport, duration, taskList, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
+import { agentReport, duration, taskList, taskType, tokenCount, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
 import { Output, Spinner, TodoItem } from './chat-rows.jsx';
 
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
@@ -25,20 +25,42 @@ const STATES = { done: ['check', 'success.light', 'Done'], failed: ['close', 'er
 
 const nameOf = (entry, cwd) => (entry.kind === 'agent' && entry.item ? toolSummary(entry.item.name, entry.item.input, cwd).text || toolLabel(entry.item.name) : (entry.task && entry.task.description) || (entry.task && entry.task.id) || '');
 
-// What a task has done: a sub-agent's calls; a command's last output lines, read when it is opened (there are none before it ends).
-function Done({ entry, steps, cwd, output }) {
+const OUTPUT_EVERY_MS = 3000;
+
+// The last lines of a command's output, '' while there are none: of a running one, read again every few seconds while it is shown (not while the page
+// is hidden; it stops after three failures, e.g. an engine that has none before the end); of an ended one, read once when its file is known.
+function useOutput(entry, output) {
   const [text, setText] = useState(null);
-  const file = entry.kind === 'command' && entry.task && entry.task.output_file;
+  const command = entry.kind === 'command' && entry.task;
+  const live = Boolean(command && entry.state === 'running' && entry.taskId);
+  const file = command && entry.task.output_file;
   useEffect(() => {
-    if (!file) return undefined;
+    if (!live && !file) return undefined;
     let alive = true;
-    output(entry.taskId).then(answer => { if (alive) setText((answer && answer.output) || ''); }, () => { if (alive) setText(''); });
-    return () => { alive = false; };
-  }, [file, entry.taskId, output]);
-  const summary = entry.task && entry.task.summary && (entry.kind === 'agent' ? agentReport(entry.task.summary) : entry.task.summary);
-  const tail = text ? text.replace(/\n$/, '').split('\n').slice(-12).join('\n') : '';
+    let timer = 0;
+    let failed = 0;
+    const read = () => {
+      if (live && document.hidden) { timer = setTimeout(read, OUTPUT_EVERY_MS); return; }
+      output(entry.taskId).then(answer => { failed = 0; if (alive) setText((answer && answer.output) || ''); }, () => { failed += 1; if (alive && !live) setText(''); })
+        .then(() => { if (alive && live && failed < 3) timer = setTimeout(read, OUTPUT_EVERY_MS); });
+    };
+    read();
+    return () => { alive = false; clearTimeout(timer); };
+  }, [live, file, entry.taskId, output]);
+  return text ? text.replace(/\n$/, '').split('\n').slice(-12).join('\n') : '';
+}
+
+// What a task has done: a sub-agent's type, tokens and calls; a command's line and its last output lines.
+function Done({ entry, steps, cwd, output }) {
+  const tail = useOutput(entry, output);
+  const task = entry.task || {};
+  const summary = task.summary && (entry.kind === 'agent' ? agentReport(task.summary) : task.summary);
+  const command = entry.kind === 'command' && entry.item && typeof entry.item.input?.command === 'string' ? entry.item.input.command : '';
+  const about = entry.kind === 'agent' ? [task.agent_type, task.tokens ? `\u2193 ${tokenCount(task.tokens)} tokens` : ''].filter(Boolean).join(' \u00b7 ') : '';
   return (
     <Box className="h5-chat-panel-done" sx={{ px: 1.5, pb: 1 }}>
+      {about ? <Box className="h5-chat-panel-about" translate="no" sx={{ minHeight: 24, fontSize: 12, color: 'text.secondary' }}>{about}</Box> : null}
+      {command ? <Box className="h5-chat-panel-command" translate="no" sx={{ typography: 'chatMono', color: 'text.primary', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', mb: 0.5 }}>{`$ ${command}`}</Box> : null}
       {steps.map(step => (
         <Box key={step.key} sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 24, fontSize: 12, color: 'text.secondary' }}>
           <Box component="span" sx={{ flex: '0 0 auto' }}>{toolKind(step.name).verb ? t(toolKind(step.name).verb) : keep(toolLabel(step.name))}</Box>
@@ -64,6 +86,7 @@ function TaskRow({ entry, steps, cwd, open, onToggle, stop, output, focus }) {
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: running ? 40 : 32, pr: running ? 0.5 : 1.5, [TOUCH]: { minHeight: 44 } }}>
         <ButtonBase className="h5-chat-panel-name" aria-expanded={open} title={keep(name)} onClick={onToggle} sx={{ flex: '1 1 auto', minWidth: 0, alignSelf: 'stretch', justifyContent: 'flex-start', gap: 1, pl: 1.5, textAlign: 'left', ...CHAT_TEXT, borderRadius: 'inherit' }}>
           {running ? <Spinner /> : <Box component="span" role="img" aria-label={t(label)} title={t(label)} sx={{ display: 'inline-flex', flex: '0 0 auto', color }}><Icon name={icon} size={14} /></Box>}
+          {entry.kind === 'command' ? <Box component="span" className="h5-chat-panel-kind" translate="no" sx={{ flex: '0 0 auto', color: 'text.disabled' }}>{taskType(entry)}</Box> : null}
           <Box component="span" translate="no" sx={{ fontWeight: running ? 500 : 400, color: running ? 'text.primary' : 'text.secondary', ...ELLIPSIS }}>{name}</Box>
           <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto', color: 'text.disabled', transform: open ? 'none' : 'rotate(-90deg)' }}><Icon name="down" size={14} /></Box>
         </ButtonBase>

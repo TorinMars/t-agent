@@ -197,8 +197,9 @@ function useHoldLine(ui, on) {
 // (`chinese`), a "Translate and send" button stands left of the arrow (`#h5-line-translate`). The arrow stays in the tree without a size while there is no text,
 // so the voice outcomes can press it. `tools`: what the "+" before the mic does (a computer: the tools' menu, opened at the button; a touch screen: the
 // floating window of keys and tools), null for no "+". `upload`: a chat's "+", which opens the file picker at once, in the place of `tools` (the owner's
-// decision, 2026-12-28). `before`: a control a host puts left of the send arrow (a chat's Stop).
-export function LineEnd({ ui, voice, translating, pointer = true, draft = false, chinese = false, tools = null, upload = false, before = null, chat = false }) {
+// decision, 2026-12-28); with a pointer the press also puts the caret into the box, so what is chosen can be sent with Enter. `before`: a control a host puts
+// left of the send arrow (a chat's Stop).
+export function LineEnd({ ui, voice, translating, pointer = true, draft = false, chinese = false, tools = null, upload = false, before = null, chat = false, two = false }) {
   const listening = voice.state === 'listening';
   const [since, setSince] = useState(0);
   const [at, setAt] = useState(0);
@@ -232,21 +233,23 @@ export function LineEnd({ ui, voice, translating, pointer = true, draft = false,
   const title = t(!pointer ? 'Voice input: hold to speak, release to send' : listening && voice.mode === 'free' ? 'Voice input: click to send' : 'Voice input: click or hold to speak');
   const holdLine = useHoldLine(ui, !pointer);
   const sendName = t(pointer ? 'Send' : 'Send. Hold: new line');
+  // In a chat's two-row box the send mark always has its place, a dim ring while there is nothing to send.
+  const empty = two && !sendShown;
   // A finger on a control of the row leaves the focus in the field, so the on-screen keyboard stays. Cancelling `mousedown` (each control does, for a
   // mouse) is not enough on Android: its long press moves the focus by itself unless `pointerdown` is cancelled. The click still comes.
   const keepFocus = pointer ? undefined : event => { if (event.target.closest('button, label')) event.preventDefault(); };
   return (
-    <Box className="h5-ib-end" sx={chat ? [END, CHAT_END] : END} onPointerDown={keepFocus}>
-      {words ? <Box component="span" className="h5-ib-caption" role="status" aria-live={kind === 'listening' && !picked ? 'off' : 'polite'} data-kind={kind} sx={[CAPTION, chat && { mr: 0.75 }, (kind === 'error' || voice.hold.pick === 'cancel') && { color: 'error.main' }]}>{words}</Box> : null}
+    <Box className="h5-ib-end" sx={chat ? [END, CHAT_END, two && CHAT_END_TWO] : END} onPointerDown={keepFocus}>
+      {words ? <Box component="span" className="h5-ib-caption" role="status" aria-live={kind === 'listening' && !picked ? 'off' : 'polite'} data-kind={kind} sx={[CAPTION, chat && { mr: 0.75 }, two && { order: -3 }, (kind === 'error' || voice.hold.pick === 'cancel') && { color: 'error.main' }]}>{words}</Box> : null}
       {/* A label of the page's own file input: the finger taps it and the picker opens natively, also in iOS WebKit. A keyboard's Enter or Space reaches
           `onClick` as a key event and clicks the input. */}
       {upload ? (
         <ButtonBase component="label" htmlFor="h5-image-picker" id="h5-line-tools" data-track="h5-line-upload" className="h5-ib-tools" aria-label={t('Upload image or file')} title={t('Upload image or file')}
-          onClick={event => { if (event.type !== 'click') document.getElementById('h5-image-picker')?.click(); }} onMouseDown={event => event.preventDefault()} sx={chat ? [TAP, CHAT_CONTROL] : TAP}>
+          onClick={event => { if (pointer) focusBox(); if (event.type !== 'click') document.getElementById('h5-image-picker')?.click(); }} onMouseDown={event => event.preventDefault()} sx={chat ? [TAP, CHAT_CONTROL, two && CHAT_PLUS_TWO] : TAP}>
           <Icon name="add" size={14} />
         </ButtonBase>
       ) : tools ? (
-        <ButtonBase id="h5-line-tools" className="h5-ib-tools" aria-label={t('Tools')} title={t('Tools')} aria-haspopup="menu" onClick={event => tools(event.currentTarget)} onMouseDown={event => event.preventDefault()} sx={chat ? [TAP, CHAT_CONTROL] : TAP}>
+        <ButtonBase id="h5-line-tools" className="h5-ib-tools" aria-label={t('Tools')} title={t('Tools')} aria-haspopup="menu" onClick={event => tools(event.currentTarget)} onMouseDown={event => event.preventDefault()} sx={chat ? [TAP, CHAT_CONTROL, two && CHAT_PLUS_TWO] : TAP}>
           <Icon name="add" size={14} />
         </ButtonBase>
       ) : null}
@@ -261,13 +264,13 @@ export function LineEnd({ ui, voice, translating, pointer = true, draft = false,
       {before}
       {translateShown ? (
         <ButtonBase id="h5-line-translate" className="h5-ib-translate" type="button" disabled={translating} aria-label={t('Translate and send')} title={t('Translate and send')}
-          onClick={() => { if (ui.actions.translateDraft) ui.actions.translateDraft(); }} onMouseDown={event => event.preventDefault()} sx={chat ? [...TRANSLATE_SX, CHAT_CONTROL, CHAT_TRANSLATE] : TRANSLATE_SX}
+          onClick={() => { if (ui.actions.translateDraft) ui.actions.translateDraft(); }} onMouseDown={event => event.preventDefault()} sx={chat ? [...TRANSLATE_SX, CHAT_CONTROL, CHAT_TRANSLATE, two && { order: -2 }] : TRANSLATE_SX}
         >{t('EN')}</ButtonBase>
       ) : null}
       <ButtonBase
-        id="h5-translate-send" className="h5-ib-send" type="button" disabled={translating} aria-label={sendName} title={sendName} {...holdLine}
-        onClick={() => document.getElementById('h5-translate')?.requestSubmit()}
-        aria-hidden={sendShown ? undefined : true} tabIndex={sendShown ? 0 : -1} data-shown={sendShown ? '' : undefined} onMouseDown={event => event.preventDefault()} sx={chat ? [...SEND_SX, CHAT_CONTROL, CHAT_SEND] : SEND_SX}
+        id="h5-translate-send" className="h5-ib-send" type="button" disabled={translating} aria-label={sendName} title={sendName} {...(empty ? null : holdLine)}
+        onClick={() => { if (!empty) document.getElementById('h5-translate')?.requestSubmit(); }} aria-disabled={empty ? true : undefined}
+        aria-hidden={sendShown || two ? undefined : true} tabIndex={sendShown || two ? 0 : -1} data-shown={sendShown ? '' : undefined} onMouseDown={event => event.preventDefault()} sx={chat ? [...SEND_SX, CHAT_CONTROL, CHAT_SEND, empty && CHAT_SEND_EMPTY] : SEND_SX}
       ><Icon name={chat ? 'arrowUp' : 'send'} size={14} /></ButtonBase>
     </Box>
   );
@@ -289,6 +292,22 @@ const CHAT_CONTROL = theme => {
     },
   };
 };
+// The two-row box (chat-box-rows.mjs): "+" at the left end of the second row, its icon on the draft's left edge. The others stand at the right end in
+// the order "Translate and send", Stop, microphone, send, so what appears there while typing moves nothing that was to its right.
+const CHAT_END_TWO = { pl: 0 };
+const CHAT_PLUS_TWO = theme => {
+  const box = theme.chat.box;
+  return { order: -4, mr: 'auto', ml: `${(box.icon - box.control) / 2}px`, [TOUCH]: { ml: `${(box.iconTouch - box.controlWidthTouch) / 2}px` } };
+};
+// Nothing to send in the two-row box: the send mark as a dim ring in its place.
+const CHAT_SEND_EMPTY = theme => ({
+  '&:not([data-shown])': {
+    width: theme.chat.box.control, ml: `${theme.chat.box.markGap}px`, overflow: 'visible', visibility: 'visible', pointerEvents: 'auto', cursor: 'default',
+    color: 'text.disabled', [TOUCH]: { width: theme.chat.box.controlWidthTouch, ml: 0 },
+    '&::before': { backgroundColor: 'transparent', border: `1px solid ${theme.chat.lineFocus}` },
+  },
+  '@media (hover: hover)': { '&:hover': { color: 'text.disabled' } },
+});
 // The microphone's ring while it starts and its red disc while it records fill the 28px button.
 const CHAT_MIC = theme => ({
   '&[data-state="starting"]::before, &[data-state="on"]::before': { width: theme.chat.box.mark, height: theme.chat.box.mark },
@@ -318,8 +337,8 @@ const CHAT_TRANSLATE = theme => ({
   [TOUCH]: { width: 'auto', minWidth: theme.chat.box.controlWidthTouch, px: '10px', ml: 0, fontSize: 13 },
 });
 // Stop, a chat's control left of the send arrow while Claude works (`LineEnd` `before`): a small filled square, in a ring in a chat's input box (`chat`).
-export function RowStop({ onStop, chat = false }) {
-  return <ButtonBase id="h5-chat-stop" className="h5-ib-stop" type="button" aria-label={t('Stop')} title={t('Stop')} onClick={onStop} onMouseDown={event => event.preventDefault()} sx={chat ? [...STOP_SX, CHAT_CONTROL, CHAT_STOP] : STOP_SX}><Icon name="stopSquare" size={12} /></ButtonBase>;
+export function RowStop({ onStop, chat = false, two = false }) {
+  return <ButtonBase id="h5-chat-stop" className="h5-ib-stop" type="button" aria-label={t('Stop')} title={t('Stop')} onClick={onStop} onMouseDown={event => event.preventDefault()} sx={chat ? [...STOP_SX, CHAT_CONTROL, CHAT_STOP, two && { order: -1 }] : STOP_SX}><Icon name="stopSquare" size={12} /></ButtonBase>;
 }
 // A control of the row is drawn 14px in a box one row high; in touch input mode the box is 32px wide (`theme.inputRow.widthTouch`: the controls stand side by
 // side with no gap) and its tap area reaches 44px high around the row (`::after`, which takes the tap and draws nothing). Where that meets the area of a chat's footer words under the row, the row's control wins (`zIndex`).

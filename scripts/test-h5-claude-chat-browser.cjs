@@ -381,7 +381,8 @@ async function computer(browser, base, engine) {
   assert.equal(await page.locator('#h5-translate-input').getAttribute('placeholder'), 'Enter to queue');
   assert.equal(await page.locator('#h5-translate-send').isVisible(), true, 'Send beside Stop');
   await page.locator('#h5-translate-input').fill('');
-  await page.locator('#h5-translate-send').waitFor({ state: 'hidden', ...WAIT });
+  // The two-row box keeps the send mark's place: a dim ring with nothing to send.
+  await page.locator('#h5-translate-send[aria-disabled="true"]:not([data-shown])').waitFor(WAIT);
   await page.locator('#h5-chat-stop').click();
   await until(() => calls(engine, '/interrupt').length === 1, 'interrupt');
   await send(page, 'Also update the docs.');
@@ -999,8 +1000,10 @@ async function row(browser, base, engine, { wide, width = 390, zh = false, class
   const bottom = page.locator(classic ? '.h5-composer' : '#h5-bottom');
   const hint = classic ? (zh ? '\u7ed9 Claude \u53d1\u6d88\u606f' : 'Message Claude') : await placeholder();
   const height = async () => (await composer.boundingBox()).height;
+  // The input box with the focus is two rows: the field and the controls under it.
+  if (!classic) await input.focus();
   const empty = await height();
-  assert.ok(Math.abs(empty - (classic ? 44 : wide ? 28 : 36)) <= 1, `one line (${empty})`);
+  assert.ok(Math.abs(empty - (classic ? 44 : wide ? 58 : 76)) <= 1, `one line (${empty})`);
   assert.equal(await page.locator('#h5-chat-slash').count(), 0);
   await input.fill('one\ntwo\nthree');
   await until(async () => (await height()) > empty + (classic ? 40 : 20), 'it grows');
@@ -1552,6 +1555,14 @@ async function taskNotice(browser, base, engine, wide) {
   engine.chat.push({ type: 'sdk', message: { type: 'system', subtype: 'task_notification', uuid: fx.uuid(999), task_id: 't10', status: 'failed', summary: '' } });
   await until(async () => (await notes.count()) === 2, 'the live note');
   assert.equal(await notes.last().textContent(), 'Background task failed');
+  // A sub-agent's live end carries its report: one line that says which one ended, whole in its title.
+  const long = 'Check every size of the pictures in the conversation and the panel, on a phone and on a computer, and report what differs';
+  engine.chat.push({ type: 'tasks', tasks: [{ id: 't11', type: 'local_agent', description: long, status: 'completed' }] });
+  engine.chat.push({ type: 'sdk', message: { type: 'system', subtype: 'task_notification', uuid: fx.uuid(998), task_id: 't11', status: 'completed', summary: '**Done.** The report of the sub-agent.\nMore of it.' } });
+  await until(async () => (await notes.count()) === 3, 'the note of the sub-agent');
+  const said = `Agent "${long}" finished`;
+  assert.deepEqual([await notes.last().textContent(), await notes.last().getAttribute('title')], [said, said]);
+  assert.ok((await notes.last().boundingBox()).height <= 30, 'one line');
   assert.deepEqual(t.errors, []);
   await t.context.close();
 }

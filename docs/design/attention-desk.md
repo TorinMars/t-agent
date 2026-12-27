@@ -64,4 +64,4 @@ One field, "Assign to" (Mine, then every assignee; remembered in the shared page
 
 The page of the layer: the title row, the view toggle, four tabs with their counts, the assignee column at the left. Your turn draws cards (the kind, the person, the title, the question or conclusion and the block's button when it needs no words); the other tabs draw rows. A task opens as a sub-page of the layer (`LayerSub`, one Back step) with the speak box at its bottom. The round + opens the capture box as a bottom sheet.
 
-Tests: `scripts/test-h5-attention-desk-browser.cjs` (every route mocked; computer 1440, phone 390 and 320, Chinese).
+Tests: `scripts/test-h5-attention-desk-browser.cjs` (every route mocked; computer 1440, phone 390 and 320, Chinese) and `scripts/test-h5-attention-desk-e2e-browser.cjs` (the real server and routes; only the Claude SDK under the chat session is a stand-in). A refusal about the session (not found, a plain shell, archived, offline) is shown in the page's own words.

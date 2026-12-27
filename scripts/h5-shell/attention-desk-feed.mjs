@@ -10,6 +10,12 @@ import { UNDO_MS } from './undoable-delete.mjs';
 import { api, errorText, keep, t, tfill } from './common.jsx';
 
 const CAPSULE_KEY = 'desk-say';
+const SESSION_REFUSALS = Object.freeze({
+  SESSION_NOT_FOUND: 'Session not found',
+  SESSION_SHELL: 'That session is a plain shell.',
+  SESSION_TASK_ARCHIVED: 'The task is archived.',
+  ENGINE_OFFLINE: 'The engine cannot be reached.',
+});
 const stores = new WeakMap();
 export function deskOf(ui) {
   if (!stores.has(ui)) stores.set(ui, createDeskStore(ui));
@@ -77,8 +83,11 @@ function createDeskStore(ui) {
   }
 
   // The server refused: its words; a task that changed meanwhile is read again.
-  async function refused(item, error) {
-    ui.notify(errorText(error), 'error');
+  // A refusal about the session is said in the page's words: the message service's own are written for the command line.
+  async function refused(item, error, name) {
+    const code = error && error.data && error.data.error;
+    const why = SESSION_REFUSALS[code];
+    ui.notify(why ? `${tfill('Not sent to {1}', keep(name))}: ${t(why)}` : errorText(error), 'error');
     if (!error || !error.data || error.data.error !== 'STATE_CHANGED') return;
     try {
       const data = await ui.actions.attentionDetail(keyOf(item));
@@ -94,7 +103,7 @@ function createDeskStore(ui) {
     const drop = patch => emit({ pending: { ...state.pending, [key]: (state.pending[key] || []).flatMap(entry => (entry.id === line.id ? patch(entry) : [entry])) } });
     let answer;
     try { answer = await api('POST', `${urlOf(item)}/say`, body); }
-    catch (error) { drop(() => []); await refused(item, error); return false; }
+    catch (error) { drop(() => []); await refused(item, error, name); return false; }
     drop(entry => [{ ...entry, sent: true }]);
     if (answer && answer.item) put(tagItem(answer.item, engineOf(item)));
     follow(item, name, answer && answer.run, () => undoRun(answer.run));
@@ -107,7 +116,7 @@ function createDeskStore(ui) {
   async function handout(item, assignee) {
     let answer;
     try { answer = await api('POST', `${urlOf(item)}/handout`, { assignee: assignee.id }); }
-    catch (error) { await refused(item, error); return false; }
+    catch (error) { await refused(item, error, assignee.name); return false; }
     if (answer && answer.item) put(tagItem(answer.item, engineOf(item)));
     follow(item, assignee.name, answer && answer.run, () => undoRun(answer.run));
     return true;

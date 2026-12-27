@@ -246,6 +246,11 @@ const CHAT = {
   // A referenced file of an answer ("Files in an answer" in docs/design/claude-chat-page.md): the thumbnail's fixed height and least width, the
   // space between files, and a file chip's height.
   file: { thumb: 120, thumbMin: 80, gap: 8, chip: 32, chipTouch: 44 },
+  // Decisions that wait for the person ("The page" in docs/design/claude-chat-decisions.md; the owner's request of 2026-12-28, prototype
+  // pr-n7acmc58ij, the strip of its variant A). `text`: the labels (the notice colour is too dark for text on the dark ground); `dot`: the strip's dot
+  // and the block's rule; `button` / `stripButton`: the drawn height of an option, whose tap area is 44px in touch input mode; `strip`: the strip's
+  // height; `list`: the most the list takes of the screen on a phone and in px on a computer.
+  decision: { text: blue[200], dot: blue[400], label: 11, button: 28, stripButton: 24, stripButtonTouch: 26, strip: 32, stripTouch: 36, radius: 12, listPhone: '78dvh', list: 480 },
   step: 32, status: 28, // the height of a step row, and of the classic composer's status line (its 1px hairline is on top of it)
 };
 

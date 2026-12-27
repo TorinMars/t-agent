@@ -83,3 +83,32 @@ a deleted task).
 - **Belong to the session, not the conversation:** `/clear` keeps them (the message quotes the question, so an answer still reads).
 - **Switch to the terminal:** they stay with the row, are not shown there and Claude has no tools there; back in the chat they are as before.
 - **Fork:** the copy is a new session and starts without any.
+
+## The page
+
+The owner's request of 2026-12-28, prototype `pr-n7acmc58ij`. The owner chose its variant A, the strip on the input box (2026-12-28), over a chip in
+the second row under the box. Code: `scripts/h5-shell/chat/decision-model.mjs` (the pure rules, `test/claude-chat-decisions-page.test.js`),
+`chat/ChatDecisions.jsx` (the block, the strip, the list), `chat-api.mjs` (the routes), `theme.chat.decision`. Browser test:
+`scripts/test-h5-chat-decisions-browser.cjs`.
+
+- **The block** stands where the question was recorded, with a 2px rule at the left and no card: the label "To decide" (and "Went on with ..."), the
+  question, the options as buttons (the recommended one first, contained and marked "Suggested"), "Other…" and "Not needed". Settled, it is quiet:
+  "Chose B", "Answered: ...", "Answered in the chat", "Dropped" or "No longer needed" (with Claude's note). A decision that is no longer kept is drawn
+  from the call's question. The call is never a step of a fold, and the running line never names these tools.
+- **The strip** is one line on the input box, with the notice dot. One open decision with at most 3 short options (each at most 8 latin letters wide,
+  18 together; a CJK character counts 2): the question and the option buttons, one tap answers. Else "To decide", the count, the newest question and a
+  chevron. A request card keeps its place on the box; the strip is then a row of its own above it. The box's bar gives up its room above the box while
+  the strip stands on it (a `:has` rule of the strip, so the bar's own code knows nothing of it). With nothing open the bottom is as before.
+- **The list** (a press on the question or the chevron): a bottom sheet on a narrow screen, else a panel above the strip as wide as the column, which
+  Escape or a press outside closes and which takes no room from the conversation. Newest first: question, reason, when it was asked, the options with
+  their line (wrapped, not cut: it is said nowhere else), "Went on with ...", "Jump to the question" (older pages of the history are read when it is
+  there), "Other…" and "Not needed". It closes with the last open one.
+- **Answering** is shown at once, the message with it (a chip while Claude is busy). A refused message leaves the question open and says why; an
+  answer or a drop that lost against another device puts the list right and says so. The answer is in the language of the question, not of the
+  interface (Chinese when its Han characters are at least as many as its Latin words): the sentences are dictionary entries, which
+  `I18n.loadZh()` fetches for an English page and `I18n.zh()` reads. When they cannot be fetched the server's English sentence is sent.
+- **"Other…"** puts `About "<question>": ` (or its Chinese) before what is typed. A message without images that starts with the quote of an open
+  question and says something after it goes through the answer route, so the question closes; taking the quote out makes it an ordinary message.
+  Sent with images, or translated (the quote is translated with it), it is an ordinary message too, and Claude closes the question itself.
+- **"Not needed"** drops at once; its capsule has Undo (reopen).
+- An engine without decisions sends no `decisions` key: the page shows nothing of them, and the calls are not drawn.

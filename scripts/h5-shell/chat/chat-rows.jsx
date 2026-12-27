@@ -19,6 +19,7 @@ import { copyText, renderChatMarkdown, splitAddresses, useMarkdown } from './cha
 import { Since } from './Since.jsx';
 import { AnswerFiles, ChatFilesContext } from './ChatFiles.jsx';
 import { useBackSurface } from '../use-back-surface.mjs';
+import { DecisionBlock } from './ChatDecisions.jsx';
 
 const WRAP = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' };
 const HOVER = { '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } }, '&.Mui-focusVisible': { outline: 2, outlineColor: 'primary.main', outlineOffset: -2 } };
@@ -557,6 +558,7 @@ function RowBody({ row, ctx }) {
     case 'fold': return <FoldRow row={row} ctx={ctx} />;
     case 'todos': return <TodosRow row={row} ctx={ctx} />;
     case 'result': return <ResultRow row={row} ctx={ctx} />;
+    case 'decision': return <DecisionBlock decision={JSON.parse(row.decision)} actions={ctx.decide} />;
     case 'thinking': return <ThinkingRow row={row} ctx={ctx} />;
     case 'note': return (
       <Box className="h5-chat-note" sx={{ fontSize: 12, lineHeight: '20px', py: 0.5, color: item.tone === 'error' ? 'error.main' : 'text.secondary', ...WRAP }}>

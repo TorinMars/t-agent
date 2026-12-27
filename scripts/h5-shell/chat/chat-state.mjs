@@ -1,6 +1,7 @@
 // The pure state of a Claude chat view ("Reducer" in docs/design/claude-chat-page.md): it turns the snapshot, the history and the events of the
 // contract into the items of the transcript, and `toRows` turns those into the rows that are drawn. No DOM, no requests: test/claude-chat-state.test.js.
 import { AGENT_TOOLS, LIVE_TASKS, changedFiles } from './chat-format.mjs';
+import { RECORD_TOOL, decisionOfCall, decisionsOf, isDecisionTool } from './decision-model.mjs';
 
 export function createChat() {
   return {
@@ -8,6 +9,7 @@ export function createChat() {
     state: 'none', error: null, turnStartedAt: null, info: null, sessionId: null,
     lastSeq: 0, historyNext: null, loaded: false, reset: 0,
     todos: [], tasks: [], usage: null, // the session's to-do list, background tasks and last turn (the server's `todos`, `tasks`, `usage`)
+    decisions: null, mine: {}, // the server's `decisions` (null: an engine without them) and what this page did and has no answer for yet
   };
 }
 
@@ -293,6 +295,7 @@ function applyEvent(state, event) {
       return isActive(out.state) ? out : finish(out);
     }
     case 'usage': return { ...state, usage: event.usage || null };
+    case 'decisions': return { ...state, decisions: Array.isArray(event.decisions) ? event.decisions : null };
     case 'info': return { ...state, info: { ...state.info, ...event.info }, sessionId: (event.info && event.info.session_id) || state.sessionId };
     default: return state;
   }
@@ -328,7 +331,7 @@ export function reduce(state, action) {
       const snap = action.snapshot || {};
       const tasks = Array.isArray(snap.tasks) ? snap.tasks : [];
       let next = setState({ ...state, tasks }, snap.state && typeof snap.state === 'object' ? snap.state : { state: snap.state, error: snap.error, turn_started_at: snap.turn_started_at });
-      next = { ...next, info: snap.info || next.info, sessionId: snap.session_id || next.sessionId, lastSeq: Number(snap.last_seq) || 0, pending: Array.isArray(snap.pending) ? snap.pending : [], todos: Array.isArray(snap.todos) ? snap.todos : [], usage: snap.usage || null };
+      next = { ...next, info: snap.info || next.info, sessionId: snap.session_id || next.sessionId, lastSeq: Number(snap.last_seq) || 0, pending: Array.isArray(snap.pending) ? snap.pending : [], todos: Array.isArray(snap.todos) ? snap.todos : [], usage: snap.usage || null, decisions: Array.isArray(snap.decisions) ? snap.decisions : null };
       const queue = Array.isArray(snap.queue) ? snap.queue : [];
       return { ...next, queue, sendNow: Boolean(snap.send_now), held: queue.map(heldItem) };
     }
@@ -357,6 +360,19 @@ export function reduce(state, action) {
     case 'sendFailed': return { ...state, items: state.items.filter(item => !(item.kind === 'user' && item.id === action.id && item.pending)), held: state.held.filter(item => item.id !== action.id) };
     case 'takenBack': return { ...state, gone: [...state.gone, action.id], held: state.held.filter(item => item.id !== action.id), queue: state.queue.filter(item => item.id !== action.id) };
     case 'resolved': return dropRequest(state, action.id);
+    // What this page does to a decision, shown at once; `patch` null takes it back.
+    case 'decisionMine': {
+      const mine = { ...state.mine };
+      if (action.patch) mine[action.id] = action.patch; else delete mine[action.id];
+      return { ...state, mine };
+    }
+    // One decision as the server just answered it (`decision` null: it is not there any more).
+    case 'decisionGot': {
+      const mine = { ...state.mine };
+      delete mine[action.id];
+      const list = state.decisions && (action.decision ? state.decisions.map(entry => (entry.id === action.id ? action.decision : entry)) : state.decisions.filter(entry => entry.id !== action.id));
+      return { ...state, mine, decisions: list };
+    }
     default: return state;
   }
 }
@@ -366,7 +382,7 @@ export function reduce(state, action) {
 export const FOLD_MIN = 2;
 // The calls of the to-do list: drawn as the one card of their turn, not as tool lines.
 export const TODO_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList']);
-const step = item => item.kind === 'thinking' || (item.kind === 'tool' && !AGENT_TOOLS.has(item.name) && !TODO_TOOLS.has(item.name) && item.name !== 'AskUserQuestion' && item.name !== 'ExitPlanMode');
+const step = item => item.kind === 'thinking' || (item.kind === 'tool' && !AGENT_TOOLS.has(item.name) && item.name !== RECORD_TOOL && !TODO_TOOLS.has(item.name) && item.name !== 'AskUserQuestion' && item.name !== 'ExitPlanMode');
 
 // The result of a sub-agent's call gets its own row after the steps, unless the last step already says it (the result holds that text). An error is
 // always shown, and so is the result when the steps are not there (an earlier page of the history, a sub-agent in the background).
@@ -452,13 +468,37 @@ function feet(rows, state, live) {
   close(true);
 }
 
+// The calls of the decision tools: a record_decision is the inline block at its place ("For the page" in docs/design/claude-chat-decisions.md), once
+// per decision; the others, a refused call and every call on an engine without decisions draw nothing. -> the items that are drawn, and the blocks.
+function decisionBlocks(state) {
+  const blocks = new Map();
+  if (!state.items.some(item => item.kind === 'tool' && isDecisionTool(item.name))) return { items: state.items, blocks };
+  const list = decisionsOf(state);
+  const seen = new Set();
+  const items = state.items.filter(item => {
+    if (item.kind !== 'tool' || !isDecisionTool(item.name)) return true;
+    if (item.name !== RECORD_TOOL || !state.decisions || (item.result && item.result.error)) return false;
+    let decision = decisionOfCall(list, item);
+    if (!decision) {
+      // No longer kept: what the call said, quietly. While it runs the list is not here yet.
+      if (!item.result || !item.input || !item.input.question) return false;
+      decision = { question: String(item.input.question), unknown: true };
+    } else if (seen.has(decision.id)) return false;
+    seen.add(decision.id);
+    blocks.set(item.key, decision);
+    return true;
+  });
+  return { items, blocks };
+}
+
 // The rows that are drawn: items in order, sub-agent items indented under their call, runs of finished calls folded into one row.
 // `open`: a Set of the keys of opened folds, calls, thoughts and to-do cards.
 export function toRows(state, open = new Set()) {
   const calls = new Set(state.items.filter(item => item.kind === 'tool').map(item => item.id));
   const children = new Map();
   const top = [];
-  for (const item of state.items) {
+  const { items: drawn, blocks } = decisionBlocks(state);
+  for (const item of drawn) {
     // A sub-agent's item whose call is not loaded (an older history page holds it) waits for it: it is never a message of the conversation itself.
     if (item.parent && !calls.has(item.parent)) continue;
     if (item.parent) {
@@ -492,6 +532,8 @@ export function toRows(state, open = new Set()) {
   };
   const push = (item, depth) => {
     const own = item.kind === 'tool' ? children.get(item.id) : null;
+    const decision = blocks.get(item.key);
+    if (decision) { rows.push({ type: 'decision', key: item.key, item, depth, decisionId: decision.id, decision: JSON.stringify(decision) }); return; }
     rows.push({ type: item.kind, key: item.key, item, depth, open: open.has(item.key), children: countSteps(own) });
     if (own && (item.status === 'running' || open.has(item.key))) walk(own, depth + 1);
     if (item.kind === 'tool' && open.has(item.key) && agentResultDue(item, own)) rows.push({ type: 'result', key: `r:${item.key}`, item, depth: depth + 1 });
@@ -514,7 +556,7 @@ export const queuedMessages = state => state.queue.map(entry => ({ id: entry.id,
 
 // The call that runs now, for the running line.
 export function currentTool(state) {
-  const index = findLastIndex(state.items, item => item.kind === 'tool' && item.status === 'running' && !item.parent);
+  const index = findLastIndex(state.items, item => item.kind === 'tool' && item.status === 'running' && !item.parent && !isDecisionTool(item.name));
   return index >= 0 ? state.items[index] : null;
 }
 

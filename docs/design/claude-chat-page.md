@@ -216,6 +216,8 @@ A request is a card that sits on the top edge of the composer, with a dot in the
 
 ## Sending and queueing
 
+A question Claude recorded while it went on working has its own block in the conversation, a strip on the input box and a list ("The page" in [claude-chat-decisions.md](claude-chat-decisions.md)).
+
 - While the server says `send_now` (claude-chat.md), the first queued `next` chip has a text button "Send now" before its take-back button (44px high in
   touch input mode): it sends all `next` messages, and what runs goes on as a background task. It is disabled while its request is on the way; a
   refusal is a capsule with the server's words.

@@ -44,6 +44,10 @@ const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ta-chat-files
 const file = (name, data) => { fs.writeFileSync(path.join(dir, name), data); return path.join(dir, name); };
 const BEFORE = file('before.png', png(360, 240, [66, 165, 245]));
 file('after.png', png(120, 240, [102, 187, 106]));
+// The sizes of the owner's report (2026-12-28): a phone screenshot and a strip.
+file('tall.png', png(780, 1688, [255, 167, 38]));
+file('strip.png', png(780, 96, [171, 71, 188]));
+file('hair.png', png(2000, 20, [38, 166, 154]));
 const VIDEO = file('demo.mp4', Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(300000)]));
 const PDF = file('report.pdf', Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(2000)]));
 fs.mkdirSync(path.join(dir, 'my notes'));
@@ -233,6 +237,107 @@ async function ownStorage(browser, base, engine) {
   await context.close();
 }
 
+// Every frame stays inside the reading column, a wide picture's frame follows its ratio, a lone picture's caption has the column's width, and the
+// conversation keeps its place when a frame gets lower.
+async function thumbnails(browser, base, engine, wide) {
+  const lines = count => Array.from({ length: count }, (_, i) => `Line ${i + 1} of the answer.`).join('\n\n');
+  const long = '\u5706\u5f62\u56fe\u6807\u7684\u4f1a\u8bdd\u9875'; // the caption of the report, in Chinese
+  engine.chat.history[1].message.content = [fx.text([
+    lines(12), '',
+    `![${long}](tall.png)`, '',
+    '![Icon row, enlarged](strip.png)', '',
+    '![First of three in a row](tall.png) ![Second of three in a row](tall.png) ![Third of three in a row](tall.png)', '',
+    '![A hairline](hair.png)', '',
+    '- ![In a list](strip.png)', '',
+    '| Name | Picture |', '| --- | --- |', '| strip | ![In a table](strip.png) |', '',
+    'The line after the pictures.', '', lines(40),
+  ].join('\n'))];
+  const open = async () => {
+    const context = await browser.newContext(wide ? { viewport: { width: 1440, height: 900 }, deviceScaleFactor: SHOTS ? 2 : 1 }
+      : { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: SHOTS ? 3 : 1 });
+    const page = await context.newPage();
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await context.route(/\/api\/fs\/image\?/, async route => { await held; await route.continue(); });
+    await page.goto(`${base}/h5`);
+    await openChat(page, wide);
+    await page.locator('#h5-terminal .h5-chat-frame').nth(7).waitFor(WAIT);
+    await settled(page);
+    return { context, page, release };
+  };
+  const loaded = page => page.waitForFunction(() => [...document.querySelectorAll('#h5-terminal .h5-chat-frame img')].every(image => image.complete && image.naturalWidth), null, WAIT);
+  // The lazy pictures are asked for when they come near the view: bring each one there.
+  const loadAll = async page => {
+    for (let index = 0; index < 8; index += 1) await page.locator('#h5-terminal .h5-chat-frame').nth(index).scrollIntoViewIfNeeded();
+    await loaded(page);
+    await settled(page);
+  };
+  const after = page => page.locator('#h5-terminal .h5-chat-md p', { hasText: 'The line after the pictures.' }).evaluate(node => node.getBoundingClientRect().top);
+  const toEnd = page => page.locator('#h5-terminal .h5-chat-scroll').evaluate(node => { node.scrollTop = node.scrollHeight; });
+  const distance = page => page.locator('#h5-terminal .h5-chat-scroll').evaluate(node => node.scrollHeight - node.scrollTop - node.clientHeight);
+
+  // At the end: the last lines stay where they are while the pictures load.
+  let run = await open();
+  await toEnd(run.page);
+  await settled(run.page);
+  const top = await after(run.page);
+  run.release();
+  await run.page.waitForFunction(() => document.querySelectorAll('#h5-terminal .h5-chat-frame img')[7].naturalWidth, null, WAIT);
+  await settled(run.page);
+  assert.ok(await distance(run.page) < 1, 'still at the end');
+  assert.ok(Math.abs(await after(run.page) - top) < 1, `the last lines moved: ${await after(run.page) - top}`);
+  await loadAll(run.page);
+  const boxes = await run.page.locator('#h5-terminal .h5-chat-md').first().evaluate(md => {
+    const rect = node => { const r = node.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; };
+    return { column: rect(md), pictures: [...md.querySelectorAll('.h5-chat-pic')].map(pic => {
+      const image = pic.querySelector('img');
+      const caption = pic.querySelector('.h5-chat-caption');
+      return { frame: rect(pic.querySelector('.h5-chat-frame')), image: rect(image), natural: image.naturalWidth, caption: caption && { ...rect(caption), cut: caption.scrollWidth > caption.clientWidth } };
+    }) };
+  });
+  const note = JSON.stringify(boxes);
+  for (const { frame, image, natural } of boxes.pictures) {
+    assert.ok(frame.left >= boxes.column.left - 0.5 && frame.right <= boxes.column.right + 0.5, `a frame leaves the column: ${note}`);
+    assert.ok(image.left >= frame.left - 0.5 && image.right <= frame.right + 0.5 && image.top >= frame.top - 0.5 && image.bottom <= frame.bottom + 0.5, `a picture leaves its frame: ${note}`);
+    assert.ok(Math.min(image.width, image.height * natural) <= natural + 0.5, note);
+  }
+  const [tall, strip, first, second, third, hair, listed, tabled] = boxes.pictures;
+  assert.equal(tall.frame.height, 120);
+  assert.equal(tall.frame.width, 80, 'the least width');
+  assert.ok(!tall.caption.cut, `the caption of a lone picture is whole: ${note}`);
+  assert.ok(strip.frame.height < 120 && strip.image.width <= 780, note);
+  assert.ok(Math.abs(strip.frame.width - Math.min(boxes.column.width, 782)) < 1.5, `as wide as the column or the picture: ${note}`);
+  assert.ok(Math.abs((strip.image.width / strip.image.height) - 780 / 96) < 0.2, `no empty bands: ${note}`);
+  assert.equal(hair.frame.height, 24, 'the least height');
+  for (const picture of [listed, tabled]) assert.ok(picture.frame.height < 120, `in a list and in a table: ${note}`);
+  assert.ok(!listed.caption.cut, `alone in its list item: ${note}`);
+  for (const picture of [first, second, third]) { assert.equal(picture.frame.height, 120); assert.equal(picture.caption.width, 120, 'the least width of a caption'); }
+  assert.ok(Math.abs(second.frame.left - first.frame.left - 128) < 1, `120px and 8px apart: ${note}`);
+  if (wide) assert.equal(third.frame.top, first.frame.top);
+  else assert.ok(third.frame.top > first.caption.bottom, `the third wraps: ${note}`);
+  if (SHOTS) {
+    await run.page.locator('#h5-terminal .h5-chat-frame').first().evaluate(node => node.scrollIntoView({ block: 'start' }));
+    await settled(run.page);
+    await run.page.screenshot({ path: path.join(SHOTS, wide ? 'thumbs-computer-1440.png' : 'thumbs-phone-390.png') });
+  }
+  await run.context.close();
+
+  // Scrolled up, with the wide pictures above the view: what is read stays where it is.
+  run = await open();
+  await run.page.locator('#h5-terminal .h5-chat-frame').nth(7).evaluate(node => {
+    const scroll = node.closest('.h5-chat-scroll');
+    scroll.scrollTop += node.getBoundingClientRect().bottom - scroll.getBoundingClientRect().top + 80; // past the last picture's caption and the table's foot
+  });
+  await settled(run.page);
+  await run.page.locator('#h5-terminal .h5-chat-latest').waitFor(WAIT); // the list has seen that the person left the end
+  const read = await after(run.page);
+  run.release();
+  await run.page.waitForFunction(() => document.querySelectorAll('#h5-terminal .h5-chat-frame img')[7].naturalWidth && document.querySelectorAll('#h5-terminal .h5-chat-frame img')[1].naturalWidth, null, WAIT);
+  await settled(run.page);
+  assert.ok(Math.abs(await after(run.page) - read) < 1.5, `the place moved: ${await after(run.page) - read}`);
+  await run.context.close();
+}
+
 (async () => {
   if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
   const engine = createEngine();
@@ -243,6 +348,8 @@ async function ownStorage(browser, base, engine) {
     await check(browser, base, false);
     await check(browser, base, true);
     await ownStorage(browser, base, engine);
+    await thumbnails(browser, base, engine, false);
+    await thumbnails(browser, base, engine, true);
     console.log('chat files browser checks passed');
   } finally {
     await browser.close();

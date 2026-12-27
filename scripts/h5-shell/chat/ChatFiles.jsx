@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { createPortal } from 'react-dom';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
+import { useTheme } from '@mui/material/styles';
 import { t, tfill } from '../common.jsx';
 import { Icon } from '../Icons.jsx';
 import { ImageViewer } from '../ImageViewer.jsx';
@@ -117,29 +118,44 @@ function FileChip({ data }) {
   );
 }
 
-// A thumbnail: its height is fixed before the picture arrives, only its width follows the picture's ratio.
+// The size of a loaded picture's frame: 120px high (`height` unset) and as wide as the ratio gives. A picture that would be wider than the reading
+// column that way is as wide as the column (the frame's `maxWidth`), never wider than itself, and as high as its ratio gives: the box inside the 1px
+// border keeps its proportion (`aspectRatio`), so it follows when the column is narrower still.
+function frameSize(image, { thumb }) {
+  const { naturalWidth: w, naturalHeight: h } = image;
+  const column = image.closest('.h5-chat-md');
+  const full = ((thumb - 2) * w) / h;
+  if (!column || full + 2 <= column.clientWidth) return { frame: { width: Math.round(full) + 2 } };
+  const inner = Math.round(Math.min(full, w));
+  return { frame: { width: inner + 2, height: 'auto' }, image: { height: 'auto', aspectRatio: `${w} / ${h}` } };
+}
+
+// A thumbnail: its height is reserved before the picture arrives.
 function Picture({ url, name, caption, error, onOpen }) {
-  const [width, setWidth] = useState(null);
+  const { file } = useTheme().chat;
+  const [size, setSize] = useState(null);
   const [failed, setFailed] = useState('');
-  useEffect(() => { setFailed(''); setWidth(null); }, [url]);
+  useEffect(() => { setFailed(''); setSize(null); }, [url]);
   const problem = error || failed;
+  const fitted = problem ? null : size;
   return (
-    <Box component="span" className="h5-chat-pic" sx={{ display: 'inline-grid', gridTemplateColumns: 'auto', maxWidth: '100%', verticalAlign: 'top' }}>
+    <Box component="span" className="h5-chat-pic" sx={{ display: 'inline-grid', gridTemplateColumns: 'minmax(0, auto)', minWidth: caption ? file.captionMin : 0, maxWidth: '100%', verticalAlign: 'top' }}>
       <ButtonBase
         className="h5-chat-frame" data-picture={url && !problem ? url : undefined} data-name={caption || name} data-missing={problem ? '' : undefined} disabled={Boolean(problem) || !url}
-        title={name} onClick={event => { stop(event); onOpen(event.currentTarget); }} onKeyDown={stop}
-        style={problem ? undefined : width ? { width } : undefined}
+        title={caption || name} onClick={event => { stop(event); onOpen(event.currentTarget); }} onKeyDown={stop}
+        style={fitted ? fitted.frame : undefined}
         sx={theme => ({
-          ...LINE(theme), height: theme.chat.file.thumb, maxWidth: '100%', minWidth: theme.chat.file.thumbMin, overflow: 'hidden', justifySelf: 'start',
-          width: problem ? 'auto' : theme.chat.file.thumbMin, px: problem ? 1 : 0, typography: 'caption', color: 'text.disabled', '&.Mui-focusVisible': { outline: 2, outlineColor: 'primary.main' },
+          ...LINE(theme), height: file.thumb, minHeight: file.thumbLow, maxWidth: '100%', minWidth: file.thumbMin, overflow: 'hidden', justifySelf: 'start',
+          width: problem ? 'auto' : file.thumbMin, px: problem ? 1 : 0, typography: 'caption', color: 'text.disabled', '&.Mui-focusVisible': { outline: 2, outlineColor: 'primary.main' },
         })}
       >
         {problem ? <Box component="span" className="h5-chat-file-error">{t(problem)}</Box> : null}
         {!problem && url ? (
           <Box component="img" src={url} alt={caption || name} loading="lazy" decoding="async" draggable={false}
-            onLoad={event => { const image = event.currentTarget; if (image.naturalHeight) setWidth(Math.round((image.offsetHeight * image.naturalWidth) / image.naturalHeight) + 2); }}
+            onLoad={event => { if (event.currentTarget.naturalHeight) setSize(frameSize(event.currentTarget, file)); }}
             onError={() => { void whyNot(url).then(setFailed); }}
-            sx={{ display: 'block', width: '100%', height: '100%', objectFit: 'contain' }} />
+            style={fitted ? fitted.image : undefined}
+            sx={{ display: 'block', width: '100%', height: '100%', minHeight: file.thumbLow - 2, objectFit: 'scale-down' }} />
         ) : null}
       </ButtonBase>
       {caption ? <Words className="h5-chat-caption" translate="no" sx={{ width: 0, minWidth: '100%', typography: 'caption', color: 'text.disabled' }}>{caption}</Words> : null}
@@ -189,6 +205,8 @@ export function AnswerFiles({ root, html }) {
       let host = hosts.current.get(key);
       if (!host) { host = document.createElement('span'); host.style.display = 'contents'; hosts.current.set(key, host); }
       slot.append(host);
+      // A picture with nothing beside it in its paragraph: its caption may use the column's width (MARKDOWN_SX in chat-rows.jsx).
+      slot.toggleAttribute('data-alone', data.type !== 'file' && [...slot.parentElement.childNodes].every(node => node === slot || node.nodeName === 'BR' || (node.nodeType === 3 && !node.textContent.trim())));
       next.push({ key, host, data });
     }
     setList(was => (was.length === next.length && was.every((item, index) => item.key === next[index].key) ? was : next));

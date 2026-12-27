@@ -52,6 +52,7 @@ export const MARKDOWN_SX = theme => ({
   // Referenced files (ChatFiles.jsx): side by side and wrapping.
   '& .h5-chat-files': { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: `${theme.chat.file.gap}px` },
   '& .h5-chat-ref': { display: 'inline-block', maxWidth: '100%', minWidth: 0, verticalAlign: 'top' },
+  '& .h5-chat-ref[data-alone]': { display: 'block', width: '100%' }, '& .h5-chat-ref[data-alone] .h5-chat-pic': { display: 'grid' },
   '& h1, & h2, & h3, & h4, & h5, & h6': { ...heading(1), lineHeight: 1.4, fontWeight: 600, color: theme.palette.text.primary, mt: 1.5, mb: 1 },
   '& h1': heading(2),
   '& ul, & ol': { pl: 2 }, '& ol': { pl: 2.75 }, '& li': { my: 0.25 }, '& li > p': { my: 0 }, '& li::marker': { color: theme.palette.text.disabled },

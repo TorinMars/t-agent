@@ -41,6 +41,12 @@ function addAssigneeRoutes(router, { assignees, commands, sessionOnly }) {
   router.post('/:id/join', route(200, req => work().join(itemId(req.params.id), req.body, actor(req))));
   router.post('/:id/split', route(200, req => work().split(itemId(req.params.id), req.body, actor(req))));
   router.post('/:id/command/send', sessionOnly, route(202, req => work().resend(who(req), itemId(req.params.id))));
+  // The desk ("Say and hand out" in docs/design/attention-desk.md).
+  router.post('/:id/say', sessionOnly, route(202, req => work().say(who(req), itemId(req.params.id), req.body)));
+  router.post('/:id/handout', sessionOnly, route(202, req => work().handout(who(req), itemId(req.params.id), req.body)));
+  router.post('/:id/say/record', sessionOnly, route(200, req => work().items.say(itemId(req.params.id), req.body || {})));
+  router.post('/:id/handout/record', sessionOnly, route(200, req => work().items.handout(itemId(req.params.id), req.body || {})));
+  router.post('/:id/handout/record/remove', sessionOnly, route(200, req => work().items.undoHandout(itemId(req.params.id), (req.body || {}).undo)));
   // The timeline writes of a command, used by an engine whose tasks are on this one (services/attention-commands.js).
   router.post('/:id/instructions', sessionOnly, route(200, req => work().items.addInstruction(itemId(req.params.id), req.body || {})));
   router.post('/:id/instructions/:event', sessionOnly, route(200, req => work().items.setInstructionSent(itemId(req.params.id), Number(req.params.event), (req.body || {}).sent_at)));

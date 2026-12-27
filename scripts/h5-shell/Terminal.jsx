@@ -1286,7 +1286,7 @@ const CHAT_INPUT = {
 };
 // The toolbar's buttons stand in the composer's own row, around the box.
 const CHAT_TOOLS = { display: 'contents' };
-// The image button of a terminal's bar is not shown in a chat (the plus menu has its label); its file input stays in the page.
+// The image button of a terminal's bar is not shown in a chat (the chat's plus is a label of its input); its file input stays in the page.
 const CHAT_HIDDEN = { position: 'absolute', width: '1px', height: '1px', minWidth: 0, minHeight: 0, p: 0, opacity: 0, overflow: 'hidden', pointerEvents: 'none', [TOUCH]: { width: '1px', height: '1px', minWidth: 0, minHeight: 0 } };
 // A 36px round mark with a pointer; to touch a 44px target that draws a 32px mark with small corners (`markSx`). The targets are as high as the
 // composer, over its hairline by 1px above and below.

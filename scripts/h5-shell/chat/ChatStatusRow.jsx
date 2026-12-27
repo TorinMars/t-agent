@@ -27,7 +27,7 @@ const CONTROL = { ...REACH, height: 28, gap: 0.75, px: 0.5, borderRadius: 1, jus
 const WAITING = { permission: 'Waiting for your permission', question: 'Waiting for your answer', plan: 'Waiting for you to approve the plan' };
 const Waiting = () => <Box component="span" aria-hidden="true" sx={{ flex: '0 0 auto', width: 10, height: 10, mx: '2px', borderRadius: '50%', bgcolor: 'notice.main' }} />;
 
-// What a line too narrow for its parts gives up, in this order: the model (then in the composer's plus menu), the words of the permission mode (its
+// What a line too narrow for its parts gives up, in this order: the model (then in the header's More menu), the words of the permission mode (its
 // icon stays, the words in its label), the running time. What goes on and the usage warning stay.
 export const DROPS = ['model', 'mode', 'seconds'];
 const DROPPED = {
@@ -202,7 +202,7 @@ export function ChatStatusRow({ ui, chat, view, phone, onPanel }) {
         <Limit ui={ui} chat={chat} wide={wide} />
         {wide ? <ContextRing info={info} /> : null}
         <Selector ui={ui} chat={control} phone={sheet} short={shape.model === 'short'} bare={sheet} sx={{ ...REACH, height: 28, flex: '0 0 auto' }} />
-        {/* A phone says the mode only when it is not the default one, which is then in the composer's plus menu. */}
+        {/* A phone says the mode only when it is not the default one, which is then in the header's More menu. */}
         {wide || mode !== 'default' ? <ModeControl ui={ui} chat={control} phone={sheet} sx={{ ...REACH, height: 28 }} /> : null}
       </div>
     </Box>

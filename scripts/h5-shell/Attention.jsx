@@ -16,7 +16,7 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
-import { Pill, api, deviceParts, deviceText, errorText, named, t, useShared, keep } from './common.jsx';
+import { Pill, api, deviceParts, deviceText, errorText, named, t, tfill, useShared, keep } from './common.jsx';
 import { Held } from './held-dialog.jsx';
 import { VIEW_KEY } from './attention-feed.mjs';
 import { emptyUpdates } from './attention-updates-model.mjs';
@@ -35,7 +35,7 @@ import { useListMotion } from './list-motion.mjs';
 import mapTaskLink from '../../lib/map-task-link.js';
 import {
   MAX_INDENT, PRIORITY_LABELS, STATUS_LABELS, buildTree, collapseId, contextOf, engineOf, groupItems, groupOf, hasTree, homeDetail, homeGroups,
-  isShownSession, keyOf, moveLocal, overdue, parseKey, readCollapsed, readOnlyOf, safeLink, sessionOf, shortTime, statusOfGroup, statusesOfGroup,
+  isShownSession, jumpBack, keyOf, moveLocal, overdue, parseKey, readCollapsed, readOnlyOf, safeLink, sessionOf, shortTime, statusOfGroup, statusesOfGroup,
   SCHEDULE_CAPABILITY, SNOOZE_CAPABILITY, engineHas, isDueReminder, localInstanceOf, localStamp, needsCount,
   timedSections, whenChoices, whenText,
 } from './attention-model.mjs';
@@ -50,6 +50,8 @@ import { AttentionCalendar } from './AttentionCalendar.jsx';
 import { AttentionFab } from './AttentionFab.jsx';
 import { BottomSheet } from './BottomSheet.jsx';
 import { AttentionSearch } from './AttentionSearch.jsx';
+import { Capture, DeskPhone, DeskSubPage, DeskTabs, DeskView, useDesk } from './AttentionDesk.jsx';
+import { stepKey } from './attention-desk-model.mjs';
 import { wantLog } from './attention-runs.mjs';
 import { DENSE_SIZES, TOUCH } from './theme.mjs';
 import { REDUCED } from './motion.mjs';
@@ -432,12 +434,22 @@ export function attentionKey(event, { view = 'list', handlers = {} } = {}) {
     event.preventDefault();
     return true;
   }
-  const table = view === 'updates' ? { '/': handlers.search } : view === 'calendar' ? { '/': handlers.search, n: calendar.n, t: calendar.t, 1: calendar[1], 2: calendar[2], 3: calendar[3], 4: calendar[4] } : { '/': handlers.search, n: handlers.add };
+  const desk = view === 'desk' ? handlers.desk || {} : {};
+  const table = view === 'updates' ? { '/': handlers.search } : view === 'calendar' ? { '/': handlers.search, n: calendar.n, t: calendar.t, 1: calendar[1], 2: calendar[2], 3: calendar[3], 4: calendar[4] } : { '/': handlers.search, n: handlers.add, j: desk.j, k: desk.k, e: desk.e, r: desk.r, s: desk.s };
   const run = table[key];
   if (typeof run !== 'function') return false;
   event.preventDefault();
   run();
   return true;
+}
+
+// The keys of the desk ("The desk on the page" in docs/design/attention-desk.md): J and K walk the rows, E is the block's contained button, R the speak
+// box, S Later where the block has it.
+function deskKeys(desk, speakRef) {
+  const pane = () => document.getElementById('h5-desk-pane');
+  const press = selector => { const node = pane() && pane().querySelector(selector); if (node && !node.disabled) node.click(); };
+  const walk = step => { const next = stepKey(desk.keys.current, desk.selected, step); if (next != null) desk.setSelected(next); };
+  return { j: () => walk(1), k: () => walk(-1), e: () => press('.h5-desk-block .h5-desk-main'), r: () => { if (speakRef.current) speakRef.current.focus(); }, s: () => press('.h5-desk-later') };
 }
 
 // The zone the time of "When" is meant in: this device's clock (the schedule names it, so the owner engine, which may be in another zone, keeps the wall
@@ -690,6 +702,50 @@ function ListState({ id, icon, title, hint, children }) {
   );
 }
 
+// What could not be read, and what is shown as copies, above a list (the List view and the Desk).
+function EngineNotices({ ui, attention }) {
+  const failed = attention.status === 'ready' && Array.isArray(attention.failed) ? attention.failed : [];
+  const offline = attention.status === 'ready' && Array.isArray(attention.offline) ? attention.offline : [];
+  return (
+    <>
+      {/* The tasks are on the main engine and it cannot be reached ("Tasks on the main engine" in docs/design/attention-schedules.md): they show again when it
+          is back; the changes made meanwhile wait here and are sent in order. */}
+      {attention.mainOffline ? (
+        <ListState id="h5-attention-main-offline" icon="attentionOpen" title={t(attention.mainOffline.message)}
+          hint={attention.mainOffline.pending.length ? t(attention.mainOffline.pending.length === 1 ? '1 change is waiting to be sent' : `${attention.mainOffline.pending.length} changes are waiting to be sent`) : undefined}>
+          {attention.mainOffline.pending.length ? (
+            <Box component="ul" id="h5-attention-main-waiting" sx={{ m: 0, mt: 1, pl: 2, textAlign: 'left', typography: 'body2', color: 'text.secondary', maxWidth: 320 }}>
+              {attention.mainOffline.pending.slice(0, 8).map((entry, index) => (
+                <li key={`${entry.at}-${index}`}>{entry.title ? `${t(WAITING_KINDS[entry.kind] || 'Change')}: ${keep(entry.title)}` : t(WAITING_KINDS[entry.kind] || 'Change')}</li>
+              ))}
+            </Box>
+          ) : null}
+        </ListState>
+      ) : null}
+      {attention.status === 'error' && !attention.mainOffline ? (
+        <ListState id="h5-attention-error" icon="attentionOpen" title={t('Could not read the tasks')}>
+          <Button id="h5-attention-retry" variant="outlined" sx={{ mt: 1 }} onClick={() => ui.actions.attentionReload()}>{t('Try again')}</Button>
+        </ListState>
+      ) : null}
+      {/* An engine whose list could not be read (the others go on); it is read again as its stream reconnects. */}
+      {failed.map(entry => (
+        <Box key={entry.key} className="h5-attention-failed" data-engine={entry.key} role="status" sx={{ px: 2, py: 1, typography: 'caption', color: 'text.secondary', borderBottom: 1, borderColor: 'divider', overflowWrap: 'anywhere' }}>
+          {t(`Could not load ${keep(entry.name)}`)}
+        </Box>
+      ))}
+      {/* An engine whose items are its read copies as of a time: it is offline (changes to them are sent when it is back), or known only through another
+          device (read only). */}
+      {offline.map(entry => (
+        <Box key={entry.key} className="h5-attention-offline" data-engine={entry.key} role="status" sx={{ px: 2, py: 1, typography: 'caption', color: 'text.secondary', borderBottom: 1, borderColor: 'divider', overflowWrap: 'anywhere' }}>
+          <Box component="span" sx={{ color: 'warning.light' }}>{t(entry.linked ? `${keep(entry.name)} is offline` : `${keep(entry.name)} is not linked to this device`)}</Box>
+          {entry.asOf ? <Box component="span" className="h5-attention-as-of" title={when(entry.asOf)}>{` · ${t(`Its tasks as of ${shortTime(entry.asOf)}`)}`}</Box> : null}
+          {` · ${t(entry.linked ? 'Changes are sent when it is back' : 'Read only here')}`}
+        </Box>
+      ))}
+    </>
+  );
+}
+
 // The scrolling list of the sections. It is drawn inside the sheet, so the drag (and its touchmove guard) is set up when the list is there.
 const ATTENTION_MOTION = { rows: '.h5-attention-node[data-key]', key: el => el.dataset.key, quiet: '' };
 function GroupList({ needCount, dense = false, room = false, ui, attention, groups, home, timed, lineOf, laterOf, items, fieldsOf, movable, movableOf, tagOf, nameOf, dismiss, showClosed, setShowClosed, collapsed, toggleCollapsed, onOpen, act, ask, busy, move, open, requests, onAnswerRequest, busyOf, sessionOf: sessionFor, shownOf, jump, hint }) {
@@ -702,47 +758,12 @@ function GroupList({ needCount, dense = false, room = false, ui, attention, grou
   const drag = useListDrag(listRef, hostRef, liveRef, ui, spec);
   useListMotion(listRef, ATTENTION_MOTION); // rows that come, go, move and fold ("List motion" in docs/design/page-motion.md), after the drag's own slide
   const ctx = { ui, onOpen, fields: fieldsOf, movable: movableOf, tagOf, nameOf, dismiss, act, ask, busy, collapsed, toggleCollapsed, hold: movable ? drag.hold : null, sessionOf: sessionFor, shownOf, jump, lineOf, laterOf, dense };
-  const failed = attention.status === 'ready' && Array.isArray(attention.failed) ? attention.failed : [];
-  const offline = attention.status === 'ready' && Array.isArray(attention.offline) ? attention.offline : [];
   return (
     <Box sx={theme => ({ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', ...DRAG_SX(theme), ...DROP_SX(theme) })}>
       <Box id="h5-attention-body" ref={listRef} sx={{ position: 'relative', flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', pb: room ? 11 : 2, '@media (min-width: 900px)': { '& > *': { maxWidth: PANEL_CONTENT_WIDTH } } }}>
         {/* The first-run guide (AttentionGuide.jsx): shown until its steps are done or it is closed; read each time the panel opens. */}
         <AttentionGuide ui={ui} place="panel" active={open} />
-        {/* The tasks are on the main engine and it cannot be reached ("Tasks on the main engine" in docs/design/attention-schedules.md): they show again when it
-            is back; the changes made meanwhile wait here and are sent in order. */}
-        {attention.mainOffline ? (
-          <ListState id="h5-attention-main-offline" icon="attentionOpen" title={t(attention.mainOffline.message)}
-            hint={attention.mainOffline.pending.length ? t(attention.mainOffline.pending.length === 1 ? '1 change is waiting to be sent' : `${attention.mainOffline.pending.length} changes are waiting to be sent`) : undefined}>
-            {attention.mainOffline.pending.length ? (
-              <Box component="ul" id="h5-attention-main-waiting" sx={{ m: 0, mt: 1, pl: 2, textAlign: 'left', typography: 'body2', color: 'text.secondary', maxWidth: 320 }}>
-                {attention.mainOffline.pending.slice(0, 8).map((entry, index) => (
-                  <li key={`${entry.at}-${index}`}>{entry.title ? `${t(WAITING_KINDS[entry.kind] || 'Change')}: ${keep(entry.title)}` : t(WAITING_KINDS[entry.kind] || 'Change')}</li>
-                ))}
-              </Box>
-            ) : null}
-          </ListState>
-        ) : null}
-        {attention.status === 'error' && !attention.mainOffline ? (
-          <ListState id="h5-attention-error" icon="attentionOpen" title={t('Could not read the tasks')}>
-            <Button id="h5-attention-retry" variant="outlined" sx={{ mt: 1 }} onClick={() => ui.actions.attentionReload()}>{t('Try again')}</Button>
-          </ListState>
-        ) : null}
-        {/* An engine whose list could not be read (the others go on); it is read again as its stream reconnects. */}
-        {failed.map(entry => (
-          <Box key={entry.key} className="h5-attention-failed" data-engine={entry.key} role="status" sx={{ px: 2, py: 1, typography: 'caption', color: 'text.secondary', borderBottom: 1, borderColor: 'divider', overflowWrap: 'anywhere' }}>
-            {t(`Could not load ${keep(entry.name)}`)}
-          </Box>
-        ))}
-        {/* An engine whose items are its read copies as of a time: it is offline (changes to them are sent when it is back), or known only through another
-            device (read only). */}
-        {offline.map(entry => (
-          <Box key={entry.key} className="h5-attention-offline" data-engine={entry.key} role="status" sx={{ px: 2, py: 1, typography: 'caption', color: 'text.secondary', borderBottom: 1, borderColor: 'divider', overflowWrap: 'anywhere' }}>
-            <Box component="span" sx={{ color: 'warning.light' }}>{t(entry.linked ? `${keep(entry.name)} is offline` : `${keep(entry.name)} is not linked to this device`)}</Box>
-            {entry.asOf ? <Box component="span" className="h5-attention-as-of" title={when(entry.asOf)}>{` · ${t(`Its tasks as of ${shortTime(entry.asOf)}`)}`}</Box> : null}
-            {` · ${t(entry.linked ? 'Changes are sent when it is back' : 'Read only here')}`}
-          </Box>
-        ))}
+        <EngineNotices ui={ui} attention={attention} />
         {attention.status === 'ready' && !attention.mainOffline && !items.length && !requests.length ? (
           <ListState id="h5-attention-empty" icon="attentionDone" title={t('No tasks yet')} hint={t('Tasks that agents report, and the ones you add above, show up here.')} />
         ) : null}
@@ -783,10 +804,11 @@ export function AttentionPanel({ state, ui }) {
   const rows = useRowActions(ui, { onAddReason: () => { if (!(ui.get().attention && ui.get().attention.open)) ui.actions.openAttention(); } });
   const { busy, busyRef, begin, optimistic, reasoning, setReasoning, answerRequest, answeringOf } = rows;
   const collapsedText = useShared(COLLAPSED_KEY);
-  // The view ('list' the default, 'calendar', 'updates'): the person's choice on every device and engine. An engine without updates shows the list.
+  // The view ('desk' the default, 'list' (stored as 'all'), 'calendar', 'updates'): the person's choice on every device and engine. An engine without
+  // updates shows the desk; a stored 'list' is the choice of before the desk and shows the desk once.
   const chosen = useShared(VIEW_KEY);
   const updates = attention.updates || emptyUpdates();
-  const view = chosen === 'calendar' ? 'calendar' : chosen === 'updates' && updates.supported !== false ? 'updates' : 'list';
+  const view = chosen === 'calendar' ? 'calendar' : chosen === 'updates' && updates.supported !== false ? 'updates' : chosen === 'all' ? 'list' : 'desk';
   const calendar = view === 'calendar';
   const collapsed = useMemo(() => readCollapsed(collapsedText), [collapsedText]);
   const items = attention.items || [];
@@ -849,6 +871,17 @@ export function AttentionPanel({ state, ui }) {
     const key = keyOf(entry);
     if (!side) ui.notify(t(`Opened from T-Attention: ${keep(entry.title)}`), 'info', { action: { label: 'Details', run: () => ui.actions.openAttention({ item: key }) } });
   };
+  // The desk (AttentionDesk.jsx): the open task, a phone's tab, and what it asks of the panel.
+  const [selected, setSelected] = useState(null);
+  const [tab, setTab] = useState('turn');
+  const speakRef = useRef(null);
+  const jumpBackOf = entry => jumpBack(contextOf(entry), { sourceKey: engineOf(entry), groups: taskList.groups, tasks: taskList.tasks, localHost: hostOf(engineOf(entry)), localInstance: localInstanceOf(state.sources) });
+  const desk = useDesk(
+    { ui, state, items, side, tagOf, sessionFor, jump, jumpBackOf, ask: (...args) => ask(...args), act: (...args) => act(...args), rows, busy, laterOf, lineOf, onEdit: setEditing, retryNames: retryActions, answerRequest, answeringOf },
+    { open, active: view === 'desk', order, selected, setSelected, requests },
+  );
+  const addEngines = engines.filter(engine => engine.key === 'local' || engine.ready);
+  useEffect(() => { if (!open) setSelected(null); }, [open]);
   // The item a key names, or a bare id (an older caller: a task of this machine).
   const find = ref => {
     if (ref == null) return null;
@@ -875,7 +908,7 @@ export function AttentionPanel({ state, ui }) {
   useEffect(() => { if (!open) { setEditing(null); setReasoning(null); setSearching(false); setAdding(false); } }, [open]);
   // N and / while the panel is open and nothing else (the edit view, the search, a dialog, a menu) is in front of it.
   const keyState = useRef({});
-  keyState.current = { open, covered: editing != null || searching || reasoning != null, view };
+  keyState.current = { open, covered: editing != null || searching || reasoning != null, view, desk };
   useEffect(() => {
     const onKey = event => {
       const current = keyState.current;
@@ -884,7 +917,8 @@ export function AttentionPanel({ state, ui }) {
         view: current.view,
         handlers: {
           search: () => setSearching(true),
-          add: () => { const field = document.getElementById('h5-attention-add-input'); if (field) field.focus(); else setAdding(true); }, // a phone has the add sheet instead of the field
+          add: () => { const field = document.getElementById('h5-attention-add-input') || document.getElementById('h5-desk-capture-input'); if (field) field.focus(); else setAdding(true); }, // a phone has the add sheet instead of the field
+          desk: current.view === 'desk' ? deskKeys(current.desk, speakRef) : null,
           calendar: attentionKeyHandlers.calendar,
           assignee: assigneeKeys.open,
         },
@@ -956,7 +990,8 @@ export function AttentionPanel({ state, ui }) {
   // way out differ with the container: a phone's page (a destination) starts with the menu button, and is left by the drawer or the system's Back; the side
   // panel of a wide screen has a close button at its end.
   const live = attention.status !== 'ready' || attention.live;
-  const counts = attention.status === 'ready' && (items.length || requests.length) ? t(`Needs you: ${needCount} · Open: ${openCount}`) : '';
+  const counts = attention.status !== 'ready' || !(items.length || requests.length) ? ''
+    : view === 'desk' ? tfill('Your turn: {1} · In progress: {2}', desk.sections.turn.length + requests.length, desk.sections.progress.length) : t(`Needs you: ${needCount} · Open: ${openCount}`);
   const countsLine = (
     <Typography variant="body2" component="div" color="text.secondary" noWrap sx={{ display: counts || !live ? 'block' : 'none', minWidth: 0, ...(side ? { mr: 1 } : {}) }}>
       <span id="h5-attention-counts">{counts}</span>
@@ -965,15 +1000,16 @@ export function AttentionPanel({ state, ui }) {
   );
   // Search: the same items in both views ("Search" in docs/design/page-attention-calendar.md).
   const searchButton = <IconButton id="h5-attention-search" {...named(t('Search'))} onClick={() => setSearching(true)}><Icon name="search" size={22} /></IconButton>;
-  // List | Calendar: one exclusive toggle. With a pointer on the wide layout it stands in the panel's title row, else in a row of its own under the header.
+  // Desk | List | Calendar | Updates: one exclusive toggle. With a pointer on the wide layout it stands in the panel's title row, else in a row of its own under the header.
   const inTitle = side && dense;
   const viewToggle = (
     <ToggleButtonGroup
-      id="h5-attention-view" exclusive size="small" fullWidth={!side} value={view} aria-label={t('View')}
+      id="h5-attention-view" exclusive size="small" fullWidth={!side} value={view === 'list' ? 'all' : view} aria-label={t('View')}
       onChange={(event, value) => { if (value) writeShared(VIEW_KEY, value); }}
-      sx={inTitle ? { flex: '0 0 auto', width: updates.supported ? 270 : 180, ml: 1, '& .MuiToggleButton-root': { height: DENSE_SIZES.button, py: 0 } } : side ? { width: updates.supported ? 330 : 220 } : null}
+      sx={inTitle ? { flex: '0 0 auto', width: updates.supported ? 340 : 250, ml: 1, '& .MuiToggleButton-root': { height: DENSE_SIZES.button, py: 0 } } : side ? { width: updates.supported ? 420 : 310 } : null}
     >
-      <ToggleButton value="list" data-value="list" sx={{ flex: '1 1 0' }}>{t('List')}</ToggleButton>
+      <ToggleButton value="desk" data-value="desk" sx={{ flex: '1 1 0' }}>{t('Desk')}</ToggleButton>
+      <ToggleButton value="all" data-value="all" sx={{ flex: '1 1 0' }}>{t('List')}</ToggleButton>
       <ToggleButton value="calendar" data-value="calendar" sx={{ flex: '1 1 0' }}>{t('Calendar')}</ToggleButton>
       {updates.supported || view === 'updates' ? (
         <ToggleButton value="updates" data-value="updates" sx={{ flex: '1 1 0', gap: 0.75 }}>
@@ -998,6 +1034,7 @@ export function AttentionPanel({ state, ui }) {
         </Box>
       )}
       {inTitle ? null : <Box sx={{ flex: '0 0 auto', px: 2, py: 1, borderBottom: 1, borderColor: 'divider' }}>{viewToggle}</Box>}
+      {view === 'desk' && !side ? <DeskTabs desk={desk} tab={tab} setTab={setTab} /> : null}
       {/* The column of assignees stands left of every view (AttentionAssignees.jsx). */}
       <Box id="h5-attention-columns" sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex' }}>
       <AssigneeColumn ui={ui} state={state} items={items} open={open} dense={dense} />
@@ -1005,6 +1042,8 @@ export function AttentionPanel({ state, ui }) {
       {/* A new task can go to this machine and to every engine whose list was read. */}
       {view !== 'list' || !side ? null : <Box sx={{ flex: '0 0 auto', width: '100%', maxWidth: PANEL_CONTENT_WIDTH }}><QuickAdd ui={ui} line={dense} sources={state.sources} engines={engines.filter(engine => engine.key === 'local' || engine.ready)} /></Box>}
       {attention.status === 'loading' && view !== 'updates' ? <LinearProgress id="h5-attention-loading" aria-label={t('Loading…')} sx={{ flex: '0 0 auto' }} /> : null}
+      {view === 'desk' && side ? <DeskView desk={desk} open={open} engines={addEngines} notices={<EngineNotices ui={ui} attention={attention} />} speakRef={speakRef} /> : null}
+      {view === 'desk' && !side ? <DeskPhone desk={desk} open={open} tab={tab} notices={<EngineNotices ui={ui} attention={attention} />} /> : null}
       {calendar ? (
         <AttentionCalendar
           ui={ui} state={state} items={items} wide={side} open={open} tagOf={tagOf} onOpen={setEditing} act={act}
@@ -1020,16 +1059,18 @@ export function AttentionPanel({ state, ui }) {
       </Box>
       </Box>
       {/* A phone: the round + at the bottom right of the list opens the add sheet, the same form as the row of the wide layout ("Adding on a phone" in docs/design/page-attention.md). */}
-      {!side && view === 'list' ? <AttentionFab onClick={() => setAdding(true)} /> : null}
+      {!side && (view === 'list' || (view === 'desk' && !desk.row)) ? <AttentionFab onClick={() => setAdding(true)} /> : null}
       {!side ? (
         <BottomSheet
-          id="h5-attention-add-sheet" open={adding && view === 'list'} onClose={() => setAdding(false)} ModalProps={{ disableScrollLock: true }} aria-labelledby="h5-attention-add-title"
+          id="h5-attention-add-sheet" open={adding && (view === 'list' || view === 'desk')} onClose={() => setAdding(false)} ModalProps={{ disableScrollLock: true }} aria-labelledby="h5-attention-add-title"
           slotProps={{ paper: { sx: { bgcolor: 'background.paper', backgroundImage: 'none', bottom: 'calc(100dvh - var(--h5-height, 100dvh))' } } }} // with the system keyboard up, at its top (--h5-height: the visible height)
         >
-          <QuickAdd
-            sheet ui={ui} sources={state.sources} engines={engines.filter(engine => engine.key === 'local' || engine.ready)} onAdded={() => setAdding(false)}
-            draft={{ title: draftTitle, setTitle: setDraftTitle, when: draftWhen, setWhen: setDraftWhen }}
-          />
+          {view === 'desk' ? <Capture desk={desk} sheet engines={addEngines} draft={{ text: draftTitle, setText: setDraftTitle }} onAdded={() => setAdding(false)} /> : (
+            <QuickAdd
+              sheet ui={ui} sources={state.sources} engines={addEngines} onAdded={() => setAdding(false)}
+              draft={{ title: draftTitle, setTitle: setDraftTitle, when: draftWhen, setWhen: setDraftWhen }}
+            />
+          )}
         </BottomSheet>
       ) : null}
       <Held value={searching}>{(shown, held) => <AttentionSearch items={items} dense={dense} wide={side} tagOf={tagOf} onOpen={key => { setSearching(false); setEditing(key); }} onClose={() => setSearching(false)} held={held} />}</Held>
@@ -1062,6 +1103,7 @@ export function AttentionPanel({ state, ui }) {
   return (
     <TopLayer
       id="h5-attention-sheet" surface="attention" open={open} onClose={close} bar={false} paperClassName="h5-attention-panel" paperProps={{ 'aria-labelledby': 'h5-attention-title' }}
+      sub={view === 'desk' ? <DeskSubPage desk={desk} /> : null} onStep={view === 'desk' && desk.row ? () => setSelected(null) : undefined}
     >
       {contents}
     </TopLayer>

@@ -4,7 +4,7 @@ import ListItemButton from '@mui/material/ListItemButton';
 import { t } from './common.jsx';
 import { DeviceTag } from './TaskDrawer.jsx';
 import { safeLink, shortTime } from './attention-model.mjs';
-import { ASK_DEFAULT_TEXTS, cardButtons } from './attention-ask-model.mjs';
+import { cardButtons, isDefaultText } from './attention-ask-model.mjs';
 import { TOUCH } from './theme.mjs';
 import { itemText, itemWords } from './keep.mjs';
 
@@ -16,9 +16,9 @@ const CUT = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSp
 const clamp = lines => ({ display: '-webkit-box', WebkitLineClamp: lines, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' });
 const narrowQuery = theme => `@container (max-width: ${theme.ask.narrow - 0.05}px)`;
 
-const askText = (item, text) => (item.source === 'restart' ? itemText(item, text, t) : ASK_DEFAULT_TEXTS.includes(text) ? t(text) : text);
+const askText = (item, text) => (item.source === 'restart' ? itemText(item, text, t) : isDefaultText(text) ? t(text) : text);
 
-function ActionButton({ button, item, busy, onAction, actionClass }) {
+export function ActionButton({ button, item, busy, onAction, actionClass }) {
   const link = button.id === 'open_link' ? safeLink(item.link_url) : null;
   return (
     <Button

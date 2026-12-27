@@ -4,7 +4,7 @@
 import {
   CLOSED_STATUSES, compareItems, contextOf, dayOf, engineOf, eventSentence, isDueReminder, isWaiting, keyOf, today,
 } from './attention-model.mjs';
-import { ASK_DEFAULT_TEXTS, pageAsk } from './attention-ask-model.mjs';
+import { isDefaultText, pageAsk } from './attention-ask-model.mjs';
 
 export const SECTIONS = Object.freeze([
   Object.freeze({ key: 'turn', label: 'Your turn' }),
@@ -24,6 +24,8 @@ const parentKeyOf = item => {
 const ENDED = ['done', 'cancelled'];
 const timeOf = value => { const at = Date.parse(value || ''); return Number.isFinite(at) ? at : 0; };
 
+// Whether a line, a tick or a hand out can be sent for it: the routes are this machine's, not another engine's and not a read copy's.
+export const canSend = item => engineOf(item) === 'local' && !item.copy;
 export const hasSession = item => { const context = contextOf(item); return Boolean(context.assignee || context.tagent); };
 
 // How urgent an open member of a tree is (the lowest speaks for the tree): what waits for the person first, as the Home view orders it.
@@ -172,7 +174,7 @@ export function cardText(item) {
   if (item.status === 'review' && item.result) return { text: String(item.result), translate: false };
   if (item.status === 'failed') return { text: String(item.attention_reason || 'It stopped with an error.'), translate: !item.attention_reason };
   const found = pageAsk(item);
-  return found ? { text: found.text, translate: ASK_DEFAULT_TEXTS.includes(found.text) } : { text: '', translate: false };
+  return found ? { text: found.text, translate: isDefaultText(found.text) } : { text: '', translate: false };
 }
 
 // The state of a task in words, for the header of its page. `activity`: the status of its session (sessionOf) or null.

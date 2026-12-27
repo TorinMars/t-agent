@@ -2,6 +2,7 @@
 // and the actions ("Loading and the stream" in docs/design/claude-chat-page.md). `base` is `<tasksBase>/<task>/terminals/<terminal>/chat`, the same
 // for this machine and a linked engine. No React and no DOM here but `fetch`, which a test replaces.
 import { createChat, reduce } from './chat-state.mjs';
+import { answerText, decisionsOf, matchQuote, openDecisions, questionLang } from './decision-model.mjs';
 
 const HEADERS = { 'X-Requested-With': 'XMLHttpRequest' };
 export const RETRY_MIN = 1000;
@@ -21,9 +22,13 @@ export const ERROR_TEXT = {
   CHAT_MESSAGE_TOO_LARGE: 'The message is too long',
   REQUEST_GONE: 'The request was already answered',
   CHAT_HISTORY_TIMEOUT: 'The conversation is too long to read in time',
+  DECISION_NOT_OPEN: 'This question was already answered or dropped',
+  DECISION_NOT_DROPPED: 'This question was already answered or closed',
+  DECISION_NOT_FOUND: 'This question is not there any more',
+  INVALID_DECISION_ANSWER: 'The answer could not be sent',
 };
 // The sentence of a refusal: the page's own where it says more, else the server's message (its Chinese text is in the server dictionary).
-const OWN = new Set(['CHAT_UNSUPPORTED', 'CHAT_SIGNED_OUT']);
+const OWN = new Set(['CHAT_UNSUPPORTED', 'CHAT_SIGNED_OUT', 'DECISION_NOT_OPEN', 'DECISION_NOT_DROPPED', 'DECISION_NOT_FOUND', 'INVALID_DECISION_ANSWER']);
 export const errorSentence = error => {
   const code = error && error.code;
   const said = error && error.data && error.data.message;
@@ -53,6 +58,9 @@ export function createChatApi(base, fetcher = (...args) => fetch(...args)) {
     output: id => call('GET', `/tasks/${encodeURIComponent(id)}/output`),
     respond: (id, body) => call('POST', `/requests/${encodeURIComponent(id)}`, body),
     settings: body => call('POST', '/settings', body),
+    answerDecision: (id, body) => call('POST', `/decisions/${encodeURIComponent(id)}/answer`, body),
+    dropDecision: id => call('POST', `/decisions/${encodeURIComponent(id)}/drop`, {}),
+    reopenDecision: id => call('POST', `/decisions/${encodeURIComponent(id)}/reopen`, {}),
     linkResult: (id, shown) => call('POST', '/open-link-result', { id, shown }),
     presence: (visible, client, keepalive = false) => call('POST', '/presence', client ? { visible, client } : { visible }, keepalive ? { keepalive: true } : {}),
     // Reads the event stream until it ends; `onEvent` per event. Resolves when the server closes it.
@@ -174,7 +182,7 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
   // The server's conversation in place of the kept one; what the person sent from here and still waits for an answer stays.
   const replace = fresh => {
     const known = new Set([...fresh.items, ...fresh.held].map(item => item.id));
-    state = { ...fresh, sends: state.sends, gone: state.gone, held: [...fresh.held, ...state.held.filter(item => item.pending && !known.has(item.id))] };
+    state = { ...fresh, mine: state.mine, sends: state.sends, gone: state.gone, held: [...fresh.held, ...state.held.filter(item => item.pending && !known.has(item.id))] };
     emit();
   };
   function compare() {
@@ -182,6 +190,7 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
     const fresh = expected;
     expected = null;
     if (!covers(state, fresh)) replace({ ...fresh, lastSeq: state.lastSeq });
+    else if (JSON.stringify(state.decisions) !== JSON.stringify(fresh.decisions)) { state = { ...state, decisions: fresh.decisions }; emit(); }
   }
   // What was asked ahead, once; else (and after its failure) a read of its own.
   async function read(signal) {
@@ -196,6 +205,49 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
   const readQueue = async () => {
     try { const snap = await api.snapshot(); dispatch({ type: 'event', event: { type: 'queue', items: snap.queue, send_now: snap.send_now } }); } catch { /* the stream brings it */ }
   };
+  // ── Decisions that wait for the person (docs/design/claude-chat-decisions.md) ──
+  // What a refusal of a decision route says about the decision itself: the list is put right at once.
+  const settled = (id, error) => {
+    dispatch({ type: 'decisionMine', id, patch: null });
+    if (error.code === 'DECISION_NOT_FOUND') dispatch({ type: 'decisionGot', id, decision: null });
+    else if (error.data && error.data.decision) dispatch({ type: 'decisionGot', id, decision: error.data.decision });
+  };
+  // Answers an open decision with an option or a text; the person's message is shown at once. `message`: the finished words, when the box had them.
+  // Rejects with the sentence for the person; the decision is then as the server has it.
+  async function answer(id, { option = null, text = null, message }) {
+    const decision = decisionsOf(state).find(entry => entry.id === id);
+    if (!decision || decision.state !== 'open') throw new Error(ERROR_TEXT.DECISION_NOT_OPEN);
+    dispatch({ type: 'decisionMine', id, patch: { state: 'answered', answer: { option, text, by: 'page' } } });
+    const chinese = questionLang(decision.question) === 'zh';
+    if (chinese && !message && globalThis.I18n && globalThis.I18n.loadZh) await globalThis.I18n.loadZh();
+    const said = message || answerText(decision.question, option === null ? { text } : { label: decision.options[option].label });
+    const messageId = createId();
+    dispatch({ type: 'send', id: messageId, text: said, images: 0, at: now() });
+    try {
+      // The server writes the English sentence itself; other words are sent along.
+      const result = await api.answerDecision(id, { id: messageId, ...(option === null ? { text } : { option }), ...(message || chinese ? { message: said } : {}) });
+      dispatch({ type: 'sent', id: messageId, queued: Boolean(result && result.queued) });
+      dispatch({ type: 'decisionGot', id, decision: (result && result.decision) || decision });
+      return messageId;
+    } catch (error) {
+      dispatch({ type: 'sendFailed', id: messageId });
+      settled(id, error);
+      throw new Error(errorSentence(error));
+    }
+  }
+  // Drop and its Undo -> whether it was done.
+  async function change(id, to, route) {
+    dispatch({ type: 'decisionMine', id, patch: { state: to } });
+    try {
+      const result = await route(id);
+      dispatch({ type: 'decisionGot', id, decision: result.decision });
+      return true;
+    } catch (error) {
+      settled(id, error);
+      notify(errorSentence(error));
+      return false;
+    }
+  }
   const fatal = error => {
     if (error.code === 'CHAT_UNSUPPORTED' || error.status === 501) { patch({ unsupported: true, loading: false }); return true; }
     if (error.code === 'CHAT_NOT_CHAT' || error.status === 404) { onGone(); return true; }
@@ -303,6 +355,9 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
     // Resolves when the server took the message; rejects with the sentence for the person (the box then keeps the text).
     async send({ text, images = [], priority = 'next' }) {
       if (text.length > TEXT_MAX) throw new Error('The message is too long');
+      // A message that starts with the quote of an open question ("Other…") answers it, so that the question closes.
+      const hit = images.length ? null : matchQuote(text, openDecisions(state));
+      if (hit) return answer(hit.decision.id, { text: hit.rest, message: text });
       const id = createId();
       dispatch({ type: 'send', id, text, images: images.length, at: now() });
       try {
@@ -314,6 +369,11 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
         throw new Error(errorSentence(error));
       }
     },
+    async answerDecision(id, choice) {
+      try { await answer(id, choice); return true; } catch (error) { notify(error.message); return false; }
+    },
+    dropDecision: id => change(id, 'dropped', api.dropDecision),
+    reopenDecision: id => change(id, 'open', api.reopenDecision),
     async takeBack(id) {
       try { await api.takeBack(id); dispatch({ type: 'takenBack', id }); }
       catch (error) {

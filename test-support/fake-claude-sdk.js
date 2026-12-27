@@ -101,6 +101,9 @@ function createFakeSdk() {
     onMessage: null,
     last: () => sdk.queries[sdk.queries.length - 1],
     loadSdk: async () => ({
+      // In-process tools: kept as given, so a test calls their handlers.
+      tool: (name, description, inputSchema, handler, extras = {}) => ({ name, description, inputSchema, handler, ...extras }),
+      createSdkMcpServer: ({ name, version, tools = [], alwaysLoad }) => ({ type: 'sdk', name, version, alwaysLoad, instance: { tools } }),
       async renameSession(sessionId, title, { sessionStore } = {}) {
         await sessionStore.append({ projectKey: 'fake', sessionId }, [{ type: 'custom-title', customTitle: title, sessionId, uuid: uuid(), timestamp: new Date().toISOString() }]);
       },

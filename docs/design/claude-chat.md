@@ -59,6 +59,9 @@ child as the terminal user (`spawnClaudeCodeProcess` with `uid` and `gid`).
 view shows a picture written as a Markdown image and hands over a file written as a Markdown link, both with absolute paths; a link inside a sentence
 stays a link, and a path with spaces is written in angle brackets ("Files in an answer" in `claude-chat-page.md`). Only a chat process gets it: a terminal shows such Markdown as text.
 
+**Decisions that wait for the person.** A chat process also gets three tools for the questions Claude asks and does not wait for, with a second
+paragraph in the system prompt; the snapshot, the events and the API gain `decisions` ([claude-chat-decisions.md](claude-chat-decisions.md)).
+
 ### Defaults and the flag mapping
 
 The saved defaults of new Claude terminals (Settings, "Claude") apply to a new chat:
@@ -189,7 +192,7 @@ runs the conversation), `TASK_ARCHIVED`, `CHAT_MESSAGE_INVALID`, `CHAT_MESSAGE_T
 `parent_tool_use_id`; merged to one per 50 ms and block, main thread only), `user` (`id`, `text`, `images` count, `files?` `[{ name, kind }]`,
 `source` page, session, schedule, widget or restart), `request`, `request_resolved` (`id`, `outcome`), `state` (`state`, `error?`, `turn_started_at?`), `queue` (`items`, `send_now`), `info` (`info`), `reset`
 (`reason`, `session_id`: drop everything, read the snapshot and the history again), `usage` (`usage`), `todos` (`todos`), `tasks` (`tasks`),
-`switched` (`ui`). Queue items have `files?` too.
+`switched` (`ui`), `decisions` (`decisions`, [claude-chat-decisions.md](claude-chat-decisions.md)). Queue items have `files?` too.
 
 One event is not part of the log: `open-link` (`id`, `url`, `agent`, no `seq`), a web link a program of the session opened. It goes to the pages
 connected at that moment and is never replayed ("Links opened by programs" in [open-links.md](open-links.md)).

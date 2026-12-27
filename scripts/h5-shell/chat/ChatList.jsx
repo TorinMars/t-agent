@@ -21,7 +21,8 @@ export const column = theme => ({ boxSizing: 'border-box', width: '100%', maxWid
 
 // `memory.place`: where the person was when the session was left: { follow, key, offset, left }. Left above the end, the list opens with the same row
 // at the same place; left at the end, at the end, whatever came since.
-export function ChatList({ rows, renderRow, onReachTop, sends = 0, memory = {} }) {
+// `jump`: { key, seq }, once per `seq`: that row is brought into view and marked for a moment.
+export function ChatList({ rows, renderRow, onReachTop, sends = 0, memory = {}, jump: target = null }) {
   const [back] = useState(() => (memory.place && !memory.place.follow && rows.some(row => row.key === memory.place.key) ? memory.place : null));
   const restore = useRef(back);
   const box = useRef(null);
@@ -32,7 +33,7 @@ export function ChatList({ rows, renderRow, onReachTop, sends = 0, memory = {} }
   const anchor = useRef(null); // { node, top }: the row at the top of the view and where it was in the content
   const window_ = useRef({ start: back ? -1 : 0, key: back ? back.key : null }); // the first row drawn
   const seen = useRef(null); // the keys already shown once: a new one at the end fades in
-  const [, setVersion] = useState(0);
+  const [version, setVersion] = useState(0);
   const [away, setAway] = useState(Boolean(back));
   const left = useRef(back ? back.left : null); // the key of the last row when the person left the end: what came after it is counted on the pill
   const held = useRef(false); // the person opens or closes a line: what they see stays, also at the end
@@ -135,6 +136,24 @@ export function ChatList({ rows, renderRow, onReachTop, sends = 0, memory = {} }
     }
     for (const row of rows) seen.current.add(row.key);
   }, [rows]);
+
+  const jumped = useRef(target ? target.seq : 0);
+  useLayoutEffect(() => {
+    if (!target || jumped.current === target.seq) return;
+    const index = rows.findIndex(row => row.key === target.key);
+    if (index < 0) return;
+    follow.current = false;
+    if (index < window_.current.start) { window_.current = { start: index, key: rows[index].key }; setVersion(value => value + 1); return; }
+    const node = content.current.querySelector(`[data-key="${CSS.escape(target.key)}"]`);
+    if (!node) return;
+    jumped.current = target.seq;
+    left.current = rows[rows.length - 1].key;
+    box.current.scrollTop = Math.max(0, node.offsetTop - 16);
+    remember();
+    setAway(box.current.scrollHeight - box.current.scrollTop - box.current.clientHeight >= AT_END);
+    const mark = node.querySelector('[data-decision]');
+    if (mark) { mark.setAttribute('data-jumped', ''); setTimeout(() => mark.removeAttribute('data-jumped'), 1600); }
+  }, [target, rows, version]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const hold = event => {
     if (!event.target.closest || !event.target.closest('[aria-expanded], .h5-chat-more')) return;

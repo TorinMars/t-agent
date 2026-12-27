@@ -3222,6 +3222,8 @@
         offerLink: (message, answer) => void takeLink(mine, message, answer),
         // "Edit" of an earlier message: its text goes into the box again; nothing of the conversation changes.
         edit: text => { if (chat !== mine) return; setBox(text); translateInput.focus({ preventScroll: true }); },
+        // "Other…" of a question that waits: the quote is put before what is typed.
+        quote: build => { if (chat !== mine) return; setBox(build(translateInput.value)); translateInput.focus({ preventScroll: true }); },
         // The row was deleted or became a terminal: the list is read again, which shows what is there.
         onGone: () => { if (chat === mine && isShown(from, mine.taskId)) terminalsLoaded = loadTerminals(); },
         onStatus: status => { if (chat !== mine) return; mine.status = status; publishChat(); },

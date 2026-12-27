@@ -15,7 +15,7 @@ import { BottomSheet } from '../BottomSheet.jsx';
 import { Icon } from '../Icons.jsx';
 import { CHAT_TEXT, TOUCH } from '../theme.mjs';
 import { Since } from './Since.jsx';
-import { duration, taskList, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
+import { agentReport, duration, taskList, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
 import { Output, Spinner, TodoItem } from './chat-rows.jsx';
 
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
@@ -35,7 +35,7 @@ function Done({ entry, steps, cwd, output }) {
     output(entry.taskId).then(answer => { if (alive) setText((answer && answer.output) || ''); }, () => { if (alive) setText(''); });
     return () => { alive = false; };
   }, [file, entry.taskId, output]);
-  const summary = entry.task && entry.task.summary;
+  const summary = entry.task && entry.task.summary && (entry.kind === 'agent' ? agentReport(entry.task.summary) : entry.task.summary);
   const tail = text ? text.replace(/\n$/, '').split('\n').slice(-12).join('\n') : '';
   return (
     <Box className="h5-chat-panel-done" sx={{ px: 1.5, pb: 1 }}>

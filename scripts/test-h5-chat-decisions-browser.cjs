@@ -157,6 +157,15 @@ async function run(browser, base, chat, wide) {
     }
   }
   await shot(page, `${name}-one.png`);
+  // With the cursor in the box (on a phone the box then has two rows, and the strip stays one line on it).
+  await press(t, page.locator('#h5-translate-input'));
+  await settled(page);
+  assert.ok(Math.abs(await gapToBox(page)) <= 1, `still on the box (${await gapToBox(page)})`);
+  assert.equal(await atEnd(page), true);
+  assert.ok((await strip(page).locator('.h5-chat-strip-open').boundingBox()).height <= 36);
+  await shot(page, `${name}-focused.png`);
+  await page.locator('#h5-translate-input').blur();
+  await settled(page);
 
   // Several turns later, and after a reload, it is still there.
   answerTurns(chat);

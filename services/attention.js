@@ -34,7 +34,7 @@ const scheduling = require('./attention-schedule');
 const STATUSES = Object.freeze(['todo', 'working', 'waiting_user', 'review', 'done', 'failed', 'cancelled']);
 const FINISHED = new Set(['done', 'failed', 'cancelled']);
 const PRIORITIES = Object.freeze(['high', 'medium', 'low', 'none']);
-const ACTIVITY_KINDS = Object.freeze(['prompt', 'permission', 'question', 'resumed', 'turn_end', 'error', 'session_end', 'note', 'instruction']);
+const ACTIVITY_KINDS = Object.freeze(['prompt', 'permission', 'question', 'resumed', 'turn_end', 'error', 'session_end', 'note', 'instruction', 'ask', 'report', 'answer']);
 const PENDING_KINDS = Object.freeze(['permission', 'question', 'error']);
 const LIMITS = Object.freeze({ customStatus: 100, result: 500, contextBytes: 32768, excerptBytes: 8192, activityText: 500, instructionText: 4000, contextFiles: 50, summaryText: 600, title: 300, notes: 20000, externalRef: 200, attentionReason: 500, linkUrl: 2000, linkLabel: 200, source: 64, metaBytes: 8192, tokenName: 80, listDefault: 200, listMax: 1000, events: 100 });
 // The fields a create / update body may carry. Anything else in a body is ignored (newer callers may send more).
@@ -390,11 +390,119 @@ function excerpt(value) {
   if (bytes.length <= LIMITS.excerptBytes) return clean;
   return bytes.subarray(bytes.length - LIMITS.excerptBytes).toString('utf8').replace(/^\uFFFD+/, ''); // a cut character at the start is dropped
 }
+// ---- The stored ask and report ("The stored ask and report" in docs/design/attention-desk.md) ----
+const DESK = Object.freeze({ question: 300, why: 1000, options: 6, optionLabel: 60, optionThen: 200, unanswered: 300, plan: 4000, conclusion: 500, line: 200, lines: 8, step: 300, steps: 12, outputs: 8, outputLabel: 60 });
+const object = (name, value) => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid(`${name} must be a JSON object`);
+  return value;
+};
+const list = (name, value, max) => {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw invalid(`${name} must be a list`);
+  if (value.length > max) throw invalid(`${name} can have at most ${max} entries`);
+  return value;
+};
+// Optional text: absent, null and empty are left out of the stored object.
+const optional = (name, value, max, options) => {
+  const found = text(name, max, options)(value);
+  return found === null ? undefined : found;
+};
+const dropEmpty = entry => Object.fromEntries(Object.entries(entry).filter(([, value]) => value !== undefined));
+const lines = (name, value) => list(name, value, DESK.lines).map(line => text(name, DESK.line, { required: true, singleLine: true })(line));
+function readAsk(value) {
+  if (value === null) return null;
+  object('ask', value);
+  const options = list('ask.options', value.options, DESK.options).map(entry => {
+    object('ask.options', entry);
+    return dropEmpty({
+      label: text('ask.options.label', DESK.optionLabel, { required: true, singleLine: true })(entry.label),
+      then: optional('ask.options.then', entry.then, DESK.optionThen, { singleLine: true }),
+      recommended: entry.recommended === true ? true : undefined,
+    });
+  });
+  if (options.filter(entry => entry.recommended).length > 1) throw invalid('ask.options can have only one recommended option');
+  return dropEmpty({
+    question: text('ask.question', DESK.question, { required: true, singleLine: true })(value.question),
+    why: optional('ask.why', value.why, DESK.why),
+    options,
+    unanswered: optional('ask.unanswered', value.unanswered, DESK.unanswered),
+    plan: optional('ask.plan', value.plan, DESK.plan),
+  });
+}
+function readReport(value) {
+  if (value === null) return null;
+  object('report', value);
+  return {
+    conclusion: text('report.conclusion', DESK.conclusion, { required: true })(value.conclusion),
+    did: lines('report.did', value.did),
+    verified: lines('report.verified', value.verified),
+    unverified: lines('report.unverified', value.unverified),
+    needs: list('report.needs', value.needs, DESK.steps).map(step => ({ text: text('report.needs', DESK.step, { required: true, singleLine: true })(step), done: false })),
+    outputs: list('report.outputs', value.outputs, DESK.outputs).map(entry => {
+      object('report.outputs', entry);
+      let url;
+      try { url = linkUrl(entry.url); } catch (error) { throw invalid(error.message.replace(/^link_url/, 'report.outputs.url')); }
+      return dropEmpty({ label: text('report.outputs.label', DESK.outputLabel, { required: true, singleLine: true })(entry.label), url: url === null ? undefined : url });
+    }),
+  };
+}
+const deskId = prefix => `${prefix}_${crypto.randomBytes(4).toString('hex')}`;
+const reportReason = needs => (needs.length ? `Check ${needs.length} step${needs.length === 1 ? '' : 's'} and confirm.` : 'Finished. Read the report.');
+// A body's `ask` / `report` turned into what the writers apply: the fields it implies, the context patch and the timeline entry. Called inside the
+// write's transaction (`at` is its time).
+function deskParts({ fields, context, ask, report }, at) {
+  if (ask === undefined && report === undefined) return { fields, context, entries: [] };
+  const out = { ...fields };
+  const patch = { ...(context || {}) };
+  const entries = [];
+  if (ask === null) patch.ask = null;
+  if (report === null) patch.report = null;
+  if (ask) {
+    if (out.status !== undefined && out.status !== 'waiting_user') throw invalid('An ask needs the status waiting_user');
+    out.status = 'waiting_user';
+    if (out.attention_reason === undefined) out.attention_reason = ask.question;
+    patch.ask = { id: deskId('ask'), at, ...ask };
+    entries.push({ kind: 'ask', text: ask.question, ask: patch.ask });
+  }
+  if (report) {
+    if (out.status === undefined) out.status = 'review';
+    if (out.result === undefined) out.result = report.conclusion.replace(/\s+/g, ' ').trim().slice(0, LIMITS.result);
+    if (out.attention_reason === undefined) out.attention_reason = reportReason(report.needs);
+    patch.report = { id: deskId('rp'), at, ...report };
+    entries.push({ kind: 'report', text: report.conclusion, report: patch.report });
+  }
+  return { fields: out, context: patch, entries };
+}
+// The Claude listener's end of a turn (its Stop hook): the turn ended, or it goes on with background work.
+const isTurnEnd = entry => Boolean(entry) && (entry.kind === 'turn_end' || (entry.kind === 'note' && /^Waiting for (\d+ sub-agent|background work:)/.test(entry.text)));
+// An agent that asked, or reported, ends its turn right after: that end of turn neither takes the question back nor replaces the report's reason.
+function keepDesk(fields, before, beforeContext, entry) {
+  if (!beforeContext || !isTurnEnd(entry)) return fields;
+  const out = { ...fields };
+  if (before.status === 'waiting_user' && beforeContext.ask && out.status !== undefined) { delete out.status; delete out.attention_reason; }
+  else if (before.status === 'review' && beforeContext.report && out.status === 'review') delete out.attention_reason;
+  return out;
+}
+// The ask is kept only while the task waits.
+function withoutAsk(context) {
+  if (!context || !context.ask) return context;
+  const { ask, ...rest } = context;
+  return Object.keys(rest).length ? rest : null;
+}
+function checkContextSize(context) {
+  if (context && Buffer.byteLength(JSON.stringify(context), 'utf8') > LIMITS.contextBytes) throw invalid(`context cannot exceed ${LIMITS.contextBytes} bytes of JSON`);
+  return context;
+}
+
 // The whole body: the stored fields, the context patch, the activity entry and the excerpt. tagent: the T-Agent terminal of the terminal
 // token that sends it (verifyToken), or null; see tieToTerminal.
 function readBody(body, tagent = null) {
   const fields = readFields(body);
-  return { fields, context: contextPatch(body.context), activity: activity(body.activity), excerpt: excerpt(body.excerpt), plainTurnEnd: body.plain_turn_end === true, tagent };
+  const given = name => Object.prototype.hasOwnProperty.call(body, name);
+  const ask = given('ask') && body.ask !== undefined ? readAsk(body.ask) : undefined;
+  const report = given('report') && body.report !== undefined ? readReport(body.report) : undefined;
+  if (ask && report) throw invalid('Give an ask or a report, not both');
+  return { fields, context: contextPatch(body.context), activity: activity(body.activity), excerpt: excerpt(body.excerpt), plainTurnEnd: body.plain_turn_end === true, tagent, ask, report };
 }
 // A write with a terminal token ties the item to that terminal: context.tagent is set from the token when the item has none and the patch does
 // not name it (also not to remove it) and does not clear the whole context. An existing tagent is never overwritten. Returns the context patch.
@@ -804,8 +912,10 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   const dataOf = (field, value) => (JSON_FIELDS.has(field) ? parseJson(value) : value);
 
   // Inside a transaction. fields: validated (readFields).
-  function insertItem({ fields: given, context, activity: entry, tagent }, actor, defaultSource) {
-    const fields = resolveParent(given);
+  function insertItem({ fields: rawFields, context: rawContext, activity: entry, tagent, ask, report }, actor, defaultSource) {
+    const desk = deskParts({ fields: rawFields, context: rawContext, ask, report }, stamp());
+    const context = desk.context;
+    const fields = resolveParent(desk.fields);
     if (fields.schedule !== undefined) fields.schedule = resolveSchedule(fields.schedule.raw, null);
     if (tagent && isScript(fields.then_action)) throw scriptNeedsPerson();
     if (typeof fields.then_action === 'string') fields.then_action = ownInstance(fields.then_action);
@@ -847,7 +957,8 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       Object.assign(row, scheduleStart(row.schedule, status, now().getTime()));
       row.completed_at = FINISHED.has(row.status) ? at : null;
     }
-    const mergedContext = mergeContext(null, tieToTerminal(context, null, tagent));
+    let mergedContext = mergeContext(null, tieToTerminal(context, null, tagent));
+    if (row.status !== 'waiting_user') mergedContext = withoutAsk(mergedContext);
     row.context = mergedContext ? JSON.stringify(mergedContext) : null;
     const columns = Object.keys(row);
     const id = db.prepare(`INSERT INTO attention_items (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`).run(...columns.map(column => row[column])).lastInsertRowid;
@@ -857,13 +968,18 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     if (row.next_at) data.next_at = row.next_at;
     if (mergedContext) data.context = Object.keys(mergedContext).sort();
     const event = writeEvent(item.id, at, actorOf(actor), 'created', null, item.status, data);
-    const activityEvent = entry ? writeEvent(item.id, at, actorOf(actor), 'activity', item.status, item.status, entry) : null;
+    const activityEvent = [entry, ...desk.entries].filter(Boolean).map(data => writeEvent(item.id, at, actorOf(actor), 'activity', item.status, item.status, data)).pop() || null;
     return { kind: 'created', item, previous: null, event, activity: activityEvent };
   }
 
   // Inside a transaction. Returns null when nothing changed. extra: more keys for the event's data (a move's placement and reason).
-  function updateRow(before, { fields: given, context, activity: entry, tagent }, actor, extra = null) {
-    const fields = resolveParent(given);
+  function updateRow(before, { fields: rawFields, context: rawContext, activity: entry, tagent, ask, report }, actor, extra = null) {
+    const beforeContext = parseJson(before.context);
+    const desk = deskParts({ fields: ask || report ? rawFields : keepDesk(rawFields, before, beforeContext, entry), context: rawContext, ask, report }, stamp());
+    const context = desk.context;
+    const entries = [entry, ...desk.entries].filter(Boolean);
+    const writeEntries = (at, status) => entries.map(data => writeEvent(before.id, at, actorOf(actor), 'activity', status, status, data)).pop() || null;
+    const fields = resolveParent(desk.fields);
     if (fields.schedule !== undefined) fields.schedule = resolveSchedule(fields.schedule.raw, before.schedule);
     if (typeof fields.then_action === 'string') fields.then_action = ownInstance(keepInstance(fields.then_action, before.then_action));
     const changes = {};
@@ -892,9 +1008,8 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
         if (settled !== before.then_action) changes.then_action = settled;
       }
     }
-    const beforeContext = parseJson(before.context);
-    const afterContext = mergeContext(beforeContext, tieToTerminal(context, beforeContext, tagent));
-    const changedKeys = contextKeysChanged(beforeContext, afterContext);
+    let afterContext = mergeContext(beforeContext, tieToTerminal(context, beforeContext, tagent));
+    let changedKeys = contextKeysChanged(beforeContext, afterContext);
     if (changedKeys.length) changes.context = afterContext ? JSON.stringify(afterContext) : null;
     const atMs = now().getTime();
     const at = iso(atMs);
@@ -914,14 +1029,21 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       recurringDone = done;
       Object.assign(changes, more);
     }
+    // By any path: a task that does not wait any more has no question.
+    if ((changes.status !== undefined ? changes.status : before.status) !== 'waiting_user' && afterContext && afterContext.ask) {
+      afterContext = withoutAsk(afterContext);
+      changedKeys = contextKeysChanged(beforeContext, afterContext);
+      if (changedKeys.length) changes.context = afterContext ? JSON.stringify(afterContext) : null;
+      else delete changes.context;
+    }
     for (const column of [...SCHEDULE_COLUMNS, 'status', 'attention_reason']) {
       if (changes[column] !== undefined && changes[column] === before[column] && !(column === 'status' && recurringDone)) delete changes[column];
     }
     if (!Object.keys(changes).length) {
-      if (!entry) return null;
+      if (!entries.length) return null;
       // Only an activity: the item is unchanged, the timeline gets its row and the change is published.
       const item = rowToItem(before);
-      const activityEvent = writeEvent(before.id, at, actorOf(actor), 'activity', before.status, before.status, entry);
+      const activityEvent = writeEntries(at, before.status);
       return { kind: 'updated', item, previous: item, event: activityEvent, activity: activityEvent };
     }
     const statusChanged = changes.status !== undefined && changes.status !== before.status;
@@ -939,7 +1061,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     // The done of a recurring item is on the timeline as a status change to done (the run is done), while the item itself is back in To do.
     if (recurringDone) Object.assign(data, { status: 'done', recurring: true });
     const event = writeEvent(before.id, at, actorOf(actor), statusChanged || recurringDone ? 'status' : 'updated', before.status, recurringDone ? 'done' : item.status, data);
-    const activityEvent = entry ? writeEvent(before.id, at, actorOf(actor), 'activity', item.status, item.status, entry) : null;
+    const activityEvent = writeEntries(at, item.status);
     return { kind: 'updated', item, previous: rowToItem(before), event, activity: activityEvent };
   }
 
@@ -1097,6 +1219,87 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     const command = commandContext({ tag, via, sent_at: sent });
     return { kind: 'instruction', text: words.replace(new RegExp(CONTROL.source, 'g'), '').slice(0, LIMITS.instructionText), tag: command.tag, via, assignee: assignee ? String(assignee).slice(0, 32) : null, sent_at: command.sent_at };
   }
+  // A line the person said in a task: an instruction, or the answer to its stored ask.
+  const saidOf = (row, eventId) => {
+    const event = rowToEvent(selectEvent.get(Number(eventId)));
+    if (!event || event.item_id !== row.id || event.type !== 'activity' || !event.data || !['instruction', 'answer'].includes(event.data.kind)) throw new AttentionError('EVENT_NOT_FOUND', 'The task has no such instruction', 404);
+    return event;
+  };
+  const changedMeanwhile = () => new AttentionError('STATE_CHANGED', 'The task changed in the meantime', 409);
+  // POST /:id/say ("Say and hand out" in docs/design/attention-desk.md): the line on the timeline and the status it sets, in one transaction. `kind` is
+  // what the caller read the task as; a task that changed since is refused (409). `undo` is what removeInstruction needs to take it all back.
+  function addSaid(id, { kind, text: words, option = null, via = 'text', assignee = null, ask = null } = {}, { actor } = {}) {
+    if (!['answer', 'send_back', 'instruction'].includes(kind)) throw invalid('kind must be answer, send_back or instruction');
+    const line = instructionData({ text: words, via, assignee });
+    const entry = kind === 'answer' ? { kind: 'answer', text: line.text, option: Number.isSafeInteger(option) ? option : null, ask: String(ask), via: line.via, sent_at: null }
+      : kind === 'send_back' ? { ...line, send_back: true } : line;
+    const change = db.transaction(() => {
+      const before = needItem(id);
+      const context = contextOf(before);
+      if (kind === 'answer' && !(before.status === 'waiting_user' && context.ask && context.ask.id === ask)) throw changedMeanwhile();
+      if (kind === 'send_back' && before.status !== 'review') throw changedMeanwhile();
+      // A waiting task without a stored ask stays waiting: the line is delivered when its session is free.
+      const reopen = kind !== 'instruction' || FINISHED.has(before.status) || before.status === 'todo' || before.status === 'review';
+      const kept = {};
+      if (reopen) for (const key of ['ask', 'pending']) if (context[key] !== undefined) kept[key] = context[key];
+      const result = updateRow(before, {
+        fields: reopen ? { status: 'working', attention_reason: null } : {}, context: reopen ? { ask: null, pending: null } : undefined, activity: entry, tagent: null,
+      }, actor);
+      const columns = reopen ? { status: before.status, completed_at: before.completed_at, next_at: before.next_at, schedule_state: before.schedule_state, attention_reason: before.attention_reason } : null;
+      return { ...result, undo: { columns, context: kept, status_event: reopen && result.event && result.event.type !== 'activity' ? result.event.id : null } };
+    })();
+    emit(change);
+    syncGrants(change.previous, change.item);
+    settleDelivery(change);
+    return { item: change.item, event: change.activity.id, undo: change.undo };
+  }
+  // A step of a stored report, ticked or not.
+  function setReportCheck(id, body, { actor } = {}) {
+    const given = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+    const change = db.transaction(() => {
+      const before = needItem(id);
+      const report = contextOf(before).report;
+      if (!report) throw new AttentionError('NO_REPORT', 'This task has no report', 409);
+      if (!Number.isSafeInteger(given.index) || given.index < 0 || given.index >= report.needs.length) throw invalid('index is not a step of the report');
+      if (typeof given.done !== 'boolean') throw invalid('done must be true or false');
+      const needs = report.needs.map((step, index) => (index === given.index ? { ...step, done: given.done } : step));
+      return updateRow(before, { fields: {}, context: { report: { ...report, needs } }, activity: null, tagent: null }, actor) || { unchanged: true, item: rowToItem(before) };
+    })();
+    if (!change.unchanged) emit(change);
+    return { item: change.item };
+  }
+  // POST /:id/handout: a task without a session becomes a command task of `assignee`; its schedule is cleared. `undo` is what undoHandout needs.
+  const HANDOUT_COLUMNS = ['status', 'attention_reason', 'completed_at', 'schedule', 'then_action', 'next_at', 'schedule_state', 'snoozed_until', 'paused_at', 'runs'];
+  function handout(id, { assignee, tagent, command } = {}, { actor } = {}) {
+    const parts = readBody({ status: 'working', attention_reason: null, schedule: null, then_action: null, context: { assignee, tagent, command } });
+    const change = db.transaction(() => {
+      const before = needItem(id);
+      const context = contextOf(before);
+      if (context.tagent || context.assignee) throw new AttentionError('HAS_SESSION', 'This task already has a session', 409);
+      const result = updateRow(before, parts, actor);
+      const columns = Object.fromEntries(HANDOUT_COLUMNS.map(column => [column, before[column]]));
+      return { ...result, undo: { columns, status_event: result.event ? result.event.id : null } };
+    })();
+    emit(change);
+    syncGrants(change.previous, change.item);
+    settleDelivery(change);
+    return { item: change.item, undo: change.undo };
+  }
+  function undoHandout(id, undoInfo = null) {
+    db.transaction(() => {
+      const row = needItem(id);
+      const { assignee, tagent, command, ...context } = contextOf(row);
+      writeFields(row.id, { context: Object.keys(context).length ? JSON.stringify(context) : null });
+      const columns = undoInfo && undoInfo.columns;
+      // The task goes back only while it is still as the handing out left it.
+      if (columns && row.status === 'working') {
+        const back = Object.fromEntries(HANDOUT_COLUMNS.filter(column => Object.prototype.hasOwnProperty.call(columns, column)).map(column => [column, columns[column] ?? (column === 'runs' ? 0 : null)]));
+        if (STATUSES.includes(back.status)) writeFields(row.id, back);
+        if (undoInfo.status_event) db.prepare('DELETE FROM attention_events WHERE id = ? AND item_id = ?').run(Number(undoInfo.status_event), row.id);
+      }
+    })();
+    return { item: touched(id) };
+  }
   // An instruction on a task: a timeline event; a finished or To do task goes to Working. `undo` is what removeInstruction needs to take it back.
   function addInstruction(id, data, { actor } = {}) {
     const entry = instructionData(data);
@@ -1121,7 +1324,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   }
   function setInstructionSent(id, eventId, sent) {
     const row = needItem(id);
-    const event = instructionOf(row, eventId);
+    const event = saidOf(row, eventId);
     const data = { ...event.data, sent_at: isoTime('command.sent_at')(sent) };
     db.prepare('UPDATE attention_events SET data = ? WHERE id = ?').run(JSON.stringify(data), event.id);
     return { item: touched(row.id) };
@@ -1129,13 +1332,21 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   function removeInstruction(id, eventId, undoInfo = null) {
     db.transaction(() => {
       const row = needItem(id);
-      const event = instructionOf(row, eventId);
+      const event = saidOf(row, eventId);
       db.prepare('DELETE FROM attention_events WHERE id = ?').run(event.id);
       const columns = undoInfo && undoInfo.columns;
       // The status is put back only while it is still the one the instruction set.
       if (columns && row.status === 'working' && STATUSES.includes(columns.status)) {
-        db.prepare('UPDATE attention_items SET status = ?, completed_at = ?, next_at = ?, schedule_state = ? WHERE id = ?')
-          .run(columns.status, columns.completed_at ?? null, columns.next_at ?? null, columns.schedule_state ?? null, row.id);
+        writeFields(row.id, {
+          status: columns.status, completed_at: columns.completed_at ?? null, next_at: columns.next_at ?? null, schedule_state: columns.schedule_state ?? null,
+          ...(columns.attention_reason !== undefined ? { attention_reason: columns.attention_reason } : {}),
+        });
+        // The question of an answer that was taken back is asked again.
+        if (undoInfo.context) {
+          const context = checkContextSize({ ...undoInfo.context, ...contextOf(selectItem.get(row.id)) });
+          const kept = columns.status === 'waiting_user' ? context : withoutAsk(context);
+          writeFields(row.id, { context: kept && Object.keys(kept).length ? JSON.stringify(kept) : null });
+        }
         if (undoInfo.status_event) db.prepare('DELETE FROM attention_events WHERE id = ? AND item_id = ?').run(Number(undoInfo.status_event), row.id);
       }
     })();
@@ -1303,7 +1514,16 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   const openRun = row => runsOf(row).find(run => !run.ended_at) || (row && remoteStarting.has(Number(row.id)) ? { starting: true } : null);
   const topOrder = () => db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM attention_items').get().next;
   const zoneOf = row => (parseJson(row.schedule) || {}).tz || zone();
-  const writeFields = (id, fields) => {
+  const writeFields = (id, given) => {
+    let fields = given;
+    if (given.status && given.status !== 'waiting_user') {
+      const row = selectItem.get(Number(id));
+      const context = parseJson(given.context !== undefined ? given.context : row && row.context);
+      if (context && context.ask) {
+        const rest = withoutAsk(context);
+        fields = { ...given, context: rest ? JSON.stringify(rest) : null };
+      }
+    }
     const columns = Object.keys(fields);
     db.prepare(`UPDATE attention_items SET ${columns.map(column => `${column} = ?`).join(', ')} WHERE id = ?`).run(...columns.map(column => fields[column]), id);
   };
@@ -2400,7 +2620,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   const setSessions = adapter => { promptSessions = adapter || null; };
   const setRemotePrompts = value => { remotePrompts = value || null; };
 
-  return { addInstruction, setInstructionSent, removeInstruction, joinCommand, splitInstruction, list, get, sourceStats, getByRef, events, detail, detailByRef, create, update, upsertByRef, remove, removeUndoable, restoreDeleted, move, onChange, onChangeInternal, listTokens, createToken, revokeToken, verifyToken, tokenActive,
+  return { addSaid, setReportCheck, handout, undoHandout, addInstruction, setInstructionSent, removeInstruction, joinCommand, splitInstruction, list, get, sourceStats, getByRef, events, detail, detailByRef, create, update, upsertByRef, remove, removeUndoable, restoreDeleted, move, onChange, onChangeInternal, listTokens, createToken, revokeToken, verifyToken, tokenActive,
     fireDue, nextDueAt, snooze, restore, runNow, runNowRecord, runs, runLog, finishScript, recoverScripts, recoverPrompts, pause, resume, stopWaiting, bound, sessionDeleted, warningsOf, preview, setSessions, setRemotePrompts, setGrants, settleGrants, grantInfo, revokeGrant, reissueGrant, timeZone: zone,
     issueTerminalToken, revokeTerminalToken, terminalTokenCount, createPairing, pairingStatus, cancelPairing, claimPairing, getGuide: guide.get, saveGuide: guide.save };
 }

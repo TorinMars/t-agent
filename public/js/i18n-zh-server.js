@@ -1740,3 +1740,15 @@ I18n.add({
   "A task cannot be added to itself": "事项不能归到它自己",
   "The task has no such instruction": "事项里没有这条指令",
 });
+// T-Attention's desk: the stored ask and report, say and hand out (docs/design/attention-desk.md)
+I18n.add({
+  "Check 1 step and confirm.": "检查 1 步后确认。",
+  "Check {1} steps and confirm.": "检查 {1} 步后确认。",
+  "Finished. Read the report.": "已完成。请看汇报。",
+  "This task has no session to tell.": "这个事项没有可以通知的会话。",
+  "This task already has a session": "这个事项已经有会话了",
+  "This task has no report": "这个事项没有汇报",
+  "index is not a step of the report": "汇报里没有这一步",
+  "option is not one of the options of the question": "这个问题没有这个选项",
+  "Give a text or an option": "请输入文字或选择一个选项",
+});

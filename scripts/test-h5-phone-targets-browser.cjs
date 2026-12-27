@@ -157,6 +157,7 @@ async function openPage(browser, url = '/h5') {
     const [status, body] = Array.isArray(out) && typeof out[0] === 'number' ? out : [200, out];
     return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   });
+  await page.addInitScript(() => { if (!localStorage.getItem('h5-attention-view')) localStorage.setItem('h5-attention-view', 'all'); }); // the List view, not the Desk
   await page.goto(`${ORIGIN}${url}`);
   return { context, page };
 }

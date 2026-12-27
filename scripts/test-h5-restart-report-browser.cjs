@@ -66,6 +66,7 @@ async function openPage(browser, world, context = null, options = PHONE) {
     if (terminals && method === 'GET') return json(TERMINALS[terminals[1]] || []);
     return json({ error: 'not mocked' }, 404);
   });
+  await page.addInitScript(() => { if (!localStorage.getItem('h5-attention-view')) localStorage.setItem('h5-attention-view', 'all'); }); // the List view, not the Desk
   await page.goto(`${ORIGIN}/h5`);
   return { context: own, page };
 }

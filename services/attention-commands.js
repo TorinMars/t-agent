@@ -3,7 +3,7 @@
 // a task), sent into the assignee's session with the message service of `tcli session` (services/session-messages.js), and marked sent when the
 // session has it. This engine keeps the message runs; the task lives here or on the main engine (createItemsPort).
 const { AttentionError } = require('./attention');
-const { commandFields, newTaskMessage, instructionMessage, TEXT_MAX } = require('../lib/assignee-command');
+const { commandFields, newTaskMessage, instructionMessage, answerMessage, sendBackMessage, personMessage, handoutText, TEXT_MAX } = require('../lib/assignee-command');
 const { PERSON_LIMITS, WAIT_MAX_MIN } = require('./session-messages');
 
 const SEND_WAIT_MS = 2000; // an idle session has the text by then; anything else is followed with GET /assignees/runs/:runId
@@ -28,6 +28,11 @@ function createItemsPort({ service, main = () => null, instance = () => null, se
   };
   const sessionOf = id => (id ? session(id) : null);
   return {
+    // The engine that holds the tasks: a `tagent` without an engine means a session there.
+    home: () => (through() ? through().status().instance_id : instance()),
+    say: async (id, data) => (through() ? call('POST', `/${id}/say/record`, data) : service.addSaid(id, data, { actor: 'user' })),
+    handout: async (id, data) => (through() ? call('POST', `/${id}/handout/record`, data) : service.handout(id, data, { actor: 'user' })),
+    undoHandout: async (id, undo) => (through() ? call('POST', `/${id}/handout/record/remove`, { undo }) : service.undoHandout(id, undo)),
     async get(id) {
       try {
         if (through()) return (await call('GET', `/${id}`)).item;
@@ -81,15 +86,25 @@ function createAttentionCommands({ assignees, messages, items, now = () => new D
     const sent = now().toISOString();
     record.command = { ...record.command, sent_at: sent };
     try {
-      if (record.filed === 'new') await items.patch(record.itemId, { context: { command: record.command } });
+      if (record.filed !== 'joined') await items.patch(record.itemId, { context: { command: record.command } });
       else if (record.eventId !== null) await items.setInstructionSent(record.itemId, record.eventId, sent);
     } catch (error) { log.warn(`T-Attention: a delivered command was not marked sent: ${error.message}`); }
   }
   const sendBody = (assignee, body) => ({ target: targetOf(assignee), text: body, wait_min: WAIT_MAX_MIN });
+  // The session of a task: its assignee's, while that assignee exists, else its own.
+  function sessionTarget(item) {
+    const context = item.context || {};
+    const assignee = context.assignee ? store().get(context.assignee) : null;
+    if (assignee) return { assignee, target: targetOf(assignee) };
+    const tagent = context.tagent;
+    if (!tagent || !tagent.task_id || !tagent.terminal_id) throw fault('NO_SESSION', 'This task has no session to tell.', 409);
+    const engine = tagent.instance || items.home();
+    return { assignee: null, target: `${engine ? `${engine}/` : ''}${tagent.task_id}:${tagent.terminal_id}` };
+  }
   // Sends and answers { run_id, state, reason? } after at most SEND_WAIT_MS; `failed` takes back what was recorded when the delivery cannot start.
-  async function deliver(who, assignee, message, record, failed) {
+  async function deliver(who, assignee, message, record, failed, target = null) {
     let run;
-    try { run = await service().send(who, sendBody(assignee, message.body), optionsOf(message.header, record)); } catch (error) {
+    try { run = await service().send(who, target ? { target, text: message.body, wait_min: WAIT_MAX_MIN } : sendBody(assignee, message.body), optionsOf(message.header, record)); } catch (error) {
       try { await failed(); } catch (undoError) { log.warn(`T-Attention: a command that was not sent was not removed: ${undoError.message}`); }
       throw error;
     }
@@ -145,6 +160,60 @@ function createAttentionCommands({ assignees, messages, items, now = () => new D
     return { filed: 'joined', item: await reread(target.id, added.item), event: added.event, auto: false, run };
   }
 
+  function readSay(body) {
+    const given = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+    let text = '';
+    if (given.text !== undefined && given.text !== null) {
+      if (typeof given.text !== 'string') throw invalid('text must be text');
+      text = given.text.replace(/\r\n?/g, '\n').replace(CONTROL, '').trim();
+      if (text.length > TEXT_MAX) throw invalid(`text is 1 to ${TEXT_MAX} characters`);
+    }
+    const option = given.option === undefined || given.option === null ? null : given.option;
+    if (option !== null && (!Number.isSafeInteger(option) || option < 0)) throw invalid('option is the number of one of the options');
+    if (!text && option === null) throw invalid('Give a text or an option');
+    const via = given.via === undefined ? 'text' : given.via;
+    if (via !== 'text' && via !== 'voice') throw invalid("via must be 'text' or 'voice'");
+    return { text, option, via, sendBack: given.send_back === true };
+  }
+
+  // POST /:id/say: an answer to the stored ask, a report sent back, or an instruction; recorded, then sent into the task's session.
+  async function say(who, id, body) {
+    const { text, option, via, sendBack } = readSay(body);
+    const item = await items.get(id);
+    const ask = item.status === 'waiting_user' ? (item.context || {}).ask || null : null;
+    const chosen = option === null ? null : ask && ask.options[option];
+    if (option !== null && !chosen) throw invalid('option is not one of the options of the question');
+    const kind = ask ? 'answer' : sendBack && item.status === 'review' ? 'send_back' : 'instruction';
+    const words = chosen ? (text ? `${chosen.label}\n${text}` : chosen.label) : text;
+    const { assignee, target } = sessionTarget(item);
+    const frame = { id: item.id, title: item.title, text: words };
+    const message = kind === 'answer' ? answerMessage({ ...frame, question: ask.question })
+      : kind === 'send_back' ? sendBackMessage(frame)
+        : assignee ? instructionMessage({ ...frame, name: assignee.name }) : personMessage(frame);
+    await service().check(who, { target, text: message.body, wait_min: WAIT_MAX_MIN }, optionsOf(message.header, null));
+    const added = await items.say(item.id, { kind, text: words, option, via, assignee: assignee ? assignee.id : null, ask: ask ? ask.id : null });
+    const record = { filed: 'joined', itemId: item.id, eventId: added.event, undo: added.undo, command: { tag: null, via, auto: false, sent_at: null, text: words }, ended: false };
+    const run = await deliver(who, assignee, message, record, () => items.removeInstruction(item.id, added.event, added.undo), target);
+    return { kind, item: await reread(item.id, added.item), event: added.event, run };
+  }
+
+  // POST /:id/handout: a task that has no session becomes a command task of the assignee.
+  async function handout(who, id, body) {
+    const assigneeId = body && typeof body.assignee === 'string' ? body.assignee : '';
+    const assignee = store().need(assigneeId);
+    const item = await items.get(id);
+    const context = item.context || {};
+    if (context.tagent || context.assignee) throw fault('HAS_SESSION', 'This task already has a session', 409);
+    const text = handoutText(item.title, item.notes);
+    const message = newTaskMessage({ name: assignee.name, id: item.id, text });
+    await service().check(who, sendBody(assignee, message.body), optionsOf(message.header, null));
+    const command = { tag: null, via: 'text', auto: false, sent_at: null, text };
+    const made = await items.handout(item.id, { assignee: assignee.id, tagent: tagentOf(assignee), command });
+    const record = { filed: 'handout', itemId: item.id, eventId: null, undo: made.undo, command, ended: false };
+    const run = await deliver(who, assignee, message, record, () => items.undoHandout(item.id, made.undo));
+    return { item: await reread(item.id, made.item), run };
+  }
+
   const runMissing = () => fault('RUN_NOT_FOUND', 'No such message run (it ended more than an hour ago, or T-Agent restarted)', 404);
   async function run(who, runId, wait) {
     const found = await service().status(who, runId, wait * 1000);
@@ -165,6 +234,7 @@ function createAttentionCommands({ assignees, messages, items, now = () => new D
     // A second sending of a task that was not delivered: only the sending stops, the task stays.
     if (record.resend) return { ok: true };
     if (record.filed === 'new') await items.remove(record.itemId);
+    else if (record.filed === 'handout') await items.undoHandout(record.itemId, record.undo);
     else await items.removeInstruction(record.itemId, record.eventId, record.undo);
     return { ok: true };
   }
@@ -174,7 +244,7 @@ function createAttentionCommands({ assignees, messages, items, now = () => new D
     if (!Number.isSafeInteger(into) || into < 1) throw invalid('into names the task to add to');
     const result = await items.join(id, into, actor);
     for (const record of records.values()) {
-      if (record.filed === 'new' && record.itemId === id) Object.assign(record, { filed: 'joined', itemId: into, eventId: result.event, undo: result.undo, resend: false });
+      if (record.filed !== 'joined' && record.itemId === id) Object.assign(record, { filed: 'joined', itemId: into, eventId: result.event, undo: result.undo, resend: false });
     }
     return result;
   }
@@ -196,7 +266,7 @@ function createAttentionCommands({ assignees, messages, items, now = () => new D
     if (!context.command) throw fault('NOT_A_COMMAND', 'This task was not made by a command', 409);
     if (context.command.sent_at) throw alreadySent();
     for (const [runId, record] of records) {
-      if (!record.ended && record.filed === 'new' && record.itemId === id) {
+      if (!record.ended && record.filed !== 'joined' && record.itemId === id) {
         const status = await service().status(who, runId, 0);
         if (status && status.state === 'waiting') return { run: { run_id: runId, state: 'waiting' } };
       }
@@ -212,7 +282,7 @@ function createAttentionCommands({ assignees, messages, items, now = () => new D
     return { run: await deliver(who, assignee, message, record, async () => {}) };
   }
 
-  return { command, run, undo, join, split, resend, items };
+  return { command, say, handout, run, undo, join, split, resend, items };
 }
 
 let shared = null;

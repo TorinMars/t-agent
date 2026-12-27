@@ -428,6 +428,13 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
     return res.json(service.update(id, req.body, { actor: actor(req), tagent: tagentOf(req) }));
   }));
 
+  // { index, done } -> { item }: a step of the stored report ("The stored ask and report" in docs/design/attention-desk.md).
+  router.post('/:id/report/checks', wrap((req, res) => {
+    const id = idOf(req.params.id);
+    if (id === null) return sendError(res, 404, 'ITEM_NOT_FOUND', 'Task not found');
+    return res.json(service.setReportCheck(id, req.body, { actor: actor(req) }));
+  }));
+
   // { before | after | position, status?, reason? } -> { item, items } (see move in services/attention.js).
   router.post('/:id/move', wrap((req, res) => {
     const id = idOf(req.params.id);

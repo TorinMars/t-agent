@@ -343,8 +343,18 @@ const SETTINGS_FRAME = {
 // widths of the command box and of the listening box beside the button.
 const ASSIGNEES = Object.freeze({ column: 48, tile: 28, touchTile: 32, target: 44, radius: '4px', label: 10, holdMs: 400, away: 60, box: 360, listening: 280 });
 
+// The desk of T-Attention ("The desk on the page" in docs/design/attention-desk.md; the owner's request, 2026-12-27, prototypes pr-c5p75quc3u and
+// pr-hg12jcon0h). Read as `theme.desk`: the list column and the reading column of a computer, a row of one line with a pointer and in touch input
+// mode, the height of a section's heading, the block's padding and corner, the size of a part's heading and of the question, the capture row and its
+// controls, the state tile, the round check box of a task of one's own, and the tile of the speak box's corners.
+const DESK = Object.freeze({
+  list: 400, reading: 760, gutter: 32, row: 32, rowTouch: 44, head: 32, capture: 48, field: 32, control: 28, blockPad: 16, blockRadius: 8,
+  heading: 11, question: 15, title: 16, tile: 20, check: 18, speakRadius: 14, speakRadiusTouch: 12, speak: 44, speakTouch: 38,
+});
+
 const OPTIONS = {
   palette,
+  desk: DESK,
   assignees: ASSIGNEES,
   settingsFrame: SETTINGS_FRAME,
   taskLinks: TASK_LINKS,

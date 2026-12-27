@@ -8,6 +8,9 @@ export const ASK_DEFAULT_TEXTS = Object.freeze([
   'It is time.', 'Finished. Check it and confirm.', 'Was it you? If not, sign that device out.', 'A restart interrupted sessions.',
   'It stopped with an error.', 'It asks for a permission.', 'Open it to see what it asks.',
 ]);
+// A report's reason, written by the server with the number of its steps (i18n-zh-extra.js).
+const CHECK_STEPS = /^Check (1 step|\d+ steps) and confirm\.$/;
+export const isDefaultText = text => ASK_DEFAULT_TEXTS.includes(text) || CHECK_STEPS.test(text);
 // The actions of the page's rows. There is no inline reply in a row, so `reply` is never drawn.
 const NOT_ON_PAGE = new Set(['reply']);
 // The actions that need the session: left out of an ask another engine made when the page does not find that session.

@@ -106,6 +106,7 @@ async function openPage(browser, { phone = false, stub = false, zh = false } = {
   const page = await context.newPage();
   page.setDefaultTimeout(WAIT.timeout);
   page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(() => { if (!localStorage.getItem('h5-attention-view')) localStorage.setItem('h5-attention-view', 'all'); }); // the List view, not the Desk
   await page.goto(`${base}/h5`);
   await page.waitForFunction(() => window.H5UI && window.H5UI.actions.openAttention && window.VoiceInput);
   if (stub) {

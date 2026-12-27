@@ -23,7 +23,12 @@ const GROUPS = [
 ];
 const STATUS_LABELS = { todo: 'To do', working: 'Working', waiting_user: 'Needs you', review: 'Review', done: 'Done', failed: 'Failed', cancelled: 'Cancelled' };
 const VALUE_FLAGS = new Set(['target', 'url', 'token', 'title', 'notes', 'priority', 'due', 'status', 'ref', 'reason', 'link', 'label', 'note', 'q', 'limit', 'timeout', 'name', 'kind', 'parent', 'custom-status', 'result', 'before', 'after', 'source',
-  'at', 'every', 'time', 'starts', 'ends', 'duration', 'prompt', 'session', 'script', 'script-file', 'task', 'timeout-min', 'wait-min']);
+  'at', 'every', 'time', 'starts', 'ends', 'duration', 'prompt', 'session', 'script', 'script-file', 'task', 'timeout-min', 'wait-min',
+  'question', 'why', 'option', 'recommend', 'unanswered', 'plan', 'plan-file', 'conclusion', 'did', 'verified', 'unverified', 'needs', 'output']);
+// The flags that may be given several times; their values are kept in order.
+const REPEAT_FLAGS = new Set(['option', 'did', 'verified', 'unverified', 'needs', 'output']);
+const ASK_FLAGS = ['question', 'why', 'option', 'recommend', 'unanswered', 'plan', 'plan-file'];
+const REPORT_FLAGS = ['conclusion', 'did', 'verified', 'unverified', 'needs', 'output'];
 const BOOL_FLAGS = new Set(['failed', 'json', 'all', 'help', 'no-check', 'no-hooks', 'yes', 'purge', 'top', 'bottom', 'tree', 'dry-run', 'no-schedule', 'all-day']);
 // Schedules ("Scheduled and recurring tasks" in docs/design/attention-schedules.md): add and update take these; update also --no-schedule.
 const SCHEDULE_FLAGS = ['at', 'every', 'time', 'starts', 'ends', 'duration', 'all-day', 'prompt', 'session', 'script', 'script-file', 'task', 'timeout-min', 'wait-min'];
@@ -231,6 +236,18 @@ Commands
                           subtasks under their parent
   show <id|ref:R>         one task and its history
   update <id|ref:R>       change fields (see below)
+  ask <id|ref:R> --question T [--why T]
+    [--option "L :: what follows"]...
+    [--recommend N] [--unanswered T]
+    [--plan T | --plan-file F]
+                          ask the user one question;
+                          the task waits for them
+  report <id|ref:R> --conclusion T
+    [--did T]... [--verified T]...
+    [--unverified T]... [--needs STEP]...
+    [--output "L[ :: url]"]...
+                          the finished work; the
+                          task goes to review
   done|review|fail|cancel|wait|work <id|ref:R> [--reason T]
                           set the status
   confirm <id|ref:R>      review -> done
@@ -364,11 +381,13 @@ function parseArgs(argv) {
       if (eq !== -1) throw new UsageError(`--${name} takes no value`);
       flags[name] = true;
     } else if (VALUE_FLAGS.has(name)) {
-      if (eq !== -1) flags[name] = arg.slice(eq + 1);
+      let value;
+      if (eq !== -1) value = arg.slice(eq + 1);
       else {
         if (i + 1 >= argv.length) throw new UsageError(`--${name} needs a value`);
-        flags[name] = argv[i += 1];
+        value = argv[i += 1];
       }
+      flags[name] = REPEAT_FLAGS.has(name) ? [...(flags[name] || []), value] : value;
     } else {
       throw new UsageError(`Unknown option: --${name}`);
     }
@@ -422,6 +441,71 @@ function addNote(body, flags) {
   if (!text) throw new UsageError('--note cannot be empty');
   if (Array.from(text).length > 500) throw new UsageError('--note can be at most 500 characters');
   body.activity = { kind: 'note', text };
+}
+
+// "<label> :: <rest>" -> [label, rest or ''].
+function splitPair(value) {
+  const found = /\s+::(?:\s+|$)/.exec(value);
+  return found ? [value.slice(0, found.index).trim(), value.slice(found.index + found[0].length).trim()] : [value.trim(), ''];
+}
+
+// The body's `ask` of `ask <id>` (the limits are the server's).
+function askFrom(flags) {
+  if (flags.question === undefined || !String(flags.question).trim()) throw new UsageError('ask needs --question "<one sentence>"');
+  const options = (flags.option || []).map(value => {
+    const [label, then] = splitPair(value);
+    if (!label) throw new UsageError('--option needs a label: "<label> :: <what follows>"');
+    return { label, ...(then ? { then } : {}) };
+  });
+  if (flags.recommend !== undefined) {
+    const n = Number(flags.recommend);
+    if (!Number.isInteger(n) || n < 1 || n > options.length) throw new UsageError('--recommend is the number of an --option, from 1');
+    options[n - 1].recommended = true;
+  }
+  if (flags.plan !== undefined && flags['plan-file'] !== undefined) throw new UsageError('Give --plan or --plan-file, not both');
+  let plan = flags.plan;
+  if (flags['plan-file'] !== undefined) {
+    try { plan = fs.readFileSync(flags['plan-file'], 'utf8'); } catch (error) { throw new UsageError(`Cannot read the plan file: ${error.message}`); }
+  }
+  return {
+    question: String(flags.question).trim(), ...(flags.why ? { why: flags.why } : {}), ...(options.length ? { options } : {}),
+    ...(flags.unanswered ? { unanswered: flags.unanswered } : {}), ...(plan ? { plan } : {}),
+  };
+}
+
+// The body's `report` of `report <id>`.
+function reportFrom(flags) {
+  if (flags.conclusion === undefined || !String(flags.conclusion).trim()) throw new UsageError('report needs --conclusion "<text>"');
+  const report = { conclusion: String(flags.conclusion).trim() };
+  for (const name of ['did', 'verified', 'unverified', 'needs']) if (flags[name]) report[name] = flags[name];
+  if (flags.output) {
+    report.outputs = flags.output.map(value => {
+      const [label, url] = splitPair(value);
+      if (!label) throw new UsageError('--output needs a label: "<label>[ :: <url>]"');
+      return { label, ...(url ? { url } : {}) };
+    });
+  }
+  return report;
+}
+
+// The stored ask or report of a task, in its parts (`show`).
+function askLines(ask, cols) {
+  const out = [...firstLines(ask.question, 4, cols)];
+  if (ask.why) out.push('Why it asks:', ...firstLines(ask.why, 10, cols - 2).map(line => `  ${line}`));
+  (ask.options || []).forEach((option, index) => out.push(clip(`${index + 1}. ${option.label}${option.recommended ? ' (recommended)' : ''}${option.then ? ` - ${option.then}` : ''}`, cols)));
+  if (ask.unanswered) out.push('If you do not answer:', ...firstLines(ask.unanswered, 4, cols - 2).map(line => `  ${line}`));
+  if (ask.plan) out.push('Plan:', ...ask.plan.split('\n').map(line => `  ${line}`));
+  return out;
+}
+function reportLines(report, cols) {
+  const out = [...firstLines(report.conclusion, 6, cols)];
+  for (const [label, list] of [['What was done', report.did], ['Verified', report.verified], ['Not verified', report.unverified]]) {
+    if (list && list.length) out.push(`${label}:`, ...list.map(line => clip(`  - ${line}`, cols)));
+  }
+  if (report.needs && report.needs.length) out.push('Needs you:', ...report.needs.map(step => clip(`  [${step.done ? 'x' : ' '}] ${step.text}`, cols)));
+  else out.push('Needs you: nothing');
+  if (report.outputs && report.outputs.length) out.push('Output:', ...report.outputs.map(entry => `  ${entry.label}${entry.url ? ` ${entry.url}` : ''}`));
+  return out;
 }
 
 // <id> or ref:<external_ref>
@@ -553,7 +637,7 @@ function firstLines(text, count, cols) {
   return String(text || '').split('\n').map(line => line.trim()).filter(Boolean).slice(0, count).map(line => clip(line, cols));
 }
 
-const ACTIVITY_LABELS = { prompt: 'Prompt', permission: 'Permission', question: 'Question', resumed: 'Resumed', turn_end: 'Turn ended', error: 'Error', session_end: 'Session ended', note: 'Note' };
+const ACTIVITY_LABELS = { prompt: 'Prompt', permission: 'Permission', question: 'Question', resumed: 'Resumed', turn_end: 'Turn ended', error: 'Error', session_end: 'Session ended', note: 'Note', instruction: 'Instruction', ask: 'Asked', report: 'Report', answer: 'Answer' };
 
 function eventLine(event) {
   const when = String(event.at || '').slice(0, 16).replace('T', ' ');
@@ -593,8 +677,10 @@ function formatItem(item, events) {
     if (context.files.length > 10) progress.push(`  ... ${context.files.length - 10} more`);
   }
   section('Progress', progress);
+  if (context.ask) section('Asks', askLines(context.ask, cols - 2));
+  if (context.report) section('Report', reportLines(context.report, cols - 2));
   const needs = [];
-  if (context.pending && context.pending.text) {
+  if (context.ask) { /* shown above */ } else if (context.pending && context.pending.text) {
     needs.push(...firstLines(context.pending.text, 3, cols - 2));
     if (context.pending.tool) needs.push(`Tool: ${context.pending.tool}`);
     if (context.pending.command) needs.push(...firstLines(context.pending.command, 5, cols - 4).map(line => `$ ${line}`));
@@ -746,6 +832,18 @@ async function run(argv, { env = process.env, print, printError, ask = defaultAs
     const api = connect(flags, env);
     const item = await api.update(await resolveId(api, spec), body);
     printWarnings(item, printError);
+    show(item, `Updated #${item.id} ${oneLine(item.title)} (${STATUS_LABELS[item.status] || item.status})`);
+    return EXIT.ok;
+  }
+
+  if (command === 'ask' || command === 'report') {
+    only(flags, command === 'ask' ? ASK_FLAGS : REPORT_FLAGS, command);
+    const spec = target(args[0], command);
+    const body = command === 'ask' ? { ask: askFrom(flags) } : { report: reportFrom(flags) };
+    const api = connect(flags, env);
+    const item = await api.update(await resolveId(api, spec), body);
+    // An older main engine ignores the field: say so instead of looking as if it was asked.
+    if (!item.pending && !(item.context && item.context[command])) printError(`${name}: the server did not store the ${command}; update T-Agent (on the main engine too)`);
     show(item, `Updated #${item.id} ${oneLine(item.title)} (${STATUS_LABELS[item.status] || item.status})`);
     return EXIT.ok;
   }

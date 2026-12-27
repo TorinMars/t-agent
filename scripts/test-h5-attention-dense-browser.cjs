@@ -76,6 +76,7 @@ async function openPage(browser, { viewport, touch = false }) {
     if (one && method === 'GET') return json({ item: db.items.find(entry => entry.id === Number(one[1])), events: [] });
     return json({ error: 'not mocked' }, 404);
   });
+  await page.addInitScript(() => { if (!localStorage.getItem('h5-attention-view')) localStorage.setItem('h5-attention-view', 'all'); }); // the List view, not the Desk
   await page.goto(`${ORIGIN}/h5`);
   await page.waitForFunction(() => window.H5UI && window.H5UI.get().attention && window.H5UI.get().attention.status === 'ready');
   return { context, page, calls, db };

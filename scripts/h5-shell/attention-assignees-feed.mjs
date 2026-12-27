@@ -16,6 +16,22 @@ const ACTION_LABELS = { file: 'File under\u2026', split: 'Make it a new task', u
 const byOrder = (a, b) => (Number(a.order) || 0) - (Number(b.order) || 0) || String(a.id).localeCompare(String(b.id));
 
 // `say`: { t, tfill, keep, errorText } of common.jsx (given, so the store is testable without the page).
+// Follows a delivery to its end with the long poll of the run route of `route` (step 1's, the desk's `say` and `handout` use it too). -> the run;
+// `{ state: 'unknown' }` when the service no longer knows it (it restarted) or cannot be asked.
+export async function followRun(api, route, runId, wait = ms => new Promise(done => setTimeout(done, ms))) {
+  for (let failures = 0; failures < 20;) {
+    try {
+      const run = await api('GET', `${route}/runs/${encodeURIComponent(runId)}?wait=${RUN_WAIT_S}`);
+      if (run.state !== 'waiting') return run;
+    } catch (error) {
+      if (error && error.status === 404) return { state: 'unknown' };
+      failures += 1;
+      await wait(2000);
+    }
+  }
+  return { state: 'unknown' };
+}
+
 export function createAssigneeStore(ui, { api, say, keepalive = null, wait = ms => new Promise(done => setTimeout(done, ms)), later = (fn, ms) => setTimeout(fn, ms), cancel = id => clearTimeout(id) }) {
   const { t, tfill, keep, errorText } = say;
   // `list`: null until the first answer. `supported`: false after an answer that is not the list (the column is then not drawn).
@@ -117,19 +133,7 @@ export function createAssigneeStore(ui, { api, say, keepalive = null, wait = ms 
   }
 
   // ---- The delivery ----
-  async function follow(runId) {
-    for (let failures = 0; failures < 20;) {
-      try {
-        const run = await api('GET', `${ROUTE}/runs/${encodeURIComponent(runId)}?wait=${RUN_WAIT_S}`);
-        if (run.state !== 'waiting') return run;
-      } catch (error) {
-        if (error && error.status === 404) return { state: 'unknown' }; // the service restarted: what became of it is not known
-        failures += 1;
-        await wait(2000);
-      }
-    }
-    return { state: 'unknown' };
-  }
+  const follow = runId => followRun(api, ROUTE, runId, wait);
   function watch(runId) {
     void follow(runId).then(run => {
       const record = records.get(runId);

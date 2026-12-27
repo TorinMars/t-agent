@@ -137,6 +137,7 @@ async function openPage(browser, name) {
     };
   });
   await page.route(`${origin}/**`, route => serve(name, route));
+  await page.addInitScript(() => { if (!localStorage.getItem('h5-attention-view')) localStorage.setItem('h5-attention-view', 'all'); }); // the List view, not the Desk
   await page.goto(`${origin}/h5`);
   await page.waitForFunction(() => (window.H5UI.get().taskList.tasks || []).length === 5 && window.H5UI.get().taskList.tasks.every(task => task.device), null, { timeout: 15000 });
   live.push({ page, own });

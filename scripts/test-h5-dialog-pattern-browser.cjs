@@ -61,6 +61,7 @@ async function openPage(browser, { viewport, touch }) {
   });
   await page.addInitScript(activityStreamMock);
   await page.route(`${ORIGIN}/**`, route => serve(calls, route));
+  await page.addInitScript(() => { if (!localStorage.getItem('h5-attention-view')) localStorage.setItem('h5-attention-view', 'all'); }); // the List view, not the Desk
   await page.goto(`${ORIGIN}/h5`);
   await page.waitForFunction(() => window.H5UI && window.H5UI.get().taskList);
   return { context, page, errors, calls };

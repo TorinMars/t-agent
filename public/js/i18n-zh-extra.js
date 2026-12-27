@@ -640,4 +640,7 @@ I18n.add({
   'Logged in as {1} \u2192 account 2 {2}': '已登录 {1} \u2192 账号 2 {2}',
   'Logged in as {1} \u2192 account 2 not chosen': '已登录 {1} \u2192 尚未选择账号 2',
   '{1} \u2192 recipient list is not valid': '{1} \u2192 收件人列表无效',
+  // ---- A report that waits for the person (lib/attention-ask.mjs) ----
+  'Check 1 step and confirm.': '检查 1 步后确认。',
+  'Check {1} steps and confirm.': '检查 {1} 步后确认。',
 });

@@ -128,9 +128,10 @@ Every localStorage and sessionStorage key of the page and its chunks (`public/js
 | `h5-columns` | local | cache-of-shared-state | no longer used (the multi-column view is removed), kept for older peers: the multi-column layout (the session of each column, `h5-column:<pane id>`, is kept on the server only) |
 | `h5-sidebar-collapsed` | local, pane | cache-of-shared-state | the folded task sidebar |
 | `h5-attention-collapsed` | local | cache-of-shared-state | the collapsed T-Attention parents (by instance id on the server) |
+| `h5-attention-desk-to` | local | cache-of-shared-state | who the capture box of the T-Attention desk hands to |
 | `h5-attention-add-on` | local | cache-of-shared-state | the engine a new T-Attention task goes to (an instance id on the server) |
 | `h5-attention-guide-open` | local | cache-of-shared-state | the T-Attention setup guide in the panel is opened in place (`1`; else one row) |
-| `h5-attention-view` | local | cache-of-shared-state | the T-Attention view: the list or the calendar (`list` / `calendar`) |
+| `h5-attention-view` | local | cache-of-shared-state | the T-Attention view: the desk, the list, the calendar or the updates (`desk` / `all` / `calendar` / `updates`) |
 | `h5-needs-tip` | local | cache-of-shared-state | written by older pages only (the tip about the old phone bar); declared so that a value in the shared page state is still accepted |
 | `h5-chat-swipe-tip` | local | cache-of-shared-state | the one-time tip "Swipe up for recent sessions" was shown (in a chat or a terminal, whichever came first), or the swipe was used (`1`, set once and never cleared: once per person; "Swipe up on the composer" in [claude-chat-page.md](claude-chat-page.md)) |
 | `h5-bar-notice` | local | cache-of-shared-state | written by older pages only (the notice about the old phone bar); declared so that a value in the shared page state is still accepted |

@@ -144,6 +144,7 @@ async function run(browser, seeded, wide) {
   const act = (name, ...args) => page.evaluate(([action, list]) => window.H5UI.actions[action](...list), [name, args]);
   const escape = async () => { await page.keyboard.press('Escape'); await settle(); };
 
+  await page.addInitScript(() => { if (window === window.top && !localStorage.getItem('h5-attention-view')) localStorage.setItem('h5-attention-view', 'all'); }); // the List view, not the Desk (a sandboxed frame has no storage)
   await page.goto(`${base}/h5`);
   await page.waitForFunction(() => window.H5UI && window.H5UI.get().taskList && window.H5UI.get().taskList.tasks.length > 1, null, WAIT);
   await settle();
@@ -314,6 +315,7 @@ async function chatView(browser, seeded, wide) {
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify(last === 'chat' ? snapshot : { ok: true }) });
   });
   const press = locator => (wide ? locator.click() : locator.tap());
+  await page.addInitScript(() => { if (window === window.top && !localStorage.getItem('h5-attention-view')) localStorage.setItem('h5-attention-view', 'all'); }); // the List view, not the Desk (a sandboxed frame has no storage)
   await page.goto(`${base}/h5`);
   await page.waitForFunction(() => window.H5UI && window.H5UI.get().taskList && window.H5UI.get().taskList.tasks.length > 1, null, WAIT);
   await page.waitForTimeout(500);

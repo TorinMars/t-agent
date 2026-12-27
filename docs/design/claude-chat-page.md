@@ -177,9 +177,17 @@ text is not guessed. How a chat process is told this: "Files shown in the chat" 
 The renderer (`chat-markdown.mjs`) writes an empty, escaped placeholder; `ChatFiles.jsx` draws into it. The element it draws into is moved to the new
 placeholder when a streaming answer grows, so a picture is not asked for again; an unfinished `![...](...` is only text.
 
-- **A picture of the session's machine**: a thumbnail 120px high whose height is set before the picture arrives (only the width follows the ratio, 80px
-  to the reading column), `object-fit: contain`, loaded lazily, with its caption on one dim line under it. Pictures of one paragraph stand side by side
-  and wrap, 8px apart. A tap (or Enter) opens the full-screen picture viewer (`ImageViewer.jsx`) on all pictures of that answer.
+- **A picture of the session's machine**: a thumbnail 120px high whose height is set before the picture arrives (only the width follows the ratio, at
+  least 80px), loaded lazily, with its caption on one dim line under it. A tap (or Enter) opens the full-screen picture viewer (`ImageViewer.jsx`) on
+  all pictures of that answer. The numbers are `theme.chat.file`. A frame is never wider than the reading column and always shows the whole picture,
+  never drawn larger than its own size (`object-fit: scale-down`); the owner's report of 2026-12-28, where a 780 x 96 strip ran off a phone's screen
+  and a caption was cut at its thumbnail's 80px.
+  - A picture too wide for the column at 120px high gets, once it has loaded, a frame as wide as the column (or as the picture, when that is
+    narrower) and as high as its ratio gives, at least 24px. It is the one case where a frame changes its height; the list keeps the end in view, or
+    the place of a reader further up ("Windowing"; on WebKit, which has no scroll anchoring, a row's own lines under such a picture can still move up).
+  - A picture that stands alone in its paragraph or list item gives its caption the column's width. Pictures of one paragraph stand side by side and
+    wrap, 8px apart, each caption as wide as its thumbnail or 120px, whichever is more. The whole caption is the thumbnail's title (the file's name
+    when there is none).
 - **A link to a file inside a sentence** stays a link in the answer's link style: no icon, no size and no request until it is tapped, which opens the
   file viewer, at the line when the target names one (`a.js:42`, `a.js#L42`). It keeps the line's height; to touch, padding makes its tap area a
   little taller (not 44px; web links in an answer have no extra area). A link is drawn as a file only when its block (a paragraph or a list item's

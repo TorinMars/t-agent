@@ -6394,7 +6394,7 @@ I18n.add({
 // The assignees of T-Attention (AttentionAssignees.jsx).
 I18n.add({
   'Assignees': '负责人',
-  'Add an assignee': '添加负责人',
+  'Assignee': '负责人', 'Tag': '标签', 'Add an assignee': '添加负责人',
   'Edit assignee': '编辑负责人',
   'session open': '会话开着',
   'session not found': '找不到会话',

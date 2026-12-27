@@ -1534,6 +1534,14 @@ async function taskNotice(browser, base, engine, wide) {
   engine.chat.push({ type: 'sdk', message: { type: 'system', subtype: 'task_notification', uuid: fx.uuid(999), task_id: 't10', status: 'failed', summary: '' } });
   await until(async () => (await notes.count()) === 2, 'the live note');
   assert.equal(await notes.last().textContent(), 'Background task failed');
+  // A sub-agent's live end carries its report: one line that says which one ended, whole in its title.
+  const long = 'Check every size of the pictures in the conversation and the panel, on a phone and on a computer, and report what differs';
+  engine.chat.push({ type: 'tasks', tasks: [{ id: 't11', type: 'local_agent', description: long, status: 'completed' }] });
+  engine.chat.push({ type: 'sdk', message: { type: 'system', subtype: 'task_notification', uuid: fx.uuid(998), task_id: 't11', status: 'completed', summary: '**Done.** The report of the sub-agent.\nMore of it.' } });
+  await until(async () => (await notes.count()) === 3, 'the note of the sub-agent');
+  const said = `Agent "${long}" finished`;
+  assert.deepEqual([await notes.last().textContent(), await notes.last().getAttribute('title')], [said, said]);
+  assert.ok((await notes.last().boundingBox()).height <= 30, 'one line');
   assert.deepEqual(t.errors, []);
   await t.context.close();
 }

@@ -558,8 +558,8 @@ function RowBody({ row, ctx }) {
     case 'todos': return <TodosRow row={row} ctx={ctx} />;
     case 'result': return <ResultRow row={row} ctx={ctx} />;
     case 'thinking': return <ThinkingRow row={row} ctx={ctx} />;
-    case 'note': return (
-      <Box className="h5-chat-note" sx={{ fontSize: 12, lineHeight: '20px', py: 0.5, color: item.tone === 'error' ? 'error.main' : 'text.secondary', ...WRAP }}>
+    case 'note': return ( // the end of a task is one line, whole in its title
+      <Box className="h5-chat-note" title={item.task === undefined ? undefined : item.raw ? keep(item.text) : t(item.text)} sx={{ fontSize: 12, lineHeight: '20px', py: 0.5, color: item.tone === 'error' ? 'error.main' : 'text.secondary', ...(item.task === undefined ? WRAP : ELLIPSIS) }}>
         {item.raw ? <Box component="span" translate="no">{item.text}</Box> : t(item.text)}{item.detail ? <Box component="span" translate="no">{` · ${item.detail}`}</Box> : null}
       </Box>
     );

@@ -52,6 +52,7 @@ export const MARKDOWN_SX = theme => ({
   // Referenced files (ChatFiles.jsx): side by side and wrapping.
   '& .h5-chat-files': { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: `${theme.chat.file.gap}px` },
   '& .h5-chat-ref': { display: 'inline-block', maxWidth: '100%', minWidth: 0, verticalAlign: 'top' },
+  '& .h5-chat-ref[data-alone]': { display: 'block', width: '100%' }, '& .h5-chat-ref[data-alone] .h5-chat-pic': { display: 'grid' },
   '& h1, & h2, & h3, & h4, & h5, & h6': { ...heading(1), lineHeight: 1.4, fontWeight: 600, color: theme.palette.text.primary, mt: 1.5, mb: 1 },
   '& h1': heading(2),
   '& ul, & ol': { pl: 2 }, '& ol': { pl: 2.75 }, '& li': { my: 0.25 }, '& li > p': { my: 0 }, '& li::marker': { color: theme.palette.text.disabled },
@@ -558,8 +559,8 @@ function RowBody({ row, ctx }) {
     case 'todos': return <TodosRow row={row} ctx={ctx} />;
     case 'result': return <ResultRow row={row} ctx={ctx} />;
     case 'thinking': return <ThinkingRow row={row} ctx={ctx} />;
-    case 'note': return (
-      <Box className="h5-chat-note" sx={{ fontSize: 12, lineHeight: '20px', py: 0.5, color: item.tone === 'error' ? 'error.main' : 'text.secondary', ...WRAP }}>
+    case 'note': return ( // the end of a task is one line, whole in its title
+      <Box className="h5-chat-note" title={item.task === undefined ? undefined : item.raw ? keep(item.text) : t(item.text)} sx={{ fontSize: 12, lineHeight: '20px', py: 0.5, color: item.tone === 'error' ? 'error.main' : 'text.secondary', ...(item.task === undefined ? WRAP : ELLIPSIS) }}>
         {item.raw ? <Box component="span" translate="no">{item.text}</Box> : t(item.text)}{item.detail ? <Box component="span" translate="no">{` · ${item.detail}`}</Box> : null}
       </Box>
     );

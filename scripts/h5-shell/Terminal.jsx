@@ -40,6 +40,7 @@ import { useTheme } from '@mui/material/styles';
 import { blockEnabled, blockOpen, boxRange, foldOf, handleBox, setBlockOpen, setBoxRange, setFooterSlot, subscribe as subscribeBlock, subscribeHandle, subscribeRange } from './input-block-state.mjs';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore, useStoreKeys } from './use-store.mjs';
+import { useChatBoxRows } from './chat-box-rows.mjs';
 import { useBackSurface } from './use-back-surface.mjs';
 
 // The terminal area. h5.js puts the xterm element in after these; React draws only the note and the copy bars (the mouse handle, which also
@@ -527,6 +528,12 @@ const CHAT_CARD = theme => {
     paddingTop: `${box.padY}px`, paddingBottom: `${box.padY}px`, paddingRight: `${box.padRight}px`, paddingLeft: inset(column, gutter, box.side),
     bgcolor: theme.chat.code, border: '1px solid', borderColor: theme.chat.line, borderRadius: `${radius.composer}px`, boxShadow: theme.chat.shadow,
     '&:focus-within': { borderColor: theme.chat.lineFocus },
+    // Two rows (chat-box-rows.mjs): the field over the whole width, the controls in a row under it.
+    '&[data-two][data-two] #h5-translate': {
+      flexWrap: 'wrap', rowGap: `${box.rowsGap}px`, [TOUCH]: { rowGap: `${box.rowsGapTouch}px` },
+      '& .h5-translate-input': { flex: '0 0 100%' },
+      '& > .h5-ib-end': { flex: '0 0 100%', justifyContent: 'flex-end', pl: 0 },
+    },
     [TOUCH]: {
       width: `calc(100% - ${2 * box.sideTouch}px)`, paddingTop: `${box.padYTouch}px`, paddingBottom: `${box.padYTouch}px`, paddingRight: `${box.padRightTouch}px`,
       paddingLeft: inset(column, gutterTouch, box.sideTouch), borderRadius: `${radius.card}px`,
@@ -620,6 +627,9 @@ export function BottomArea({ ui }) {
   useLayoutEffect(() => { if (block && ui.actions.refitDraft) ui.actions.refitDraft(); }, [ui, block, mode, size.height, look]); // the draft's rows are measured again
   const chatRow = mode === 'chat';
   const lineOn = boxOpen || chatRow; // our row is drawn
+  // A chat's input box is two rows while it has the focus or holds a draft (chat-box-rows.mjs).
+  const composer = useRef(null);
+  const twoRows = useChatBoxRows(composer, ui, { on: chatRow, images: (state.chatImages && state.chatImages.length) || 0 });
   // (A chat asks with its own card, and what is sent meanwhile waits: its row takes everything.)
   const voice = useLineVoice(ui, { block, open: lineOn, question: chatRow || option ? '' : state.question || (away ? 'away' : ''), target: state.shown, fixed: chatRow });
   // The tools of the row with a mouse: its right click menu (CompactTools), opened where the pointer is. A touch screen keeps the long press for the
@@ -878,7 +888,7 @@ export function BottomArea({ ui }) {
   // it shows and hides the handle's floating window of keys and tools (FloatKeysGate.jsx, part of the first screen, registers the action).
   const rowTools = !block ? null : pointer ? anchor => {
     const box = anchor.getBoundingClientRect();
-    focusBox();
+    if (!chatRow) focusBox(); // a chat's box stays as it is: "+" would leave for the second row while its menu opens
     lineAt.current = Math.max(0, Math.round(box.right - root.current.getBoundingClientRect().left - 336));
     setLineMenu(at => (at ? null : { left: Math.round(box.right), top: Math.round(box.top) }));
   } : () => { if (typeof ui.actions.toggleKeysTools === 'function') ui.actions.toggleKeysTools(); };
@@ -905,10 +915,10 @@ export function BottomArea({ ui }) {
       {block && mode === 'collapsed' ? <FoldNote onRule={state.promptText} since={foldedAt} ms={theme.inputRow.noteMs} /> : null}
       {/* The composer of a chat; for a terminal the wrapper is not there for the layout (`display: contents`). It stays in the tree, so that the
           elements h5.js and voice-input.js hold are never remounted. */}
-      <Box className="h5-composer" sx={state.chat && !block ? CHAT_BOX : chatRow ? CHAT_CARD : { display: 'contents' }} {...(chatRow ? CARD_EVENTS : null)}>
+      <Box ref={composer} className="h5-composer" sx={state.chat && !block ? CHAT_BOX : chatRow ? CHAT_CARD : { display: 'contents' }} {...(chatRow ? CARD_EVENTS : null)}>
         {state.chat ? <PartBoundary ui={ui} inline resetKey={state.chatImages} sx={block ? { flex: '0 0 auto', bgcolor: 'transparent' } : { order: -2, flex: '1 0 100%', bgcolor: 'transparent' }}><ChatImages row={block} images={state.chatImages} ui={ui} /></PartBoundary> : null}
-        <TranslateBar state={state} pointer={pointer} single={rowTree} line={block} ui={ui} end={lineOn ? <LineEnd ui={ui} chat={chatRow} voice={voice} pointer={pointer} translating={state.translating} draft={state.draftHeld || Boolean(chatRow && state.chatImages && state.chatImages.length)} chinese={state.draftChinese} tools={rowTools}
-          before={chatRow && state.chatRunning ? <RowStop chat onStop={() => ui.actions.chatStop()} /> : null} /> : null} />
+        <TranslateBar state={state} pointer={pointer} single={rowTree} line={block} ui={ui} end={lineOn ? <LineEnd ui={ui} chat={chatRow} two={twoRows} voice={voice} pointer={pointer} translating={state.translating} draft={state.draftHeld || Boolean(chatRow && state.chatImages && state.chatImages.length)} chinese={state.draftChinese} tools={rowTools}
+          before={chatRow && state.chatRunning ? <RowStop chat two={twoRows} onStop={() => ui.actions.chatStop()} /> : null} /> : null} />
         {rowTree || state.chat ? null : <KeyBar state={state} ui={ui} />}
         <CompactTools state={state} ui={ui} onMenu={onMenu} menu={menu} pointer={pointer} mode={rowTree ? 'single' : 'phone'} narrowBy={block ? false : null}
           line={block ? { at: lineMenu, close: () => setLineMenu(null), recording: voice.state === 'listening' || voice.state === 'connecting', voice: () => { focusBox(); voice.toggle(); }, collapse: mode === 'open' ? closeBox : null } : null} />

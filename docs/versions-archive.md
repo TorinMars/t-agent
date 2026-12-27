@@ -461,3 +461,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.361.0 The terminal asks for its size again when a history's pause ends (rows no longer stay short after a load or a restart), T-Attention's settings page as rows with the rules as one table, and dialog fixes: text buttons, one confirm dialog, exits, Back for small surfaces
 > v2.362.0 Settings: the last groups as rows (Usage recording, Phone and Mac apps, Changes by agent sessions, Version and updates, Environment)
 > v2.362.1 The terminal's rows after a load, second part: the size sent when the connection opens counts as asked, so a late answer no longer leaves the terminal short
+> v2.362.2 Small fixes: the Tab key's own name in Chinese, a notifier's state line translated, T-Attention's edit, New event and search dialogs play their exit, stale usage names removed, a shorter tcli skill file

@@ -96,6 +96,8 @@ function chats() {
 }
 // What a chat keeps besides its row (services/claude-chat-store.js), and "Open as terminal / chat" (services/claude-chat-switch.js).
 let chatStoreService = null;
+let chatDecisionStore = null;
+const decisionStore = () => chatDecisionStore || (chatDecisionStore = require('../services/claude-chat-decisions').createClaudeChatDecisions({ db }));
 const chatStore = () => chatStoreService || (chatStoreService = require('../services/claude-chat-store').createClaudeChatStore({ db }));
 let chatSwitchService = null;
 const chatSwitching = (taskId, id) => Boolean(chatSwitchService && chatSwitchService.switching(taskId, id));
@@ -889,6 +891,7 @@ const chatAdapter = {
   },
   saveUsage(taskId, id, usage) { if (isChatRow(taskId, id)) writeChatState(taskId, id, { ...readChatState(taskId, id), usage }); },
   savedUsage: (taskId, id) => readChatState(taskId, id).usage || null,
+  decisions: () => decisionStore(),
   saveQueue: (taskId, id, items) => chatStore().saveQueue(taskId, id, items),
   loadQueue: (taskId, id) => chatStore().loadQueue(taskId, id),
   // The models Claude Code last listed here, per backend: what a chat offers before its process runs (they follow the login at its next start).
@@ -2535,6 +2538,9 @@ function activityExtra(taskIds) {
     const waiting = require('../services/agent-settings').getAgentSettings().pending(taskIds);
     if (waiting.length) extra.setting_requests = waiting;
   } catch { /* none */ }
+  // The chats with decisions that wait for the person: { [taskId]: { [terminalId]: count } } (left out when there is none; an older page ignores it).
+  const decisions = decisionStore().openCounts(taskIds);
+  if (Object.keys(decisions).length) extra.chat_decisions = decisions;
   // The sessions a restart interrupted that still carry "Interrupted by a restart": { [task]: { [terminal]: outcome } } (left out when there is none).
   const marks = restartMarkers(taskIds);
   if (Object.keys(marks).length) extra.restart_marks = marks;

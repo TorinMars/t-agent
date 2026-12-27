@@ -17,6 +17,9 @@ import { ChatRow } from './chat-rows.jsx';
 import { ChatFilesContext } from './ChatFiles.jsx';
 import { ChatFooter } from './ChatFooter.jsx';
 import { ChatStatusRow } from './ChatStatusRow.jsx';
+import { DecisionStrip } from './ChatDecisions.jsx';
+import { openDecisions, questionLang, quoted } from './decision-model.mjs';
+import { queueHint } from './queue-hint.mjs';
 import { blockEnabled, footerSlot, subscribe as subscribeBlock } from '../input-block-state.mjs';
 import { isActive, queuedMessages, toRows } from './chat-state.mjs';
 import { useStore } from '../use-store.mjs';
@@ -68,7 +71,7 @@ const Hello = () => (
 );
 
 // What waits in the server's queue: a chip per message, above the composer.
-function Queue({ items, takeBack, sendNowId, sendNow }) {
+function Queue({ items, takeBack, sendNowId, sendNow, hint }) {
   const [sending, setSending] = useState(false);
   const now = async id => {
     setSending(true);
@@ -88,13 +91,15 @@ function Queue({ items, takeBack, sendNowId, sendNow }) {
           <IconButton size="small" className="h5-chat-take-back" {...named(t('Take back'))} onClick={() => takeBack(item.id)} sx={{ flex: '0 0 auto', color: 'text.secondary' }}><Icon name="close" size={15} /></IconButton>
         </Box>
       ))}
+      {/* When they go in, while no "Send now" says it. The line keeps its room, so the chips do not move when the button comes. */}
+      <Box className="h5-chat-queue-hint" sx={{ flex: '0 0 auto', minHeight: 18, lineHeight: '18px', fontSize: 12, color: 'text.secondary', visibility: hint && !sendNowId ? 'visible' : 'hidden' }}>{hint ? t(hint) : null}</Box>
     </Box>
   );
 }
 
 // `memory`: kept by chat-mount.jsx while the session is not shown (`open`, `more`, `place`). `embedded`: in another page's pane, without the page's input box
 // and its footer slot (the status line is the view's own) and with the activity panel as a sheet, which stands over that page.
-export function ChatView({ ui, controller, openFile, fileSource, openChange, openLink, onStatus, edit, panel, memory = {}, embedded = false }) {
+export function ChatView({ ui, controller, openFile, fileSource, openChange, openLink, onStatus, edit, quote, panel, memory = {}, embedded = false }) {
   const touch = useStore(ui, state => state.input === 'touch');
   const view = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const panelOpen = useSyncExternalStore(panel.subscribe, panel.get);
@@ -124,14 +129,48 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
   // What the header and the composer show of this session.
   const info = chat.info;
   const running = isActive(chat.state);
-  const empty = !view.loading && !view.failed && !view.unsupported && !view.switched && chat.loaded && !rows.length && !chat.pending.length && !queued.length && !running;
+  const empty = !view.loading && !view.failed && !view.unsupported && !view.switched && chat.loaded && !rows.length && !chat.pending.length && !queued.length && !running && !openDecisions(chat).length;
   const request = chat.pending.length > 0;
+  const waiting = useMemo(() => openDecisions(chat), [chat.decisions, chat.mine]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The Chinese sentences of an answer are fetched as soon as a Chinese question is there: the quote of "Other…" goes into the box at a tap.
+  const chinese = waiting.some(decision => questionLang(decision.question) === 'zh');
+  useEffect(() => { if (chinese && window.I18n && window.I18n.loadZh) void window.I18n.loadZh(); }, [chinese]);
   useEffect(() => { onStatus({ running, state: chat.state, info, unsupported: view.unsupported, empty, request, panel: panelOpen }); }, [running, chat.state, info, view.unsupported, empty, request, panelOpen, onStatus]);
   const toggle = useCallback(key => setOpen(was => { const next = new Set(was); if (!next.delete(key)) next.add(key); return next; }), []);
   const showMore = useCallback((key, part) => setMore(was => new Map(was).set(key, new Set([...(was.get(key) || []), part]))), []);
   const cwd = (info && info.cwd) || '';
   const retry = useCallback(text => { controller.send({ text }).catch(error => controller.notify(error.message)); }, [controller]);
-  const ctx = useMemo(() => ({ open, more, toggle, showMore, cwd, openFile, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch }), [open, more, toggle, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch]);
+  // ── Decisions that wait for the person (docs/design/claude-chat-decisions.md, "The page") ──
+  const [jump, setJump] = useState(null);
+  const latest = useRef(chat);
+  latest.current = chat;
+  const decide = useMemo(() => {
+    const rowOfDecision = id => toRows(controller.state, open).find(row => row.type === 'decision' && row.decisionId === id);
+    return {
+      answer: (decision, option) => { void controller.answerDecision(decision.id, { option }); },
+      // The quote goes into the box, before what is typed already; what is sent with it answers the question (chat-api.mjs `send`).
+      other: decision => {
+        const build = draft => quoted(draft, decision, openDecisions(latest.current));
+        if (quote) quote(build); else edit(build(''));
+      },
+      // Gone at once, with Undo.
+      drop: decision => {
+        const done = controller.dropDecision(decision.id);
+        const key = `decision-drop:${decision.id}`;
+        ui.notify(decision.question, 'info', { key, lead: 'Question dropped', wrap: true, action: { label: 'Undo', run: () => { void done.then(ok => ok && controller.reopenDecision(decision.id)); } } });
+        void done.then(ok => { if (!ok) ui.dismissNotices?.(key); });
+      },
+      // The question may be in an earlier part of the conversation, which is then read.
+      jump: async decision => {
+        let row = rowOfDecision(decision.id);
+        for (let pages = 0; !row && controller.state.historyNext && pages < 10; pages += 1) { await controller.older(); row = rowOfDecision(decision.id); }
+        if (row) setJump(was => ({ key: row.key, seq: (was ? was.seq : 0) + 1 }));
+        else controller.notify('The question is not in this conversation any more');
+      },
+    };
+  }, [controller, quote, edit, ui, open]);
+  const canJump = useCallback(decision => Boolean(decision.tool_use_id) && (chat.items.some(item => item.id === decision.tool_use_id) || Boolean(chat.historyNext)), [chat.items, chat.historyNext]);
+  const ctx = useMemo(() => ({ open, more, toggle, showMore, cwd, openFile, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch, decide }), [open, more, toggle, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch, decide]);
   const files = useMemo(() => ({ source: fileSource, open: openFile, cwd }), [fileSource, openFile, cwd]);
   const stopTask = useCallback(id => { void controller.stopTask(id); }, [controller]);
   const output = useCallback(id => controller.api.output(id), [controller]);
@@ -148,10 +187,11 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
         <Loading view={view} retry={() => controller.retry()} />
         {view.olderFailed ? <Line name="h5-chat-history-failed" text={view.olderFailed} retry={() => { void controller.retryOlder(); }} /> : null}
         {view.switched ? <Line name="h5-chat-switched" text="This session is a terminal session now" retry={() => controller.retry()} /> : null}
-        {empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onReachTop={older} memory={memory} />}
-        <Queue items={queued} takeBack={id => controller.takeBack(id)} sendNowId={sendNowId} sendNow={id => controller.sendNow(id)} />
+        {empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onReachTop={older} memory={memory} jump={jump} />}
+        <Queue items={queued} takeBack={id => controller.takeBack(id)} sendNowId={sendNowId} sendNow={id => controller.sendNow(id)} hint={queueHint(chat)} />
         {view.unsupported || view.failed ? null : footer ? createPortal(<ChatFooter ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} onTask={panel.show} selected={panelOpen && panelFocus ? panelFocus.key : null} />, footer)
           : inRow ? null : <ChatStatusRow ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />}
+        {view.unsupported || view.failed ? null : <DecisionStrip open={waiting} request={request} sheet={phone || embedded} viewHeight={height} actions={decide} canJump={canJump} />}
         <ChatRequest row={inRow} pending={chat.pending} cwd={cwd} viewHeight={height} respond={(id, body) => controller.respond(id, body)} />
         <ChatPanel open={panelOpen} takeFocus={panel.takeFocus} phone={phone || embedded} chat={chat} cwd={cwd} onClose={panel.close} focus={panelFocus} stopTask={stopTask} output={output} />
       </Box>

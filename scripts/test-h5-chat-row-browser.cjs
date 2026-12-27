@@ -6,7 +6,7 @@
 // - typing and sending (translated; the arrow held for half a second: a new line), a long draft that grows upward, Stop while Claude works, a request card
 //   on the box, images in the box, the model, mode and limit of the rows;
 // - the tools: a phone's plus opens the floating window (the commands, an image, Docs), a computer's plus and a right click the dense menu;
-// - Recent sessions by a pull up on the box and on the rows; the microphone held and released sends as spoken;
+// - a pull up on the box and on the rows opens nothing; the microphone held and released sends as spoken;
 // - the switch "Input line over the prompt" off brings the classic composer and its status line back, and on again the box.
 // SCREENSHOTS=<dir> saves the pictures.
 'use strict';
@@ -421,7 +421,7 @@ async function look(browser, base, engine, view) {
   await t.context.close();
 }
 
-// A finger on the row: the pull up for Recent sessions, a tap, the arrow held, the microphone held.
+// A finger on the row: a pull up (nothing), a tap, the arrow held, the microphone held.
 async function fingers(browser, base, engine) {
   engine.reset();
   const t = await openPage(browser, base, { width: 390, height: 844, touch: true });
@@ -437,14 +437,12 @@ async function fingers(browser, base, engine) {
   };
   const middle = async selector => kit.centre(await rect(page, selector));
   const switcher = () => page.evaluate(() => Boolean(window.H5UI.get().switcher));
+  // A pull up on the box or the rows under it opens nothing (the Recent row took its place, the owner's decision of 2026-12-28) and is no tap.
   for (const selector of ['#h5-translate-input', '.h5-chat-footer-mode', '#h5-chat-selector', '#h5-chat-folder']) {
     await drag(await middle(selector), 0, -420);
-    await page.waitForFunction(() => window.H5UI.get().switcher && document.querySelector('.h5-switcher-sheet'), null, { timeout: 4000 }).catch(() => assert.fail(`a pull up on ${selector} opens Recent sessions`));
-    await page.waitForTimeout(450);
-    if (selector === '#h5-translate-input') await shot(page, 'phone-recent');
+    await page.waitForTimeout(350);
+    assert.equal(await switcher(), false, `a pull up on ${selector} opens no sheet`);
     assert.equal(await page.locator('#h5-chat-settings').count(), 0, `${selector}: no tap`);
-    await page.evaluate(() => window.H5UI.actions.closeSwitcher());
-    await page.waitForFunction(() => !document.querySelector('#h5-switcher'));
   }
   const conversation = await middle('.h5-chat-scroll');
   await drag(conversation, 0, -300);

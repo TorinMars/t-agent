@@ -172,7 +172,8 @@ const resizes = (page, index) => page.evaluate(i => window.sockets[i].sent.filte
       const warmMs = await pick(leakPage, 'Term 3');
       const coldMs = await pick(leakPage, 'Term 5');
       console.log(`switch to a warm terminal ${warmMs.toFixed(1)} ms, to a new one ${coldMs.toFixed(1)} ms (a real one also waits for the socket and the replay)`);
-      for (const name of ['Term 2', 'Term 1']) await pick(leakPage, name);
+      // Every terminal is shown once before the count: a new recent session gets a tile in the Recent row, which is no growth per switch.
+      for (const name of ['Term 4', 'Term 2', 'Term 1']) await pick(leakPage, name);
       // No notice may come between the two counts (its host would be counted as growth).
       const noNotice = async when => assert.equal(await leakPage.locator('.h5-notice').count(), 0, `no notice on the page ${when}`);
       await noNotice('before the count');

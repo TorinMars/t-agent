@@ -11,6 +11,8 @@
 //   historyFile(taskId, terminalId)  the transcript file, or null
 //   busyElsewhere(taskId, terminalId, sessionId)  true when a Claude terminal runs this conversation now
 //   saveQueue(taskId, id, items), loadQueue(taskId, id)   the messages that wait, kept over a restart (optional)
+//   decisions()                      the store of services/claude-chat-decisions.js (optional): without it, or with an SDK that has no in-process tools,
+//                                    Claude gets no decision tools and the snapshot has no `decisions` ("claude-chat-decisions.md")
 //   saveUsage(taskId, id, usage), savedUsage(taskId, id), saveCommands(workDir, commands), commandsFor(workDir), claudeHome()   (optional)
 //   changed(), input(taskId, id), turnEnded(taskId, id), ended(taskId, id)   the activity feeds and listeners of routes/terminal.js
 //   attention({ sessionId, state: 'waiting' | 'working' | 'review', request })   the session's T-Attention task
@@ -19,6 +21,7 @@ const childProcess = require('child_process');
 const fs = require('fs');
 const { createChatActivity } = require('../lib/chat-activity');
 const { createEventLog } = require('../lib/chat-event-log');
+const chatDecisions = require('../lib/chat-decisions');
 const { lastMessageUuid } = require('../lib/claude-transcript');
 const { readAttachments, contentOf, fileView } = require('../lib/chat-attachments');
 const { createUsage, createTodos, createTasks } = require('../lib/chat-progress');
@@ -184,7 +187,7 @@ function createClaudeChatHost({
       gen: 0, query: null, input: null, starting: false, launch: null, heard: false, signedOut: false,
       state: 'none', error: null, opened: false, turnStartedAt: null, turnActive: false, stateEvents: false,
       stderr: createStderrTail(), pending: new Map(), queue: [], sent: new Set(), sentQueue: '[]', calls: new Map(), sendNow: false, sendNowTimer: null, moving: null, background: new Map(), info: null, costBase: 0, resumable: false,
-      recycleTimer: null, delta: null, deltaTimer: null, messageIds: new Map(), lastActive: now(),
+      records: new Set(), recycleTimer: null, delta: null, deltaTimer: null, messageIds: new Map(), lastActive: now(),
       usage: null, todos: null, tasks: createTasks(now), commandInfo: { terminal: [], skills: [] }, commandList: null, child: null, leaf: null, leafTimer: null,
     };
     // Messages that still waited when the server stopped.
@@ -333,6 +336,7 @@ function createClaudeChatHost({
   }
   // The main thread's calls that have started and have no result yet.
   function noteCalls(entry, message) {
+    noteDecisionCalls(entry, message);
     if (message.parent_tool_use_id) return;
     const content = message.message && Array.isArray(message.message.content) ? message.message.content : [];
     for (const block of content) {
@@ -480,15 +484,70 @@ function createClaudeChatHost({
       : { code: 'CHAT_START_FAILED', message: START_FAILED_MESSAGE, ...(detail ? { detail } : {}) });
   }
 
-  function optionsOf(entry, launch, gen, version) {
+  // ---- decisions that wait for the person (docs/design/claude-chat-decisions.md) ----
+  const decisions = adapter.decisions?.() || null;
+  const decisionsChanged = entry => {
+    emit(entry, { type: 'decisions', decisions: decisions.list(entry.taskId, entry.terminalId) });
+    adapter.changed();
+  };
+  // The tools of one process.
+  function decisionServer(entry, gen, sdk) {
+    if (!decisions) return null;
+    const own = () => { if (entry.gen !== gen || !adapter.row(entry.taskId, entry.terminalId)) throw chatDecisions.refuse('This chat session is gone.'); };
+    return chatDecisions.createDecisionServer(sdk, require('zod'), {
+      record(input, toolUseId) {
+        own();
+        const { decision, existed } = decisions.record(entry.taskId, entry.terminalId, input, toolUseId);
+        if (existed) return `This question is open already as decision ${decision.id}. Go on working; do not wait for the answer.`;
+        decisionsChanged(entry);
+        return `Recorded as decision ${decision.id}. Go on working; do not wait for the answer.`;
+      },
+      close(input) {
+        own();
+        const { decision, changed } = decisions.close(entry.taskId, entry.terminalId, input);
+        if (changed) { decisionsChanged(entry); return `Decision ${decision.id} is closed.`; }
+        const chosen = decision.answer && (decision.answer.option === null ? decision.answer.text : decision.options[decision.answer.option].label);
+        return `Decision ${decision.id} was ${decision.state} already${chosen ? `: ${chosen}` : ''}. Nothing changed.`;
+      },
+      list() {
+        own();
+        const open = decisions.openList(entry.taskId, entry.terminalId);
+        if (!open.length) return 'No open decisions.';
+        return JSON.stringify(open.map(({ id, question, options, recommended, going_with: going }) => ({
+          id, question, options: options.map(option => option.label), recommended: options[recommended].label, ...(going === null ? {} : { going_with: options[going].label }),
+        })));
+      },
+    });
+  }
+  // The call that recorded a decision, from the stream, where Claude Code did not name it to the tool.
+  function noteDecisionCalls(entry, message) {
+    const content = decisions && message.message && Array.isArray(message.message.content) ? message.message.content : [];
+    for (const block of content) {
+      if (message.type === 'assistant' && block?.type === 'tool_use' && block.name === chatDecisions.RECORD_TOOL) entry.records.add(block.id);
+      else if (message.type === 'user' && block?.type === 'tool_result' && entry.records.delete(block.tool_use_id)) {
+        const id = /d_[0-9a-f]{12}/.exec(JSON.stringify(block.content || ''))?.[0];
+        if (id && decisions.link(entry.taskId, entry.terminalId, id, block.tool_use_id)) decisionsChanged(entry);
+      }
+    }
+  }
+  // Messages that were waiting and will not be sent: what they answered waits for the person again.
+  function answersLost(entry, items) {
+    if (decisions?.unanswer(entry.taskId, entry.terminalId, items.map(item => item.id))) decisionsChanged(entry);
+  }
+
+  function optionsOf(entry, launch, gen, version, server) {
+    const mcpServers = server ? { ...launch.mcpServers, [chatDecisions.SERVER]: server } : launch.mcpServers;
     return {
       cwd: launch.cwd,
       env: { ...launch.env, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1' },
       ...(launch.executable ? { pathToClaudeCodeExecutable: launch.executable } : {}),
-      systemPrompt: { type: 'preset', preset: 'claude_code', append: CHAT_FILES_PROMPT },
+      systemPrompt: { type: 'preset', preset: 'claude_code', append: server ? `${CHAT_FILES_PROMPT}\n\n${chatDecisions.PROMPT}` : CHAT_FILES_PROMPT },
       // Over stdin, so that neither is on a command line that others on the machine can read; only an older program gets them as flags.
       ...(launch.settings ? { settings: launch.settings, settingsDelivery: olderThan(version, SETTINGS_STDIN_VERSION) ? 'argv' : 'initialize' } : {}),
-      ...(launch.mcpServers ? { mcpServers: launch.mcpServers, mcpServersDelivery: olderThan(version, MCP_STDIN_VERSION) ? 'argv' : 'initialize' } : {}),
+      ...(mcpServers ? { mcpServers } : {}),
+      ...(launch.mcpServers ? { mcpServersDelivery: olderThan(version, MCP_STDIN_VERSION) ? 'argv' : 'initialize' } : {}),
+      // T-Agent's own tools ask no permission question in any mode.
+      ...(server ? { allowedTools: chatDecisions.TOOL_NAMES } : {}),
       includePartialMessages: true,
       // The page stops background tasks one at a time (`stopTask`), so Stop of a turn ends the turn only, as Esc does in the terminal. The input is a
       // stream that stays open, so a `stop_task` can always be delivered ("Stop of a turn and background tasks" in docs/design/claude-chat.md).
@@ -523,7 +582,7 @@ function createClaudeChatHost({
       // Without a program of this machine the SDK starts the one it ships with, which is new enough.
       const version = launch.executable && (launch.settings || launch.mcpServers) ? await programVersion(launch.executable, launch.runAs) : '';
       if (entry.gen !== gen) return;
-      query = sdk.query({ prompt: input, options: optionsOf(entry, launch, gen, version) });
+      query = sdk.query({ prompt: input, options: optionsOf(entry, launch, gen, version, decisionServer(entry, gen, sdk)) });
     } catch (error) {
       if (entry.gen === gen) startFailed(entry, error);
       return;
@@ -735,6 +794,7 @@ function createClaudeChatHost({
 
   function canUseTool(entry, gen, toolName, input, options = {}) {
     if (entry.gen !== gen) return Promise.resolve({ behavior: 'deny', message: 'The session ended.' });
+    if (decisions && chatDecisions.TOOL_NAMES.includes(toolName)) return Promise.resolve({ behavior: 'allow', updatedInput: input || {} });
     const kind = toolName === 'AskUserQuestion' ? 'question' : toolName === 'ExitPlanMode' ? 'plan' : 'permission';
     const request = {
       id: crypto.randomUUID(), kind, tool_name: toolName, tool_use_id: options.toolUseID || null, input: input || {},
@@ -905,6 +965,7 @@ function createClaudeChatHost({
       ...(entry.error ? { error: entry.error } : {}), ...(entry.turnStartedAt ? { turn_started_at: entry.turnStartedAt } : {}),
       info: shownInfo(entry), pending: [...entry.pending.values()].map(item => item.request), queue: queueView(entry), send_now: entry.sendNow,
       usage: usageView(entry), todos: entry.todos.list(), tasks: entry.tasks.list(),
+      ...(decisions ? { decisions: decisions.list(entry.taskId, entry.terminalId) } : {}),
       first_seq: entry.log.firstSeq(), last_seq: entry.log.lastSeq(),
     };
   }
@@ -1047,6 +1108,7 @@ function createClaudeChatHost({
     const cut = entry.turnActive || entry.pending.size > 0 || entry.queue.some(internal);
     const returned = entry.queue.filter(item => !internal(item) && item.text).map(item => item.text);
     const lost = entry.queue.filter(hasAttachments).length; // the input box of a terminal holds no attachment: the person is told
+    answersLost(entry, entry.queue);
     entry.queue = [];
     queueChanged(entry);
     if (entry.query) await interrupt(taskId, terminalId);
@@ -1072,7 +1134,7 @@ function createClaudeChatHost({
     const entry = known(taskId, terminalId);
     const at = entry ? entry.queue.findIndex(item => item.id === messageId) : -1;
     if (at < 0) throw fail('MESSAGE_NOT_QUEUED', 409);
-    entry.queue.splice(at, 1);
+    answersLost(entry, entry.queue.splice(at, 1));
     entry.sent.delete(messageId);
     queueChanged(entry);
     armRecycle(entry);
@@ -1113,6 +1175,54 @@ function createClaudeChatHost({
     adapter.input(entry.taskId, entry.terminalId);
     entry.moving = moveCalls(entry, item).finally(() => { entry.moving = null; });
     return entry.moving;
+  }
+
+  // The person answers a decision: the message and the state change are one step (both synchronous), so a refused message leaves it open and of two
+  // answers the first wins.
+  function decisionOf(taskId, terminalId, decisionId) {
+    rowOf(taskId, terminalId);
+    const decision = decisions?.get(taskId, terminalId, decisionId);
+    if (!decision) throw fail('DECISION_NOT_FOUND', 404, 'The decision is not there any more');
+    return decision;
+  }
+  const notOpen = decision => Object.assign(fail('DECISION_NOT_OPEN', 409, 'This decision was settled already'), { extra: { decision } });
+  function answerDecision(taskId, terminalId, decisionId, body) {
+    const decision = decisionOf(taskId, terminalId, decisionId);
+    const { id, option = null, text = null, message, priority } = body && typeof body === 'object' ? body : {};
+    const invalid = () => fail('INVALID_DECISION_ANSWER', 400);
+    if (typeof id !== 'string' || !MESSAGE_ID.test(id) || (option === null) === (text === null)) throw invalid();
+    if (option !== null && !(Number.isInteger(option) && decision.options[option])) throw invalid();
+    if (text !== null && (typeof text !== 'string' || !text.trim() || text.length > chatDecisions.LIMITS.answer)) throw invalid();
+    const entry = entryFor(taskId, terminalId);
+    // The same message again (a retry) is answered without a second send.
+    if (decision.state === 'answered' && decisions.answeredWith(taskId, terminalId, decisionId) === id) {
+      return { id, queued: entry.queue.some(item => item.id === id), decision };
+    }
+    if (decision.state !== 'open') throw notOpen(decision);
+    // An id that carried another message would be taken as a repeat and send nothing.
+    if (entry.sent.has(id)) throw invalid();
+    const given = { label: option === null ? null : decision.options[option].label, text: text === null ? null : text.trim() };
+    if (message !== undefined && !chatDecisions.checkAnswerMessage(message, decision.question, given)) throw invalid();
+    const sent = submit(taskId, terminalId, { id, text: message === undefined ? chatDecisions.englishAnswer(decision.question, given) : message, ...(priority === undefined ? {} : { priority }) }, 'page');
+    const answered = decisions.answer(taskId, terminalId, decisionId, { option, text: given.text, messageId: id });
+    decisionsChanged(entry);
+    return { ...sent, decision: answered };
+  }
+  function dropDecision(taskId, terminalId, decisionId) {
+    const decision = decisionOf(taskId, terminalId, decisionId);
+    if (decision.state === 'dropped') return { decision };
+    if (decision.state !== 'open') throw notOpen(decision);
+    const dropped = decisions.drop(taskId, terminalId, decisionId);
+    decisionsChanged(entryFor(taskId, terminalId));
+    return { decision: dropped };
+  }
+  function reopenDecision(taskId, terminalId, decisionId) {
+    const decision = decisionOf(taskId, terminalId, decisionId);
+    if (decision.state === 'open') return { decision };
+    if (decision.state !== 'dropped') throw Object.assign(fail('DECISION_NOT_DROPPED', 409, 'Only a dropped decision can be brought back'), { extra: { decision } });
+    const reopened = decisions.reopen(taskId, terminalId, decisionId);
+    decisionsChanged(entryFor(taskId, terminalId));
+    return { decision: reopened };
   }
 
   async function interrupt(taskId, terminalId) {
@@ -1197,6 +1307,7 @@ function createClaudeChatHost({
     const entry = known(taskId, terminalId);
     if (!entry) return false;
     const had = Boolean(entry.query || entry.starting);
+    answersLost(entry, entry.queue);
     entry.queue = [];
     queueChanged(entry);
     if (had) closeProcess(entry, 'stopped', null, { final: true });
@@ -1310,7 +1421,7 @@ function createClaudeChatHost({
   }
 
   return {
-    snapshot, subscribe, offerLink, linkResult, commands, search, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
+    answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, linkResult, commands, search, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
     get: (taskId, terminalId) => {
       const entry = known(taskId, terminalId);
       const background = entry ? [...entry.background.values()] : [];

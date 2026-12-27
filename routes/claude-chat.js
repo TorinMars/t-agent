@@ -42,6 +42,10 @@ function createClaudeChatRouter({ service = null, terminal = null, authenticate 
   router.post('/messages', express.json({ limit: MESSAGE_BODY_LIMIT }), handle((taskId, id, req) => host().submit(taskId, id, req.body || {}, 'page'), 202));
   router.delete('/queue/:messageId', handle((taskId, id, req) => host().takeBack(taskId, id, req.params.messageId)));
   router.post('/queue/:messageId/now', handle((taskId, id, req) => host().sendNow(taskId, id, req.params.messageId)));
+  // Decisions that wait for the person (docs/design/claude-chat-decisions.md).
+  router.post('/decisions/:decisionId/answer', small, handle((taskId, id, req) => host().answerDecision(taskId, id, req.params.decisionId, req.body || {}), 202));
+  router.post('/decisions/:decisionId/drop', small, handle((taskId, id, req) => host().dropDecision(taskId, id, req.params.decisionId)));
+  router.post('/decisions/:decisionId/reopen', small, handle((taskId, id, req) => host().reopenDecision(taskId, id, req.params.decisionId)));
   router.post('/interrupt', handle((taskId, id) => host().interrupt(taskId, id)));
   router.post('/requests/:requestId', small, handle((taskId, id, req) => host().answer(taskId, id, req.params.requestId, req.body || {})));
   // A page's answer to the `open-link` event of the stream ("Links opened by programs" in docs/design/open-links.md): { id, shown } -> { taken }.

@@ -160,18 +160,24 @@ const chatShown = view => view.page.locator('#h5-terminal .h5-chat-root').waitFo
 const terminalShown = view => view.page.locator('#h5-terminal .h5-xterm:visible').first().waitFor();
 const shown = (view, name) => (name === 'chat' ? chatShown(view) : terminalShown(view));
 const toggle = view => view.page.locator('#h5-view-toggle');
-// The window "Keys and tools" that the plus of a phone's chat opens; its first tool switches to the terminal.
-async function plusShot(view, name) {
+// The header's More menu of a phone's chat has the switch to the terminal.
+async function moreShot(view, name) {
   if (!SHOTS) return;
-  await view.page.locator('#h5-line-tools').tap();
-  await view.page.locator('#h5-float-keys [data-tool="view"]').waitFor();
+  await view.page.locator('#h5-header-more').tap();
+  await view.page.locator('#h5-more-chat-terminal').waitFor();
   await shot(view, name);
-  await view.page.locator('#h5-float-hide').tap();
-  await view.page.locator('#h5-float-keys').waitFor({ state: 'detached' });
+  await view.page.keyboard.press('Escape');
+  await view.page.locator('#h5-more-chat-terminal').waitFor({ state: 'detached' });
 }
 // The person uses the header's control: the other of the two views.
 async function choose(view, name) {
-  if (!view.wide) { // a phone has no tools row (the input row): the first tool of the floating window "Keys and tools", in a terminal and in a chat
+  // A phone has no tools row (the input row): in a chat the header's More menu, in a terminal the first tool of the floating window "Keys and tools".
+  if (!view.wide && name === 'terminal') {
+    await view.page.locator('#h5-header-more').tap();
+    await view.page.locator('#h5-more-chat-terminal').tap();
+    return;
+  }
+  if (!view.wide) {
     const tool = view.page.locator('#h5-float-keys [data-tool="view"]');
     if (!(await tool.isVisible())) await view.page.evaluate(() => window.H5UI.actions.toggleKeysTools());
     await tool.waitFor();
@@ -466,8 +472,12 @@ async function devices(browser) {
     await choose(phone, 'chat');
     await uiIs(shared, 'chat');
     await chatShown(phone);
-    // The order of the tools the plus opens: the switch, the upload, the commands, the rest.
+    // A chat's plus opens the file picker, no window; the window (a terminal's plus, the handle) still has the chat's order of tools.
+    const chosen = phone.page.waitForEvent('filechooser');
     await phone.page.locator('#h5-line-tools').tap();
+    await chosen;
+    assert.equal(await phone.page.locator('#h5-float-keys').count(), 0);
+    await phone.page.evaluate(() => window.H5UI.actions.toggleKeysTools());
     await phone.page.locator('#h5-float-keys [data-tool="view"]').waitFor();
     const menu = await phone.page.locator('#h5-float-tools [data-tool]').evaluateAll(nodes => nodes.map(node => node.dataset.tool));
     assert.deepEqual(menu.slice(0, 3), ['view', 'image', 'slash']);
@@ -475,9 +485,9 @@ async function devices(browser) {
     assert.equal(await phone.page.locator('#h5-float-tools [data-tool]').evaluateAll(nodes => nodes.filter(node => !node.querySelector('svg path')?.getAttribute('d')).length), 0);
     await phone.page.locator('#h5-float-hide').tap();
     await phone.page.locator('#h5-float-keys').waitFor({ state: 'detached' });
-    await plusShot(phone, 'control-phone-390-chat.png');
+    await moreShot(phone, 'control-phone-390-chat.png');
     await phone.page.setViewportSize({ width: 360, height: 740 });
-    await plusShot(phone, 'control-phone-360-chat.png');
+    await moreShot(phone, 'control-phone-360-chat.png');
     await phone.page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await phone.page.locator('.h5-notice', { hasText: 'on this phone' }).count(), 0, 'no offer of a default');
     await chatShown(computer);
@@ -539,9 +549,9 @@ async function chinese(browser) {
     assert.ok(edges.chat >= edges.bar - 0.5 && edges.composer <= edges.height + 0.5, JSON.stringify(edges));
     await shot(view, 'bar-phone-zh.png');
     await idle(id);
-    await plusShot(view, 'plus-phone-zh.png');
+    await moreShot(view, 'plus-phone-zh.png');
     await page.setViewportSize({ width: 360, height: 740 });
-    await plusShot(view, 'plus-phone-360-zh.png');
+    await moreShot(view, 'plus-phone-360-zh.png');
     await page.setViewportSize({ width: 390, height: 844 });
     await listRow(view, id);
     await row(view, id).locator('.h5-terminal-more').tap();

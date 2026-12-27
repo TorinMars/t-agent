@@ -28,7 +28,7 @@ import { NavMenuButton } from './NavMenuButton.jsx';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore } from './use-store.mjs';
 import { blockEnabled, setBlockEnabled, subscribe as subscribeBlock } from './input-block-state.mjs';
-import { ViewControlScreen } from './lazy-screens.jsx';
+import { ChatMoreScreen, ViewControlScreen } from './lazy-screens.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
 import { backendSwitchOpen } from './BackendSwitch.jsx';
 import { HeaderLinksButton } from './TaskLinks.jsx';
@@ -245,7 +245,7 @@ export function Header({ ui }) {
             <Icon name="sidePanel" size={22} />
           </IconButton>
         ) : null}
-        {/* "Terminal" and "Chat" of a Claude session. A phone has its button in the terminal's tool row (Terminal.jsx) and, in a chat, in the composer's plus menu. */}
+        {/* "Terminal" and "Chat" of a Claude session. A phone has its button in the terminal's tool row (Terminal.jsx) and, in a chat, in More. */}
         {state.viewSwitch && !collapsed && wide ? <ViewControlScreen state={state} ui={ui} icons={iconSwitch} /> : null}
         {/* A collapsed phone header shows More alone, which keeps its full width. */}
         <HeaderActions wide={wide} alone={collapsed}>
@@ -255,7 +255,7 @@ export function Header({ ui }) {
           {narrowBar ? null : <SearchButton ui={ui} />}
           <PlanUsageButton ui={ui} phone={!wide} compact={narrowBar} />
           <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} width={wide ? null : width} remember={state.hasTarget}
-            offerNew={!wide && tiny} offerSearch={narrowBar || (!wide && tiny)} links={state.links} />
+            offerNew={!wide && tiny} offerSearch={narrowBar || (!wide && tiny)} links={state.links} chat={Boolean(state.chat)} />
         </HeaderActions>
       </Toolbar>
     </AppBar>
@@ -449,7 +449,7 @@ function StateWord({ ui }) {
 // Settings, "Mouse handle" (MouseHandleSettings.jsx), not here.
 // The session's own actions (Rename, Copy text, Restart, Switch backend, Fork, Remember this, Delete session) are not here: they are in the session row's
 // menu in the task list, on a phone and on a computer ("Session actions" in docs/design/page-terminal-and-bottom-bar.md).
-function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, remember = false, offerNew = false, offerSearch = false, links = null }) {
+function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, remember = false, offerNew = false, offerSearch = false, links = null, chat = false }) {
   const anchor = useRef(null);
   const [open, setOpen] = useState(false);
   const [widthOpen, setWidthOpen] = useState(false);
@@ -491,6 +491,8 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
             <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.secondary', ml: 2 }}><Icon name="treeChevron" size={16} /></Box>
           </MenuItem>
         ) : null}
+        {/* A chat's own rows: what its plus no longer offers (ChatComposer.jsx `ChatMoreItems`). */}
+        {chat ? <ChatMoreScreen ui={ui} state={ui.get()} onClose={() => setOpen(false)} /> : null}
         {/* "Add links…" of a task without links, else "Links" (the menu, or the sheet of a phone); a task whose engine has no links says so (docs/design/task-links.md). */}
         {links && (links.ok || links.hint) ? (
           <MenuItem id="h5-header-links-item" disabled={!links.ok} aria-haspopup="dialog"

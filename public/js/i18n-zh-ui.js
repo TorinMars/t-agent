@@ -5966,7 +5966,6 @@ I18n.add({
   "Claude wants to read a file": "Claude 想读取一个文件",
   "Claude wants to fetch a page": "Claude 想抓取一个网页",
   "Claude has a question": "Claude 有一个问题",
-  "Add files and tools": "添加文件与工具",
   "Commands and mentions": "命令与引用",
   "Mention a file (@)": "引用文件（@）",
   "No commands": "没有命令",

@@ -196,8 +196,9 @@ function useHoldLine(ui, on) {
 // (`#h5-translate-send`: the plain send, as typed, by the form's submit; held on a touch screen: a new line). On a touch screen, while the text holds Chinese
 // (`chinese`), a "Translate and send" button stands left of the arrow (`#h5-line-translate`). The arrow stays in the tree without a size while there is no text,
 // so the voice outcomes can press it. `tools`: what the "+" before the mic does (a computer: the tools' menu, opened at the button; a touch screen: the
-// floating window of keys and tools), null for no "+". `before`: a control a host puts left of the send arrow (a chat's Stop).
-export function LineEnd({ ui, voice, translating, pointer = true, draft = false, chinese = false, tools = null, before = null, chat = false }) {
+// floating window of keys and tools), null for no "+". `upload`: a chat's "+", which opens the file picker at once, in the place of `tools` (the owner's
+// decision, 2026-12-28). `before`: a control a host puts left of the send arrow (a chat's Stop).
+export function LineEnd({ ui, voice, translating, pointer = true, draft = false, chinese = false, tools = null, upload = false, before = null, chat = false }) {
   const listening = voice.state === 'listening';
   const [since, setSince] = useState(0);
   const [at, setAt] = useState(0);
@@ -233,11 +234,18 @@ export function LineEnd({ ui, voice, translating, pointer = true, draft = false,
   const sendName = t(pointer ? 'Send' : 'Send. Hold: new line');
   // A finger on a control of the row leaves the focus in the field, so the on-screen keyboard stays. Cancelling `mousedown` (each control does, for a
   // mouse) is not enough on Android: its long press moves the focus by itself unless `pointerdown` is cancelled. The click still comes.
-  const keepFocus = pointer ? undefined : event => { if (event.target.closest('button')) event.preventDefault(); };
+  const keepFocus = pointer ? undefined : event => { if (event.target.closest('button, label')) event.preventDefault(); };
   return (
     <Box className="h5-ib-end" sx={chat ? [END, CHAT_END] : END} onPointerDown={keepFocus}>
       {words ? <Box component="span" className="h5-ib-caption" role="status" aria-live={kind === 'listening' && !picked ? 'off' : 'polite'} data-kind={kind} sx={[CAPTION, chat && { mr: 0.75 }, (kind === 'error' || voice.hold.pick === 'cancel') && { color: 'error.main' }]}>{words}</Box> : null}
-      {tools ? (
+      {/* A label of the page's own file input: the finger taps it and the picker opens natively, also in iOS WebKit. A keyboard's Enter or Space reaches
+          `onClick` as a key event and clicks the input. */}
+      {upload ? (
+        <ButtonBase component="label" htmlFor="h5-image-picker" id="h5-line-tools" data-track="h5-line-upload" className="h5-ib-tools" aria-label={t('Upload image or file')} title={t('Upload image or file')}
+          onClick={event => { if (event.type !== 'click') document.getElementById('h5-image-picker')?.click(); }} onMouseDown={event => event.preventDefault()} sx={chat ? [TAP, CHAT_CONTROL] : TAP}>
+          <Icon name="add" size={14} />
+        </ButtonBase>
+      ) : tools ? (
         <ButtonBase id="h5-line-tools" className="h5-ib-tools" aria-label={t('Tools')} title={t('Tools')} aria-haspopup="menu" onClick={event => tools(event.currentTarget)} onMouseDown={event => event.preventDefault()} sx={chat ? [TAP, CHAT_CONTROL] : TAP}>
           <Icon name="add" size={14} />
         </ButtonBase>

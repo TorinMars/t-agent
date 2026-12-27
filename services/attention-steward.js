@@ -398,11 +398,14 @@ function createAttentionSteward({
     if (/^\/copies(?:\/|$)/i.test(route)) throw mayNot('change the copy of another engine\'s task');
     if (tail === 'say' || tail === 'say/record') throw mayNot('answer for the person');
     if (tail === 'report/checks') throw mayNot('tick the steps of a report');
+    if (tail === 'undo-delete') throw mayNot('bring back a deleted task');
     if (given.then_action && given.then_action.kind === 'prompt') throw mayNot('schedule a prompt for a session');
     const item = await itemOf(route);
     if (!item || own(item)) return;
     const waits = item.status === 'waiting_user';
     const inReview = item.status === 'review';
+    if ((tail === 'run-now' || tail === 'resume') && item.then_action && item.then_action.kind === 'prompt') throw mayNot('send a scheduled prompt to a session');
+    if ((tail === 'snooze' || tail === 'restore' || tail === 'stop-waiting' || tail === 'run-now') && (waits || inReview)) throw mayNot('move a task that waits for the person');
     if (tail === 'join') { if (waits || inReview) throw mayNot('join a task that waits for the person'); return; }
     if ('context' in given && (given.context === null || ['tagent', 'assignee', 'command', 'ask', 'report', 'pending'].some(key => key in object(given.context)))) {
       throw mayNot('change which session a task belongs to, or what it asks or reports, through its context');

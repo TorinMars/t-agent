@@ -13,4 +13,11 @@ async function settled(page, { timeout = 10000 } = {}) {
   }), null, { timeout });
 }
 
-module.exports = { settled };
+// An init script for a context (`context.addInitScript(markSessionView)`) that drives the real page and expects the session view: every document gets
+// the page's own one-shot mark "reloaded by itself, showing the session", so its load does not open T-Attention over the session ("Open at start",
+// "Which session opens at start" in docs/design/shared-page-state.md). Only this browser's sessionStorage: the person's shared setting is not touched.
+function markSessionView() {
+  try { window.sessionStorage.setItem('h5-reload-view', 'session'); } catch { /* a sandboxed frame */ }
+}
+
+module.exports = { settled, markSessionView };

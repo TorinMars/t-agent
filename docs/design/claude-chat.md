@@ -427,7 +427,7 @@ then one that needs a file write and answers the request with "Allow once"; it d
 `page-mode` (Plan from the row's menu, confirmed by a message of the SDK) and `page-running` (the time of a running command goes on), run instead of the
 steps above. It saves `page-status.png`, `page-mode.png`, `page-running.png`, `page-answer.png`,
 `page-request.png`, `page-done.png` and the same three as `page-phone-*.png` into the folder of `--shots`. The work folder is the temporary one. Without
-Playwright or its Chromium it says so and exits 4.
+Playwright or its Chromium it says so and exits 4. Its browser contexts load as with "The last session" (`markSessionView` of `scripts/browser-test-wait.cjs`, the same mark as the browser preload's), so T-Attention does not open over the task list; the server's shared setting "Open at start" is not changed.
 
 ## Left out
 

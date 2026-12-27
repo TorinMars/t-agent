@@ -97,7 +97,7 @@ if (chromePath || loadsFile || reduceMotion || sessionStart) {
       wrap(chromium, 'launch', reduceBrowser);
     }
     if (sessionStart) {
-      const mark = () => { try { window.sessionStorage.setItem('h5-reload-view', 'session'); } catch { /* a sandboxed frame */ } };
+      const { markSessionView } = require('./browser-test-wait.cjs');
       // Wraps a method that resolves with a context or a page: the init script is in place before the caller gets it.
       const marked = (target, name) => {
         try {
@@ -106,7 +106,7 @@ if (chromePath || loadsFile || reduceMotion || sessionStart) {
           target[name] = function (...args) {
             const result = original.apply(this, args);
             if (!result || typeof result.then !== 'function') return result;
-            return result.then(async value => { if (value && typeof value.addInitScript === 'function') await value.addInitScript(mark); return value; });
+            return result.then(async value => { if (value && typeof value.addInitScript === 'function') await value.addInitScript(markSessionView); return value; });
           };
         } catch { /* a frozen object: skip */ }
       };

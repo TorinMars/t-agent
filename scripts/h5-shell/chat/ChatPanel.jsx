@@ -15,7 +15,7 @@ import { BottomSheet } from '../BottomSheet.jsx';
 import { Icon } from '../Icons.jsx';
 import { CHAT_TEXT, TOUCH } from '../theme.mjs';
 import { Since } from './Since.jsx';
-import { agentReport, duration, taskList, taskType, tokenCount, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
+import { agentReport, duration, panelGroups, taskList, taskType, tokenCount, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
 import { Output, Spinner, TodoItem } from './chat-rows.jsx';
 
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
@@ -105,6 +105,7 @@ function TaskRow({ entry, steps, cwd, open, onToggle, stop, output, focus }) {
 function Body({ chat, cwd, stopTask, output, focus }) {
   const all = taskList(chat.items, chat.tasks);
   const running = all.filter(entry => entry.state === 'running');
+  const { beside, turn } = panelGroups(all);
   const finished = all.filter(entry => entry.state !== 'running').reverse();
   const done = chat.todos.filter(todo => todo.status === 'completed').length;
   const [tab, setTab] = useState(() => (focus || running.length || !chat.todos.length ? 1 : 0));
@@ -125,23 +126,31 @@ function Body({ chat, cwd, stopTask, output, focus }) {
       steps={entry.item ? chat.items.filter(step => step.kind === 'tool' && step.parent === entry.item.id) : []} />
   );
   const label = (words, count) => (count ? `${t(words)} ${count}` : t(words));
+  // "Stop all tasks" stops both groups; it stands in the first heading shown.
+  const head = (key, words, first) => (
+    <Box key={key} className="h5-chat-panel-head" data-group={key} sx={HEAD}>
+      <span>{words}</span>
+      {first && stoppable.length ? <Button size="small" className="h5-chat-stop-all" onClick={() => void askStopAll()} sx={{ minWidth: 0, [TOUCH]: { minHeight: 44 } }}>{t('Stop all tasks')}</Button> : null}
+    </Box>
+  );
+  // One list, so a card keeps its place in the page when its task moves to the background.
+  const runningList = [
+    beside.length ? head('beside', tfill('Running {1}', beside.length), true) : null,
+    ...beside.map(row),
+    turn.length ? head('turn', t('In this turn'), !beside.length) : null,
+    ...turn.map(row),
+  ];
   return (
     <>
       <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="fullWidth" sx={{ flex: '0 0 auto', borderBottom: 1, borderColor: 'divider' }}>
         <Tab label={label('To-dos', chat.todos.length ? `${done}/${chat.todos.length}` : '')} sx={{ minWidth: 0, px: 0.5, textTransform: 'none' }} />
-        <Tab label={label('Background tasks', running.length)} sx={{ minWidth: 0, px: 0.5, textTransform: 'none' }} />
+        <Tab label={label('Background tasks', beside.length)} sx={{ minWidth: 0, px: 0.5, textTransform: 'none' }} />
       </Tabs>
       <Box className="h5-chat-panel-body" data-tab={tab} sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', pb: 1.5 }}>
         {tab === 0 ? (chat.todos.length ? <Box sx={{ px: 2, pt: 1.5 }}>{chat.todos.map(todo => <TodoItem key={todo.id} status={todo.status} text={todo.content} />)}</Box> : <Box sx={NOTE}>{t('No to-do list')}</Box>) : null}
         {tab === 1 ? (
           <>
-            {running.length ? (
-              <Box className="h5-chat-panel-head" sx={HEAD}>
-                <span>{tfill('Running {1}', running.length)}</span>
-                {stoppable.length ? <Button size="small" className="h5-chat-stop-all" onClick={() => void askStopAll()} sx={{ minWidth: 0, [TOUCH]: { minHeight: 44 } }}>{t('Stop all tasks')}</Button> : null}
-              </Box>
-            ) : null}
-            {running.map(row)}
+            {runningList}
             {finished.length ? (
               <Box className="h5-chat-panel-finished">
                 <Box className="h5-chat-panel-head" sx={HEAD}><span>{t('Finished')}</span></Box>

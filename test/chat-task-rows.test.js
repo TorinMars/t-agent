@@ -104,3 +104,19 @@ test('beside the rows there is one count of the background work: what goes on no
   assert.deepEqual(turnWords(rest, true), [], 'the footer: the turn only');
   assert.deepEqual(turnWords(list, false), [['{1} background tasks running', 7]], 'the classic line has no other count');
 });
+
+test('the panel counts the background tasks as the footer does, and lists what the turn waits for apart', async () => {
+  const { panelGroups, inBackground } = await format();
+  const entry = (key, state, background) => ({ key, state, task: background === null ? null : { background } });
+  const ids = groups => [groups.beside.map(item => item.key), groups.turn.map(item => item.key)];
+  const beside = entry('a', 'running', true);
+  const turn = entry('b', 'running', false);
+  const call = entry('c', 'running', null); // a sub-agent known only by its call
+  const ended = entry('d', 'done', true);
+  const all = [turn, beside, call, ended];
+  assert.deepEqual(ids(panelGroups(all)), [['a'], ['b', 'c']]);
+  assert.equal(panelGroups(all).beside.length, all.filter(inBackground).length);
+  assert.deepEqual(ids(panelGroups([beside, ended])), [['a'], []]);
+  assert.deepEqual(ids(panelGroups([turn])), [[], ['b']]);
+  assert.deepEqual(ids(panelGroups([ended])), [[], []]);
+});

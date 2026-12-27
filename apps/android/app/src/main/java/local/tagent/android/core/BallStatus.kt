@@ -104,17 +104,18 @@ data class BallStatus(val level: StatusLevel, val parts: List<StatusPart>) {
          * The status of the background parts; null when nothing is on (the plain look).
          * - [notifications]: the app is signed in and the switch "Notifications" is on (the connection should run). [needsSignIn]: the engine said the login is
          *   gone (the connection stopped and waits). [mainEngineOnly]: the engine said it is not the main one (kept until an answer works, as App settings ›
-         *   Notifications reads it). [connection]: its state now (OFF while it should run counts as starting: the service has not started yet).
+         *   Notifications reads it). [connection]: its state now (OFF while it should run counts as starting: the service has not started yet). The line and the
+         *   ring pass the calm state of [LinkTrail]; null: nothing is known yet, so the part adds nothing (it is drawn off) unless it needs the person.
          * - [vpn] and [vpnProblem]: the VPN's status and why it stopped (VpnRuntime.problem; it counts only while the VPN is off).
          * - [skip]: skipping ads ([SkipAdsState.of]).
          * The worst part wins (needs you over trying over working); between parts of the same level the connection comes first, then the VPN, then skipping ads.
          */
         fun of(
-            notifications: Boolean, needsSignIn: Boolean, mainEngineOnly: Boolean, connection: NotifyConnection, vpn: BallVpn, vpnProblem: String?,
+            notifications: Boolean, needsSignIn: Boolean, mainEngineOnly: Boolean, connection: NotifyConnection?, vpn: BallVpn, vpnProblem: String?,
             skip: SkipAdsState,
         ): BallStatus? {
             val parts = listOfNotNull(
-                if (notifications) connectionPart(needsSignIn, mainEngineOnly, connection) else null,
+                if (notifications && (connection != null || needsSignIn || mainEngineOnly)) connectionPart(needsSignIn, mainEngineOnly, connection ?: NotifyConnection.CONNECTING) else null,
                 vpnPart(vpn, vpnProblem),
                 skipPart(skip),
             ).sortedByDescending { it.level.ordinal }

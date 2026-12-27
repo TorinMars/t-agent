@@ -46,6 +46,9 @@ const PHONE_KINDS = Object.freeze({
   'mode-switch': { to: ['engine', 'self'] },
   net: { type: ['wifi', 'cell', 'other', 'none'] },
   poll: { polls: 'n', events: 'n', wait_s: 'n', cuts: 'n' },
+  // A break of the notifications' live connection, written when it ends ('t' is when it began), also while the VPN is off. `first` and `last`: the kind of
+  // the first and last failed try or "http_<status>"; `start`: a start of the app's service caused it; `skipped`: breaks the phone's limit left out before it.
+  break: { dur_s: 'n', first: 's', last: 's', tries: 'n', poll_s: 'n', net: ['wifi', 'cell', 'other', 'none'], net_changed: 'b', screen: 'b', orange: 'b', start: 'b', end: ['back', 'needs', 'stopped'], skipped: 'n' },
   // The app's crash recorder: an uncaught exception ('handler') or the system's record of how the process ended ('exit'; reason crash, crash-native or anr).
   // `code`: the app's version code, `os`: the Android version, `root`: the class of the root cause, `bare`: an exit with reason crash that the handler left no record of.
   crash: { source: ['handler', 'exit'], thread: 's', app: 's', code: 'n', os: 's', exc: 's', root: 's', msg: long(300), stack: long(8000), reason: 's', description: long(300), trace: long(4096), bare: 'b' },

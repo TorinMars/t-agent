@@ -16,10 +16,14 @@ import android.webkit.CookieManager
 import androidx.core.content.ContextCompat
 import local.tagent.android.core.AddressCycle
 import local.tagent.android.core.Backoff
+import local.tagent.android.core.CalmConnection
 import local.tagent.android.core.Calls
 import local.tagent.android.core.DeviceName
 import local.tagent.android.core.EngineEvents
 import local.tagent.android.core.EngineStore
+import local.tagent.android.core.KickGate
+import local.tagent.android.core.LinkBreak
+import local.tagent.android.core.LinkTrail
 import local.tagent.android.core.NoticeLimits
 import local.tagent.android.core.NoticeSeq
 import local.tagent.android.core.Notices
@@ -38,6 +42,8 @@ import local.tagent.android.core.PollWait
 import local.tagent.android.core.PowerWait
 import local.tagent.android.core.StateNotices
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 
 /**
  * The live connection of the notifications ("Notifications" in docs/design/android-app.md). A foreground service of the type remoteMessaging that
@@ -83,13 +89,26 @@ class NotificationService : Service() {
 
         fun unlisten(watcher: (NotifyConnection) -> Unit) { watchers.remove(watcher) }
 
+        /** The breaks of the connection in this process: what the floating line shows while it is away, and the record of each break. */
+        private val trail = LinkTrail()
+
+        /** What the floating line and the ring show for the connection now ("Short breaks stay calm"); App settings and the row tell [state]. */
+        fun calm(): CalmConnection = trail.calm(SystemClock.elapsedRealtime())
+
+        /** A break that ended goes into the phone's log; never throws ([VpnLog.record]). */
+        private fun log(context: Context, ended: LinkBreak?) {
+            if (ended != null) VpnLog.record(context, VpnLogEvents.linkBreak(ended))
+        }
+
         /** Takes in why a poll failed. While the screen shows "Can't reach", it is told at once (only its own listener: the state has not changed). */
         private fun noteFailure(reason: UnreachableReason) {
             lastFailure = LastFailure(reason, System.currentTimeMillis())
             if (state == NotifyConnection.UNREACHABLE) main.post { listener?.invoke(state) }
         }
 
-        private fun publish(next: NotifyConnection) {
+        private fun publish(context: Context, next: NotifyConnection) {
+            // Also for a state that did not change: a connected answer ends a break whose first address failed while the state stayed connected.
+            log(context, trail.state(next, SystemClock.elapsedRealtime()))
             if (next == NotifyConnection.CONNECTED || next == NotifyConnection.OFF) lastFailure = null
             if (next == NotifyConnection.UNREACHABLE) { if (state != NotifyConnection.UNREACHABLE) VpnRuntime.engineCantReachSinceMs = System.currentTimeMillis() }
             else VpnRuntime.engineCantReachSinceMs = null
@@ -120,7 +139,7 @@ class NotificationService : Service() {
                 }
             } else {
                 app.stopService(intent)
-                publish(NotifyConnection.OFF)
+                publish(app, NotifyConnection.OFF)
             }
         }
     }
@@ -139,6 +158,14 @@ class NotificationService : Service() {
     @Volatile private var network: Network? = null
     @Volatile private var networkChanged = false
     private var tooOldShown = false
+    /** The phone has a default network ([watchNetwork]). */
+    @Volatile private var online = true
+    /** A release ends the failure pause early ([kick]). */
+    private val kicks = Semaphore(0)
+    private val screenKicks = KickGate()
+    private val networkKicks = KickGate()
+    /** The screen turning on while the connection is away: try at once (the broadcast PowerCounters already receives; nothing wakes the phone). */
+    private val screenCameOn: () -> Unit = { if (trail.broken) kick(screenKicks) }
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -149,6 +176,7 @@ class NotificationService : Service() {
         notifier = Notifier(this)
         notifier.createChannels()
         PowerCounters.init(this)
+        PowerCounters.onScreenOn(screenCameOn)
         waits = PrefsStore(this, WAITS_FILE)
         // Once: the ceilings the old rule made from one failure are dropped, so the wait climbs back ([PollWait.upgradeStored]).
         PollWait.upgradeStored(waits, waits.keys(), WAIT_KEY_PREFIX)
@@ -165,10 +193,18 @@ class NotificationService : Service() {
             override fun onAvailable(available: Network) {
                 val before = network
                 network = available
+                online = true
                 if (before != null && before != available) {
+                    trail.network(VpnLogEvents.netType(networkKey), changed = true)
                     networkChanged = true
                     call?.cancel()
                 }
+                // A network that is there (again): a failure pause ends.
+                if (trail.broken) kick(networkKicks)
+            }
+
+            override fun onLost(lost: Network) {
+                if (lost == network) online = false
             }
 
             override fun onCapabilitiesChanged(changed: Network, caps: NetworkCapabilities) {
@@ -178,6 +214,7 @@ class NotificationService : Service() {
                     cellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
                     ethernet = caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
                 )
+                trail.network(VpnLogEvents.netType(networkKey), changed = false)
             }
         }
         try {
@@ -232,7 +269,8 @@ class NotificationService : Service() {
         MeshRestorer.restore(this, MeshRestore.Reason.APP)
         if (worker == null) {
             stopped = false
-            publish(NotifyConnection.CONNECTING)
+            trail.started(SystemClock.elapsedRealtime(), System.currentTimeMillis(), netAtBreak(), PowerCounters.screenOn())
+            publish(this, NotifyConnection.CONNECTING)
             PowerCounters.serviceStarted()
             worker = Thread({ loop() }, "tagent-notices").also { it.start() }
         }
@@ -246,9 +284,10 @@ class NotificationService : Service() {
         worker = null
         networkCallback?.let { callback -> try { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback) } catch (e: RuntimeException) { /* gone already */ } }
         networkCallback = null
+        PowerCounters.offScreenOn(screenCameOn)
         PowerCounters.wait = null
         PowerCounters.save()
-        publish(NotifyConnection.OFF)
+        publish(this, NotifyConnection.OFF)
         // Android keeps the shared row while the VPN still uses it: it shows the VPN alone now (or goes when neither runs).
         OngoingNotice.refresh(this)
         super.onDestroy()
@@ -271,15 +310,32 @@ class NotificationService : Service() {
         tooOldShown = tooOld
         // A connection that comes back may have missed the event of a copy (the engine keeps events in memory only).
         if (next == NotifyConnection.CONNECTED && state != NotifyConnection.CONNECTED) store.notifyBase?.let { ClipboardSync.receive(this, it) }
-        publish(next)
+        publish(this, next)
         OngoingNotice.refresh(this)
+        // The break that just ended is sent now, not at the end of the next held poll.
+        if (next == NotifyConnection.CONNECTED) VpnLog.upload(this)
+    }
+
+    /** The network type for a break that begins now; null while it is not known yet (the callback fills it in). */
+    private fun netAtBreak(): String? = if (!online) "none" else if (network == null) null else VpnLogEvents.netType(networkKey)
+
+    /** A failed try: for App settings ([noteFailure]) and for the break's record. [pollMs]: how long the try ran. */
+    private fun failedTry(reason: UnreachableReason, pollMs: Long?) {
+        noteFailure(reason)
+        trail.failed(reason, SystemClock.elapsedRealtime(), System.currentTimeMillis(), netAtBreak(), PowerCounters.screenOn(), pollMs)
+    }
+
+    /** Ends the failure pause, at most once in 5 seconds for each cause. */
+    private fun kick(gate: KickGate) {
+        if (gate.pass(SystemClock.elapsedRealtime())) kicks.release()
     }
 
     /** Waits; false when the service was stopped meanwhile. */
-    private fun pause(milliseconds: Long): Boolean {
+    private fun pause(milliseconds: Long, wakeable: Boolean = false): Boolean {
         if (milliseconds <= 0) return !stopped
         return try {
-            Thread.sleep(milliseconds)
+            // Like a sleep, the wait does not wake the phone; a failure's pause also ends when the screen or a network comes back ([kick]).
+            if (wakeable) kicks.tryAcquire(milliseconds, TimeUnit.MILLISECONDS) else Thread.sleep(milliseconds)
             !stopped
         } catch (e: InterruptedException) {
             false
@@ -318,11 +374,12 @@ class NotificationService : Service() {
                     signedOut()
                     return
                 }
-                noteFailure(UnreachableReason.NO_LOGIN)
+                kicks.drainPermits()
+                failedTry(UnreachableReason.NO_LOGIN, null)
                 if (cycle.failed()) {
                     failures += 1
                     setState(NotifyConnection.UNREACHABLE)
-                    if (!pause(Backoff.delaySeconds(failures) * 1000L)) return
+                    if (!pause(Backoff.delaySeconds(failures) * 1000L, wakeable = true)) return
                 }
                 continue
             }
@@ -330,9 +387,11 @@ class NotificationService : Service() {
             val saved = store.notifySeq
             val learning = waitForNetwork()
             // Not connected yet (a start, or after a failure): ask once for an answer at once, so the state turns to connected without waiting for a held poll.
-            val immediate = state != NotifyConnection.CONNECTED
+            // The same in a break whose first address failed while the state stayed connected: its end is then known when it happens.
+            val immediate = state != NotifyConnection.CONNECTED || trail.broken
             val asked = PollWait.askedWhen(!immediate, learning.askS(System.currentTimeMillis()))
             networkChanged = false
+            kicks.drainPermits() // a wake that came before this try is spent by it
             val started = SystemClock.elapsedRealtime()
             val poll = HttpCall(
                 "GET", Notices.pollUrl(base, NoticeSeq.after(saved), asked), cookie, agent,
@@ -373,7 +432,7 @@ class NotificationService : Service() {
                     val parsed = Notices.parse(answer?.body)
                     if (parsed == PollAnswer.Invalid) {
                         failed = true
-                        noteFailure(UnreachableReason.BAD_ANSWER)
+                        failedTry(UnreachableReason.BAD_ANSWER, elapsed)
                         learn(asked, elapsed, PollWait.Outcome.FAILED, PollEnd.FAILED, PollFailure.BAD_ANSWER)
                     } else {
                         val empty = parsed is PollAnswer.Notices && parsed.notices.isEmpty() && parsed.events.isEmpty()
@@ -409,13 +468,13 @@ class NotificationService : Service() {
                         }
                         PollOutcome.Resolution.RETRY -> {
                             failed = true
-                            noteFailure(info?.let { UnreachableReason.http(it.status) } ?: infoCall.reason ?: UnreachableReason.OTHER)
+                            failedTry(info?.let { UnreachableReason.http(it.status) } ?: infoCall.reason ?: UnreachableReason.OTHER, elapsed)
                         }
                     }
                 }
                 PollOutcome.RETRY -> {
                     failed = true
-                    noteFailure(answer?.let { UnreachableReason.http(it.status) } ?: poll.reason ?: UnreachableReason.OTHER)
+                    failedTry(answer?.let { UnreachableReason.http(it.status) } ?: poll.reason ?: UnreachableReason.OTHER, elapsed)
                     // Two failures in a row at about the same time, of a kind an idle time-out makes (a reset, a 504), are a cut; a 502, a read time-out and
                     // the rest are an outage and teach nothing ([PollWait]).
                     learn(asked, elapsed, PollWait.Outcome.FAILED, PollEnd.FAILED, answer?.let { PollFailure.http(it.status) } ?: poll.failure ?: PollFailure.UNKNOWN)
@@ -424,7 +483,7 @@ class NotificationService : Service() {
             if (failed && cycle.failed()) {
                 failures += 1
                 setState(NotifyConnection.UNREACHABLE)
-                if (!pause(Backoff.delaySeconds(failures) * 1000L)) return
+                if (!pause(Backoff.delaySeconds(failures) * 1000L, wakeable = true)) return
             }
         }
     }
@@ -470,7 +529,7 @@ class NotificationService : Service() {
 
     private fun finish() {
         stopped = true
-        publish(NotifyConnection.OFF)
+        publish(this, NotifyConnection.OFF)
         main.post { stopSelf() }
     }
 }

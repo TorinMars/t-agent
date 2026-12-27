@@ -6,8 +6,10 @@
 const HELP = `tcli vpn: read the log of the phone's VPN, to see whether it
 works normally and where it can be better. The phone sends
 its own events (starts and stops, profile pickups, network
-changes, polls, crashes); the main engine writes the changes
-of the profile and what its own core (the engine proxy) does.
+changes, polls, crashes, and the breaks of the live
+connection of its notifications); the main engine writes the
+changes of the profile and what its own core (the engine
+proxy) does.
 
 Usage: tcli vpn <command> [options]
 
@@ -16,7 +18,9 @@ Usage: tcli vpn <command> [options]
         the lines, oldest first, one JSON object each
         (default: the last 24 hours, at most 5000 lines)
   summary [--since 24h|7d|<ISO date>] [--json]
-        a report: phone starts and stops, profile pickups,
+        a report: the connection's breaks (how many turned
+        the floating line orange, their reasons, the
+        longest), phone starts and stops, profile pickups,
         network changes, wake-ups, the engine's profile
         changes and its core's starts, stops and exits, the
         app's crashes (count, last exception and its first
@@ -26,8 +30,10 @@ Usage: tcli vpn <command> [options]
 Kinds of the engine: twin (the engine's core), profile,
 dropped. Older files may also hold round, node, choice, push,
 push-held, in-use, node-failed and test-now.
-Kinds of the phone: start, stop, profile, net, poll, crash;
-older app versions also send apply, select-switch, dial-fail,
+Kinds of the phone: start, stop, profile, net, poll, break,
+crash. A break line is dated by when it began:
+  tcli vpn log --kind break --since 24h
+Older app versions also send apply, select-switch, dial-fail,
 bad-expire, hint and mode-switch.
 
 The log is on the main engine: run this there (or through
@@ -67,6 +73,7 @@ function summarize(lines, { sinceMs = null, endMs = Date.now() } = {}) {
   const starts = of('start');
   const stops = of('stop');
   const crashes = of('crash');
+  const breaks = of('break');
   // The last crash with a trace (the handler's record) is the one to show: an exit record of the system, which comes after it, has no trace.
   const lastCrash = [...crashes].reverse().find(line => typeof line.stack === 'string' && line.stack) || crashes[crashes.length - 1] || null;
   // The first frame of the trace that is the app's own code (not the framework's), as `at <frame>`; a frame with or without the "at ".
@@ -90,6 +97,15 @@ function summarize(lines, { sinceMs = null, endMs = Date.now() } = {}) {
       poll: { reports: polls.length, polls: polls.reduce((sum, line) => sum + (line.polls || 0), 0), events: polls.reduce((sum, line) => sum + (line.events || 0), 0), wait_s: polls.reduce((sum, line) => sum + (line.wait_s || 0), 0), cuts: polls.reduce((sum, line) => sum + (line.cuts || 0), 0) },
       devices: count(ok.filter(line => line.src === 'phone'), line => line.dev || 'unknown'),
     },
+    breaks: (() => {
+      const longest = breaks.reduce((best, line) => (!best || (line.dur_s || 0) > (best.dur_s || 0) ? line : best), null);
+      return {
+        total: breaks.length, orange: breaks.filter(line => line.orange === true).length, start: breaks.filter(line => line.start === true).length,
+        screen_off: breaks.filter(line => line.screen === false).length, skipped: breaks.reduce((sum, line) => sum + (line.skipped || 0), 0),
+        by_reason: count(breaks, line => line.first),
+        longest: longest ? { t: longest.t, dur_s: longest.dur_s || 0, first: longest.first || null, last: longest.last || null } : null,
+      };
+    })(),
     crashes: {
       total: crashes.length, by_source: count(crashes, line => line.source || 'unknown'), by_reason: count(crashes.filter(line => line.reason), line => line.reason),
       last: lastCrash ? { t: lastCrash.t, exc: lastCrash.exc || null, root: lastCrash.root || null, msg: lastCrash.msg || null, reason: lastCrash.reason || null, description: lastCrash.description || null, app: lastCrash.app || null, app_frame: appFrame(lastCrash.stack) } : null,
@@ -117,6 +133,11 @@ function formatSummary(report) {
     `network changes: ${fmtCounts(ph.net)}`,
     `wake-ups (hourly summaries ${ph.poll.reports}): ${ph.poll.polls} polls, ${ph.poll.events} events, ${dur(ph.poll.wait_s)} waiting, ${ph.poll.cuts} cut connections`,
     `devices: ${fmtCounts(ph.devices)}`);
+  const br = report.breaks;
+  add('Connection breaks (the notifications)', br.total
+    ? `${br.total}: ${br.orange} turned the line orange, ${br.start} from a start of the service, ${br.screen_off} began with the screen off${br.skipped ? `, ${br.skipped} more left out by the phone's limit` : ''}`
+    : 'none',
+    ...(br.total ? [`first reason: ${fmtCounts(br.by_reason)}`, `longest: ${dur(br.longest.dur_s)} from ${br.longest.t}${br.longest.first ? ` (${br.longest.first}${br.longest.last !== br.longest.first ? `, then ${br.longest.last}` : ''})` : ''}`] : []));
   const cr = report.crashes;
   add('Crashes', cr.total ? `${cr.total} (${fmtCounts(cr.by_source)}${Object.keys(cr.by_reason).length ? `; exits: ${fmtCounts(cr.by_reason)}` : ''})` : 'none',
     ...(cr.last ? [`last: ${cr.last.t}${cr.last.app ? `, app ${cr.last.app}` : ''}`, `${cr.last.exc ? `${cr.last.exc}: ${cr.last.msg || ''}` : `${cr.last.reason || 'exit'}: ${cr.last.description || ''}`}`, `${cr.last.root && cr.last.root !== cr.last.exc ? `root cause: ${cr.last.root}; ` : ''}first app frame: ${cr.last.app_frame || 'none'}`] : []),

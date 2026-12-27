@@ -1752,3 +1752,10 @@ I18n.add({
   "option is not one of the options of the question": "这个问题没有这个选项",
   "Give a text or an option": "请输入文字或选择一个选项",
 });
+// T-Attention's steward (services/attention-steward.js; docs/design/attention-steward.md)
+I18n.add({
+  "The steward is not set up": "总管还没有设置",
+  "The steward is not woken now. Turn it on in its settings.": "总管现在已停止唤醒。请在它的设置里打开。",
+  "model is not a model name": "模型名称不正确",
+  "The time of the daily brief is HH:MM": "每日简报的时间格式是 HH:MM",
+});

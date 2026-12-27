@@ -495,6 +495,7 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     } finally { require('node:fs').rmSync(rulesHome, { recursive: true, force: true }); }
 
     require('../services/attention-assignees').createAttentionAssignees({ db }).add({ name: 'TAGENT', session: { instance: ID_A, task: 3, terminal: 't-1' } });
+    syncStore.writeState(db, 'attention_steward_v1', { session: null, enabled: true, tidy: true, brief: { enabled: true, time: '09:00' }, model: null, set_up_at: null, at: 1, by: ID_A });
 
     assert.deepEqual([...new Set(changed)].sort(), ['attention-assignees', 'agent-config', 'agent-reports', 'android-skip-rules', 'attention-guide', 'attention-summary', 'browser-bookmarks', 'browser-sites', 'browser-workflows', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'voice', 'vpn', 'widget-language', 'access-alerts', 'restart-continue', 'linked-answers', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules', 'plugins-installed', 'apps-enabled'].sort(), 'every save path calls the hook (the switch of Learn tells apps-enabled too: it is the app learn)');
 

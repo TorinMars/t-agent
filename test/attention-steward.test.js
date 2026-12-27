@@ -191,6 +191,33 @@ test('messages and auto: the headers, the refusals when off', async t => {
   assert.equal(messages.sent.length, 3);
 });
 
+test('a question about a task is noted on it, and taken away when it does not reach the steward', async t => {
+  const { call, service, messages, setUp, timers } = await setup(t);
+  await setUp();
+  const task = service.create({ title: 'Login page', status: 'waiting_user', ask: { question: 'Which?' } });
+  timers.splice(0);
+  const changes = [];
+  t.after(service.onChange(change => changes.push(change)));
+  const notes = () => service.events(task.id).filter(event => event.data && event.data.to === 'steward');
+  const ask = async (text, via) => (await call('POST', '/steward/messages', { text, about: task.id, ...(via ? { via } : {}) })).body.run.run_id;
+
+  const first = await ask('How far?', 'voice');
+  assert.deepEqual(notes().map(event => [event.actor, event.data]), [['user', { kind: 'note', text: 'How far?', to: 'steward', via: 'voice' }]]);
+  assert.deepEqual([service.get(task.id).status, service.get(task.id).attention_reason, changes.length, changes[0].previous.status], ['waiting_user', task.attention_reason, 1, 'waiting_user']);
+  assert.equal(timers.length, 0);
+  assert.equal((await call('POST', '/assignees/commands/undo', { run_id: first })).status, 200);
+  assert.deepEqual([notes().length, service.get(task.id).status, changes.length], [0, 'waiting_user', 2]);
+
+  await ask('Again?');
+  await messages.sent.at(-1).options.onEnd({ state: 'sent' });
+  assert.equal(notes().length, 1);
+  await ask('Lost?');
+  await messages.sent.at(-1).options.onEnd({ state: 'failed' });
+  assert.deepEqual(notes().map(event => event.data.text), ['Again?']);
+  await call('POST', '/steward/messages', { text: 'No task' });
+  assert.equal(notes().length, 1);
+});
+
 test('assignees, send, handout and note, and who may call them', async t => {
   const { call, service, assignees, messages, setUp, stewardToken, tokenOf } = await setup(t);
   const state = await setUp();

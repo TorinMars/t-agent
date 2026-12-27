@@ -288,11 +288,13 @@ function createAttentionSteward({
     viaOf(given.via);
     const steward = await ready();
     let header = null;
+    let about = null;
     if (given.about !== undefined && given.about !== null) {
       if (!Number.isSafeInteger(given.about) || given.about < 1) throw invalid('about names a task');
       header = rules.aboutHeader(await commands().items.get(given.about));
+      about = { item: given.about, via: given.via === 'voice' ? 'voice' : 'text' };
     }
-    return { run: await commands().post(person(), { target: targetOf(steward.session), header, text }) };
+    return { run: await commands().post(person(), { target: targetOf(steward.session), header, text, about }) };
   }
   // POST /steward/auto: a text given to "Auto".
   async function auto(body) {

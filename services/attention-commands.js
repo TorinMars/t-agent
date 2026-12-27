@@ -219,12 +219,30 @@ function createAttentionCommands({ assignees, messages, items, now = () => new D
 
   // A message into a session with no task written for it (the wake-ups of the steward, services/attention-steward.js): `header` is the line in front,
   // or none (the text goes as it is). Its run is followed, and cancelled while it waits, like the others'.
-  async function post(who, { target, header = null, text }) {
+  // `about`: { item, via } when the text is a question about a task. It is noted on that task once the message is accepted, and the note is taken away
+  // when the message is undone or ends without reaching the session.
+  async function post(who, { target, header = null, text, about = null }) {
     const record = { filed: 'message', resend: true, ended: false };
+    let noted = null;
+    let lost = false;
+    record.takeBack = async () => {
+      lost = true;
+      if (noted === null) return;
+      const event = noted;
+      noted = null;
+      try { await items.removeInstruction(about.item, event, null); } catch (error) { log.warn(`T-Attention: a question that was not sent was not removed: ${error.message}`); }
+    };
     const body = { target, text, wait_min: WAIT_MAX_MIN, ...(header ? {} : { plain: true }) };
-    const options = { ...(header ? { origin: header } : {}), note: 'Message of T-Attention', textMax: MESSAGE_MAX, live: true, limits: PERSON_LIMITS, onEnd: () => { record.ended = true; } };
+    const options = { ...(header ? { origin: header } : {}), note: 'Message of T-Attention', textMax: MESSAGE_MAX, live: true, limits: PERSON_LIMITS, onEnd: view => { record.ended = true; return view && view.state !== 'sent' ? record.takeBack() : undefined; } };
     const run = await service().send(who, body, options);
     remember(run.run_id, record);
+    if (about && !lost) {
+      try {
+        const added = await items.addInstruction(about.item, { to: 'steward', text, via: about.via });
+        noted = added.event;
+        if (lost) await record.takeBack(); // it ended while the note was written
+      } catch (error) { log.warn(`T-Attention: a question to the steward was not noted on its task: ${error.message}`); }
+    }
     let status = null;
     try { status = await service().status(who, run.run_id, SEND_WAIT_MS); } catch { status = null; }
     return { run_id: run.run_id, state: status ? status.state : run.state, ...(status && status.reason ? { reason: status.reason } : {}) };
@@ -247,6 +265,7 @@ function createAttentionCommands({ assignees, messages, items, now = () => new D
     if (status && status.state === 'sent') throw alreadySent();
     if (!status || status.state === 'waiting') throw fault('CANCEL_UNCONFIRMED', 'The other engine did not confirm the cancel in time; try again', 503);
     records.delete(given.run_id);
+    if (record.takeBack) await record.takeBack();
     // A second sending of a task that was not delivered: only the sending stops, the task stays.
     if (record.resend) return { ok: true };
     if (record.filed === 'new') await items.remove(record.itemId);

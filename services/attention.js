@@ -1234,7 +1234,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   // A line the person said in a task: an instruction, or the answer to its stored ask.
   const saidOf = (row, eventId) => {
     const event = rowToEvent(selectEvent.get(Number(eventId)));
-    if (!event || event.item_id !== row.id || event.type !== 'activity' || !event.data || !['instruction', 'answer'].includes(event.data.kind)) throw new AttentionError('EVENT_NOT_FOUND', 'The task has no such instruction', 404);
+    if (!event || event.item_id !== row.id || event.type !== 'activity' || !event.data || !(['instruction', 'answer'].includes(event.data.kind) || (event.data.kind === 'note' && event.data.to === 'steward'))) throw new AttentionError('EVENT_NOT_FOUND', 'The task has no such instruction', 404);
     return event;
   };
   const changedMeanwhile = () => new AttentionError('STATE_CHANGED', 'The task changed in the meantime', 409);
@@ -1324,6 +1324,14 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   }
   // An instruction on a task: a timeline event; a finished or To do task goes to Working. `undo` is what removeInstruction needs to take it back.
   function addInstruction(id, data, { actor } = {}) {
+    // The person's question to the steward about this task: a line on the timeline only. Nothing is asked of the task's session, so its status stays
+    // ("Wake-ups" in docs/design/attention-steward.md). removeInstruction takes it away again.
+    if (data && data.to === 'steward') {
+      const line = instructionData(data);
+      const asked = db.transaction(() => updateRow(needItem(id), { fields: {}, context: undefined, activity: { kind: 'note', text: line.text, to: 'steward', via: line.via }, tagent: null }, actor))();
+      emit(asked);
+      return { item: asked.item, event: asked.activity.id, undo: null };
+    }
     const entry = instructionData(data);
     const change = db.transaction(() => {
       const before = needItem(id);

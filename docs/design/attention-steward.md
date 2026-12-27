@@ -60,6 +60,7 @@ The token is the session's own terminal token. The person's browser session is n
 Every wake-up is a message into the chat through `services/session-messages.js`; none while the steward is off or not set up.
 
 - **The person's words** (`messages`): as they are, or with a header `[T-Attention: the user asks about task #<id> "<title>". Answer with: t-attention note <id> "<your answer>", and say it here too.]`.
+- A question about a task is also noted on that task once the message is accepted: activity `{ kind: 'note', text, to: 'steward', via }` by the person. It changes no status and notifies nobody, and it is removed when the run is undone or ends without reaching the session (a run that is still waiting when the server restarts keeps its note).
 - **Auto** (`auto`): header `[T-Attention: the user gave this to "Auto". File it: ...]`.
 - **Rewriting** (while `tidy` is on, on the home engine): a task that comes to wait without `context.ask` (pending kind `question` or none; never a permission, error, sign-in check, restart item or failed schedule) or to review without `context.report`, and is not the steward's own. 45 s after the first one, one message names them (`#12 (ask), #15 (report)`): at most 20 tasks a message and 12 messages an hour; the rest is dropped and counted in the log. A task is named once per entry into the status.
 - **Daily brief**: an ordinary prompt schedule titled "Daily brief" (`external_ref` `steward:brief`), daily at `brief.time`, prompt `[T-Attention: write the daily brief.]`. `PATCH` moves or pauses it.

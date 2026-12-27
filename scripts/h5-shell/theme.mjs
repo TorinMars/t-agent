@@ -337,8 +337,15 @@ const SETTINGS_FRAME = {
   row: 48, heading: 36,
 };
 
+// The assignees of T-Attention ("The page" in docs/design/attention-assignees.md; the owner's approved prototypes pr-c5p75quc3u and pr-hg12jcon0h,
+// 2026-12-27). Read as `theme.assignees`: the column's width, the tile with a pointer and in touch input mode, the height of its target, the tile's
+// corner (the kind tile's), the short label's font size, how long a press records after, how far the pointer goes from the button to cancel, and the
+// widths of the command box and of the listening box beside the button.
+const ASSIGNEES = Object.freeze({ column: 48, tile: 28, touchTile: 32, target: 44, radius: '4px', label: 10, holdMs: 400, away: 60, box: 360, listening: 280 });
+
 const OPTIONS = {
   palette,
+  assignees: ASSIGNEES,
   settingsFrame: SETTINGS_FRAME,
   taskLinks: TASK_LINKS,
   ask: ASK,

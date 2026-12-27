@@ -350,6 +350,8 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
     try { change = JSON.parse(message.data); } catch { return; }
     // An owner went offline or came back (this machine's stream with copies): the list says so, read again.
     if (change && change.kind === 'owners') { if (entry.local) void load(entry); return; }
+    // The list of assignees changed (this machine's own stream): the column reads it again (attention-assignees-feed.mjs).
+    if (change && change.kind === 'assignees') { if (entry.local) patch({ assigneesRev: (current().assigneesRev || 0) + 1 }); return; }
     if (change && change.kind === 'updates') {
       if (!entry.local) return;
       if (Number.isFinite(change.unread)) setUpdates(state => ({ ...state, supported: true, unread: change.unread }));
@@ -407,7 +409,7 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
       entry.retry = 0;
       entry.live = true;
       patch();
-      if (Date.now() - entry.loadedAt > 1500) { void load(entry); if (entry.local) void loadUpdates(); }
+      if (Date.now() - entry.loadedAt > 1500) { void load(entry); if (entry.local) { void loadUpdates(); patch({ assigneesRev: (current().assigneesRev || 0) + 1 }); } }
     });
     es.addEventListener('error', () => {
       if (entry.es !== es) return;

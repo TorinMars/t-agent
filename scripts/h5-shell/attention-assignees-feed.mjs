@@ -112,7 +112,7 @@ export function createAssigneeStore(ui, { api, say, keepalive = null, wait = ms 
     const run = { file, split: () => { void split(record); }, undo: () => { void undo(record); } };
     const actions = capsuleActions(record).map(name => ({ label: ACTION_LABELS[name], run: run[name] }));
     ui.notify(tfill(capsuleWords(record), keep(record.name), keep(record.title || '')), record.waiting ? 'info' : 'success', {
-      key: CAPSULE_KEY, ...(actions.length ? { actions, ms: UNDO_MS } : {}), ...(record.detail ? { detail: keep(record.detail) } : {}),
+      key: CAPSULE_KEY, ...(record.filed === 'joined' ? { wrap: true } : {}), ...(actions.length ? { actions, ms: UNDO_MS } : {}), ...(record.detail ? { detail: keep(record.detail) } : {}),
     });
   }
 

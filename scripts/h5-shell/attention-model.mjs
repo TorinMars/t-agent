@@ -194,7 +194,9 @@ export function homeDetail(item, section) {
     return item.status === 'review' ? { kind: 'confirm', text: 'Waits for your confirmation' } : null;
   }
   if (section === 'working') {
-    const note = String(item.notes || '').split('\n').map(line => line.trim()).find(Boolean) || '';
+    // A line of the notes that only says the title again is left out (the notes of a command to an assignee begin with its title).
+    const title = String(item.title || '').trim();
+    const note = String(item.notes || '').split('\n').map(line => line.trim()).find(line => line && line !== title) || '';
     const text = [String(item.custom_status || '').trim(), note].filter(Boolean).join(' \u00b7 ');
     return text ? { kind: 'progress', text } : null;
   }

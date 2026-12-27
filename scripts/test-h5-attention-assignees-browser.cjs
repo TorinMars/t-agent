@@ -98,10 +98,11 @@ const itemTitled = title => until(async () => (await items()).find(item => item.
 const settle = async () => { for (const item of await items()) if (item.status === 'review') await api('PATCH', `/api/attention/${item.id}`, { status: 'done' }); };
 const assignees = async () => (await api('GET', '/api/attention/assignees')).assignees;
 
-async function openPage(browser, { phone = false, stub = false } = {}) {
+async function openPage(browser, { phone = false, stub = false, zh = false } = {}) {
   const context = await browser.newContext(phone
     ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: SHOTS ? 3 : 1, permissions: ['microphone'] }
     : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: SHOTS ? 2 : 1, permissions: ['microphone'] });
+  if (zh) await context.addInitScript(() => { try { localStorage.setItem('ta-lang', 'zh'); } catch { /* not the page origin */ } });
   const page = await context.newPage();
   page.setDefaultTimeout(WAIT.timeout);
   page.on('pageerror', error => errors.push(error.message));
@@ -140,6 +141,80 @@ const look = (page, name, value) => page.waitForFunction(([name, value]) => [...
 const capsule = (page, text) => page.locator('.h5-notice-capsule', { hasText: text });
 const action = (page, name) => page.locator(`.h5-notice-capsule [data-action="${name}"]`);
 const row = (page, title) => page.locator('.h5-attention-row', { hasText: title });
+
+// The two-line capsule: even room above and below, the icon on the first line, the second line one line.
+async function twoLines(page) {
+  const got = await page.locator('.h5-notice-capsule').evaluate(node => {
+    const rect = selector => node.querySelector(selector).getBoundingClientRect();
+    const box = node.getBoundingClientRect();
+    const first = rect('.h5-notice-message'); const second = rect('.h5-notice-detail'); const icon = rect('svg');
+    return { top: first.top - box.top, bottom: box.bottom - second.bottom, icon: (icon.top + icon.bottom) / 2 - (first.top + first.bottom) / 2, second: second.height, sides: box.left >= 0 && box.right <= window.innerWidth };
+  });
+  assert.ok(got.top >= 8 && Math.abs(got.top - got.bottom) <= 2 && Math.abs(got.icon) <= 2 && got.second < 26 && got.sides, JSON.stringify(got));
+}
+const inside = (page, selector) => page.locator(selector).evaluate(node => [node, ...node.querySelectorAll('button, p, h2, label, .h5-notice-message')].every(el => { const box = el.getBoundingClientRect(); return !box.width || (box.left >= -0.5 && box.right <= window.innerWidth + 0.5); }));
+
+// The same parts in Chinese (last: the language is kept by the server for every page). The texts are escapes: Chinese lives in the dictionaries.
+async function chinese(browser, sessions, { phone }) {
+  for (const id of Object.values(sessions)) await idle(id);
+  await settle();
+  const size = phone ? 'phone' : 'computer';
+  const { context, page } = await openPage(browser, { phone, stub: true, zh: true });
+  const press = locator => (phone ? locator.tap() : locator.click());
+  await tile(page, 'TAG').waitFor();
+  await press(page.locator('#h5-assignee-add'));
+  await page.locator('#h5-assignee-dialog', { hasText: '\u8d1f\u8d23\u4eba' }).waitFor();
+  await press(page.locator('#h5-assignee-save'));
+  await shot(page, `zh-${size}-add-dialog.png`);
+  assert.ok(await inside(page, '#h5-assignee-dialog'));
+  await page.keyboard.press('Escape');
+  await page.locator('#h5-assignee-dialog').waitFor({ state: 'detached' });
+
+  const command = `\u628a\u804a\u5929\u7684\u5b57\u53f7\u6539\u5927\u4e00\u70b9 ${size}`;
+  await press(tile(page, 'TAG'));
+  await page.locator('#h5-assignee-title').waitFor();
+  await page.locator('#h5-assignee-text').fill(command);
+  await shot(page, `zh-${size}-command-box.png`);
+  assert.ok(await inside(page, phone ? '#h5-assignee-sheet' : '#h5-assignee-popover'));
+  await press(page.locator('#h5-assignee-send'));
+  await capsule(page, '\u65b0\u4efb\u52a1').waitFor();
+  await shot(page, `zh-${size}-capsule-new.png`);
+  assert.ok(await inside(page, '.h5-notice-capsule'));
+  const made = await itemTitled(command);
+  await idle(sessions.tagent);
+  await page.evaluate(() => window.H5UI.clearNotices());
+
+  await press(tile(page, 'TAG'));
+  await press(page.locator('#h5-assignee-to'));
+  await press(page.locator(`#h5-assignee-to-menu [data-to="${made.id}"]`));
+  await page.locator('#h5-assignee-text').fill('\u884c\u8ddd\u4e5f\u8c03\u4e00\u4e0b');
+  await press(page.locator('#h5-assignee-send'));
+  await capsule(page, command).waitFor();
+  await shot(page, `zh-${size}-capsule-added.png`);
+  assert.ok(await inside(page, '.h5-notice-capsule'));
+  await idle(sessions.tagent);
+  await page.evaluate(() => window.H5UI.clearNotices());
+
+  // The listening box, then the two-line capsule of a spoken command with a long text.
+  await page.evaluate(() => { window.__said = '\u68c0\u67e5\u4e00\u4e0b\u53d1\u5e03\u8bf4\u660e\uff0c\u7136\u540e\u628a\u7248\u672c\u53f7\u548c\u66f4\u65b0\u65e5\u5fd7\u90fd\u6838\u5bf9\u4e00\u904d\uff0c\u6700\u540e\u544a\u8bc9\u6211\u7ed3\u679c\uff0c\u522b\u5fd8\u4e86\u624b\u673a\u4e0a\u7684\u663e\u793a'; });
+  const box = await tile(page, 'TAG').boundingBox();
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const cdp = phone ? await context.newCDPSession(page) : null;
+  if (phone) await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+  else { await page.mouse.move(at.x, at.y); await page.mouse.down(); }
+  await page.locator('#h5-assignee-listening', { hasText: 'TAGENT' }).waitFor();
+  await shot(page, `zh-${size}-listening.png`);
+  assert.ok(await inside(page, '#h5-assignee-listening'));
+  if (phone) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  else await page.mouse.up();
+  await page.locator('.h5-notice-capsule .h5-notice-detail').waitFor();
+  await shot(page, `zh-${size}-capsule-voice.png`);
+  await twoLines(page);
+  await idle(sessions.tagent);
+  await page.evaluate(() => window.H5UI.clearNotices());
+  await shot(page, `zh-${size}-column.png`);
+  await context.close();
+}
 
 async function computer(browser, sessions) {
   const { context, page } = await openPage(browser);
@@ -364,6 +439,7 @@ async function phone(browser, sessions) {
   assert.equal(spoken.context.command.via, 'voice');
   assert.equal(await page.locator('#h5-assignee-sheet').count(), 0, 'a long press is not a tap');
   await shot(page, 'phone-capsule-voice.png');
+  await twoLines(page);
   await idle(sessions.tagent);
 
   // The states on a phone.
@@ -402,6 +478,8 @@ async function phone(browser, sessions) {
     browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
     await computer(browser, sessions);
     await phone(browser, sessions);
+    await chinese(browser, sessions, { phone: false });
+    await chinese(browser, sessions, { phone: true });
     assert.deepEqual(errors, []);
     console.log('attention assignees browser checks passed');
   } catch (error) {

@@ -262,20 +262,23 @@ function Capsule({ notice, leaving, role, onDismiss, onRun, onHold }) {
   const text = notice.lead ? <>{t(notice.lead)} <Box component="strong" translate="no" sx={{ fontWeight: 600 }}>{notice.message}</Box></> : notice.message;
   const label = t(open ? 'Collapse this notice' : 'Show the full notice');
   const closable = error || notice.close || (long && open);
+  // A second line under the text (`detail`, one line, cut with an ellipsis): the first line is 20px high, the icon stands on it and the action is centred on
+  // it (its 44px tap area reaches into the padding), with 12px above and below the two lines.
+  const detailed = Boolean(notice.detail) && !error;
   return (
     <Box
       className={`h5-notice h5-notice-capsule h5-notice-${notice.type}${actions.length ? ' h5-notice-action' : ''}`} data-notice-id={notice.id} data-motion="keep" data-leaving={leaving ? 'true' : undefined}
       data-expanded={open ? 'true' : undefined} role={role} {...keepFocus} {...holds}
       sx={theme => ({
-        ...material(theme), pointerEvents: 'auto', boxSizing: 'border-box', display: 'flex', alignItems: actions.length > 1 || error || open || long ? 'flex-start' : 'center', gap: 1, minHeight: theme.notices.capsuleHeight,
-        maxWidth: 'min(560px, calc(100vw - 16px))', width: 'fit-content', px: 1.75, py: actions.length > 1 || error || long ? 0.75 : 0, borderRadius: `${theme.notices.radius.capsule}px`, typography: 'body2', overflowWrap: 'anywhere',
+        ...material(theme), pointerEvents: 'auto', boxSizing: 'border-box', display: 'flex', alignItems: actions.length > 1 || error || open || long || detailed ? 'flex-start' : 'center', gap: 1, minHeight: theme.notices.capsuleHeight,
+        maxWidth: 'min(560px, calc(100vw - 16px))', width: 'fit-content', px: 1.75, py: detailed ? 1.5 : actions.length > 1 || error || long ? 0.75 : 0, borderRadius: `${theme.notices.radius.capsule}px`, typography: 'body2', overflowWrap: 'anywhere',
         animation: `${popIn} 0.26s cubic-bezier(0.2, 0.9, 0.3, 1)`, [REDUCED]: { animation: `${fade} 0.18s` },
         '&[data-leaving="true"]': { animation: `${fadeOut} ${LEAVE_MS}ms forwards`, pointerEvents: 'none' },
       })}
     >
-      <Box aria-hidden="true" sx={{ flex: '0 0 auto', display: 'flex', color: mark.color, mt: actions.length > 1 || error || long ? '5px' : 0 }}><Icon name={mark.icon} size={20} /></Box>
+      <Box aria-hidden="true" sx={{ flex: '0 0 auto', display: 'flex', color: mark.color, mt: !detailed && (actions.length > 1 || error || long) ? '5px' : 0, ...(detailed ? { height: 20, alignItems: 'center' } : null) }}><Icon name={mark.icon} size={20} /></Box>
       <Box sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.5, justifyContent: 'center' }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, ...(detailed && actions.length < 2 && !notice.wrap ? { height: 20 } : null) }}>
           {error ? (
             <Box className="h5-notice-message" sx={{ flex: '1 1 auto', minWidth: 0, py: 0.25 }}>
               <Typography variant="subtitle2" component="div" sx={{ fontWeight: 600 }}>{split.title}</Typography>
@@ -288,11 +291,11 @@ function Capsule({ notice, leaving, role, onDismiss, onRun, onHold }) {
               sx={{ flex: '1 1 auto', minWidth: 0, display: 'block', textAlign: 'left', typography: 'body2', borderRadius: 1, ...(open ? null : { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' }) }}
             >{text}</ButtonBase>
           ) : (
-            <Box className="h5-notice-message" sx={{ flex: '1 1 auto', minWidth: 0, ...(actions.length > 1 ? null : { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }) }}>{text}</Box>
+            <Box className="h5-notice-message" sx={{ flex: '1 1 auto', minWidth: 0, ...(actions.length > 1 ? null : notice.wrap ? { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden', py: 0.75 } : { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }) }}>{text}</Box>
           )}
           {actions.length === 1 ? <CapsuleAction notice={notice} action={actions[0]} onRun={onRun} /> : null}
         </Box>
-        {notice.detail ? <Box className="h5-notice-detail" sx={{ typography: 'caption', color: 'text.secondary' }}>{t(notice.detail)}</Box> : null}
+        {notice.detail ? <Box className="h5-notice-detail" sx={{ typography: 'caption', color: 'text.secondary', ...(detailed ? { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } : null) }}>{t(notice.detail)}</Box> : null}
         {actions.length > 1 ? <Box sx={{ display: 'flex', gap: 0.5, ml: -1 }}>{actions.map(action => <CapsuleAction key={action.label} notice={notice} action={action} onRun={onRun} />)}</Box> : null}
       </Box>
       {closable ? (

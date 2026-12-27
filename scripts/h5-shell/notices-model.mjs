@@ -53,6 +53,7 @@ export function makeNotice(id, message, type, options = {}, now = Date.now()) {
     lead: String(options.lead || ''), detail: String(options.detail || ''), close: Boolean(options.close),
     key: String(options.key || '').slice(0, KEY_MAX),
   };
+  if (options.wrap === true) record.wrap = true; // a capsule whose text may take two lines (it ends in a name of the person's)
   if (event) {
     record.title = title;
     record.kind = String(event.kind || 'attention');

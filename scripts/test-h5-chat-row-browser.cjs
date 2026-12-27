@@ -828,6 +828,37 @@ async function taskRows(browser, base, engine, view) {
   await shot(page, `${name}-panel`);
   await close();
 
+  // One count everywhere: the footer, the panel's tab and its heading count the background tasks; what the turn waits for is listed below, uncounted.
+  const foreground = [
+    background('f1', { description: 'Check the types', background: false, started_at: Date.now() - 9000 }),
+    background('f2', { type: 'local_agent', agent_type: 'Explore', description: 'Reading the footer', background: false, started_at: Date.now() - 5000 }),
+  ];
+  const panel = page.locator('#h5-chat-panel');
+  const panelList = () => panel.locator('.h5-chat-panel-head, .h5-chat-panel-card[data-state="running"]').evaluateAll(nodes => nodes.map(node => node.dataset.group || node.querySelector('.h5-chat-panel-name').textContent));
+  const tab = () => panel.getByRole('tab').nth(1).textContent();
+  setTasks(engine, [...threeTasks(), ...foreground]);
+  await page.locator('#h5-chat-tasks[data-count="3"]').waitFor(WAIT);
+  await t.press(page.locator('#h5-chat-tasks'));
+  await panel.locator('.h5-chat-panel-head[data-group="turn"]').waitFor(WAIT);
+  await settled(page);
+  assert.equal(await tab(), zh ? '\u540e\u53f0\u4efb\u52a1 3' : 'Background tasks 3', name);
+  assert.equal(await panel.locator('[data-group="beside"] span').first().textContent(), zh ? '\u6b63\u5728\u8fd0\u884c 3' : 'Running 3', name);
+  assert.equal(await panel.locator('[data-group="turn"]').textContent(), zh ? '\u672c\u8f6e\u6b63\u5728\u6267\u884c' : 'In this turn', name);
+  const listed = await panelList();
+  assert.deepEqual([listed.indexOf('beside'), listed.indexOf('turn'), listed.length], [0, 4, 7], `${name}: ${listed}`);
+  assert.ok(listed[5].includes('Check the types') && listed[6].includes('Reading the footer'), `${name}: ${listed}`);
+  assert.equal(await panel.locator('.h5-chat-task-stop').count(), 5, `${name}: each can be stopped`);
+  assert.equal(await panel.locator('.h5-chat-stop-all').count(), 1, name);
+  await shot(page, `${name}-panel-turn`);
+  // Only what the turn waits for: no "Running 0", no number on the tab, and "Stop all tasks" is still there.
+  setTasks(engine, foreground);
+  await panel.locator('.h5-chat-panel-head[data-group="beside"]').waitFor({ state: 'detached', ...WAIT });
+  assert.equal(await tab(), zh ? '\u540e\u53f0\u4efb\u52a1' : 'Background tasks', name);
+  assert.equal(await panel.locator('[data-group="turn"] .h5-chat-stop-all').count(), 1, name);
+  await close();
+  setTasks(engine, sixTasks());
+  await page.locator('.h5-chat-taskmore').waitFor(WAIT);
+
   // A task that ends loses its row at once.
   setTasks(engine, sixTasks().slice(1).map(task => (task.id === 'a1' ? { ...task, status: 'completed' } : task)));
   await page.locator('.h5-chat-taskmore').waitFor({ state: 'detached', ...WAIT });

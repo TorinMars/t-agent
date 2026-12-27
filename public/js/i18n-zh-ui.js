@@ -931,6 +931,7 @@ I18n.add({
   "Send now: the step that runs goes to the background": "立即发送：正在运行的步骤转到后台",
   "Used {1} tools": "使用了 {1} 个工具",
   "Running {1}": "正在运行 {1}",
+  "In this turn": "本轮正在执行",
   "{1} running · {2} finished": "{1} 个运行中 · {2} 个已完成",
   "{1} failed": "{1} 个失败",
   "Review the plan": "审阅计划",

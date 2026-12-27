@@ -342,6 +342,11 @@ export function taskList(items, tasks) {
 }
 // Works on beside the conversation: what the footer row counts as "N background tasks" (a sub-agent the turn waits for is not one).
 export const inBackground = entry => entry.state === 'running' && Boolean(entry.task && entry.task.background);
+// The side panel's running entries: `beside`, the background tasks it counts (the footer's number), and `turn`, what the turn itself waits for.
+export function panelGroups(entries) {
+  const running = entries.filter(entry => entry.state === 'running');
+  return { beside: running.filter(inBackground), turn: running.filter(entry => !inBackground(entry)) };
+}
 // What kind of background task it is: the Monitor tool's is one by the server's word, or by its call (an engine that does not say).
 export const taskKind = entry => (entry.kind === 'agent' ? 'agent' : (entry.task && entry.task.monitor) || (entry.item && entry.item.name === 'Monitor') ? 'monitor' : 'shell');
 // The word of the type column, in Claude Code's words: a sub-agent's own type, "shell" or "monitor"; another kind of task keeps the SDK's name for it.

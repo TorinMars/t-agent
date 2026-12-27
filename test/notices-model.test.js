@@ -29,6 +29,12 @@ test('an action keeps its tone and its raw label; an unknown tone is dropped', a
   ]);
 });
 
+test('wrap is kept only when asked for', async () => {
+  const { makeNotice } = await import('../scripts/h5-shell/notices-model.mjs');
+  assert.equal(makeNotice(1, 'a', 'info', { wrap: true }, 0).wrap, true);
+  assert.equal(makeNotice(2, 'a', 'info', {}, 0).wrap, undefined);
+});
+
 test('a call is feedback by default and an event with options.event', async () => {
   const { makeNotice } = await model();
   const plain = makeNotice(1, ' Saved ', 'success', {}, 1000);

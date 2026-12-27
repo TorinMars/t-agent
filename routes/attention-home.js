@@ -28,7 +28,7 @@ function createAttentionHomeRouter({ items, main }) {
     }
     req.url = `${url.pathname}${url.search}`;
     if (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
-      for (const key of ['parent_id', 'before', 'after']) {
+      for (const key of ['parent_id', 'before', 'after', 'into']) {
         if (typeof req.body[key] === 'string' && ALIAS.test(req.body[key])) {
           const id = main.resolve(req.body[key]);
           if (id === null) return res.status(404).json({ error: 'NOT_FOUND', message: 'Task not found' });

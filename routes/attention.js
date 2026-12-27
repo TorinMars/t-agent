@@ -15,6 +15,7 @@ const express = require('express');
 const { AttentionError, recentFinishedOf } = require('../services/attention');
 const { fromThisMachine } = require('../lib/terminal-relay-auth');
 const { addUpdateRoutes } = require('./attention-updates');
+const { addAssigneeRoutes } = require('./attention-assignees');
 
 // The origin a page stream was opened on (the address the browser has in its tab), for the browser extension to find that tab; null when the Host
 // header is not a plain host name or address with an optional port.
@@ -141,7 +142,7 @@ function createCounter({ windowMs, max, now = Date.now }) {
 // ?children=lift|delete of DELETE /:id (capability attention:delete-children): what happens to the sub-tasks; the service refuses any other value.
 const childrenParam = req => (typeof req.query.children === 'string' && req.query.children ? req.query.children : undefined);
 
-function createAttentionRoutes({ service, summary = null, plugins = null, installer = null, market = null, vscodeInstaller = null, instanceId = null, pairingClaims = { windowMs: 60 * 1000, max: 5, lockMs: 60 * 1000, requests: 30 }, heartbeatMs = 25000, failedAuth = { windowMs: 15 * 60 * 1000, max: 20 }, tokenRequests = { windowMs: 60 * 1000, max: 600 }, now = Date.now, isLocal = fromThisMachine, pages = null, copies = null, main = null, updates = null } = {}) {
+function createAttentionRoutes({ service, summary = null, plugins = null, installer = null, market = null, vscodeInstaller = null, instanceId = null, pairingClaims = { windowMs: 60 * 1000, max: 5, lockMs: 60 * 1000, requests: 30 }, heartbeatMs = 25000, failedAuth = { windowMs: 15 * 60 * 1000, max: 20 }, tokenRequests = { windowMs: 60 * 1000, max: 600 }, now = Date.now, isLocal = fromThisMachine, pages = null, copies = null, main = null, updates = null, assignees = null, commands = null } = {}) {
   if (!service) throw new Error('createAttentionRoutes needs the attention service');
   const failures = createCounter({ ...failedAuth, now });
   const perToken = createCounter({ ...tokenRequests, now });
@@ -171,6 +172,8 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
     next();
   });
 
+  // Assignees and commands (routes/attention-assignees.js): before the forwarding below, which they do themselves where a task is involved.
+  if (assignees && commands) addAssigneeRoutes(router, { assignees, commands, sessionOnly });
   // Tasks on the main engine (services/attention-main.js): while another engine is the main one, this engine stores no task and the item routes go to it
   // through the service link ("Tasks on the main engine" in docs/design/attention-schedules.md). The tokens, settings, plugins and the rest stay here.
   const mainOf = () => (typeof main === 'function' ? main() : main);
@@ -314,7 +317,10 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
     const tasks = through ? { onChange: fn => mainOf().onChange(fn) } : copy ? { onChange: fn => { const own = service.onChange(fn); const copied = copy.onChange(fn); return () => { own(); copied(); }; } } : service;
     // A change of the updates list kept here comes on the same stream ({ kind: 'updates', unread }); a list on the main engine tells through `tasks`.
     const list = typeof updates === 'function' ? updates() : updates;
-    const source = list ? { onChange: fn => { const own = tasks.onChange(fn); const listed = list.onChange(fn); return () => { own(); listed(); }; } } : tasks;
+    const listed = list ? { onChange: fn => { const own = tasks.onChange(fn); const other = list.onChange(fn); return () => { own(); other(); }; } } : tasks;
+    // The assignee list is not a task's: { kind: 'assignees' } when it changes (services/attention-assignees.js).
+    const names = typeof assignees === 'function' ? assignees() : assignees;
+    const source = names ? { onChange: fn => { const own = listed.onChange(fn); const other = names.onChange(fn); return () => { own(); other(); }; } } : listed;
     const stream = serveChangeStream(req, res, source, {
       heartbeatMs,
       active: () => tokenId === null || service.tokenActive(tokenId),

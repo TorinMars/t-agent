@@ -1717,3 +1717,26 @@ I18n.add({
   'account 1': '账号 1',
   'no password saved': '未保存密码',
 });
+// T-Attention's assignees and commands (services/attention-assignees.js, services/attention-commands.js; docs/design/attention-assignees.md)
+I18n.add({
+  "No such assignee": "没有这个负责人",
+  "Another assignee has that name": "已有同名的负责人",
+  "At most {1} assignees": "最多 {1} 个负责人",
+  "name is {1} to {2} characters": "名称为 {1} 到 {2} 个字符",
+  "name must be one line": "名称只能是一行",
+  "short is {1} to {2} characters": "简称为 {1} 到 {2} 个字符",
+  "short must be one line": "简称只能是一行",
+  "A tag is {1} to {2} characters": "每个标签为 {1} 到 {2} 个字符",
+  "A tag must be one line": "标签只能是一行",
+  "At most {1} tags": "最多 {1} 个标签",
+  "Each tag only once": "标签不能重复",
+  "session names an agent session: { instance, task, terminal }": "请选择一个智能体会话",
+  "tag is not one of the assignee's tags": "这个标签不在该负责人的标签里",
+  "text is {1} to {2} characters": "文字为 {1} 到 {2} 个字符",
+  "The session already has the text": "会话已经收到这段文字",
+  "The other engine did not confirm the cancel in time; try again": "另一台电脑没有及时确认取消，请再试一次",
+  "This task was not made by a command": "这个事项不是由指令创建的",
+  "That task belongs to another assignee": "那个事项属于另一个负责人",
+  "A task cannot be added to itself": "事项不能归到它自己",
+  "The task has no such instruction": "事项里没有这条指令",
+});

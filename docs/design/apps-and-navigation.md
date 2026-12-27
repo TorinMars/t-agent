@@ -37,7 +37,7 @@ Read from `scripts/h5-shell/` (`nav-model.mjs`, `BottomNav.jsx`, `NavRail.jsx`, 
 | # | Feature | Wide entry | Phone entry | Settings today | tcli | Chunk | Class |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Sessions: tasks, header, bottom area | rail Sessions, task list | bar Sessions, drawer | Claude, Touch, sound and vibration | session | first screen | core |
-| 2 | T-Attention: list, calendar, schedules | rail Attention (panel) | bar Attention | Plugin market › T-Attention, notifier pages | attention, notify | attention | core |
+| 2 | T-Attention: list, calendar, schedules, assignees and commands | rail Attention (panel) | bar Attention | Plugin market › T-Attention, notifier pages | attention, notify | attention | core |
 | 3 | Settings | rail bottom | bar Settings | itself | none | settings | core |
 | 4 | ~~Columns view~~ (removed: the page has one view of Sessions) | none | none | none | none | none | removed |
 | 5 | Recent sessions switcher | `#h5-cycle`, Cmd/Ctrl+J | header title | none | none | switcher | part (Sessions) |

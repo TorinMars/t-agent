@@ -180,6 +180,9 @@ test('homeDetail: what you need to do in Needs you, custom status and notes in W
   assert.deepEqual(homeDetail(item(1, 'waiting_user', { attention_reason: 'Pick a date' }), 'needs_you'), { kind: 'reason', text: 'Pick a date' });
   assert.deepEqual(homeDetail(item(1, 'waiting_user', { attention_reason: 'Old', context: { pending: { text: 'Allow Bash' } } }), 'needs_you'), { kind: 'reason', text: 'Allow Bash' });
   assert.deepEqual(homeDetail(item(2, 'review'), 'needs_you'), { kind: 'confirm', text: 'Waits for your confirmation' });
+  // The title is never said twice: the first line of the notes that differs from it, or none.
+  assert.deepEqual(homeDetail(item(3, 'working', { title: 'Fix it', notes: 'Fix it\non the phone' }), 'working'), { kind: 'progress', text: 'on the phone' });
+  assert.equal(homeDetail(item(3, 'working', { title: 'Fix it', notes: ' Fix it ' }), 'working'), null);
   assert.deepEqual(homeDetail(item(2, 'review', { attention_reason: 'Check the PR' }), 'needs_you'), { kind: 'reason', text: 'Check the PR' });
   assert.equal(homeDetail(item(3, 'working', { custom_status: 'Busy' }), 'needs_you'), null, 'the parent of a task that needs you');
   assert.deepEqual(homeDetail(item(3, 'working', { custom_status: 'In testing', notes: '\n Due Friday \nmore' }), 'working'), { kind: 'progress', text: 'In testing · Due Friday' });

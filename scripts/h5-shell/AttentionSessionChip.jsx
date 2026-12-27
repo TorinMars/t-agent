@@ -17,7 +17,7 @@ export function SessionChip({ session, shown, dense = false }) {
     <Box
       component="span" className="h5-attention-session" data-terminal={session.terminalId} data-state={session.status || undefined} translate="no"
       sx={theme => ({
-        flex: '0 1 auto', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box', display: 'inline-flex', alignItems: 'center', gap: 0.75, height: dense ? 20 : 24, pl: 0.75, pr: 1,
+        flex: '0 1 auto', minWidth: 0, maxWidth: '100%', overflow: 'hidden', boxSizing: 'border-box', display: 'inline-flex', alignItems: 'center', gap: 0.75, height: dense ? 20 : 24, pl: 0.75, pr: 1,
         borderRadius: '12px', bgcolor: alpha(theme.palette.primary.main, shown ? 0.24 : 0.12), color: shown ? 'primary.light' : 'primary.main', typography: 'caption', fontWeight: 500,
       })}
     >

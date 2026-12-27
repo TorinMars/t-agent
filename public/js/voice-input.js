@@ -614,6 +614,17 @@ const VoiceInput = (() => {
     const wave = createWave(button);
     void warmUp(); // when the person has kept the microphone ready on this device, it is ready as soon as a microphone button exists
     let early = [], earlyBytes = 0, stopAfterToken = false; // audio recorded before the recognizer exists (the token is still being fetched)
+    let primed = null; // an audio context made inside a press for a recording that starts a moment later (`prime`)
+    // A control that starts a recording only after a press was held (an assignee of T-Attention) makes the audio context inside the press, as iOS Safari
+    // needs; `start` takes it, `unprime` lets it go after a short press.
+    function prime() {
+      if (voice.enabled && warmAvailable() && state === 'idle' && !primed && !pool.graph && !pool.building) primed = newContext();
+    }
+    function unprime() {
+      if (primed && primed.state !== 'closed') primed.close().catch(() => {});
+      primed = null;
+    }
+    const takePrimed = () => { const context = primed; primed = null; return context; };
     const waiters = []; // finish() calls that wait for the recording to be over
     const clock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
     // A short, quiet tone. The microphone is not muted for it: speech that has begun would be lost.
@@ -799,7 +810,8 @@ const VoiceInput = (() => {
         // first two are ready, without waiting for the token; a kept-ready graph has both done already. The audio context is made (or resumed) before any
         // await, inside the press, so iOS Safari lets it run.
         let own = takeReady();
-        let context = own ? own.context : pool.building ? pool.context : newContext();
+        let context = own ? own.context : pool.building ? pool.context : takePrimed() || newContext();
+        unprime(); // not needed when a graph that was kept ready is used
         context.resume().catch(() => {});
         const tokenAt = Date.now();
         const tokenRequest = requestToken();
@@ -811,7 +823,7 @@ const VoiceInput = (() => {
           if (mine !== run) { sweep(); return; }
           own = takeReady();
           if (own) kind = own.kind;
-          context = own ? own.context : newContext();
+          context = own ? own.context : takePrimed() || newContext();
         }
         if (!own) {
           own = await openGraph(context);
@@ -965,7 +977,7 @@ const VoiceInput = (() => {
     for (const recording of voice.recordings) if (recording.button.isConnected === false) voice.recordings.delete(recording);
     voice.recordings.add({ button, halt });
     // `intent`: for a control that stands for this button (the input line's mic): the pointer or focus is on it (true) or has left (false).
-    const controller = { start, stop, finish, cancel: () => cancel(), intent: on => intend(button, on), get state() { return state; }, get heard() { return Boolean(committed || partial); }, get enabled() { return voice.enabled; } };
+    const controller = { start, stop, finish, prime, unprime, cancel: () => cancel(), intent: on => intend(button, on), get state() { return state; }, get heard() { return Boolean(committed || partial); }, get enabled() { return voice.enabled; } };
     button.voiceInput = controller;
     return controller;
   }

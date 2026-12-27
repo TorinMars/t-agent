@@ -49,7 +49,7 @@ export function StillCheck({ done, size, sx }) {
   );
 }
 
-// `head`: { hint, frequency, session, source, priority, dueNow, due, late, time } facts of the title line; `actions`: the text buttons of the row;
+// `head`: { hint, frequency, session, assignee, source, priority, dueNow, due, late, time } facts of the title line; `actions`: the text buttons of the row;
 // `buttons`: the icon buttons at its end (link, mind map, details, fold); `check`: the circle's { label, done, onClick } (no onClick: read only).
 export function DenseRow({ rowProps, check, tag, status, title, struck, head, second, actions, buttons, openProps }) {
   const { item } = second;
@@ -81,6 +81,7 @@ export function DenseRow({ rowProps, check, tag, status, title, struck, head, se
               {head.priority ? <Box component="span" className="h5-attention-priority" sx={{ color: head.priorityColor }}>{head.priority}</Box> : null}
               {head.due ? <Box component="span" className="h5-attention-due" data-late={head.late || undefined} sx={{ color: head.late ? 'error.light' : 'text.secondary' }}>{head.due}</Box> : null}
               {head.session}
+              {head.assignee}
               {head.source ? <Pill className="h5-attention-source" label={head.source} translate="no" sx={{ height: 18, px: 0.75, fontSize: 11 }} /> : null}
             </Box>
           </ListItemButton>

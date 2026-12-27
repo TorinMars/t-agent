@@ -32,6 +32,8 @@ import { isUnsent } from './attention-assignees-model.mjs';
 import { NotSent } from './AttentionAssignees.jsx';
 import { canSend, deskThread, hasSession, leadOption, personName, stateWord, storedAsk, storedReport, waitedParts, WAITED_WORDS, kindOf } from './attention-desk-model.mjs';
 import { DeskThread, SpeakBox } from './AttentionDeskThread.jsx';
+import { canAsk } from './attention-steward-model.mjs';
+import { useSteward } from './AttentionSteward.jsx';
 
 const STATE_WORDS = {
   'waits for you': 'waits for you', reported: 'reported', working: 'working', idle: 'idle', 'not started': 'not started', mine: 'mine', scheduled: 'scheduled', done: 'finished',
@@ -443,21 +445,29 @@ export function DeskTask({ ctx, row, speakRef, title = true, more = true }) {
   const feed = ctx.feed;
   const store = useSyncExternalStore(feed.subscribe, feed.get, feed.get);
   const [mode, setMode] = useState(null);
-  useEffect(() => { setMode(null); }, [key]);
+  // "Ask the steward instead": the box asks the steward about this task; a task without a session has the box only in this form.
+  const [steward, stewards] = useSteward(ctx.ui);
+  const [wantsSteward, setWantsSteward] = useState(false);
+  useEffect(() => { setMode(null); setWantsSteward(false); }, [key]);
+  useEffect(() => { if (mode) setWantsSteward(false); }, [mode]);
   const detail = store.details[key];
   // Read when it is selected and again when a change of it arrives.
-  useEffect(() => { void feed.load(item); }, [key, item.updated_at]); // eslint-disable-line react-hooks/exhaustive-deps
-  const lines = useMemo(() => deskThread(item, detail && detail.events), [item, detail]);
+  useEffect(() => { void feed.load(item); }, [key, item.updated_at, item.thread_rev]); // eslint-disable-line react-hooks/exhaustive-deps
+  const asked = steward.asked[key];
+  const lines = useMemo(() => deskThread(item, detail && detail.events, asked), [item, detail, asked]);
   const pending = store.pending[key] || [];
   const session = ctx.sessionFor(item);
   const person = personName(item, ctx.assignees, session, entry => entry.title || t('Session'));
   const name = person || t('the assignee');
   const speaks = hasSession(item) && canSend(item);
+  const askable = canSend(item) && canAsk(steward.steward);
+  const toSteward = askable && (!hasSession(item) || wantsSteward);
+  const switchedOff = canSend(item) && Boolean(steward.steward && steward.steward.set_up && !steward.steward.enabled && steward.steward.state !== 'missing');
   const reason = elsewhere(ctx, item);
   const ask = storedAsk(item);
   const busy = ctx.busy.has(key);
   const field = useRef(null);
-  const focusSpeak = () => { const node = (speakRef || field).current; if (node) node.focus(); };
+  const focusSpeak = () => { setWantsSteward(false); const node = (speakRef || field).current; if (node) node.focus(); };
   // An ask without options is answered in words: the box takes the focus.
   useEffect(() => { if (ask && !ask.options.length && speaks && !ctx.touch) focusSpeak(); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   const send = async (text, via) => {
@@ -468,6 +478,7 @@ export function DeskTask({ ctx, row, speakRef, title = true, more = true }) {
     if (ok) setMode(null);
     return ok;
   };
+  const askSteward = (text, via) => stewards.ask(item, key, text, via);
   const option = (index, chosen) => void ctx.say(row, { option: index, via: 'text' }, { name, shown: chosen.label });
   const placeholder = mode && mode.kind === 'problem' ? t('What is wrong with this step?') : mode && mode.kind === 'send_back' ? t('What is not right?')
     : ask ? tfill('Answer {1}\u2026', keep(name)) : row.section === 'done' ? t('Say more to open it again\u2026') : tfill('Ask {1}, or give an instruction\u2026', keep(name));
@@ -488,13 +499,33 @@ export function DeskTask({ ctx, row, speakRef, title = true, more = true }) {
           ) : null}
         </Box>
       </Box>
-      {speaks ? (
+      {speaks || toSteward || switchedOff ? (
         <Box sx={{ flex: '0 0 auto', px: ctx.side ? `${theme.desk.gutter}px` : 1.5 }}>
           <Box sx={{ maxWidth: theme.desk.reading }}>
-            <SpeakBox
-              key={key} feed={feed} draftKey={key} inputRef={speakRef || field} touch={ctx.touch} placeholder={placeholder} mode={mode} onClearMode={() => setMode(null)} onSend={send}
-              hint={ctx.touch ? '' : tfill('Enter sends \u00b7 {1} reads it at the next step', keep(name))}
-            />
+            {toSteward ? (
+              <SpeakBox
+                key={`steward:${key}`} feed={feed} draftKey={`steward:${key}`} inputRef={speakRef || field} touch={ctx.touch} placeholder={t('Ask the steward about this task\u2026')} onSend={askSteward}
+                chip={(
+                  <Box sx={{ mb: 0.5 }}>
+                    <Chip className="h5-desk-steward-chip" size="small" variant="outlined" label={t('To the steward')} onDelete={speaks ? () => setWantsSteward(false) : undefined} />
+                  </Box>
+                )}
+              />
+            ) : speaks ? (
+              <SpeakBox
+                key={key} feed={feed} draftKey={key} inputRef={speakRef || field} touch={ctx.touch} placeholder={placeholder} mode={mode} onClearMode={() => setMode(null)} onSend={send}
+                hint={ctx.touch ? '' : tfill('Enter sends \u00b7 {1} reads it at the next step', keep(name))}
+              />
+            ) : null}
+            {switchedOff ? (
+              <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1, typography: 'caption', color: 'text.secondary' }}>
+                <Button className="h5-desk-ask-steward" size="small" disabled sx={{ ml: -0.5, minHeight: 24, typography: 'caption', fontWeight: 500, [TOUCH]: { minHeight: 44 } }}>{t('Ask the steward instead')}</Button>
+                <span className="h5-desk-steward-off">{t('The steward is switched off (\u201cStop waking it\u201d).')}</span>
+              </Box>
+            ) : null}
+            {speaks && askable && !toSteward ? (
+              <Button className="h5-desk-ask-steward" size="small" onClick={() => { setMode(null); setWantsSteward(true); }} sx={{ ml: -0.5, minHeight: 24, typography: 'caption', fontWeight: 500, [TOUCH]: { minHeight: 44 } }}>{t('Ask the steward instead')}</Button>
+            ) : null}
           </Box>
         </Box>
       ) : null}

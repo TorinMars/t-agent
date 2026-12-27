@@ -26,6 +26,7 @@ function Mine({ line, pending = false }) {
   return (
     <Box className="h5-desk-line" data-line="me" data-pending={pending ? 'true' : undefined} sx={{ px: 1.5, py: 1, borderRadius: 1, bgcolor: theme => alpha(theme.palette.common.white, 0.08) }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, typography: 'caption', color: 'text.disabled', minHeight: 16 }}>
+        {line.toSteward ? <Box component="span" className="h5-desk-to-steward" sx={{ px: 0.75, borderRadius: 1, border: 1, borderColor: 'divider', color: 'text.secondary' }}>{t('To the steward')}</Box> : null}
         {line.sentBack ? <Box component="span" className="h5-desk-sent-back" sx={{ color: 'warning.light' }}>{t('Sent back')}</Box> : null}
         <span>{pending ? t('Sending\u2026') : timeText(line.at)}</span>
         {line.tag ? <Box component="span" translate="no" sx={{ px: 0.75, borderRadius: 1, bgcolor: 'action.selected', color: 'text.secondary' }}>{line.tag}</Box> : null}
@@ -76,6 +77,14 @@ export function DeskThread({ lines, pending }) {
       {lines.map((line, index) => {
         const key = `${line.type}-${line.id ?? index}`;
         if (line.type === 'me') return <Mine key={key} line={line} />;
+        if (line.type === 'steward') {
+          return (
+            <Box key={key} className="h5-desk-line" data-line="steward">
+              <Box sx={{ typography: 'caption', fontWeight: 500, color: 'text.secondary' }}>{t('Steward')}</Box>
+              <Box translate="no" sx={PLAIN}>{line.text}</Box>
+            </Box>
+          );
+        }
         if (line.type === 'turns') return <Turns key={key} line={line} />;
         if (line.type === 'latest') return <Latest key={key} text={line.text} />;
         if (line.type === 'earlier') return <Box key={key} className="h5-desk-line" data-line="earlier" sx={{ typography: 'caption', color: 'text.disabled' }}>{t('Earlier history is in Edit details')}</Box>;
@@ -107,7 +116,8 @@ function Mic({ field, onSpoken, size }) {
 
 // The speak box. `draftKey` keeps what was typed per task, `mode` is null or { kind: 'send_back' | 'problem', step, stepText }, `onSend(text, spoken)`
 // answers true when the server took the line.
-export function SpeakBox({ feed, draftKey, placeholder, hint, mode, onClearMode, onSend, touch, inputRef }) {
+// The steward's pane uses the same box (AttentionSteward.jsx): `inputId`, `maxLength`, `before` (a control left of Send) and `chip` (over the box) are its.
+export function SpeakBox({ feed, draftKey, placeholder, hint, mode, onClearMode, onSend, touch, inputRef, inputId = 'h5-desk-say-input', maxLength = 4000, before = null, chip = null }) {
   const theme = useTheme();
   const desk = theme.desk;
   const [text, setText] = useState(() => feed.drafts.get(draftKey) || '');
@@ -146,6 +156,7 @@ export function SpeakBox({ feed, draftKey, placeholder, hint, mode, onClearMode,
           />
         </Box>
       ) : null}
+      {chip}
       <Box
         sx={theme2 => ({
           display: 'flex', alignItems: 'flex-end', gap: 0.5, minHeight: desk.speak, px: 0.75, py: 0.25, boxSizing: 'border-box', borderRadius: `${desk.speakRadius}px`, bgcolor: theme2.chat.card, border: '1px solid transparent',
@@ -153,16 +164,17 @@ export function SpeakBox({ feed, draftKey, placeholder, hint, mode, onClearMode,
         })}
       >
         <InputBase
-          id="h5-desk-say-input" multiline maxRows={8} fullWidth value={text} inputRef={field} placeholder={placeholder}
+          id={inputId} multiline maxRows={8} fullWidth value={text} inputRef={field} placeholder={placeholder}
           onChange={event => write(event.target.value)}
           onKeyDown={event => {
             if (event.key === 'Escape') { event.stopPropagation(); event.target.blur(); return; }
             if (!touch && event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); }
           }}
-          inputProps={{ 'aria-label': placeholder, maxLength: 4000, enterKeyHint: touch ? 'enter' : 'send' }}
+          inputProps={{ 'aria-label': placeholder, maxLength, enterKeyHint: touch ? 'enter' : 'send' }}
           sx={{ flex: '1 1 auto', minWidth: 0, alignSelf: 'center', px: 0.75, py: 0.75, fontSize: touch ? 14 : 13, lineHeight: 1.5 }}
         />
         {window.VoiceInput && window.VoiceInput.enabled !== false ? <Mic field={field} size={size} onSpoken={() => { spoken.current = true; }} /> : null}
+        {before}
         <IconButton
           className="h5-desk-send" {...named(t('Send'))} disabled={!text.trim()} onClick={() => void submit()}
           sx={{ flex: '0 0 auto', width: size, height: size, ...(text.trim() ? { bgcolor: 'primary.main', color: 'primary.contrastText', '&:hover': { bgcolor: 'primary.light' } } : null) }}

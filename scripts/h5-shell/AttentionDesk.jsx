@@ -34,10 +34,13 @@ import { SCHEDULE_CAPABILITY, contextOf, engineHas, engineOf, keyOf, localStamp,
 import { isUnsent } from './attention-assignees-model.mjs';
 import { assigneesOf } from './AttentionAssignees.jsx';
 import {
-  CAPTURE_LIMIT, CAPTURE_MINE, SECTIONS, canSend, cardText, captureTargets, deskSections, kindOf, leadOption, nextTurn, personName, pickedTarget,
+  CAPTURE_AUTO, CAPTURE_LIMIT, CAPTURE_MINE, SECTIONS, canSend, cardText, captureTargets, deskSections, kindOf, leadOption, nextTurn, personName, pickedTarget,
   progressWords, rowHolding, storedAsk, storedReport, visibleKeys,
 } from './attention-desk-model.mjs';
 import { deskOf } from './attention-desk-feed.mjs';
+import { STEWARD, canAsk, isBrief } from './attention-steward-model.mjs';
+import { stewardOf } from './attention-steward-feed.mjs';
+import { StewardMore, StewardPane, StewardWord, useSteward } from './AttentionSteward.jsx';
 import { DeskTask, KindLabel, More, elsewhere, waitedText, PersonTile } from './AttentionDeskPane.jsx';
 
 export const TO_KEY = 'h5-attention-desk-to';
@@ -59,8 +62,9 @@ export function useDesk(base, { open, active, order, selected, setSelected, requ
   const keys = useRef([]); // the rows J and K walk, as DeskView last drew them
   const before = useRef({ turn: [], selected: null });
   const found = selected == null ? null : rowHolding(sections, selected);
+  const steward = selected === STEWARD; // the steward's pane is shown in place of a task
   useEffect(() => {
-    if (!active || !open) return;
+    if (!active || !open || steward) { if (steward) before.current = { turn: sections.turn, selected }; return; }
     const last = before.current;
     const wasTurn = last.turn.some(row => row.key === selected);
     const isTurn = sections.turn.some(row => row.key === selected);
@@ -113,7 +117,8 @@ function Row({ desk, row, onOpen, onDone }) {
     const line = ctx.lineOf(lead);
     words = line ? <Words tokens={line.parts} /> : null;
   } else leading = <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.disabled' }}><Icon name="attentionDone" size={16} /></Box>;
-  const title = itemText(item, item.title, t);
+  const brief = section === 'scheduled' && isBrief(lead);
+  const title = brief && item.title === 'Daily brief' ? t('Daily brief') : itemText(item, item.title, t);
   return (
     <Box
       className="h5-desk-row" data-id={item.id} data-key={row.key} data-section={section} data-selected={picked ? 'true' : undefined}
@@ -124,7 +129,7 @@ function Row({ desk, row, onOpen, onDone }) {
     >
       {section === 'mine' ? leading : null}
       <ButtonBase
-        className="h5-desk-open" aria-current={picked ? 'true' : undefined} onClick={() => onOpen(row.key)}
+        className="h5-desk-open" aria-current={picked ? 'true' : undefined} onClick={() => { if (brief) { stewardOf(ctx.ui).show('settings'); onOpen(STEWARD); } else onOpen(row.key); }}
         sx={{ flex: '1 1 auto', minWidth: 0, height: '100%', display: 'flex', alignItems: 'center', gap: 1, justifyContent: 'flex-start', textAlign: 'left', fontSize: 13 }}
       >
         {section === 'mine' ? null : <Box component="span" sx={{ flex: '0 0 auto', display: 'inline-flex' }}>{leading}</Box>}
@@ -215,8 +220,11 @@ export function Capture({ desk, sheet = false, draft = null, onAdded = null, eng
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const field = useRef(null);
-  const to = pickedTarget(useShared(TO_KEY), ctx.assignees);
-  const assignee = to === CAPTURE_MINE ? null : ctx.assignees.find(entry => entry.id === to);
+  const [stewardState] = useSteward(ui);
+  const auto = canAsk(stewardState.steward);
+  const to = pickedTarget(useShared(TO_KEY), ctx.assignees, { auto });
+  const toSteward = to === CAPTURE_AUTO;
+  const assignee = to === CAPTURE_MINE || toSteward ? null : ctx.assignees.find(entry => entry.id === to);
   const on = useShared('h5-attention-add-on');
   const engine = engines.find(entry => entry.key === on) || engines[0];
   const engineKey = engine ? engine.key : 'local';
@@ -230,7 +238,8 @@ export function Capture({ desk, sheet = false, draft = null, onAdded = null, eng
     setBusy(true);
     let added = false;
     try {
-      if (assignee) added = await store.send(assignee, { text: words, to: 'new', via: 'text' });
+      if (toSteward) added = await stewardOf(ui).auto(words, 'text');
+      else if (assignee) added = await store.send(assignee, { text: words, to: 'new', via: 'text' });
       else {
         const schedule = timed && when ? { kind: 'once', at: localStamp(when.at), ...(zone() ? { tz: zone() } : {}) } : null;
         const item = await ui.actions.attentionCreate({ title: words, ...(schedule ? { schedule } : {}) }, engineKey);
@@ -247,25 +256,25 @@ export function Capture({ desk, sheet = false, draft = null, onAdded = null, eng
     }
   };
   const toChoice = (
-    <Choice id="h5-desk-to" label={t('Assign to')} value={assignee ? <span translate="no">{assignee.name}</span> : t('Mine')}>
-      {captureTargets(ctx.assignees).map(entry => (
+    <Choice id="h5-desk-to" label={t('Assign to')} value={assignee ? <span translate="no">{assignee.name}</span> : t(toSteward ? 'Auto' : 'Mine')}>
+      {captureTargets(ctx.assignees, { auto }).map(entry => (
         <MenuItem key={entry.value} className="h5-desk-to-choice" data-value={entry.value} selected={entry.value === to} onClick={() => writeShared(TO_KEY, entry.value)}>
-          {entry.name === null ? t('Mine') : <span translate="no">{entry.name}</span>}
+          {entry.name === null ? t(entry.value === CAPTURE_AUTO ? 'Auto' : 'Mine') : <span translate="no">{entry.name}</span>}
         </MenuItem>
       ))}
     </Choice>
   );
   const whenChoice = (
     <Choice
-      id="h5-desk-when" label={t('When')} value={assignee || !when ? t('Right now') : when.label} disabled={Boolean(assignee) || !timed}
-      title={assignee ? t('A handed-out task starts now') : !timed ? t('This engine has no schedules') : undefined}
+      id="h5-desk-when" label={t('When')} value={assignee || toSteward || !when ? t('Right now') : when.label} disabled={Boolean(assignee) || toSteward || !timed}
+      title={assignee || toSteward ? t('A handed-out task starts now') : !timed ? t('This engine has no schedules') : undefined}
     >
       <MenuItem className="h5-desk-when-choice" data-choice="now" selected={!when} onClick={() => setWhen(null)}>{t('Right now')}</MenuItem>
       {choices.map(choice => <MenuItem key={choice.id} className="h5-desk-when-choice" data-choice={choice.id} onClick={() => setWhen({ at: choice.at, label: t(choice.label) })}>{t(choice.label)}</MenuItem>)}
       <MenuItem className="h5-desk-when-choice" data-choice="pick" onClick={() => setPicking(true)}>{t('Pick\u2026')}</MenuItem>
     </Choice>
   );
-  const engineChoice = !assignee && engines.length > 1 ? (
+  const engineChoice = !assignee && !toSteward && engines.length > 1 ? (
     <Choice id="h5-desk-on" label={t('on')} value={<span translate="no">{deviceText(engine)}</span>}>
       {engines.map(entry => <MenuItem key={entry.key} className="h5-desk-on-choice" data-value={entry.key} selected={entry.key === engineKey} onClick={() => writeShared('h5-attention-add-on', entry.key)}><span translate="no">{deviceText(entry)}</span></MenuItem>)}
     </Choice>
@@ -274,7 +283,7 @@ export function Capture({ desk, sheet = false, draft = null, onAdded = null, eng
     <Button
       id="h5-desk-capture-send" type="submit" variant="contained" size="small" disabled={busy || !text.trim()}
       sx={{ flex: '0 0 auto', height: theme.desk.field, [TOUCH]: { height: theme.desk.rowTouch }, ...(sheet ? { alignSelf: 'flex-end', minWidth: 88 } : null) }}
-    >{t(assignee ? 'Hand out' : 'Note it')}</Button>
+    >{t(assignee || toSteward ? 'Hand out' : 'Note it')}</Button>
   );
   const input = (
     <InputBase
@@ -362,7 +371,8 @@ export function DeskView({ desk, open, engines, notices, speakRef }) {
           {ctx.touch ? null : <Box className="h5-desk-keys" sx={{ flex: '0 0 auto', height: 28, lineHeight: '28px', px: 1.5, borderTop: 1, borderColor: 'divider', fontSize: 12, color: 'text.disabled', ...CUT }}>{t('J K up and down \u00b7 R speak \u00b7 E main button \u00b7 S later \u00b7 N new task')}</Box>}
         </Box>
         <Box id="h5-desk-pane" sx={{ flex: '1 1 0', minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-          {desk.row ? <DeskTask key={desk.row.key} ctx={ctx} row={desk.row} speakRef={speakRef} /> : <Empty desk={desk} />}
+          {desk.selected === STEWARD ? <StewardPane ui={ctx.ui} page={ctx.state} speakRef={speakRef} />
+            : desk.row ? <DeskTask key={desk.row.key} ctx={ctx} row={desk.row} speakRef={speakRef} /> : <Empty desk={desk} />}
         </Box>
       </Box>
     </Box>
@@ -484,22 +494,24 @@ export function DeskPhone({ desk, open, tab, notices }) {
   );
 }
 
-// The task as a sub-page of the layer: a back arrow, the title and the More menu, then the pane.
+// The task, or the steward, as a sub-page of the layer: a back arrow, the title and the More menu, then the pane.
 export function DeskSubPage({ desk }) {
   const { ctx, row } = desk;
-  const last = useRef(null);
-  if (row) last.current = row;
-  const shown = row || last.current;
+  const steward = desk.selected === STEWARD;
+  const last = useRef(null); // what stays drawn while the page leaves
+  if (steward) last.current = STEWARD;
+  else if (row) last.current = row;
+  const shown = steward ? STEWARD : row || last.current;
   return (
-    <LayerSub id="h5-desk-page" surface="attention:task" open={Boolean(row)} labelledBy="h5-desk-page-title" onExited={() => { last.current = null; }}>
+    <LayerSub id="h5-desk-page" surface="attention:task" open={steward || Boolean(row)} labelledBy="h5-desk-page-title" onExited={() => { last.current = null; }}>
       {shown ? (
         <>
           <Box component="header" sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 0.5, minHeight: 56, px: 0.5, borderBottom: 1, borderColor: 'divider' }}>
             <IconButton id="h5-desk-back" {...named(t('Back'))} onClick={() => desk.setSelected(null)}><Icon name="back" size={22} /></IconButton>
-            <Typography id="h5-desk-page-title" variant="h6" component="h2" translate="no" noWrap sx={{ flex: '1 1 auto', minWidth: 0, fontSize: 17 }}>{itemText(shown.item, shown.item.title, t)}</Typography>
-            <More ctx={ctx} row={shown} />
+            <Typography id="h5-desk-page-title" variant="h6" component="h2" translate="no" noWrap sx={{ flex: '1 1 auto', minWidth: 0, fontSize: 17 }}>{shown === STEWARD ? t('Steward') : itemText(shown.item, shown.item.title, t)}</Typography>
+            {shown === STEWARD ? <><StewardWord ui={ctx.ui} /><StewardMore ui={ctx.ui} sources={ctx.state.sources} /></> : <More ctx={ctx} row={shown} />}
           </Box>
-          <DeskTask key={shown.key} ctx={ctx} row={shown} title={false} more={false} />
+          {shown === STEWARD ? <StewardPane ui={ctx.ui} page={ctx.state} head={false} /> : <DeskTask key={shown.key} ctx={ctx} row={shown} title={false} more={false} />}
         </>
       ) : null}
     </LayerSub>

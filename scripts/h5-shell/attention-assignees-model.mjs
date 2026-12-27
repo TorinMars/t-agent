@@ -49,7 +49,7 @@ export const isUnsent = item => {
 
 // This assignee's tasks: the ones that name it and the ones of its session.
 export function tasksOf(assignee, items, instanceOf) {
-  return (Array.isArray(items) ? items : []).filter(item => item && (assigneeIdOf(item) === assignee.id || sameSession(sessionRefOfItem(item, instanceOf), assignee.session)));
+  return (Array.isArray(items) ? items : []).filter(item => item && contextOf(item).steward !== true && (assigneeIdOf(item) === assignee.id || sameSession(sessionRefOfItem(item, instanceOf), assignee.session)));
 }
 
 // The tasks a command can be filed under: the open ones of the server this page talks to (ids of another engine's own list mean nothing to it),

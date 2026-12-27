@@ -352,6 +352,8 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
     if (change && change.kind === 'owners') { if (entry.local) void load(entry); return; }
     // The list of assignees changed (this machine's own stream): the column reads it again (attention-assignees-feed.mjs).
     if (change && change.kind === 'assignees') { if (entry.local) patch({ assigneesRev: (current().assigneesRev || 0) + 1 }); return; }
+    // The steward changed (its settings or its session): the tile and the pane read it again (attention-steward-feed.mjs).
+    if (change && change.kind === 'steward') { if (entry.local) patch({ stewardRev: (current().stewardRev || 0) + 1 }); return; }
     if (change && change.kind === 'updates') {
       if (!entry.local) return;
       if (Number.isFinite(change.unread)) setUpdates(state => ({ ...state, supported: true, unread: change.unread }));
@@ -371,6 +373,8 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
     if (Array.isArray(change.dropped_now) && change.dropped_now.length) notifyEvent({ title: t(`Not sent to ${keep(engineName(engineOf(change.item)))}`), message: `${keep(change.item.title)} — ${t('it was changed there in the meantime')}`, type: 'warning', kind: 'device', open: () => ui.actions.openAttention({ item: keyOf(change.item) }) });
     // An update sent without `previous` is compared with the copy the page had (so a change of the order alone is never a reminder).
     const known = change.kind === 'updated' && !change.previous ? (current().items || []).find(item => keyOf(item) === keyOf(change.item)) : null;
+    // A line added to a task's history (a note) leaves its `updated_at` alone: `thread_rev` tells an open thread to read the history again.
+    if (change.activity != null) change = { ...change, item: { ...change.item, thread_rev: change.activity } };
     patch({ items: applyChange(current().items || [], change) });
     if (ui.onAttentionChange) ui.onAttentionChange(change.item); // an answer kept for a task outside the list is stale now
     remind(known ? { ...change, previous: known } : change, entry);
@@ -409,7 +413,7 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
       entry.retry = 0;
       entry.live = true;
       patch();
-      if (Date.now() - entry.loadedAt > 1500) { void load(entry); if (entry.local) { void loadUpdates(); patch({ assigneesRev: (current().assigneesRev || 0) + 1 }); } }
+      if (Date.now() - entry.loadedAt > 1500) { void load(entry); if (entry.local) { void loadUpdates(); patch({ assigneesRev: (current().assigneesRev || 0) + 1, stewardRev: (current().stewardRev || 0) + 1 }); } }
     });
     es.addEventListener('error', () => {
       if (entry.es !== es) return;

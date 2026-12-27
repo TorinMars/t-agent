@@ -856,6 +856,8 @@ function createAttentionNotify(options) {
     else if (event && event.actor === 'user') cancel(item.id, 'you changed the item');
     if (kind !== 'deleted' && change.scheduled_due === true) return remindScheduled(item, previous);
     if (kind === 'deleted' || !statusChanged) return tasks;
+    // The task of the steward's own session tells the person nothing (docs/design/attention-steward.md).
+    if (item.context && item.context.steward === true) return tasks;
     const owner = getOwner();
     const rules = getRules(owner);
     if (!rules.statuses.includes(item.status)) return tasks;

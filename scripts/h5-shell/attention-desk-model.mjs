@@ -15,6 +15,7 @@ export const SECTIONS = Object.freeze([
 ]);
 export const EVENT_LIMIT = 100; // what GET <engine>/:id answers at most
 export const REPLY_LINES = 12;
+const ASKED_SKEW_MS = 5 * 60000;
 
 const parentKeyOf = item => {
   const raw = item && item.parent_id;
@@ -38,6 +39,9 @@ function urgency(item) {
   return hasSession(item) ? 5 : 6;
 }
 const sectionOfRank = rank => (rank <= 3 ? 'turn' : rank <= 5 ? 'progress' : 'mine');
+// The steward's own listener task (`context.steward`, set by the server; docs/design/attention-steward.md): the desk does not list it. A task it added for
+// the person (`steward_made`) is the person's and is listed as any other.
+export const isStewards = item => contextOf(item).steward === true;
 
 // The tree under a root, depth first, as [{ item, depth }] without the root. Never loops.
 function descendants(root, kids) {
@@ -63,7 +67,7 @@ const engineRank = engines => {
 // The desk: { turn: [row], progress: [row], mine: [row], scheduled: [row], done: [row], earlier: [row] }. A row is { key, item, lead, parts, section }:
 // `item` the top-level task, `lead` the member of its tree that speaks for it (the ask or the report is its), `parts` its sub-tasks [{ item, depth }].
 export function deskSections(items, { engines = null, now = new Date() } = {}) {
-  const list = (items || []).filter(item => item && item.id != null);
+  const list = (items || []).filter(item => item && item.id != null && !isStewards(item));
   const known = new Set(list.map(keyOf));
   const rank = engineRank(engines);
   const compare = (a, b) => rank(a) - rank(b) || compareItems(a, b);
@@ -232,8 +236,18 @@ const AGENT_TEXT = new Set(['question', 'permission', 'error']);
 // the block above already shows is left out, and its last reply follows when it is not older than the person's last line.
 // Lines: { type: 'me', id, at, text, tag, via, sentBack } | { type: 'theirs', id, at, kind, text } | { type: 'turns', id, count, until, sentences }
 // | { type: 'latest', text } | { type: 'earlier' } (the route gave its most: there is more in Edit details).
-export function deskThread(item, events) {
-  const sorted = [...(events || [])].filter(Boolean)
+// `asked`: the lines this page sent to the steward about the task that no event holds ([{ id, at, text, via }]); they take their place by time.
+export function deskThread(item, events, asked = []) {
+  // A stored question takes the place of one line of this page with its words that was sent at about its time (the clocks of two machines may differ).
+  const held = (events || []).filter(event => dataOf(event).to === 'steward');
+  const stored = line => {
+    const at = held.findIndex(event => String(dataOf(event).text || '') === line.text && timeOf(event.at) >= timeOf(line.at) - ASKED_SKEW_MS);
+    if (at < 0) return false;
+    held.splice(at, 1);
+    return true;
+  };
+  const own = (asked || []).filter(line => !stored(line)).map(line => ({ id: line.id, at: line.at, type: 'activity', data: { kind: 'instruction', text: line.text, via: line.via, to: 'steward' } }));
+  const sorted = [...(events || []), ...own].filter(Boolean)
     .sort((a, b) => timeOf(a.at) - timeOf(b.at) || (Number(a.id) || 0) - (Number(b.id) || 0));
   const ask = item ? storedAsk(item) : null;
   const report = item ? storedReport(item) : null;
@@ -249,11 +263,16 @@ export function deskThread(item, events) {
     const kind = data.kind;
     const text = String(data.text || '');
     const note = kind === 'note' && /^Rejected(?::|$)/.test(text);
-    if (PERSON.has(kind) || note) {
+    if (kind === 'note' && data.by === 'steward') {
+      close();
+      if (text) out.push({ type: 'steward', id: event.id, at: event.at, text });
+    } else if (PERSON.has(kind) || note || data.to === 'steward') {
       close();
       if (!text) continue;
-      mineAt = Math.max(mineAt, timeOf(event.at));
-      out.push({ type: 'me', id: event.id, at: event.at, text, tag: data.tag || null, via: data.via || null, sentBack: Boolean(data.send_back) || note });
+      const toSteward = data.to === 'steward';
+      // A question to the steward says nothing to the session, so it does not push the session's latest reply out.
+      if (!toSteward) mineAt = Math.max(mineAt, timeOf(event.at));
+      out.push({ type: 'me', id: event.id, at: event.at, text, tag: data.tag || null, via: data.via || null, sentBack: Boolean(data.send_back) || note, ...(toSteward ? { toSteward: true } : {}) });
     } else if (kind === 'ask' || kind === 'report') {
       close();
       agentAt = Math.max(agentAt, timeOf(event.at));
@@ -282,8 +301,14 @@ export function deskThread(item, events) {
 
 // ---- The capture box ----
 export const CAPTURE_MINE = 'mine';
+export const CAPTURE_AUTO = 'auto'; // "Auto": the steward files it
 export const CAPTURE_LIMIT = 300;
-// The choices of "To": Mine, then every assignee.
-export const captureTargets = assignees => [{ value: CAPTURE_MINE, name: null }, ...(assignees || []).map(entry => ({ value: entry.id, name: entry.name }))];
-// The remembered choice while it is still there, else Mine.
-export const pickedTarget = (stored, assignees) => ((assignees || []).some(entry => entry.id === stored) ? stored : CAPTURE_MINE);
+// The choices of "To": Auto first while the steward can be given something (`auto`), Mine, then every assignee.
+export const captureTargets = (assignees, { auto = false } = {}) => [
+  ...(auto ? [{ value: CAPTURE_AUTO, name: null }] : []), { value: CAPTURE_MINE, name: null }, ...(assignees || []).map(entry => ({ value: entry.id, name: entry.name })),
+];
+// The remembered choice while it is still there, else Auto where it is offered, else Mine.
+export function pickedTarget(stored, assignees, { auto = false } = {}) {
+  if (stored === CAPTURE_MINE || (assignees || []).some(entry => entry.id === stored)) return stored;
+  return auto ? CAPTURE_AUTO : CAPTURE_MINE;
+}

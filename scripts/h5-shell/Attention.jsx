@@ -61,6 +61,8 @@ import { pageAsk, retryOf } from './attention-ask-model.mjs';
 import { REASON_COLOR, SCHEDULE_DONE, SCHEDULE_FAILED, SCHEDULE_ROUTES, EditDialog, Words, hhmm, readsOf, scheduleCall, when } from './AttentionDialogs.jsx';
 import { itemText, itemWords } from './keep.mjs';
 import { AssigneeColumn, AssigneeFact, NotSent, assigneeKeys } from './AttentionAssignees.jsx';
+import { STEWARD } from './attention-steward-model.mjs';
+import { stewardOf } from './attention-steward-feed.mjs';
 import { isUnsent, assigneeIdOf } from './attention-assignees-model.mjs';
 
 // T-Attention: the tasks agents and services report (through listener plugins, the `t-attention` CLI) and the user's own, in one list
@@ -429,6 +431,12 @@ export function attentionKey(event, { view = 'list', handlers = {} } = {}) {
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
   const calendar = handlers.calendar || {};
   // 1 to 9 open an assignee's box (AttentionAssignees.jsx); the Calendar has 1 to 4 for its views, so not there.
+  // 0 is the steward's (AttentionSteward.jsx), where the digits open assignees.
+  if (view !== 'calendar' && key === '0' && handlers.steward) {
+    handlers.steward();
+    event.preventDefault();
+    return true;
+  }
   if (view !== 'calendar' && /^[1-9]$/.test(key) && handlers.assignee) {
     if (!handlers.assignee(Number(key))) return false;
     event.preventDefault();
@@ -908,7 +916,13 @@ export function AttentionPanel({ state, ui }) {
   useEffect(() => { if (!open) { setEditing(null); setReasoning(null); setSearching(false); setAdding(false); } }, [open]);
   // N and / while the panel is open and nothing else (the edit view, the search, a dialog, a menu) is in front of it.
   const keyState = useRef({});
-  keyState.current = { open, covered: editing != null || searching || reasoning != null, view, desk };
+  // The steward's tile, the key 0 and the daily brief's row: its pane is on the desk, so another view goes back to it.
+  const pickSteward = shownView => {
+    stewardOf(ui).show(shownView);
+    if (view !== 'desk') writeShared(VIEW_KEY, 'desk');
+    setSelected(STEWARD);
+  };
+  keyState.current = { open, covered: editing != null || searching || reasoning != null, view, desk, pickSteward };
   useEffect(() => {
     const onKey = event => {
       const current = keyState.current;
@@ -921,6 +935,7 @@ export function AttentionPanel({ state, ui }) {
           desk: current.view === 'desk' ? deskKeys(current.desk, speakRef) : null,
           calendar: attentionKeyHandlers.calendar,
           assignee: assigneeKeys.open,
+          steward: assigneeKeys.open && document.getElementById('h5-steward') ? () => current.pickSteward('chat') : null,
         },
       });
     };
@@ -1037,7 +1052,7 @@ export function AttentionPanel({ state, ui }) {
       {view === 'desk' && !side ? <DeskTabs desk={desk} tab={tab} setTab={setTab} /> : null}
       {/* The column of assignees stands left of every view (AttentionAssignees.jsx). */}
       <Box id="h5-attention-columns" sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex' }}>
-      <AssigneeColumn ui={ui} state={state} items={items} open={open} dense={dense} />
+      <AssigneeColumn ui={ui} state={state} items={items} open={open} dense={dense} steward={{ picked: view === 'desk' && selected === STEWARD, onPick: pickSteward }} />
       <Box sx={{ flex: '1 1 auto', minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       {/* A new task can go to this machine and to every engine whose list was read. */}
       {view !== 'list' || !side ? null : <Box sx={{ flex: '0 0 auto', width: '100%', maxWidth: PANEL_CONTENT_WIDTH }}><QuickAdd ui={ui} line={dense} sources={state.sources} engines={engines.filter(engine => engine.key === 'local' || engine.ready)} /></Box>}
@@ -1059,7 +1074,7 @@ export function AttentionPanel({ state, ui }) {
       </Box>
       </Box>
       {/* A phone: the round + at the bottom right of the list opens the add sheet, the same form as the row of the wide layout ("Adding on a phone" in docs/design/page-attention.md). */}
-      {!side && (view === 'list' || (view === 'desk' && !desk.row)) ? <AttentionFab onClick={() => setAdding(true)} /> : null}
+      {!side && (view === 'list' || (view === 'desk' && !desk.row && desk.selected !== STEWARD)) ? <AttentionFab onClick={() => setAdding(true)} /> : null}
       {!side ? (
         <BottomSheet
           id="h5-attention-add-sheet" open={adding && (view === 'list' || view === 'desk')} onClose={() => setAdding(false)} ModalProps={{ disableScrollLock: true }} aria-labelledby="h5-attention-add-title"
@@ -1103,7 +1118,7 @@ export function AttentionPanel({ state, ui }) {
   return (
     <TopLayer
       id="h5-attention-sheet" surface="attention" open={open} onClose={close} bar={false} paperClassName="h5-attention-panel" paperProps={{ 'aria-labelledby': 'h5-attention-title' }}
-      sub={view === 'desk' ? <DeskSubPage desk={desk} /> : null} onStep={view === 'desk' && desk.row ? () => setSelected(null) : undefined}
+      sub={view === 'desk' ? <DeskSubPage desk={desk} /> : null} onStep={view === 'desk' && (desk.row || desk.selected === STEWARD) ? () => setSelected(null) : undefined}
     >
       {contents}
     </TopLayer>

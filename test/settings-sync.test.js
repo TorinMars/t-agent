@@ -414,7 +414,7 @@ test('the global save hook reaches a started service; a value written by the syn
 
 test('only the shared groups are in the registry; per-device settings and Telegram never are', () => {
   const keys = defaultRegistry({ db, sessionSecret: SECRET }).map(entry => entry.key);
-  assert.deepEqual(keys, ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'browser-workflows', 'browser-bookmarks', 'android-skip-rules', 'vpn', 'agent-reports', 'usage-record', 'usage-time-record', 'usage-memories-digest', 'access-alerts', 'restart-continue', 'linked-answers', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules', 'plugins-installed', 'apps-enabled', 'attention-assignees', 'main-engine']);
+  assert.deepEqual(keys, ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'browser-workflows', 'browser-bookmarks', 'android-skip-rules', 'vpn', 'agent-reports', 'usage-record', 'usage-time-record', 'usage-memories-digest', 'access-alerts', 'restart-continue', 'linked-answers', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules', 'plugins-installed', 'apps-enabled', 'attention-assignees', 'attention-steward', 'main-engine']);
   assert.deepEqual(Object.entries(SCOPES).filter(([, scope]) => scope === 'shared').map(([key]) => key), keys);
   for (const key of ['workdir', 'access', 'authenticator', 'engine-name', 'widget-enabled', 'peer-fs', 'restart']) {
     assert.equal(SCOPES[key], 'device', key);
@@ -495,6 +495,7 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     } finally { require('node:fs').rmSync(rulesHome, { recursive: true, force: true }); }
 
     require('../services/attention-assignees').createAttentionAssignees({ db }).add({ name: 'TAGENT', session: { instance: ID_A, task: 3, terminal: 't-1' } });
+    syncStore.writeState(db, 'attention_steward_v1', { session: null, enabled: true, tidy: true, brief: { enabled: true, time: '09:00' }, model: null, set_up_at: null, at: 1, by: ID_A });
 
     assert.deepEqual([...new Set(changed)].sort(), ['attention-assignees', 'agent-config', 'agent-reports', 'android-skip-rules', 'attention-guide', 'attention-summary', 'browser-bookmarks', 'browser-sites', 'browser-workflows', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'voice', 'vpn', 'widget-language', 'access-alerts', 'restart-continue', 'linked-answers', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules', 'plugins-installed', 'apps-enabled'].sort(), 'every save path calls the hook (the switch of Learn tells apps-enabled too: it is the app learn)');
 
@@ -531,7 +532,7 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     changed.length = 0;
     // browser-sites and browser-workflows have merge (CRDT) semantics, not replace: write(null) is a no-op (deletions travel as tombstones inside the
     // value), so they are handled on their own below and left out of the generic clear / round-trip loops that assume replace semantics.
-    const replaceEntries = registry.filter(entry => entry.key !== 'browser-sites' && entry.key !== 'browser-workflows' && entry.key !== 'browser-bookmarks' && entry.key !== 'android-skip-rules' && entry.key !== 'agent-reports' && entry.key !== 'plugins-installed' && entry.key !== 'apps-enabled' && entry.key !== 'attention-assignees');
+    const replaceEntries = registry.filter(entry => entry.key !== 'browser-sites' && entry.key !== 'browser-workflows' && entry.key !== 'browser-bookmarks' && entry.key !== 'android-skip-rules' && entry.key !== 'agent-reports' && entry.key !== 'plugins-installed' && entry.key !== 'apps-enabled' && entry.key !== 'attention-assignees' && entry.key !== 'attention-steward');
     for (const entry of replaceEntries) entry.write(owner, null);
     for (const entry of replaceEntries) assert.equal(entry.read(owner), null, `${entry.key} cleared`);
     assert.equal(require('../services/browser-sites').exportForSync({ db }, owner).sites['github.com'].title, 'GitHub', 'browser-sites: write(null) by a peer never wipes it');

@@ -142,7 +142,9 @@ const attentionInstaller = attentionPluginsService.createListenerInstaller({ ser
 // `instance_id` in the list answer: this Engine's own identity, as the shared task order uses it (services/task-order.js).
 const attentionRoutes = require('./routes/attention').createAttentionRoutes({ service: attentionService, summary: attentionSummary, plugins: attentionPlugins, installer: attentionInstaller, market: attentionMarket, instanceId: () => require('./services/engine-identity').getEngineIdentity().engine_id, copies: () => require('./services/attention-copy').sharedCopy(), main: () => require('./services/attention-main').getAttentionMain(), updates: attentionUpdates,
   // Assignees and commands ("Routes" in docs/design/attention-assignees.md), made on first use: they need the session messages and the main-engine module.
-  assignees: () => require('./services/attention-assignees').getAttentionAssignees(), commands: () => require('./services/attention-commands').getAttentionCommands() });
+  assignees: () => require('./services/attention-assignees').getAttentionAssignees(), commands: () => require('./services/attention-commands').getAttentionCommands(),
+  // The steward (docs/design/attention-steward.md).
+  steward: () => require('./services/attention-steward').getAttentionSteward() });
 // Pairing claims (`t-attention pair`) come from other machines without a session or token: answered here, before the Bearer path and the gates.
 app.use('/api/attention/pairing/claim', attentionRoutes.claim);
 // The T-Attention desktop window (macOS; services/attention-widget.js, routes/attention-widget.js): its API takes only the token of the window this
@@ -1124,6 +1126,8 @@ server.listen(config.port, config.host, () => {
     } catch (error) { console.warn(`[attention] a deleted session was not noted: ${error.message}`); }
   });
   require('./services/attention-scheduler').sharedScheduler().start();
+  // The steward of T-Attention: it watches for tasks to rewrite, and the files of its folder follow this version.
+  require('./services/attention-steward').getAttentionSteward().start();
   console.log(`Server running at http://localhost:${listeningPort}`);
   // The T-Attention desktop window (macOS): found, built when needed and started in the background; never delays or stops the server.
   void attentionWidget.start({ url: attentionLocalUrl });

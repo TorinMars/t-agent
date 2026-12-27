@@ -164,6 +164,7 @@ async function openPage(browser, world, { viewport, touch = true, zh = false }) 
     try { if (chinese) localStorage.setItem('ta-lang', 'zh'); } catch { /* none */ }
   }, { zh });
   await page.route(`${ORIGIN}/**`, route => serve(world, route));
+  await page.addInitScript(() => { if (!localStorage.getItem('h5-attention-view')) localStorage.setItem('h5-attention-view', 'all'); }); // the List view, not the Desk
   await page.goto(`${ORIGIN}/h5`);
   const how = touch ? 'tap' : 'click';
   const terminal = page.locator('#h5-tasks .h5-terminal-list[data-task="local|1"] .h5-terminal-main').first();

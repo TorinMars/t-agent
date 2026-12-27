@@ -89,6 +89,7 @@ async function openPage(browser, { viewport, touch = true, db: start = {} }) {
     }
     return json({ error: 'not mocked' }, 404);
   });
+  await page.addInitScript(() => { if (!localStorage.getItem('h5-attention-view')) localStorage.setItem('h5-attention-view', 'all'); }); // the List view, not the Desk
   await page.goto(`${ORIGIN}/h5`);
   // Open the task's terminal, so row 2 (with the Attention button) is there; on a phone the task sheet slides away.
   const how = touch ? 'tap' : 'click';

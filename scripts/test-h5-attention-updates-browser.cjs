@@ -79,6 +79,7 @@ async function open(browser, { viewport, touch = false, updates = freshUpdates()
     }
     return json({ error: 'not mocked' }, 404);
   });
+  await page.addInitScript(() => { if (!localStorage.getItem('h5-attention-view')) localStorage.setItem('h5-attention-view', 'all'); }); // the List view, not the Desk
   await page.goto(`${ORIGIN}${url}`);
   await page.waitForFunction(() => window.H5UI && window.H5UI.get().attention && window.H5UI.get().attention.status === 'ready');
   return { context, page, db };
@@ -100,7 +101,7 @@ async function pointerChecks(browser) {
   const { context, page, db } = await open(browser, { viewport: { width: 1440, height: 900 } });
   await openPanel(page);
   await page.locator('#h5-attention-view [data-value="updates"]').waitFor();
-  assert.deepEqual(await page.locator('#h5-attention-view button').evaluateAll(nodes => nodes.map(node => node.dataset.value)), ['list', 'calendar', 'updates']);
+  assert.deepEqual(await page.locator('#h5-attention-view button').evaluateAll(nodes => nodes.map(node => node.dataset.value)), ['desk', 'all', 'calendar', 'updates']);
   assert.equal(await unreadCount(page), '2');
   await page.locator('#h5-attention-view [data-value="updates"]').click();
   await rows(page).first().waitFor();
@@ -144,7 +145,7 @@ async function pointerChecks(browser) {
   assert.match(db.calls.filter(call => call.includes('before=')).at(-1), /before=9/);
 
   // The choice is remembered like List and Calendar; another view shows the count only.
-  await page.locator('#h5-attention-view [data-value="list"]').click();
+  await page.locator('#h5-attention-view [data-value="all"]').click();
   await page.evaluate(() => window.emitChange({ kind: 'updates', unread: 3 }));
   await page.waitForFunction(() => document.querySelector('#h5-attention-updates-count')?.textContent === '3');
   await context.close();

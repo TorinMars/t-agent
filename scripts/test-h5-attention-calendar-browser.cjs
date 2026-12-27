@@ -147,6 +147,7 @@ async function openPage(browser, world, { viewport, touch = true, zh = false }) 
     try { if (chinese) localStorage.setItem('ta-lang', 'zh'); } catch { /* none */ }
   }, { zh });
   await page.route(`${ORIGIN}/**`, route => serve(world, route));
+  await page.addInitScript(() => { if (!localStorage.getItem('h5-attention-view')) localStorage.setItem('h5-attention-view', 'all'); }); // the List view, not the Desk
   await page.goto(`${ORIGIN}/h5`);
   const how = touch ? 'tap' : 'click';
   const terminal = page.locator('#h5-tasks .h5-terminal-list[data-task="local|1"] .h5-terminal-main').first();
@@ -199,7 +200,7 @@ async function testPhone(browser) {
   const { context, page } = await openPage(browser, world, { viewport: { width: 390, height: 844 } });
   await openSheet(page, 'tap');
   // The list first; the toggle switches to the calendar and the choice is kept in the shared page state.
-  assert.equal(await page.locator('#h5-attention-view [aria-pressed="true"]').getAttribute('data-value'), 'list');
+  assert.equal(await page.locator('#h5-attention-view [aria-pressed="true"]').getAttribute('data-value'), 'all');
   assert.equal(await page.locator('#h5-attention-add-form').count(), 0, 'no row at the top of the list on a phone: the round + opens the add sheet');
   assert.equal(await page.locator('#h5-attention-fab').count(), 1);
   await page.locator('#h5-attention-view [data-value="calendar"]').tap();
@@ -335,9 +336,9 @@ async function testPhone(browser) {
   await cell(page, '2026-12-01').tap();
   assert.deepEqual((await allDayOf(page)).at(-1), ['local:52', 'Office anniversary · 6th anniversary']);
   // And in the list's Recurring section, with the number of their next time.
-  await page.locator('#h5-attention-view [data-value="list"]').tap();
+  await page.locator('#h5-attention-view [data-value="all"]').tap();
   await page.locator('#h5-attention-body').waitFor();
-  assert.equal(await shared(page, 'h5-attention-view'), 'list');
+  assert.equal(await shared(page, 'h5-attention-view'), 'all');
   const line = key => page.locator(`#h5-attention-body .h5-attention-group[data-group="recurring"] .h5-attention-row[data-key="${key}"] .h5-attention-schedule-text`).textContent().then(text => text.replace(/\s+/g, ' '));
   assert.equal(await line('local:51'), 'Every year · 12-10 · lunar 11/2 · turns 66');
   assert.equal(await line('local:52'), 'Every year · 12-01 · 6th anniversary');
@@ -475,7 +476,7 @@ async function testComputer(browser) {
   await page.locator('#h5-cal-agenda .h5-cal-event[data-key="local:6"]').waitFor({ state: 'detached' });
   assert.deepEqual(world.calls.filter(call => call.method === 'PATCH').slice(patchesBefore).map(call => [call.path, call.body]), [['/api/attention/6', { status: 'done' }]], 'two taps send one PATCH');
   // Back to the list.
-  await page.locator('#h5-attention-view [data-value="list"]').click();
+  await page.locator('#h5-attention-view [data-value="all"]').click();
   await page.locator('#h5-attention-body').waitFor();
   assert.deepEqual(world.errors, []);
   await context.close();
@@ -497,7 +498,7 @@ async function testChinese(browser) {
   assert.equal(await page.locator('#h5-cal-allday .h5-cal-allday-event').first().textContent(), "Mom's birthday · 62 \u5c81");
   await monthView(page);
   if (SHOTS) { await quiet(page); await page.screenshot({ path: path.join(SHOTS, 'cal-month-zh-390.png') }); }
-  await page.locator('#h5-attention-view [data-value="list"]').tap();
+  await page.locator('#h5-attention-view [data-value="all"]').tap();
   const text = (await page.locator('#h5-attention-body .h5-attention-row[data-key="local:4"] .h5-attention-schedule-text').textContent()).replace(/\s+/g, ' ');
   assert.equal(text, '\u6bcf\u5e74 · 11-04 · \u519c\u5386\u5341\u6708\u521d\u4e03 · 63 \u5c81');
   assert.deepEqual(world.errors, []);

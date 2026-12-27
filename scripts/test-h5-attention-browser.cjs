@@ -245,6 +245,7 @@ async function openPage(browser, { viewport, touch = true, notify = true, items 
     }
     return json({ error: 'not mocked' }, 404);
   });
+  await page.addInitScript(() => { if (!localStorage.getItem('h5-attention-view')) localStorage.setItem('h5-attention-view', 'all'); }); // the List view, not the Desk
   await page.goto(`${ORIGIN}/h5`);
   const how = touch ? 'tap' : 'click';
   const row = page.locator('#h5-tasks .h5-terminal-list[aria-label="Fix login"] .h5-terminal-main').first();

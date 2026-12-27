@@ -15,7 +15,7 @@ import { BottomSheet } from '../BottomSheet.jsx';
 import { Icon } from '../Icons.jsx';
 import { CHAT_TEXT, TOUCH } from '../theme.mjs';
 import { Since } from './Since.jsx';
-import { duration, taskList, taskType, tokenCount, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
+import { agentReport, duration, taskList, taskType, tokenCount, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
 import { Output, Spinner, TodoItem } from './chat-rows.jsx';
 
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
@@ -54,7 +54,7 @@ function useOutput(entry, output) {
 function Done({ entry, steps, cwd, output }) {
   const tail = useOutput(entry, output);
   const task = entry.task || {};
-  const summary = task.summary;
+  const summary = task.summary && (entry.kind === 'agent' ? agentReport(task.summary) : task.summary);
   const command = entry.kind === 'command' && entry.item && typeof entry.item.input?.command === 'string' ? entry.item.input.command : '';
   const about = entry.kind === 'agent' ? [task.agent_type, task.tokens ? `\u2193 ${tokenCount(task.tokens)} tokens` : ''].filter(Boolean).join(' \u00b7 ') : '';
   return (

@@ -3,7 +3,7 @@ import Box from '@mui/material/Box';
 import Drawer from '@mui/material/Drawer';
 import { alpha, getOverlayAlpha } from '@mui/material/styles';
 import { SPRING_EASING, SPRING_MS, prefersReducedMotion } from './motion.mjs';
-import { claimGesture, registerSheetControl, releaseSheet, releaseStops, sheetOffset, translateYOf, velocityOf } from './sheet-drag.mjs';
+import { claimGesture, releaseSheet, releaseStops, sheetOffset, translateYOf, velocityOf } from './sheet-drag.mjs';
 import { TOUCH } from './theme.mjs';
 
 // A phone's bottom sheet ("Bottom sheets" in docs/design/page-dialogs.md): MUI's Drawer from the bottom (the modal: focus trap, Escape, the scrim, the
@@ -18,8 +18,7 @@ import { TOUCH } from './theme.mjs';
 //
 // `stops` (the Needs you sheet; "Two stops" in docs/design/page-dialogs.md): a sheet that rests at half height or at full height. `{ id, half, full,
 // footer, footerHeight, onChange }`: `half` and `full` are CSS heights (the sheet is as tall as `full` and sits lower at its half stop), `footer` a node
-// that stays at the bottom of the screen while the sheet moves between its stops, `footerHeight` its height in px, `id` names the sheet for the finger
-// that drives it from outside (`sheetControl` of sheet-drag.mjs: a chat's composer, ComposerGestures.jsx) and `onChange(stop)` hears 'half' or 'full'.
+// that stays at the bottom of the screen while the sheet moves between its stops, `footerHeight` its height in px, `id` names the sheet (`data-sheet-id`) and `onChange(stop)` hears 'half' or 'full'.
 // It opens at half. A drag up from half goes to full, a drag down from full goes to half and further closes it; where the content scrolls it keeps
 // scrolling (at full, a drag up; at half, only a drag that starts on the grip or the header, or in content at its top, moves the sheet down). A sheet
 // without `stops` keeps its one stop.
@@ -113,8 +112,7 @@ function scrolledToTop(target, sheet) {
 // `scrim`: the element that dims the page, faded with the drag (the Drawer's backdrop by default). A close by a drag starts where the finger left the
 // sheet: MUI's Slide goes on from there, and with reduced motion the theme's fade (theme.mjs `SoftFade`) fades it there and then takes the move off.
 // `stops`: the sheet has two stops (`BottomSheet`): T, the px below its full place, is the body's move up to the gap between the stops and the paper's
-// move beyond it, so a finger moves the whole sheet 1:1; the let-go is `releaseStops` (full, half or closed) and a finger on another part of the page drives the
-// same sheet through `sheetControl`.
+// move beyond it, so a finger moves the whole sheet 1:1; the let-go is `releaseStops` (full, half or closed).
 export function useSheetDrag(node, { open, onClose, scrim = defaultScrim, stops = null }) {
   const latest = useRef({ open, onClose, scrim, stops });
   latest.current = { open, onClose, scrim, stops };
@@ -123,7 +121,6 @@ export function useSheetDrag(node, { open, onClose, scrim = defaultScrim, stops 
     if (!node) return undefined;
     const twoStops = Boolean(latest.current.stops);
     let g = null; // the gesture: { id, x, y, start, offset, samples, mode: null | 'sheet' | 'native', grip, held }
-    let drive = null; // a finger that is not on the sheet (on the composer) moves it: { current, samples }
     const shade = () => latest.current.scrim(node);
     const body = () => node.querySelector(':scope > [data-sheet-body]');
     const gap = () => { const probe = node.querySelector(':scope > [data-sheet-probe]'); return probe ? Math.max(0, node.offsetHeight - probe.offsetHeight) : 0; };
@@ -180,7 +177,6 @@ export function useSheetDrag(node, { open, onClose, scrim = defaultScrim, stops 
         node.style.transition = '';
         node.style.transform = 'none';
         if (back) { back.style.transition = ''; back.style.opacity = ''; }
-        drive = null;
       };
       const to = index === 0 ? 0 : gap();
       if (!inner || prefersReducedMotion()) { settleStop(); return; }
@@ -260,49 +256,8 @@ export function useSheetDrag(node, { open, onClose, scrim = defaultScrim, stops 
     node.addEventListener('touchmove', onMove, { passive: false });
     node.addEventListener('touchend', onEnd);
     node.addEventListener('touchcancel', onEnd);
-    // A finger elsewhere on the page drives a sheet with two stops (sheet-pull.mjs): `begin` takes the sheet where it is, `follow` puts it where the finger
-    // is (T), `end(event, lifted, velocity)` lets go (a stop or closed, by the position and the speed: the caller's, px/ms toward closing, or the sheet's own), `cancel` puts it at its stop again.
-    const unregister = twoStops ? registerSheetControl(node.dataset.sheetId, {
-      size: () => node.offsetHeight,
-      gap,
-      begin: () => { drive = { current: node.offsetHeight, samples: [] }; clearTimeout(timer.current); startFrom(node.offsetHeight); },
-      follow: (offset, time) => {
-        if (!drive) return;
-        drive.current = Math.max(0, offset);
-        drive.samples.push({ t: time || performance.now(), offset: drive.current });
-        if (drive.samples.length > 12) drive.samples.shift();
-        place(drive.current);
-      },
-      end: (event, lifted, velocity = null) => {
-        const done = drive;
-        if (!done) return;
-        if (!lifted) { glide(1); return; }
-        finish(event, done.current, velocity === null ? velocityOf(done.samples, event.timeStamp || performance.now()) : velocity, 1);
-      },
-    }) : node.dataset.sheetId ? registerSheetControl(node.dataset.sheetId, {
-      // One stop, driven by a finger that is not on the sheet (a chat's composer, ComposerGestures.jsx): the same calls and the same let-go rule
-      // (`releaseStops` with the one stop); a sheet that is not kept glides down to where it came from and closes.
-      size: () => node.offsetHeight,
-      begin: () => { drive = { current: node.offsetHeight, samples: [] }; clearTimeout(timer.current); place(node.offsetHeight); },
-      follow: offset => { if (drive) { drive.current = Math.max(0, offset); place(drive.current); } },
-      end: (event, lifted, velocity = 0) => {
-        const done = drive;
-        drive = null;
-        if (!done) return;
-        const size = node.offsetHeight;
-        if (!lifted || releaseStops({ offset: done.current, stops: [0], size, velocity }) !== 'close') { springBack(); return; }
-        if (prefersReducedMotion()) { latest.current.onClose(event, 'swipe'); return; }
-        const ease = `${SPRING_MS}ms ${SPRING_EASING}`;
-        const back = shade();
-        node.style.transition = `transform ${ease}`;
-        node.style.transform = `translate(0px, ${size}px)`;
-        if (back) { back.style.transition = `opacity ${ease}`; back.style.opacity = '0'; }
-        timer.current = setTimeout(() => latest.current.onClose(event, 'swipe'), SPRING_MS);
-      },
-    }) : null;
     return () => {
       clearTimeout(timer.current);
-      if (unregister) unregister();
       node.removeEventListener('touchstart', onStart);
       node.removeEventListener('touchmove', onMove);
       node.removeEventListener('touchend', onEnd);

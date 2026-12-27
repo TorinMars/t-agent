@@ -343,6 +343,13 @@ const SETTINGS_FRAME = {
 // widths of the command box and of the listening box beside the button.
 const ASSIGNEES = Object.freeze({ column: 48, tile: 28, touchTile: 32, target: 44, radius: '4px', label: 10, holdMs: 400, away: 60, box: 360, listening: 280, glyph: 18, stewardGap: 8 });
 
+// The Recent row, the last row of the session page in touch input mode ("Recent row" in docs/design/session-switcher.md; the owner's decision,
+// 2026-12-28, the approved prototype pr-5zs3j4ys2b, version 3, round tiles). Read as `theme.recentRow`: the row's height, a tile's circle, the gap between
+// circles (their pitch is `tile + gap`, the tap area that wide and `height` high, side by side), the room at the row's ends, the tile's text, the bar of
+// the current session, the hold that records, how far the finger goes from the tile to cancel, how far a press moves before it is a scroll, and the
+// listening box's width.
+const RECENT_ROW = Object.freeze({ height: 44, tile: 32, gap: 8, pad: 12, font: 12, weight: 500, bar: 2, holdMs: 400, away: 60, slop: 8, box: 280 });
+
 // The desk of T-Attention ("The desk on the page" in docs/design/attention-desk.md; the owner's request, 2026-12-27, prototypes pr-c5p75quc3u and
 // pr-hg12jcon0h). Read as `theme.desk`: the list column and the reading column of a computer, a row of one line with a pointer and in touch input
 // mode, the height of a section's heading, the block's padding and corner, the size of a part's heading and of the question, the capture row and its
@@ -356,6 +363,7 @@ const OPTIONS = {
   palette,
   desk: DESK,
   assignees: ASSIGNEES,
+  recentRow: RECENT_ROW,
   settingsFrame: SETTINGS_FRAME,
   taskLinks: TASK_LINKS,
   ask: ASK,

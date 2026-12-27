@@ -18,7 +18,6 @@ import './attention-browser-requests.mjs';
 import './mac-app-reopen.mjs';
 import './mac-app-watch.mjs';
 import './needs-sheet-state.mjs';
-import './composer-swipe-state.mjs';
 import './plan-usage-feed.mjs';
 import './common.jsx';
 import './shared-store.mjs';

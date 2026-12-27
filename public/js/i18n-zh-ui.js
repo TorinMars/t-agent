@@ -4599,8 +4599,6 @@ I18n.add({
   "Floating ball": "悬浮球",
   "A ball over other apps for quick actions": "浮在其他应用上方的快捷操作球",
   // The Needs you sheet (scripts/h5-shell/NeedsSheet.jsx, NeedsList.jsx, needs-sheet-state.mjs)
-  "Swipe up for recent sessions": "从底部向上滑，打开最近会话",
-  "Also a swipe up from the bottom rows": "也可以从底部几行向上滑",
   "{1} working": "{1} 项进行中",
   "Send back": "退回",
   "Questions and reviews from your sessions show up here.": "会话里的提问和待审阅事项会显示在这里。",
@@ -6523,4 +6521,11 @@ I18n.add({
   'Open the session to see this file': '打开会话才能看这个文件',
   'This engine needs an update for the steward': '这台引擎需要更新才能使用总管',
   'This page cannot reach the engine the steward runs on.': '本页面连不到总管所在的引擎。',
+  // The Recent row of a phone (scripts/h5-shell/RecentStrip.jsx).
+  'Open the task list': '打开任务列表',
+  'Task: {1}': '任务：{1}',
+  'Listening · {1}': '正在听 · {1}',
+  '{1} is busy: it gets the message when it is free': '{1} 正忙：空闲后会收到',
+  'Voice goes to agent sessions only': '语音只能发给 Agent 会话',
+  'Also the Recent button': '也可以用“最近”按钮',
 });

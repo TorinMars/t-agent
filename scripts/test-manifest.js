@@ -244,8 +244,8 @@ module.exports = {
     },
     {
       name: 'claude-chat',
-      sources: ['scripts/h5-shell/chat/**', 'scripts/h5-shell/session-kind.mjs', 'scripts/h5-shell/ChatComposer.jsx', 'scripts/h5-shell/ViewSwitch.jsx', 'scripts/h5-shell/screen-view-switch.jsx', 'scripts/h5-shell/view-switch.mjs', 'scripts/h5-shell/ClaudeChatLimit.jsx', 'scripts/h5-shell/ComposerGestures.jsx', 'scripts/h5-shell/composer-swipe*.mjs', 'scripts/h5-shell/sheet-pull.mjs', 'scripts/h5-shell/Switcher.jsx', 'services/claude-chat*.js', 'routes/claude-chat*.js', 'test-support/claude-chat-fixtures.js', 'test-support/fake-chat-server.js', 'test-support/fake-claude-person.js', 'test-support/fake-claude-sdk.js', 'lib/own-link.js'],
-      tests: ['scripts/test-h5-claude-chat-browser.cjs', 'scripts/test-h5-claude-chat-e2e-browser.cjs', 'scripts/test-h5-claude-chat-scroll-browser.cjs', 'scripts/test-h5-view-switch-browser.cjs', 'scripts/test-h5-chat-swipe-recent-browser.cjs', 'scripts/test-h5-recent-swipe-browser.cjs', 'scripts/test-h5-chat-state-browser.cjs', 'scripts/test-h5-chat-images-browser.cjs', 'scripts/test-h5-chat-row-browser.cjs', 'scripts/test-h5-chat-files-browser.cjs'],
+      sources: ['scripts/h5-shell/chat/**', 'scripts/h5-shell/session-kind.mjs', 'scripts/h5-shell/ChatComposer.jsx', 'scripts/h5-shell/ViewSwitch.jsx', 'scripts/h5-shell/screen-view-switch.jsx', 'scripts/h5-shell/view-switch.mjs', 'scripts/h5-shell/ClaudeChatLimit.jsx', 'scripts/h5-shell/Switcher.jsx', 'scripts/h5-shell/RecentStrip.jsx', 'scripts/h5-shell/screen-recent-strip.jsx', 'scripts/h5-shell/recent-row.mjs', 'scripts/h5-shell/recent-voice.mjs', 'routes/session-voice.js', 'services/claude-chat*.js', 'routes/claude-chat*.js', 'test-support/claude-chat-fixtures.js', 'test-support/fake-chat-server.js', 'test-support/fake-claude-person.js', 'test-support/fake-claude-sdk.js', 'lib/own-link.js'],
+      tests: ['scripts/test-h5-claude-chat-browser.cjs', 'scripts/test-h5-claude-chat-e2e-browser.cjs', 'scripts/test-h5-claude-chat-scroll-browser.cjs', 'scripts/test-h5-view-switch-browser.cjs', 'scripts/test-h5-recent-row-browser.cjs', 'scripts/test-h5-chat-state-browser.cjs', 'scripts/test-h5-chat-images-browser.cjs', 'scripts/test-h5-chat-row-browser.cjs', 'scripts/test-h5-chat-files-browser.cjs'],
     },
     {
       name: 'login-page',
@@ -271,7 +271,7 @@ module.exports = {
     {
       name: 'task-list',
       sources: [H + 'ArchivedTasks.jsx', H + 'search-nav.mjs', H + 'start-with.mjs', H + 'claude-backend.mjs', H + 'BackendBadge.jsx', H + 'MoveTask.jsx', H + 'TaskDialogs.jsx', H + 'TaskDrawer.jsx', H + 'task-*.mjs', H + 'session-default-name.mjs', H + 'RecentList.jsx', H + 'RecentRow.jsx', H + 'recent-*.mjs',
-        H + 'Switcher.jsx', H + 'screen-switcher.jsx', H + 'screen-recent.jsx', H + 'screen-task-dialog.jsx', H + 'DeviceTarget.jsx', H + 'TaskLinks*.jsx', H + 'screen-task-links.jsx', H + 'use-press-menu.mjs', 'public/js/task-link.js', 'routes/task*.js', 'services/task-*.js', 'services/engine-tasks.js',
+        H + 'Switcher.jsx', H + 'screen-switcher.jsx', H + 'RecentStrip.jsx', H + 'recent-row.mjs', H + 'screen-recent.jsx', H + 'screen-task-dialog.jsx', H + 'DeviceTarget.jsx', H + 'TaskLinks*.jsx', H + 'screen-task-links.jsx', H + 'use-press-menu.mjs', 'public/js/task-link.js', 'routes/task*.js', 'services/task-*.js', 'services/engine-tasks.js',
         'lib/task-*.js', 'lib/agent-sessions.js', 'services/linked-last-tasks.js'],
       tests: ['scripts/test-h5-task-*-browser.cjs', 'scripts/test-h5-compact-browser.cjs', 'scripts/test-h5-recent-tab-browser.cjs', 'scripts/test-h5-session-*-browser.cjs', 'scripts/test-h5-sessions-*-browser.cjs', 'scripts/test-h5-switcher-browser.cjs',
         'scripts/test-h5-one-list-browser.cjs', 'scripts/test-h5-new-session-*-browser.cjs', 'scripts/test-h5-no-default-terminal-browser.cjs',
@@ -314,14 +314,14 @@ module.exports = {
       // the round + of the T-Attention list, the calendar's sideways swipe. The drawer, the list, the calendar and the viewer are in their own areas too.
       name: 'phone-follow',
       sources: [H + 'DrawerGestures.jsx', H + 'drag-model.mjs', H + 'fab-scroll.mjs', H + 'AttentionFab.jsx', H + 'CalendarPager.jsx'],
-      tests: ['scripts/test-h5-phone-layout-browser.cjs', 'scripts/test-h5-drawer-rail-browser.cjs', 'scripts/test-h5-chat-swipe-recent-browser.cjs', 'scripts/test-h5-recent-swipe-browser.cjs', 'scripts/test-h5-phone-targets-browser.cjs',
+      tests: ['scripts/test-h5-phone-layout-browser.cjs', 'scripts/test-h5-drawer-rail-browser.cjs', 'scripts/test-h5-recent-row-browser.cjs', 'scripts/test-h5-phone-targets-browser.cjs',
         'scripts/test-h5-attention-browser.cjs', 'scripts/test-h5-attention-calendar-browser.cjs', 'scripts/test-h5-attention-calendar-views-browser.cjs', 'scripts/test-h5-design-outline-browser.cjs'],
     },
     {
       // The Needs you sheet ("The Needs you sheet" in docs/design/page-attention-needs.md): the two-stop bottom sheet, the side sheet of the
       // wide layout, and the row buttons it shares with the T-Attention panel (BottomSheet.jsx and sheet-drag.mjs are in motion-and-sheets too).
       name: 'needs-sheet',
-      sources: [H + 'NeedsSheet.jsx', H + 'NeedsList.jsx', H + 'AskCard.jsx', H + 'sheet-pull.mjs', H + 'needs-model.mjs', H + 'needs-sheet-state.mjs', H + 'attention-actions.jsx', H + 'screen-needs.jsx', H + 'BottomSheet.jsx', H + 'sheet-drag.mjs', H + 'attention-dense-sizes.mjs'],
+      sources: [H + 'NeedsSheet.jsx', H + 'NeedsList.jsx', H + 'AskCard.jsx', H + 'needs-model.mjs', H + 'needs-sheet-state.mjs', H + 'attention-actions.jsx', H + 'screen-needs.jsx', H + 'BottomSheet.jsx', H + 'sheet-drag.mjs', H + 'attention-dense-sizes.mjs'],
       tests: ['scripts/test-h5-needs-sheet-browser.cjs', 'scripts/test-h5-attention-dense-browser.cjs', 'scripts/test-h5-motion-sheets-browser.cjs', 'scripts/test-h5-drawer-rail-browser.cjs', 'scripts/test-h5-attention-browser.cjs'],
     },
     {

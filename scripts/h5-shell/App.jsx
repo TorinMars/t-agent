@@ -8,7 +8,6 @@ import { NewSessionDialog, NewTaskDialog, TaskDrawer } from './TaskDrawer.jsx';
 import { BottomArea, TerminalArea } from './Terminal.jsx';
 import { NavRail } from './NavRail.jsx';
 import { DrawerGestures } from './DrawerGestures.jsx';
-import { ComposerGestures } from './ComposerGestures.jsx';
 import { CommandGestures } from './CommandGestures.jsx';
 import { MindmapLayer } from './MindmapLayer.jsx';
 import { ListenDock } from './ListenDock.jsx';
@@ -23,9 +22,10 @@ import { FloatKeysGate } from './FloatKeysGate.jsx';
 import { TaskLinkBar, TaskLinkPopups } from './TaskLinks.jsx';
 import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 import { isApp, shallowEqual } from './store.mjs';
+import { rowShown } from './recent-row.mjs';
 // Drawn from chunks that are loaded when first opened (lazy-screens.jsx).
 import {
-  LinksDialogScreen, LinksSheetScreen, AllAppsScreen, AttentionLaterMenu, AttentionPanel, CommandBarScreen, CopyScreen, DesignSheet, MouseBallScreen, NameAskScreen, FileTreeSheet, NeedsScreen, RestartListScreen, PasteScreen, RetainScreen, SettingsDrawer, SwitcherScreen, TaskDialogScreen, StartCommandDialog, ViewDialogScreen,
+  LinksDialogScreen, LinksSheetScreen, AllAppsScreen, AttentionLaterMenu, AttentionPanel, CommandBarScreen, CopyScreen, DesignSheet, MouseBallScreen, NameAskScreen, FileTreeSheet, NeedsScreen, RestartListScreen, PasteScreen, RetainScreen, SettingsDrawer, SwitcherScreen, RecentStripScreen, TaskDialogScreen, StartCommandDialog, ViewDialogScreen,
 } from './lazy-screens.jsx';
 import { appScreen } from './apps-screens.jsx';
 
@@ -137,6 +137,7 @@ const OPEN = state => ({
   startCommand: Boolean(state.startCommandDialog),
   nameAsk: Boolean(state.nameAsk),
   switcher: Boolean(state.switcher),
+  recentRow: rowShown({ input: state.input, count: (state.recent || []).length }),
   commandBar: Boolean(state.commandBar),
   allApps: Boolean(state.allApps),
   ball: !(state.empty || state.notebook || state.chat || state.copyText !== null || isApp(state, 'maps') || isApp(state, 'learn') || isApp(state, 'protos')), // a terminal is shown: the mouse handle may draw (MouseBall.jsx `covered`)
@@ -173,12 +174,12 @@ export function App({ ui }) {
         <PartBoundary silent><TaskLinkBar ui={ui} /></PartBoundary>
         <PartBoundary ui={ui} inline sx={{ mb: 'auto' }}><TerminalArea ui={ui} /></PartBoundary>
         <PartBoundary ui={ui} inline sx={BOTTOM_PLACE}><BottomArea ui={ui} /></PartBoundary>
+        {/* Touch input mode: every recent session as one tile, the last row of the page (RecentStrip.jsx, "Recent row" in docs/design/session-switcher.md). */}
+        {open.recentRow ? <PartBoundary silent><RecentStripScreen ui={ui} /></PartBoundary> : null}
       </div>
       <PartBoundary ui={ui} inline={open.wide} sx={SIDEBAR_PLACE} resetKey={tasksModal} onError={() => ui.actions.closeTasks && ui.actions.closeTasks()}><TaskDrawer ui={ui} /></PartBoundary>
       {/* The finger on the Sessions drawer of a phone: the edge swipe that opens it, the drag that closes it, a touch that catches it (DrawerGestures.jsx). */}
       <PartBoundary ui={ui}><DrawerGestures ui={ui} /></PartBoundary>
-      {/* The finger on a chat's composer: a swipe up from it opens the Recent sessions sheet (ComposerGestures.jsx). */}
-      <PartBoundary ui={ui}><ComposerGestures ui={ui} /></PartBoundary>
       {/* The pull down on the session header that opens the search and command bar (CommandGestures.jsx). */}
       <PartBoundary ui={ui}><CommandGestures ui={ui} /></PartBoundary>
       {/* The navigation rail of the wide layout (NavRail.jsx; a phone has the same rail inside its drawer). */}

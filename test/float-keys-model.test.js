@@ -142,7 +142,7 @@ test('the keys: two rows of the keys that are pressed, the arrows as on a keyboa
 test('the tools: the buttons of the bottom tools row without Recent sessions, only what the page has now', async () => {
   const { TOOL_ITEMS, CHAT_KEYS, floatTools, toolsEnv } = await load('float-keys-model.mjs');
   assert.deepEqual(TOOL_ITEMS.map(item => item.id), ['view', 'keyboard', 'draft', 'image', 'slash', 'commands', 'voice', 'docs']);
-  assert.equal(TOOL_ITEMS.some(item => /recent|cycle|session/i.test(item.id)), false, 'Recent sessions is a swipe');
+  assert.equal(TOOL_ITEMS.some(item => /recent|cycle|session/i.test(item.id)), false, 'Recent sessions is the Recent row');
   const every = () => true;
   const page = { picker: true, voice: true };
   const ids = env => floatTools(env).map(item => item.id);

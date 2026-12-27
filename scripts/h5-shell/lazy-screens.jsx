@@ -13,7 +13,6 @@ import { Component, Suspense, lazy, useState } from 'react';
 import { t } from './common.jsx';
 import { noticePartFailed, reportPartError } from './PartBoundary.jsx';
 import { isApp } from './store.mjs';
-import { RECENT_ZONE } from './composer-swipe.mjs';
 
 const FAILED = 'This part of the page could not be loaded. Check the connection and reload the page.';
 
@@ -85,6 +84,8 @@ export const CommandBarScreen = screen(() => import('./screen-command.jsx'), 'Co
 // The list of the apps (AllApps.jsx): the Apps button of the rail and the bar, "All apps ›" of the search and command bar open it.
 export const AllAppsScreen = screen(() => import('./screen-all-apps.jsx'), 'AllApps', state => Boolean(state.allApps), ui => ui.actions.closeAllApps && ui.actions.closeAllApps());
 export const SwitcherScreen = screen(() => import('./screen-switcher.jsx'), 'Switcher', state => Boolean(state.switcher), ui => ui.actions.closeSwitcher && ui.actions.closeSwitcher());
+// The Recent row, the last row of the session page in touch input mode (RecentStrip.jsx): drawn once there are two recent sessions or more; nothing to close.
+export const RecentStripScreen = screen(() => import('./screen-recent-strip.jsx'), 'RecentStrip', () => true, () => {});
 // The Recent tab of the task list (TaskDrawer.jsx draws it only while the tab is chosen); nothing to close after a failed load.
 export const RecentScreen = screen(() => import('./screen-recent.jsx'), 'RecentList', () => true, () => {});
 export const LearnScreen = screen(() => import('./screen-learn.jsx'), 'LearnPage', state => isApp(state, 'learn'), ui => ui.actions.closeLearn && ui.actions.closeLearn());
@@ -163,7 +164,7 @@ const OPENERS = [
   ['#h5-nav-attention', NeedsScreen],
   ['#h5-design, #h5-commands-docs, #h5-files-design', DesignSheet],
   ['#h5-design-files', FileTreeSheet],
-  [`#h5-cycle, #h5-title-switch, ${RECENT_ZONE}`, SwitcherScreen],
+  ['#h5-cycle', SwitcherScreen],
   ['#h5-search', CommandBarScreen],
   ['#h5-command-all, .h5-command-tile[data-kind="all-apps"], #h5-apps-manage-all, #h5-nav-apps', AllAppsScreen],
   ['#h5-tab-recent', RecentScreen],

@@ -553,7 +553,7 @@ const CHAT_FOOTER = theme => {
 const chatFoot = (pointer, keyboard) => theme => {
   const { box } = theme.chat;
   const foot = pointer ? `${box.below}px` : keyboard ? `${box.belowKeyboard}px` : `max(env(safe-area-inset-bottom), ${box.below}px)`;
-  return { '--h5-chat-foot': foot, pb: foot };
+  return { '--h5-chat-foot': foot, pb: foot, [UNDER_RECENT]: { '--h5-chat-foot': `${box.below}px`, pb: `${box.below}px` } };
 };
 const CHAT_UNDER = { flex: '0 0 auto', fontFamily: theme => theme.typography.fontFamily, letterSpacing: 'normal' };
 // The terminal's own keyboard over the terminal (a touch screen, the row over the prompt): fixed to the bottom of the page, over the whole width.
@@ -563,6 +563,9 @@ const OSK_FLOAT = {
   position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 'appBar', boxSizing: 'border-box', bgcolor: theme => theme.osk.surface, pb: 'env(safe-area-inset-bottom)',
   fontFamily: theme => theme.typography.fontFamily, fontSize: theme => theme.typography.body1.fontSize, color: 'text.primary',
 };
+// With the Recent row under the bar, the bar leaves the bottom safe area to the row.
+const UNDER_RECENT = '.h5-app:has(> #h5-recent-row) &';
+const OSK_INLINE = { [UNDER_RECENT]: { position: 'relative', transform: 'translateY(var(--h5-recent-h, 0px))', pb: 'env(safe-area-inset-bottom)', bgcolor: theme => theme.osk.surface } };
 export function BottomArea({ ui }) {
   const state = useStore(ui, BOTTOM, shallowEqual);
   countRender('BottomArea');
@@ -684,15 +687,6 @@ export function BottomArea({ ui }) {
     };
     area.addEventListener('click', tap);
     return () => area.removeEventListener('click', tap);
-  }, [ui, mode, pointer, state.terminalPromptRow, state.terminalCell, state.terminalPromptLines]);
-  // Folded on a touch screen, a swipe up from the terminal's own prompt row opens Recent sessions, as from our row (ComposerGestures.jsx asks here).
-  useEffect(() => {
-    if (mode !== 'collapsed' || pointer) return undefined;
-    ui.actions.onFoldedPrompt = y => {
-      const screen = drawnScreen();
-      return Boolean(screen) && onPromptRow(y, { bottom: screen.getBoundingClientRect().bottom, row: state.terminalPromptRow, cell: state.terminalCell, lines: state.terminalPromptLines });
-    };
-    return () => { delete ui.actions.onFoldedPrompt; };
   }, [ui, mode, pointer, state.terminalPromptRow, state.terminalCell, state.terminalPromptLines]);
   const [tapped, setTapped] = useState(false); // our empty row over typed text was tapped (`hollow`)
   // A touch screen, our row drawn (over the program's input; a chat's input box is its own target, `CARD_EVENTS`): a tap near its line is a tap on it (input-block.mjs `tapBand`). Nothing is
@@ -896,7 +890,7 @@ export function BottomArea({ ui }) {
       data-idle={state.idle ? '' : undefined}
       data-chat={state.chat ? '' : undefined} data-request={chatRow && state.chatView && state.chatView.request ? '' : undefined}
       // A chat's bar with the row switched off is its classic composer: a rounded field in the middle of the column (`CHAT_BAR`).
-      sx={block ? [BAR_SURFACE, BLOCK_SURFACE, chatRow ? chatFoot(pointer, state.softKeyboard) : null] : state.chat ? [CHAT_BAR, { pt: state.chatView && state.chatView.request ? 0 : 0.5, pb: pointer || state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)' }] : pointer ? { ...BAR_SURFACE, ...SINGLE_ROW } : { ...BAR_SURFACE, pb: state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)', marginTop: 'calc(var(--h5-bar-extra, 0px) * -1)', ...DRAFT_ON, ...TYPING_HIDES_ROWS }}
+      sx={block ? [BAR_SURFACE, BLOCK_SURFACE, chatRow ? chatFoot(pointer, state.softKeyboard) : null] : state.chat ? [CHAT_BAR, { pt: state.chatView && state.chatView.request ? 0 : 0.5, pb: pointer || state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)', [UNDER_RECENT]: { pb: 0 } }] : pointer ? { ...BAR_SURFACE, ...SINGLE_ROW } : { ...BAR_SURFACE, pb: state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)', marginTop: 'calc(var(--h5-bar-extra, 0px) * -1)', ...DRAFT_ON, ...TYPING_HIDES_ROWS, [UNDER_RECENT]: { pb: 0 } }}
     >
       {list}
       <UploadRow ui={ui} />
@@ -918,21 +912,39 @@ export function BottomArea({ ui }) {
       {/* An empty chat: the composer stands in the middle of the column, the rows and the suggestions under it. */}
       {state.chat && state.chatView.empty && !state.softKeyboard ? <Box className="h5-chat-under" sx={[{ flex: '0 0 auto', width: '100%', height: { xs: '26vh', md: '36vh' } }, block ? CHAT_UNDER : null]}><ChatSuggestionsScreen state={state} ui={ui} /></Box> : null}
       {/* The terminal's own keyboard: in the layout under the bar; over the terminal while the row lies over the prompt. */}
-      {osk && floating ? <OskFloat ui={ui}>{osk}</OskFloat> : osk}
+      {osk && floating ? <OskFloat ui={ui}>{osk}</OskFloat> : osk ? <OskInline>{osk}</OskInline> : null}
     </Paper>
   );
+}
+// While the terminal's own keyboard is up the Recent row (RecentStrip.jsx) stands directly above it: the page says so with `data-osk` on <html> and the
+// keyboard's height in `--h5-osk-h`.
+function useOskBelowRow(node, changed) {
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const measure = () => { if (node.current) root.style.setProperty('--h5-osk-h', `${node.current.offsetHeight}px`); changed(); };
+    root.setAttribute('data-osk', '');
+    measure();
+    const observer = typeof ResizeObserver === 'function' && node.current ? new ResizeObserver(measure) : null;
+    if (observer) observer.observe(node.current);
+    return () => {
+      if (observer) observer.disconnect();
+      root.removeAttribute('data-osk');
+      root.style.removeProperty('--h5-osk-h');
+      setTimeout(changed, 0);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 }
 // The floating keyboard tells h5.js its height when it comes, changes and goes, so the terminal is moved by it (`ui.actions.holdTerminal`).
 function OskFloat({ ui, children }) {
   const node = useRef(null);
-  useLayoutEffect(() => {
-    const hold = () => { if (ui.actions.holdTerminal) ui.actions.holdTerminal(); };
-    hold();
-    const observer = typeof ResizeObserver === 'function' && node.current ? new ResizeObserver(hold) : null;
-    if (observer) observer.observe(node.current);
-    return () => { if (observer) observer.disconnect(); setTimeout(hold, 0); };
-  }, [ui]);
+  useOskBelowRow(node, () => { if (ui.actions.holdTerminal) ui.actions.holdTerminal(); });
   return <Box ref={node} id="h5-osk-float" className="h5-osk-float" sx={OSK_FLOAT}>{children}</Box>;
+}
+// The keyboard in the bar's own layout (the classic bottom bar): with a Recent row below the bar, the two change places.
+function OskInline({ children }) {
+  const node = useRef(null);
+  useOskBelowRow(node, () => {});
+  return <Box ref={node} className="h5-osk-inline" sx={OSK_INLINE}>{children}</Box>;
 }
 
 // The images that go with the next chat message: small pictures over the box (in a chat's input box, over the text: `row`), each with a remove button
@@ -1198,7 +1210,7 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
       {single && !narrow && !state.chat ? commandsButton : null}
       {(phone || (single && !narrow)) && !state.chat ? docsButton : null}
       {/* Recent sessions: the session switcher (Switcher.jsx); a press while it is open switches to its selected row. Not in touch input mode (the
-          owner's decision, 2026-12-24): there a swipe up from these rows opens the sheet, as in a chat (ComposerGestures.jsx). */}
+          owner's decision, 2026-12-24): there the Recent row under them has the recent sessions (RecentStrip.jsx). */}
       {state.chat || phone ? null : <IconButton
         id="h5-cycle" data-action="cycle" sx={look} {...named(recent)} aria-haspopup="dialog" aria-expanded={switcherOpen ? 'true' : 'false'}
         aria-controls={switcherOpen ? 'h5-switcher' : undefined} onClick={() => ui.actions.pressSwitcher()}

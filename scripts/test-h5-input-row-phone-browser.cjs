@@ -6,7 +6,7 @@
 // grows upward to four rows; a tap on the mark folds it (the red hollow mark, the caption "Terminal's input" for a moment) and a tap again brings it back
 // with the draft; a keyboard that is up is swapped in place: the terminal's own keyboard floats over the terminal, which is moved and not resized, at its
 // own height, so the row stands directly above whichever keyboard is up; the keys of its top row and its Hide key; a tap on the terminal's own prompt row shows and hides the terminal's keyboard; Claude's question
-// hides the row; the row always has a plus, left of the mic, for the floating window of keys and tools (handle shown or not); a pull up on the row opens Recent sessions, a swipe
+// hides the row; the row always has a plus, left of the mic, for the floating window of keys and tools (handle shown or not); a pull up on the row opens nothing, a swipe
 // to the right the drawer, the send arrow held makes a new line; Return of the system keyboard sends and a text with Chinese has its Translate button; footers of different heights; a plain shell has the same row and keyboards on its own prompt, gone while a command runs or a full-screen program shows; the switch off keeps the classic
 // bar with its key row and tools row. First: the mouse handle lies over the row (keyboard down and up) and under the drawer, Recent sessions, a menu and
 // the saved commands list. H5_SHOT_DIR=<dir> saves screenshots (3x).
@@ -501,7 +501,7 @@ async function shellUnseen(browser, width) {
   await context.close();
 }
 
-// Fingers on the row (CDP): a pull up that starts on the row, on its mark or, folded, on the terminal's prompt row opens Recent sessions; a swipe to the
+// Fingers on the row (CDP): a pull up that starts on the row or on its mark opens nothing; a swipe to the
 // right pulls the drawer out; a small move stays a tap; the microphone keeps the finger; the send arrow held makes a new line.
 async function fingers(browser, terminal) {
   const server = { translations: [], question: null };
@@ -519,28 +519,22 @@ async function fingers(browser, terminal) {
   };
   const middle = async selector => { const r = await rect(page, selector); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
   const switcher = () => page.evaluate(() => Boolean(window.H5UI.get().switcher));
-  const opens = async (from, what) => {
+  // A pull up on the row opens nothing (the Recent row took its place, the owner's decision of 2026-12-28): it is no tap and brings no keyboard.
+  const pullsNothing = async (from, what) => {
     const mode = (await place(page)).mode;
     await drag(from, 0, -380);
-    await page.waitForFunction(() => window.H5UI.get().switcher && document.querySelector('.h5-switcher-sheet'), null, { timeout: 4000 }).catch(() => assert.fail(`${label}: a pull up on ${what} opens Recent sessions`));
-    await page.waitForTimeout(450);
-    const sheet = await rect(page, '.h5-switcher-sheet');
-    near(sheet.bottom, 760, 1, `${label}: from ${what} the sheet stands on the page's bottom edge`);
-    if (what === 'the field') await shot(page, `phone-recent-${claude ? 'prompt' : 'shell'}`);
-    await page.evaluate(() => window.H5UI.actions.closeSwitcher());
-    await page.waitForFunction(() => !document.querySelector('#h5-switcher'));
+    await page.waitForTimeout(350);
+    assert.equal(await switcher(), false, `${label}: a pull up on ${what} opens no sheet`);
     assert.equal((await place(page)).mode, mode, `${label}: the pull up on ${what} was no tap`);
     assert.deepEqual(await stateOf(page), { osk: false, keyboard: null, soft: false }, `${label}: and no keyboard came`);
   };
-  await opens(await middle('#h5-translate-input'), 'the field');
-  await opens(await middle('#h5-row-prompt'), 'the mark');
+  await pullsNothing(await middle('#h5-translate-input'), 'the field');
+  await pullsNothing(await middle('#h5-row-prompt'), 'the mark');
   // A few px are still a tap: the mark folds the row.
   await drag(await middle('#h5-row-prompt'), 1, -4);
   await modeIs(page, 'collapsed');
   assert.equal(await switcher(), false);
   const mark = await middle('#h5-row-prompt');
-  await opens(mark, 'the folded mark');
-  await opens({ x: 200, y: mark.y }, 'the folded prompt row');
   // The terminal above it keeps its own scroll.
   await drag({ x: 200, y: mark.y - 150 }, 0, -200);
   await page.waitForTimeout(350);

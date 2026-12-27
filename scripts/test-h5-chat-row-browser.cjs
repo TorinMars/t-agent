@@ -98,7 +98,7 @@ async function openPage(browser, base, { width, height, touch = false, zh = fals
       close() { this.readyState = 3; }
     };
     window.WebSocket.OPEN = 1; window.WebSocket.CONNECTING = 0;
-  }, { 'h5-chat-swipe-tip': '1', ...(zh ? { 'ta-lang': 'zh' } : {}), ...storage });
+  }, { ...(zh ? { 'ta-lang': 'zh' } : {}), ...storage });
   // The plan's usage, when a check needs it known: the reading of the engine's agents (`used` percent of the closest window).
   if (usage !== null) {
     const windows = [{ id: '5h', label: '5h', usedPercent: usage, resetsAt: Date.now() + 3 * 3600000 }];

@@ -19,7 +19,7 @@ export function fanEnv(ui, doc = typeof document === 'undefined' ? null : docume
   const voice = el('h5-voice');
   return {
     touch: state.input !== 'pointer', // the on-screen keyboards and the draft keyboard key are for touch screens
-    sessions: has('openSwitcher'),
+    sessions: state.input === 'pointer' && has('openSwitcher'), // touch input mode has the Recent row instead (RecentStrip.jsx)
     needs: has('openNeeds'),
     newSession: has('addSession') && Boolean(shownTask(state)), // a task is shown: the New session dialog of its "+" (h5.js `addSession`)
     docs: has('openDesign'),

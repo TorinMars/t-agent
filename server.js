@@ -371,6 +371,10 @@ app.use('/api/mindmap-sessions', require('./routes/mindmap-sessions').createMind
   person: true,
   caller: () => ({ owner: require('./services/single-user').ensureSingleUser().login, task_id: 0, terminal_id: 'page' }),
 }));
+// A spoken message of the Recent row, sent to a session without switching to it (routes/session-voice.js).
+app.use('/api/session-voice', require('./routes/session-voice').createSessionVoiceRouter({
+  caller: () => ({ owner: require('./services/single-user').ensureSingleUser().login, task_id: 0, terminal_id: 'page' }),
+}));
 // The prototypes (routes/prototype.js): the main engine's folder, or through it (services/prototype-home.js); /sessions and /:id/revise send a message into a session.
 app.use('/api/prototypes', require('./routes/prototype').createPrototypeRouter({
   getBackend: () => require('./services/prototype-home').getPrototypeBackend(),

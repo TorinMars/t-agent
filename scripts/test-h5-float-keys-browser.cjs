@@ -264,7 +264,7 @@ async function phone(browser, { width, height, zh = false, name }) {
 
   // ── The tools: the buttons of the tools row without Recent sessions, each the page's own action ──
   const tools = () => page.evaluate(() => [...document.querySelectorAll('#h5-float-keys [data-tool]')].map(el => el.dataset.tool));
-  assert.deepEqual(await tools(), ['keyboard', 'draft', 'image', 'commands', 'voice', 'docs'], 'a plain terminal: no other view; Recent sessions is a swipe');
+  assert.deepEqual(await tools(), ['keyboard', 'draft', 'image', 'commands', 'voice', 'docs'], 'a plain terminal: no other view; Recent sessions is the Recent row');
   for (const size of await page.evaluate(() => [...document.querySelectorAll('#h5-float-keys [data-tool]')].map(el => { const r = el.getBoundingClientRect(); return [r.width, r.height]; }))) assert.ok(size[0] >= 43.5 && size[1] >= 43.5, `a 44 px tool: ${size}`);
   await assertInside(page, '#h5-float-keys', `${name}: the tools`);
   await shot(page, `${name}-tools`);

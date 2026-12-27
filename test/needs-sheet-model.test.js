@@ -68,7 +68,7 @@ test('the keyboard shortcut is Cmd or Ctrl+Shift+Y', async () => {
 });
 
 test('releaseStops: a stop or closed, by the position and the speed', async () => {
-  const { releaseStops, risenOffset, closeDistance, SHEET_DRAG } = await load('sheet-drag.mjs');
+  const { releaseStops, closeDistance, SHEET_DRAG } = await load('sheet-drag.mjs');
   const size = 800; // the full sheet
   const half = 330; // T of the half stop: the sheet sits 330px lower there
   const stops = [0, half];
@@ -89,23 +89,6 @@ test('releaseStops: a stop or closed, by the position and the speed', async () =
   assert.equal(releaseStops({ offset: size - 460, stops, size }), 1, 'a slow pull up to a good part of the half height opens it');
   assert.equal(releaseStops({ offset: 100, stops: [half, 0], size }), 0, 'the order of the stops does not matter');
   // The finger outside the sheet: it rises with it, never past full, never below closed.
-  assert.equal(risenOffset(size, 0), size);
-  assert.equal(risenOffset(size, 250), 550);
-  assert.equal(risenOffset(size, 5000), 0);
-  assert.equal(risenOffset(size, -30), size);
-});
-
-test('the registry of sheets that a finger elsewhere on the page drives', async () => {
-  const { registerSheetControl, sheetControl } = await load('sheet-drag.mjs');
-  assert.equal(sheetControl('h5-x'), null);
-  const control = { size: () => 1 };
-  const off = registerSheetControl('h5-x', control);
-  assert.equal(sheetControl('h5-x'), control);
-  const other = { size: () => 2 };
-  registerSheetControl('h5-x', other);
-  off(); // an old sheet going away does not take the new one's place
-  assert.equal(sheetControl('h5-x'), other);
-  assert.equal(registerSheetControl('', control)(), undefined, 'a sheet with no id registers nothing');
 });
 
 // A document that records the listeners and nothing else.

@@ -20,9 +20,6 @@ async function openPage(browser, { keepSockets = true, clock = false } = {}) {
   page.on('pageerror', error => pageErrors.push(error.message));
   if (clock) await page.clock.install();
   await page.addInitScript(keep => {
-    // The one-time tip "Swipe up for recent sessions" (composer-swipe-state.mjs) is marked as seen: its capsule comes 2.5 s after a second recent session, so
-    // it may arrive between the two listener counts below, and the notices' host, a React portal, adds some 140 listeners the first time it is used.
-    localStorage.setItem('h5-chat-swipe-tip', '1');
     // keep: the list holds every socket (to look at them); otherwise only their number, so a closed terminal can be collected.
     window.sockets = keep ? [] : { length: 0, push() { this.length += 1; } };
     window.FakeSocket = class {

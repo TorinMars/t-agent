@@ -5672,6 +5672,8 @@
     // Whether it holds Chinese: the input row of a touch screen then has its "Translate and send" button (InputLine.jsx).
     const chinese = held && Boolean(window.TerminalTranslate) && TerminalTranslate.hasChinese(translateInput.value);
     if (Boolean(ui.get().draftChinese) !== chinese) ui.set({ draftChinese: chinese });
+    // A chat's input box is two rows while it holds any text (chat-box-rows.mjs): said before the box is measured.
+    if (ui.actions.syncChatBox) ui.actions.syncChatBox();
   }
   function autosize() {
     const input = translateInput;
@@ -5686,7 +5688,8 @@
     oneLineInput = input.offsetHeight; // rows=1 with no height set: the one-line box (the resting line that a computer's layout keeps room for)
     // One line while the box is empty, or while it has no focus (keyboard dismissed): the text stays in the box, clipped to the first line, and is shown in full again on focus.
     // A pressed bar button (data-hold) keeps the current size so the button does not move under the finger.
-    const resting = document.activeElement !== input && !translateForm.hasAttribute('data-hold');
+    // A chat's two-row input box keeps the whole draft shown without the focus too.
+    const resting = document.activeElement !== input && !translateForm.hasAttribute('data-hold') && !composer?.hasAttribute('data-two');
     if (!input.value || resting) { if (resting) input.scrollTop = 0; syncBar(); return; } // the natural height of rows=1
     if (composer && chat && !pointerMode() && input.scrollHeight > oneLineInput + 1) composer.setAttribute('data-multi', '');
     const style = getComputedStyle(input);

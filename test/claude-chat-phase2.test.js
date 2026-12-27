@@ -380,3 +380,25 @@ test('a transcript of 70 MB leaves the main thread free: history, a message and 
   await runInWorker('todos', file, {}, 30000); // its worker is done before the file goes
   fs.rmSync(file);
 });
+
+test('a command that runs gives its output from Claude Code itself; a monitor has the time of its last event', async () => {
+  host = newHost({ monitorMs: 20, taskOutputMs: 50 });
+  terminal.setChatHost(host);
+  const id = newChat();
+  const query = await say(id, 'watch it');
+  query.init();
+  query.toolUse('Monitor', { description: 'CI', command: 'x' }, 'toolu_mon');
+  query.emit({ type: 'system', subtype: 'task_started', task_id: 'w1', tool_use_id: 'toolu_mon', description: 'CI', task_type: 'local_bash', is_backgrounded: true });
+  await until(() => host.snapshot(task.id, id).tasks.length, 'the monitor');
+  assert.equal(host.snapshot(task.id, id).tasks[0].monitor, true);
+  query.getTaskOutput = async taskId => ({ output: `\u001b[32mok\u001b[0m ${taskId}\ntoken=abcdef123456\n`, total_bytes: 9, truncated: false });
+  assert.match((await host.taskOutput(task.id, id, 'w1')).output, /^ok w1\ntoken=\[redacted\]/);
+  query.getTaskOutput = () => new Promise(() => {});
+  assert.equal(await code(() => host.taskOutput(task.id, id, 'w1')), 'CHAT_TASK_NOT_FOUND', 'a program that says nothing');
+  query.getTaskOutput = async () => { throw new Error('unknown request'); };
+  assert.equal(await code(() => host.taskOutput(task.id, id, 'w1')), 'CHAT_TASK_NOT_FOUND', 'a program that cannot');
+  write(row(id).agent_session_id, [{ type: 'queue-operation', operation: 'enqueue', timestamp: new Date(Date.now() + 1000).toISOString(), content: '<task-notification>\n<task-id>w1</task-id>\n<event>tick</event>\n</task-notification>' }]);
+  await until(() => host.snapshot(task.id, id).tasks[0].last_event_at, 'the last event');
+  await finish(query, id);
+  host.stop(task.id, id);
+});

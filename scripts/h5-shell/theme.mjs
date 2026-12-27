@@ -247,6 +247,10 @@ const CHAT = {
   // space between files, and a file chip's height.
   file: { thumb: 120, thumbMin: 80, gap: 8, chip: 32, chipTouch: 44 },
   step: 32, status: 28, // the height of a step row, and of the classic composer's status line (its 1px hairline is on top of it)
+  // The rows of the background tasks under the chat's two rows ("Background task rows" in docs/design/claude-chat-page.md): at most `limit`; the
+  // mark's column and the mark; the type column's widest (`type`) and, when descriptions have under `least` px, narrowed width, in characters; the
+  // type's colour, the colour of what follows the time, and the highlight of a row.
+  taskRows: { limit: 5, mark: 14, dot: 7, type: 16, typeNarrow: 9, least: 105, name: '#cccccc', extra: '#777777', hover: 'rgba(255, 255, 255, 0.08)' },
 };
 
 // The state of a session ("The state of a session" in docs/design/page-task-list.md): the colours of its border: the open line, the turning arc (its

@@ -340,6 +340,47 @@ export function taskList(items, tasks) {
 }
 // Works on beside the conversation: what the footer row counts as "N background tasks" (a sub-agent the turn waits for is not one).
 export const inBackground = entry => entry.state === 'running' && Boolean(entry.task && entry.task.background);
+// What kind of background task it is: the Monitor tool's is one by the server's word, or by its call (an engine that does not say).
+export const taskKind = entry => (entry.kind === 'agent' ? 'agent' : (entry.task && entry.task.monitor) || (entry.item && entry.item.name === 'Monitor') ? 'monitor' : 'shell');
+// The word of the type column, in Claude Code's words: a sub-agent's own type, "shell" or "monitor"; another kind of task keeps the SDK's name for it.
+export function taskType(entry, kind = taskKind(entry)) {
+  const task = entry.task || {};
+  if (kind === 'monitor') return 'monitor';
+  if (kind === 'agent') return task.agent_type || agentType(entry.item && entry.item.name, entry.item && entry.item.input) || (/workflow/i.test(task.type || '') ? 'workflow' : 'agent');
+  return !task.type || /bash/i.test(task.type) ? 'shell' : task.type.replace(/^(local|remote)_/, '').replace(/_task$/, '');
+}
+// "315.2k" as Claude Code writes a count of tokens; '' when it is not known.
+export function tokenCount(tokens) {
+  if (!(tokens > 0)) return '';
+  if (tokens < 1000) return String(tokens);
+  return tokens < 999950 ? `${(tokens / 1000).toFixed(1)}k` : `${(tokens / 1e6).toFixed(1)}M`;
+}
+// The rows under the input box, one for each background task, the three kinds mixed, the oldest first: at most `limit`, and how many more there are.
+export function taskRows(entries, limit) {
+  const running = entries.filter(inBackground).sort((a, b) => (a.startedAt || 0) - (b.startedAt || 0));
+  const rows = running.slice(0, limit).map(entry => {
+    const kind = taskKind(entry);
+    const task = entry.task;
+    const input = (entry.item && entry.item.input) || {};
+    return {
+      key: entry.key, kind, type: taskType(entry, kind), startedAt: entry.startedAt,
+      description: String(task.description || (kind === 'agent' ? input.description : input.command || input.description) || '').replace(/\s+/g, ' ').trim(),
+      tokens: kind === 'agent' ? tokenCount(task.tokens) : '', lastEventAt: kind === 'monitor' ? task.last_event_at || null : null,
+    };
+  });
+  return { rows, more: running.length - rows.length };
+}
+// What gives way in rows that are too narrow: first the tokens and the last event of the rows whose description has no room left (the tokens of every
+// sub-agent or of none: some with and some without reads as missing data), then the type column shortens; the time always stays. `kinds`: a kind for
+// each row; `cramped({ bare, narrow })` lays the rows out so and returns the indexes of those without room.
+export function giveWay(kinds, cramped) {
+  const bare = new Set(cramped({ bare: new Set(), narrow: false }));
+  if ([...bare].some(index => kinds[index] === 'agent')) kinds.forEach((kind, index) => { if (kind === 'agent') bare.add(index); });
+  return { bare, narrow: cramped({ bare, narrow: false }).length > 0 };
+}
+// What the words of "what goes on now" count. `apart`: the footer rows, where the background work has its one count and its rows, so what goes on
+// speaks of the turn only and counts nothing (a second count, of what the turn itself waits for, read as a second count of the same tasks).
+export const turnWords = (entries, apart) => (apart ? [] : workingWords(entries.filter(entry => entry.state === 'running')));
 // The words for what runs: [[sentence with {1}, count]], singular and plural apart.
 export function workingWords(running) {
   const agents = running.filter(entry => entry.kind === 'agent').length;

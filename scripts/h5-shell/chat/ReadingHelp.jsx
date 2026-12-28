@@ -19,7 +19,7 @@ import { collect, rectsOf, skippedAt, wordAtPoint } from './reading-help-dom.mjs
 import { SENTENCE_MAX, WORD_MAX, aroundText, questionCount } from './learn-mode-model.mjs';
 import { discussion, threadKey, threads } from './learn-mode-store.mjs';
 
-export const readingHelp = createReadingHelp(requests(), { onOff: key => translations.hide(key) });
+export const readingHelp = createReadingHelp(requests());
 const PRESS_MS = 600; // a longer or a moved press is the person selecting text
 const PRESS_MOVE = 8;
 

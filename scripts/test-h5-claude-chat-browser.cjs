@@ -728,7 +728,7 @@ async function parts(browser, base, engine, wide, width = 390) {
   await until(() => calls(engine, '/messages').length === before + 1, 'retry');
   assert.equal(calls(engine, '/messages').at(-1).body.text, 'One test fails. Find out why.');
 
-  // The panel beside the session area (a computer), or the sheet from the running line (a phone).
+  // The panel beside the session area (a computer), or the panel from the right, from the count (a phone).
   const session = await page.locator('#h5-terminal').boundingBox();
   if (wide) await page.locator('#h5-chat-panel-button').click();
   else await page.locator('#h5-chat-tasks').tap();
@@ -756,7 +756,7 @@ async function parts(browser, base, engine, wide, width = 390) {
   assert.equal(await panel.locator('.h5-chat-todo').count(), 4);
   await press(panel.getByRole('tab', { name: 'Background tasks 1' }));
   assert.equal(await panel.locator('.h5-chat-panel-head span').first().textContent(), 'Running 1');
-  assert.match(await panel.locator('.h5-chat-panel-card[data-state="running"]').textContent(), /npm run watch.*1m \d+s/);
+  assert.match(await panel.locator('.h5-chat-panel-card[data-state="running"]').textContent(), /shell1m \d+snpm run watch/);
   assert.match(await panel.locator('.h5-chat-panel-finished .h5-chat-panel-card[data-state="done"]').textContent(), /Find the sorting code/);
   if (wide) await page.locator('#h5-chat-panel-close').click();
   else await page.keyboard.press('Escape');
@@ -1169,7 +1169,7 @@ async function row(browser, base, engine, { wide, width = 390, zh = false, class
   const panel = page.locator('#h5-chat-panel');
   await panel.locator('.h5-chat-panel-card[data-state="running"] .h5-chat-panel-name[aria-expanded="true"]').waitFor(WAIT);
   await settled(page);
-  assert.match(await panel.locator('.h5-chat-panel-card').first().textContent(), /Fix the README3(m \d+s| \u5206 \d+ \u79d2)/);
+  assert.match(await panel.locator('.h5-chat-panel-card').first().textContent(), /(3m \d+s|3 \u5206 \d+ \u79d2)Fix the README/);
   await shot(page, `row-${name}-panel-one.png`);
   engine.chat.push({ type: 'sdk', message: fx.assistant('m-r3', [fx.toolUse('toolu_a2', 'Agent', { description: 'Check the links', subagent_type: 'Explore', prompt: 'Check.' })]) });
   engine.chat.tasks = [...engine.chat.tasks, task('a2', 'toolu_a2', 'local_agent', 'Check the links'), task('b1', null, 'local_bash', 'npm run watch'),
@@ -1205,7 +1205,7 @@ async function row(browser, base, engine, { wide, width = 390, zh = false, class
   await panel.locator('.h5-chat-panel-head', { hasText: zh ? '\u6b63\u5728\u8fd0\u884c' : /Running \d/ }).waitFor({ state: 'detached', ...WAIT });
   await settled(page);
   await shot(page, `row-${name}-panel-finished.png`);
-  if (wide) await page.locator('#h5-chat-panel-close').click(); else await page.touchscreen.tap(width / 2, 60); // the dimmed page above the sheet
+  if (wide) await page.locator('#h5-chat-panel-close').click(); else await page.touchscreen.tap(20, 200); // the dimmed page left of the panel
   await panel.waitFor({ state: 'detached', ...WAIT });
   // Skip permissions is in the error colour; a request card sits on the box.
   setInfo(engine, { permission_mode: 'bypassPermissions', allow_bypass: true, models: LIST });

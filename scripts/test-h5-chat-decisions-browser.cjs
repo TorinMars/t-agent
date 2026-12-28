@@ -116,21 +116,21 @@ const answerTurns = chat => {
     say(chat, fx.assistant(`m-later-${i}`, [fx.text(`Done with number ${i}.\n\nThe checks pass and nothing is committed yet.`)]));
   }
 };
-// Six sub-agents at work in the background, of the shape of the server's records: five rows under the box and "+1 more".
+// Six sub-agents at work in the background, of the shape of the server's records: only the count under the box says them.
 const sixTasks = () => Array.from({ length: 6 }, (_, i) => ({
   id: `task${i}`, tool_use_id: `toolu_task${i}`, type: 'local_agent', agent_type: 'Explore', description: `Search job ${i}`, status: 'running', background: true, summary: null, output_file: null, ended_at: null, started_at: Date.now() - 60000 + i * 1000,
 }));
 async function withTasks(t, chat, name) {
   const { page, wide } = t;
   const setTasks = tasks => { chat.tasks = tasks; chat.push({ type: 'tasks', tasks }); };
+  const rows = () => page.locator('#h5-chat-footer').evaluate(node => node.getBoundingClientRect().height);
+  const before = await rows();
   setTasks(sixTasks());
-  await page.locator('.h5-chat-taskmore').waitFor(WAIT);
+  await page.locator('#h5-chat-tasks[data-count="6"]').waitFor(WAIT);
   await settled(page);
-  assert.equal(await page.locator('.h5-chat-taskrow').count(), 5);
-  assert.equal(await atEnd(page), true, 'the end stays in view with the task rows');
-  assert.ok(Math.abs(await gapToBox(page)) <= 1, `the strip stands on the box over the task rows (${await gapToBox(page)})`);
-  const more = await page.locator('.h5-chat-taskmore').boundingBox();
-  assert.ok(more.y + more.height <= page.viewportSize().height + 0.5, 'the last row is on the screen');
+  assert.ok(Math.abs((await rows()) - before) <= 0.5, 'the tasks add no row under the box');
+  assert.equal(await atEnd(page), true, 'the end stays in view');
+  assert.ok(Math.abs(await gapToBox(page)) <= 1, `the strip stands on the box (${await gapToBox(page)})`);
   await shot(page, `${name}-with-tasks.png`);
   await press(t, strip(page).locator('.h5-chat-strip-open'));
   const list = page.locator('.h5-chat-decisions');
@@ -147,9 +147,9 @@ async function withTasks(t, chat, name) {
   }
   await list.waitFor({ state: 'detached', ...WAIT });
   setTasks([]);
-  await page.locator('.h5-chat-taskrows').waitFor({ state: 'detached', ...WAIT });
+  await page.locator('#h5-chat-tasks').waitFor({ state: 'detached', ...WAIT });
   await settled(page);
-  assert.equal(await atEnd(page), true, 'the end stays in view when the rows go');
+  assert.equal(await atEnd(page), true, 'the end stays in view when the count goes');
 }
 const calls = (chat, suffix) => chat.calls.filter(call => call.method === 'POST' && call.path.endsWith(suffix));
 const strip = page => page.locator('.h5-chat-strip');

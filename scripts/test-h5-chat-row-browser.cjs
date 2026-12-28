@@ -150,10 +150,12 @@ async function geometry(page, view, name) {
   assert.equal(await page.locator('#h5-translate').evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)', `the field is see-through, ${what}`);
   near(g.box.height, touch ? 38 : 44, 1, `one line, ${what}`);
   // The box is the reading column, with a small margin on a narrow session area.
-  const side = touch ? 4 : 8;
+  const side = touch ? 12 : 8;
   near(g.box.width, Math.min(g.column.width, g.bar.width - 2 * side), 1, `as wide as the column, ${what}`);
   if (g.bar.width >= 760 + 2 * side) { near(g.box.left, g.column.left, 1, `left edge, ${what}`); near(g.box.right, g.column.right, 1, `right edge, ${what}`); }
-  near(g.text, g.answer, 1, `the draft on the answer's text, ${what}`);
+  // To touch the box's border is on the conversation's line, 12px from the edge, and the draft starts 12px inside it.
+  if (touch) { near(g.answer, 12, 1, `the answer 12px from the edge, ${what}`); near(g.box.left, 12, 1, `the box's left border, ${what}`); near(g.box.right, view.width - 12, 1, `the box's right border, ${what}`); near(g.message, view.width - 12, 1, `the message block, ${what}`); near(g.text, 24, 1, `the draft 12px inside the box, ${what}`); }
+  else near(g.text, g.answer, 1, `the draft on the answer's text, ${what}`);
   near(g.model, g.answer, 1, `the model's line on the answer's text, ${what}`);
   near(g.mode, g.answer, 1, `the mode's line on the answer's text, ${what}`);
   near(g.parts.at(-1).right, g.message, 1, `the folder ends with the message block, ${what}`);
@@ -164,7 +166,7 @@ async function geometry(page, view, name) {
     assert.ok(row.over <= 1, `it fits, ${what}`);
   }
   near(g.rows[1].top - g.rows[0].top, touch ? 20 : 18, 1, `two rows, ${what}`);
-  near(g.rows[0].top - g.box.bottom, touch ? 4 : 6, 1, `the gap under the box, ${what}`);
+  near(g.rows[0].top - g.box.bottom, touch ? 8 : 6, 1, `the gap under the box, ${what}`);
   assert.deepEqual([g.font, g.size, g.line, g.caret], [g.page, touch ? '12px' : '13px', touch ? '18px' : '20px', g.color], `the chat's typography and caret, ${what}`);
   assert.ok(g.fits, `the hint fits, ${what}`);
   g.parts.forEach((part, i) => assert.ok(part.left >= -0.5 && part.right <= view.width + 0.5 && (!i || part.left >= g.parts[i - 1].right - 0.5), `in a row, ${what}`));
@@ -342,7 +344,7 @@ async function look(browser, base, engine, view) {
   assert.ok(pictures.top >= holder.top && pictures.bottom <= form.top + 0.5 && pictures.left >= holder.left && pictures.right <= holder.right, `${name}: the pictures are in the box, over the text`);
   near((await rect(page, '#h5-translate .h5-translate-input')).height, touch ? 36 : 28, 1, `${name}: the line keeps its height`);
   near(form.height, touch ? 76 : 58, 1, `${name}: images make it two rows`);
-  near((await rect(page, '#h5-chat-images .h5-chat-image')).left, (await geometryOf(page)).answer, 1.5, `${name}: the pictures start at the text`);
+  near((await rect(page, '#h5-chat-images .h5-chat-image')).left, (await geometryOf(page)).text, 1.5, `${name}: the pictures start at the text`);
   await shot(page, `${name}-images`);
   await input.fill('');
   if (!touch) { // the plus is a control of its own for the keyboard too
@@ -426,6 +428,83 @@ async function look(browser, base, engine, view) {
     await page.locator('.h5-chat-queued', { hasText: 'later' }).waitFor(WAIT);
     await shot(page, `${name}-queued`);
   }
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+}
+
+// One line at both sides of a phone, 12px from the edge (the owner's request, 2026-12-28, prototype pr-dme1lm7ua2): the conversation, the box's border, the rows, the task rows,
+// what stands on the box and the Recent row's first tile; 8px free under the lowest row, none while a keyboard is up.
+const edgesOf = page => page.evaluate(() => {
+  const box = node => { if (!node) return null; const b = node.getBoundingClientRect(); return b.width ? { left: b.left, right: b.right, top: b.top, bottom: b.bottom } : null; };
+  const one = selector => box(document.querySelector(selector));
+  const all = selector => [...document.querySelectorAll(selector)];
+  return {
+    answer: box(all('.h5-chat-md').at(-1)), message: box(all('.h5-chat-bubble').at(-1)), composer: one('#h5-bottom .h5-composer'), model: one('.h5-chat-model-name'),
+    context: box(all('.h5-chat-footer-info > [data-part]').at(-1)), mode: one('.h5-chat-mode-words'), mark: one('.h5-chat-taskrow > *'), time: box(document.querySelector('.h5-chat-taskrow .h5-chat-since')?.parentElement),
+    footer: one('#h5-chat-footer'), note: one('#h5-draft-note'), upload: one('#h5-upload-row'), card: one('.h5-chat-request'), strip: one('.h5-chat-strip > div:last-child'),
+    queued: one('.h5-chat-queued'), recent: one('#h5-recent-row'), tiles: one('.h5-recent-strip'), circle: one('.h5-recent-circle'), height: innerHeight, width: innerWidth,
+    second: one('.h5-chat-footer-mode'), words: document.querySelector('.h5-chat-context')?.textContent,
+  };
+});
+async function edges(browser, base, engine, { width, height }) {
+  const name = `edges-${width}`;
+  engine.reset();
+  const t = await openPage(browser, base, { width, height, touch: true });
+  const { page } = t;
+  await rowOn(page);
+  await said(page);
+  const at = (actual, expected, what) => near(actual, expected, 1, `${name}: ${what}`);
+  const line = (g, parts) => {
+    for (const part of parts) { assert.ok(g[part], `${name}: ${part} is shown`); at(g[part].left, 12, `${part}, left`); at(g[part].right, width - 12, `${part}, right`); }
+  };
+  // Without a Recent row the lowest row of the page keeps the room itself.
+  assert.equal(await page.locator('#h5-recent-row').count(), 0, `${name}: one recent session, no row`);
+  let g = await edgesOf(page);
+  at(g.second.bottom, height - 8, '8px under the last status row');
+  await page.goto(`${base}/h5?openTerminal=local:1:t2`);
+  await page.waitForFunction(() => window.H5UI?.get().shownTarget?.terminalId === 't2', null, WAIT);
+  await page.goto(`${base}/h5?openTerminal=local:1:t1`);
+  await rowOn(page);
+  await said(page);
+  await page.locator('#h5-recent-row .h5-recent-circle').nth(1).waitFor(WAIT);
+  setTasks(engine, threeTasks());
+  await page.locator('.h5-chat-taskrow').nth(2).waitFor(WAIT);
+  await settled(page);
+  g = await edgesOf(page);
+  line(g, ['composer']);
+  at(g.answer.left, 12, 'the conversation'); at(g.message.right, width - 12, 'the message');
+  at(g.model.left, 12, 'the first row'); at(g.context.right, width - 12, 'the context');
+  at(g.mode.left, 12, 'the second row'); at(g.mark.left, 12, 'the task rows'); at(g.time.right, width - 12, 'the task times');
+  assert.match(g.words, /38%/, `${name}: the context is said`);
+  at(g.circle.left, 12, 'the first tile'); at(g.tiles.left, 0, 'the strip scrolls from the edge'); at(g.tiles.right, width, 'the strip scrolls to the edge');
+  at(g.recent.bottom, height, 'the row ends the page'); at(g.tiles.bottom, height - 8, '8px under the Recent row');
+  await shot(page, `${name}-rows`);
+  // What stands on the box or belongs to it.
+  await page.evaluate(() => window.H5UI.set({ draftNote: { kind: 'text', text: 'Draft from your computer' }, upload: { name: 'a.txt', loaded: 1, size: 2, progress: 50, waiting: 0 } }));
+  await page.locator('#h5-upload-row').waitFor(WAIT);
+  await settled(page);
+  g = await edgesOf(page);
+  line(g, ['upload']);
+  at(g.note.left, 12, 'the draft note');
+  await page.evaluate(() => window.H5UI.set({ draftNote: null, upload: null }));
+  engine.chat.setState('waiting');
+  engine.chat.ask(fx.PERMISSION);
+  await page.locator('.h5-chat-request').waitFor(WAIT);
+  engine.chat.setDecisions([{ id: 'd_000000000001', tool_use_id: 'toolu_d1', question: 'Keep the task rows while typing?', options: [{ label: 'Keep', consequence: 'Always seen' }, { label: 'Hide', consequence: 'More room' }], recommended: 0, going_with: null, reason: null, state: 'open', created_at: new Date().toISOString() }]);
+  await page.locator('.h5-chat-strip').waitFor(WAIT);
+  await settled(page);
+  g = await edgesOf(page);
+  line(g, ['card', 'strip', 'composer']);
+  await shot(page, `${name}-request`);
+  // While a keyboard is up nothing is added under the row.
+  await page.locator('#h5-translate-input').focus();
+  await page.setViewportSize({ width, height: height - 300 });
+  await until(() => page.evaluate(() => window.H5UI.get().softKeyboard), `${name}: the keyboard is up`);
+  await settled(page);
+  g = await edgesOf(page);
+  at(g.tiles.bottom, height - 300, 'no room under the row over a keyboard');
+  await shot(page, `${name}-keyboard`);
+  engine.chat.decisions = null;
   assert.deepEqual(t.errors, []);
   await t.context.close();
 }
@@ -915,6 +994,7 @@ async function taskRows(browser, base, engine, view) {
       await twoRows(browser, base, engine, view);
     }
     for (const view of [{ width: 390, height: 844, touch: true }, { width: 1440, height: 900 }, { width: 320, height: 640, touch: true }, { width: 390, height: 844, touch: true, zh: true }]) await taskRows(browser, base, engine, view);
+    for (const view of [{ width: 360, height: 800 }, { width: 390, height: 844 }, { width: 412, height: 915 }]) await edges(browser, base, engine, view);
     await fingers(browser, base, engine);
     await others(browser, base, engine, { width: 390, height: 844, touch: true });
     await others(browser, base, engine, { width: 1440, height: 900 });

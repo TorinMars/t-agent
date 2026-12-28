@@ -223,6 +223,9 @@ app.use('/api/tcli', require('./routes/remote-adb').createAdbRelayRouter());
 // The link relay (routes/open-link.js): a web link a program in a T-Agent terminal opens (the open / xdg-open / $BROWSER shims) goes to the page
 // that shows that terminal; same credential and this-machine rule.
 app.use('/api/tcli', require('./routes/open-link').createOpenLinkRelayRouter());
+// The progress relay (routes/tcli-progress.js, `tcli progress` and scripts/progress-report.js in a session): a background command says how far it is;
+// same credential and this-machine rule.
+app.use('/api/tcli', require('./routes/tcli-progress').createProgressRelayRouter());
 // The session relay (routes/tcli-session.js, `tcli session` in a T-Agent terminal): a message to another session of the person, opened when it is not running;
 // same credential and this-machine rule, its own body parser after the credential check.
 app.use('/api/tcli', require('./routes/tcli-session').createSessionRelayRouter());

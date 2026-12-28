@@ -25,7 +25,7 @@ const { createEventLog } = require('../lib/chat-event-log');
 const chatDecisions = require('../lib/chat-decisions');
 const { lastMessageUuid } = require('../lib/claude-transcript');
 const { readAttachments, contentOf, fileView } = require('../lib/chat-attachments');
-const { createUsage, createTodos, createTasks } = require('../lib/chat-progress');
+const { createUsage, createTodos, createTasks, cleanProgress } = require('../lib/chat-progress');
 const { readMonitorEvents } = require('../lib/chat-monitor-events');
 const { describeCommands } = require('../lib/chat-commands');
 const { runInWorker } = require('../lib/chat-transcript-worker');
@@ -1071,6 +1071,17 @@ function createClaudeChatHost({
     }
   }
 
+  // What a background command of this session says of its progress (routes/tcli-progress.js): kept on its task, which the SDK's own id names.
+  // -> false when this server has no such chat.
+  function taskProgress(taskId, terminalId, id, body) {
+    const entry = known(taskId, terminalId);
+    const progress = cleanProgress(body, text => redactLine(text));
+    if (!entry || !progress || typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return false;
+    const tasks = entry.tasks.progress(id, progress);
+    if (tasks) emit(entry, { type: 'tasks', tasks });
+    return true;
+  }
+
   function snapshot(taskId, terminalId) {
     const row = rowOf(taskId, terminalId);
     const entry = entryFor(taskId, terminalId);
@@ -1568,7 +1579,7 @@ function createClaudeChatHost({
   }
 
   return {
-    answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, linkResult, commands, search, picture, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, choosePermission, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
+    answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, linkResult, commands, search, picture, exportAs, taskOutput, taskProgress, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, choosePermission, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
     get: (taskId, terminalId) => {
       const entry = known(taskId, terminalId);
       const background = entry ? [...entry.background.values()] : [];

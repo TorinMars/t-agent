@@ -217,7 +217,7 @@ async function checks(t) {
   assert.equal(await input.count(), 0, `${size}: nor a field`);
   await press(choices.filter({ hasText: 'New Claude session' }));
   await page.locator('#h5-new-session').waitFor({ state: 'detached', ...SHORT });
-  assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals', { agent: 'claude', title: `release-notes ${TODAY}` }], `${size}: a Claude session sends no command`);
+  assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals', { agent: 'claude', ui: 'chat', title: `release-notes ${TODAY}` }], `${size}: a Claude session sends no command`);
   // Enter in the field makes the terminal with a pointer.
   if (wide) {
     await t.openDialog('release-notes');

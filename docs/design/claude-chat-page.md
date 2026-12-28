@@ -7,7 +7,9 @@ A session that runs Claude through the SDK on the server and is shown as a conve
 ## The session kind
 
 - A row is `agent: 'claude'` with `ui: 'chat'`. Rows of an older engine never have `ui`.
-- **One kind, two views** (the owner's decision, 2026-12-23: "I do not want this way of creating a session. I only need to be able to switch the view"). New session and "Start with" of the New task dialog offer one "Claude session", which starts in the terminal view. The chat is a view the session is switched to ("One kind, two views" below). The creation API still takes `{ agent: 'claude', ui: 'chat' }` (engines, `tcli`, tests), and rows made as chats stay chats.
+- **One kind, two views** (the owner's decision, 2026-12-23: one "Claude session" and a switch between its views, no second kind of session to choose).
+- **A new Claude session starts in the chat view** (the owner's decision, 2026-12-28: "default claude to the chat view", prototype `pr-zh1zmgyp1o`): New session (its Claude row says "Opens in chat") and "Start with" of the New task dialog ("Claude session (chat)"), on this engine and on a linked one with `terminal:claude-chat`; else it starts in the terminal, without an error. An earlier session continued and a fork are made as terminals (an earlier one then moves as below). Sessions made by programs (`tcli`, agents, schedules) are made as before.
+- **An existing Claude session in the terminal moves to the chat when the person opens it**, once ("Existing sessions move to the chat" in claude-chat.md). The bar "Switched to the chat view automatically." offers "Switch to terminal" and a close button; it goes when another session is shown. A session that cannot move stays, with nothing said; one that runs in the background (`claude --bg`) also gets its control turned off with the reason. A switch back to the terminal stays on every device.
 - Where a row's kind is named it says "Claude · Terminal" or "Claude · Chat" (`kindName` of `session-kind.mjs`). The glyph shows the view: the `message` icon in Claude's colour for a chat (drawn kind `claude-chat`). Recent entries carry `ui: 'chat'` (`page-state.js`, `recent-sessions.mjs`; the server's merge must keep the field) and follow a switch: one that went back to the terminal says `ui: 'terminal'`, stored and never drawn ("Switching between terminal and chat" in claude-chat.md).
 - What needs a terminal screen is not there in the chat view: the function key row, both keyboard keys, the on-screen keyboard, the mouse handle and ball, the copy view, terminal search, the width button, and in menus Switch backend, Fork, Restart and browser workflows.
 
@@ -28,10 +30,10 @@ A session runs one way at a time (two views at once are not wanted: a terminal c
 
 The owner's decision, 2026-12-26, replacing the per-device memory of 2026-12-23 ("the computer remembers Terminal, the phone remembers Chat"): a computer and a phone show a session by the same rule. A terminal is a terminal on both and a chat is a chat on both.
 
-- **What is shown.** The session as it runs (the row's `ui`, shared). Coming to it (selecting it, the page starting with it, the page coming to the foreground with it) reads the row again, so the page shows the view the session has now, and switches nothing.
-- **What changes it.** Only a person's switch (the control in the header, the menus, the phone's buttons, `tcli session view`), and then it changes for every device.
+- **What is shown.** The session as it runs (the row's `ui`, shared). Coming to it (selecting it, the page starting with it, the page coming to the foreground with it) reads the row again, so the page shows the view the session has now. Coming to the foreground switches nothing; opening it switches only a terminal session the server marks `chat_auto`.
+- **What changes it.** A person's switch (the control in the header, the menus, the phone's buttons, `tcli session view`), or the one move to the chat at opening (above); either changes it for every device.
 - **A change made elsewhere** is followed without a reload, with the bar "Switched to chat on another device." (or "terminal") and the way back, which is again the person's own switch.
-- **Removed:** the view each browser remembered per session and its Settings choice "Claude sessions on this device open in" (with their three browser keys), the automatic switch, the bar "This session runs in the terminal view.", and the offer "Use chat on this phone?". A browser that still holds those keys keeps them unread. A new Claude session starts in the terminal view on every device, as before.
+- **Removed:** the view each browser remembered per session and its Settings choice "Claude sessions on this device open in" (with their three browser keys), the automatic switch, the bar "This session runs in the terminal view.", and the offer "Use chat on this phone?". A browser that still holds those keys keeps them unread.
 
 ## The two names
 

@@ -135,7 +135,7 @@ async function chipChecks(t) {
   assert.equal(sizes.wide, true, `${size}: no horizontal scroll`);
   await shot(page, `${size}-1-official.png`);
   // Official: no backend field. Then each provider chip x Claude.
-  await t.created(() => t.press(t.rowOf('Claude')), ['/api/tasks/1/terminals', { agent: 'claude', title: `release-notes ${TODAY}` }], `${size}: Official sends no backend (Claude)`);
+  await t.created(() => t.press(t.rowOf('Claude')), ['/api/tasks/1/terminals', { agent: 'claude', ui: 'chat', title: `release-notes ${TODAY}` }], `${size}: Official sends no backend (Claude)`);
   for (const [id, label] of [['deepseek', 'DeepSeek'], ['glm', 'GLM']]) {
     await t.openDialog('release-notes');
     await t.press(chip(id));
@@ -143,7 +143,7 @@ async function chipChecks(t) {
     assert.equal(await page.locator('#h5-new-session .h5-backend-badge').count(), 0, `${size}: the segmented control says the backend, the Claude row has no tag`);
     assert.equal(await page.locator('#h5-new-session #h5-term-menu-actions button').first().textContent(), 'Claude', `${size}: and no caption under ${label}`);
     if (id === 'glm') await shot(page, `${size}-2-glm.png`);
-    await t.created(() => t.press(t.rowOf('Claude').first()), ['/api/tasks/1/terminals', { agent: 'claude', backend: id, title: `release-notes ${TODAY}` }], `${size}: Claude on ${label}`);
+    await t.created(() => t.press(t.rowOf('Claude').first()), ['/api/tasks/1/terminals', { agent: 'claude', ui: 'chat', backend: id, title: `release-notes ${TODAY}` }], `${size}: Claude on ${label}`);
     await t.openDialog('release-notes');
     assert.deepEqual(await t.checked(), [id], `${size}: the chip of the last create is remembered`);
     await t.closeDialog();
@@ -156,7 +156,7 @@ async function chipChecks(t) {
   // Back to Official: the choice is stored too, so every device follows.
   await t.openDialog('release-notes');
   await t.press(chip('official'));
-  await t.created(() => t.press(t.rowOf('Claude')), ['/api/tasks/1/terminals', { agent: 'claude', title: `release-notes ${TODAY}` }], `${size}: back on Official`);
+  await t.created(() => t.press(t.rowOf('Claude')), ['/api/tasks/1/terminals', { agent: 'claude', ui: 'chat', title: `release-notes ${TODAY}` }], `${size}: back on Official`);
   assert.equal(await stored(page), 'official', `${size}: Official is remembered`);
   // Only looking at a chip does not remember it.
   await t.openDialog('release-notes');
@@ -172,7 +172,7 @@ async function rememberChecks(t) {
   const size = wide ? 'computer' : 'phone';
   await t.openDialog('release-notes');
   await t.press(chip('deepseek'));
-  await t.created(() => t.press(t.rowOf('Claude')), ['/api/tasks/1/terminals', { agent: 'claude', backend: 'deepseek', title: `release-notes ${TODAY}` }], `${size}: Claude on DeepSeek`);
+  await t.created(() => t.press(t.rowOf('Claude')), ['/api/tasks/1/terminals', { agent: 'claude', ui: 'chat', backend: 'deepseek', title: `release-notes ${TODAY}` }], `${size}: Claude on DeepSeek`);
   await page.reload();
   await t.openDialog('release-notes');
   assert.deepEqual(await t.checked(), ['deepseek'], `${size}: the chip is remembered after a reload`);
@@ -197,7 +197,7 @@ async function keyChecks(t) {
   assert.deepEqual(await t.checked(), ['glm'], 'with a name typed the arrows only move the caret');
   await page.keyboard.press('Enter');
   await page.locator('#h5-new-session').waitFor({ state: 'detached', ...SHORT });
-  assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals', { agent: 'claude', backend: 'glm', title: 'Sync work' }], 'Enter creates the highlighted row on the chip, with the name');
+  assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals', { agent: 'claude', ui: 'chat', backend: 'glm', title: 'Sync work' }], 'Enter creates the highlighted row on the chip, with the name');
   // On a chip: Tab reaches the checked one only (roving), the arrows move and focus, Enter keeps it.
   await t.openDialog('release-notes');
   await page.locator('#h5-new-backend-glm').focus();
@@ -300,7 +300,7 @@ async function earlierChecks(t) {
   assert.deepEqual(await t.checked(), ['deepseek'], `${size}: Back keeps the chip`);
   await more('Claude');
   await choices.filter({ hasText: 'Official session' }).waitFor(SHORT);
-  await t.created(() => t.press(choices.nth(1)), ['/api/tasks/1/terminals', { agent: 'claude', backend: 'deepseek', title: `release-notes ${TODAY}` }], `${size}: New Claude session uses the chip`);
+  await t.created(() => t.press(choices.nth(1)), ['/api/tasks/1/terminals', { agent: 'claude', ui: 'chat', backend: 'deepseek', title: `release-notes ${TODAY}` }], `${size}: New Claude session uses the chip`);
 }
 
 (async () => {

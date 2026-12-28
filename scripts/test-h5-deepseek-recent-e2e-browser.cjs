@@ -170,6 +170,12 @@ async function main() {
     const keyOf = r => `local|${taskId}|${r.terminal_id}`;
     console.log('terminal rows', JSON.stringify(rows));
 
+    // Both start as chats; the rest is about their terminals, where the fake Claude writes a transcript.
+    for (const item of [plain, deep]) {
+      const switched = await api(page, 'POST', `/api/tasks/${taskId}/terminals/${item.terminal_id}/chat/switch`, { ui: 'terminal' });
+      assert.equal(switched.status, 200, `switched to the terminal: ${JSON.stringify(switched)}`);
+    }
+
     // Wait for both fake Claudes to have written their transcripts (the real CLI does it at start).
     await until(async () => (await api(page, 'GET', `/api/tasks/${taskId}/agent-sessions?agent=claude`)).body.length >= 2, 'both sessions have a transcript');
 

@@ -103,6 +103,11 @@ test('usage, the to-do list and background tasks: in the snapshot and as events'
   await until(() => host.snapshot(task.id, id).tasks[0]?.status === 'completed', 'the task');
   assert.deepEqual([host.snapshot(task.id, id).tasks[0].description, host.snapshot(task.id, id).tasks[0].background], ['server', true]);
   assert.match(host.taskOutput(task.id, id, 'b1').output, /^line\ntoken=\[redacted\]/);
+  // What the command says of its progress (routes/tcli-progress.js): kept on its task, sent as an event, secrets masked.
+  assert.equal(terminal.chatProgress(task.id, id, 'b1', { done: 2, total: 5, fails: ['token=abcdef123456'] }), true);
+  assert.deepEqual([host.snapshot(task.id, id).tasks[0].progress.done, host.snapshot(task.id, id).tasks[0].progress.fails], [2, ['token=[redacted]']]);
+  assert.equal(eventsOf(id).filter(event => event.type === 'tasks').pop().tasks[0].progress.total, 5);
+  assert.equal(terminal.chatProgress(task.id, 'nosuch', 'b1', { done: 2, total: 5 }), false);
   assert.equal(await code(() => host.taskOutput(task.id, id, 'zz')), 'CHAT_TASK_NOT_FOUND');
   await finish(query, id, {
     total_cost_usd: 0.2, duration_ms: 1500, usage: { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 30, cache_creation_input_tokens: 40 },

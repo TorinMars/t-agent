@@ -99,7 +99,7 @@ The owner's rule (2026-12-29: avoid full testing where possible for the features
 - the i18n and bundle checks (`test/i18n.test.js`, `test/page-bundles.test.js`, `test/page-bundles-fresh.test.js`),
 - for a database schema change, also the database and migration tests.
 
-A change to page code under `scripts/h5-shell` also runs `test/h5-undeclared-names.test.js` and `test/h5-usage-names.test.js`.
+A change to page code under `scripts/h5-shell` also runs all `test/h5-*.test.js` files (the name, usage and own-words checks).
 
 Name the files: `npm run test:quick -- <files> --jobs 2 --browser-jobs 1`. A change of a proxy, too, needs no full run.
 

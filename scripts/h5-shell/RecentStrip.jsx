@@ -13,6 +13,7 @@ import { Reveal, api, errorText, keep, t, tfill } from './common.jsx';
 import { createRecorder } from './assignee-voice.mjs';
 import { blockEnabled, blockOpen, foldOf } from './input-block-state.mjs';
 import { recentRows } from './recent-rows.mjs';
+import { safeFoot } from './theme.mjs';
 import { recentKey } from './recent-sessions.mjs';
 import { stableOrder, tileLabels, voiceTarget } from './recent-row.mjs';
 import { sendSpoken } from './recent-voice.mjs';
@@ -307,7 +308,7 @@ export function RecentStrip({ ui }) {
       id="h5-recent-row" role="group" aria-label={t('Recent sessions')}
       sx={{
         flex: '0 0 auto', position: 'relative', boxSizing: 'border-box', width: '100%', borderTop: 1, borderColor: 'divider', bgcolor: 'background.default',
-        pb: state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none',
+        pb: state.softKeyboard ? 0 : safeFoot(theme.recentRow.below), userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none',
         // The terminal's own keyboard over the page, or in the bar above: the row stands directly above it ("Recent row").
         'html[data-osk] &': { pb: 0, zIndex: theme.zIndex.appBar + 1, transform: 'translateY(calc(-1 * var(--h5-osk-h, 0px)))' },
         'html[data-listen-bar] &': { pb: 0 },

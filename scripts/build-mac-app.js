@@ -10,7 +10,7 @@
 //   npm run build:mac-app -- --icon-preview <file.png>   also write the 1024 px icon there
 //
 // Steps: find swiftc safely (lib/swift-toolchain.js: never the /usr/bin/swiftc stub, which opens the install dialog on a Mac without the tools);
-// compile the sorted sources once per architecture (`-O -swift-version 5 -target <arch>-apple-macos12.0 -framework AppKit -framework WebKit`) and
+// compile the sorted sources once per architecture (`-O -swift-version 5 -target <arch>-apple-macos12.0` and the frameworks of FRAMEWORKS) and
 // draw the icon (scripts/mac-app/make-icon.swift -> .iconset -> `iconutil -c icns`), all at the same time; `lipo -create` the universal executable;
 // lay out the bundle with Info.plist (written here, checked with `plutil -lint`) and PkgInfo; ad-hoc sign it (`codesign --force --deep --sign -
 // --timestamp=none`); verify it (`codesign --verify --strict`, `lipo -archs`); run `T-Agent --self-test` when the host architecture was built and
@@ -33,6 +33,10 @@ const BUNDLE_ID = 'local.t-agent.app';
 const URL_SCHEME = 't-agent';
 const MIN_MACOS = '12.0';
 const ARCHS = ['x86_64', 'arm64'];
+// The screenshot tools' frameworks. ScreenCaptureKit (12.3) and VisionKit (13) are newer than the minimum system, so they are linked weakly and
+// their calls are behind availability checks ("Screenshot tools" in docs/design/mac-screenshot.md).
+const FRAMEWORKS = ['-framework', 'AppKit', '-framework', 'WebKit', '-framework', 'Vision',
+  '-Xlinker', '-weak_framework', '-Xlinker', 'ScreenCaptureKit', '-Xlinker', '-weak_framework', '-Xlinker', 'VisionKit'];
 const COMPILE_TIMEOUT_MS = 15 * 60 * 1000;
 const TOOL_TIMEOUT_MS = 2 * 60 * 1000;
 const SELF_TEST_TIMEOUT_MS = 2 * 60 * 1000;
@@ -210,7 +214,7 @@ async function buildApp({
     const compileArch = async arch => {
       const out = path.join(work, `${APP_NAME}-${arch}`);
       const result = await run(toolchain.swiftc, [
-        '-O', '-swift-version', '5', '-target', `${arch}-apple-macos${MIN_MACOS}`, '-framework', 'AppKit', '-framework', 'WebKit', ...sources, '-o', out,
+        '-O', '-swift-version', '5', '-target', `${arch}-apple-macos${MIN_MACOS}`, ...FRAMEWORKS, ...sources, '-o', out,
       ], { env: compileEnv, timeout: COMPILE_TIMEOUT_MS });
       if (result.error) return { arch, error: result.error.killed ? 'timed out' : (errorLines(result.stderr || result.stdout) || result.error.message) };
       return { arch, out };
@@ -375,4 +379,4 @@ async function main(argv = process.argv.slice(2), { env = process.env, log = mes
 
 if (require.main === module) main().then(code => { process.exitCode = code; });
 
-module.exports = { buildApp, installApp, main, parseArgs, infoPlist, infoDictionary, appSources, BuildError, ARCHS, BUNDLE_ID, APP_NAME, ICON_FILES, NO_TOOLS };
+module.exports = { FRAMEWORKS, buildApp, installApp, main, parseArgs, infoPlist, infoDictionary, appSources, BuildError, ARCHS, BUNDLE_ID, APP_NAME, ICON_FILES, NO_TOOLS };

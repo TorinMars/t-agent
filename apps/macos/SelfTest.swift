@@ -893,6 +893,9 @@ func runSelfTest() -> Never {
     chrome.showPlaceholder(placeholderContent(stopped, config: missing))
     check("merged window: the placeholder has the title bar", isPlain() && buttonsFromTop() == standardMiddle)
 
+    // Screenshot tools.
+    runSnipSelfTest(check: check)
+
     print("\(passes) passed, \(failures) failed")
     exit(failures == 0 ? 0 : 1)
 }

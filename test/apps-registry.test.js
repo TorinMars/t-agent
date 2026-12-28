@@ -51,7 +51,7 @@ test('every entry is complete, and ids, aliases and DOM ids are unique', async (
   assert.deepEqual(REGISTRY.flatMap(validateEntry), []);
   assert.deepEqual([...CORE, ...APPS].map(entry => entry.id).sort(), REGISTRY.map(entry => entry.id).sort(), 'core and apps are the registry');
   assert.deepEqual(CORE.map(entry => entry.id), ['sessions', 'attention', 'settings'], 'the core of today');
-  assert.deepEqual(APPS.map(entry => entry.id), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'engine-proxy', 'mesh', 'clipboard', 'editor', 'music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb', 'bluetooth-battery']);
+  assert.deepEqual(APPS.map(entry => entry.id), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'engine-proxy', 'mesh', 'clipboard', 'editor', 'music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb', 'bluetooth-battery', 'screenshot']);
   const names = [...REGISTRY.map(entry => entry.id), ...REGISTRY.flatMap(entry => entry.aliases.ids)];
   assert.equal(new Set(names).size, names.length, 'an id or an older id names one entry');
   const settingsIds = REGISTRY.flatMap(entry => entry.aliases.settings);
@@ -192,14 +192,16 @@ test('the Android-only apps have icons of their own: a note for T-Music and a ba
 
 test('platforms: a list for a platform, and Android-only entries never reach the page navigation', async () => {
   const { REGISTRY, appsFor, navigation, navItem } = await registry();
-  const android = REGISTRY.filter(entry => !entry.platforms.includes('web'));
+  const offWeb = REGISTRY.filter(entry => !entry.platforms.includes('web'));
+  const android = offWeb.filter(entry => entry.platforms.includes('android'));
+  assert.deepEqual(offWeb.filter(entry => !android.includes(entry)).map(entry => [entry.id, entry.platforms]), [['screenshot', ['mac']]], 'the Mac app\u2019s own part');
   assert.deepEqual(android.map(entry => entry.id), ['music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb', 'bluetooth-battery']);
   assert.deepEqual(appsFor('android').map(entry => entry.id), ['mesh', 'clipboard', 'music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb', 'bluetooth-battery'], 'mesh and clipboard are page apps that also have a native screen for the phone');
   assert.ok(appsFor('web').every(entry => entry.platforms.includes('web')));
-  assert.equal(appsFor('web').length + android.length, REGISTRY.length);
+  assert.equal(appsFor('web').length + offWeb.length, REGISTRY.length);
   assert.deepEqual(appsFor('ios'), []);
   const shown = ['rail', 'rail-bottom'].flatMap(place => navigation(place).map(entry => entry.id));
-  for (const entry of android) {
+  for (const entry of offWeb) {
     assert.equal(entry.nav, null, `${entry.id} has no place in the navigation`);
     assert.ok(!shown.includes(entry.id), `${entry.id} is in no list of the page`);
   }
@@ -318,7 +320,7 @@ test('every app that opens over the page is found by its id through appScreen, a
 // Step 9 of "Migration": Usage time and Memories are apps with a screen, Browser extension is the one app that is its settings page only, and the usage surfaces come from the registry.
 test('Usage time and Memories have a screen of their own and a surface; Browser extension is the one settings-only app', async () => {
   const { REGISTRY, appById } = await registry();
-  assert.deepEqual(REGISTRY.filter(entry => entry.screen === 'none').map(entry => entry.id), ['browser'], 'only Browser extension has no screen');
+  assert.deepEqual(REGISTRY.filter(entry => entry.screen === 'none' && entry.platforms.includes('web')).map(entry => entry.id), ['browser'], 'on the page only Browser extension has no screen');
   for (const [id, page, surface] of [['usage-time', 'usage-time', 'usage-time'], ['memories', 'memories', 'memories']]) {
     const entry = appById(id);
     assert.deepEqual([entry.screen, entry.page, entry.surface, entry.pinnable, entry.canDisable, entry.nav], ['lazy', page, surface, true, true, { rail: 'top', railId: `h5-nav-${id}`, ...(entry.nav.short ? { short: entry.nav.short } : {}) }], `${id}: pinnable, so an item of the rail like Mail's`);

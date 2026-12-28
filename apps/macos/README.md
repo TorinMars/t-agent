@@ -1,6 +1,6 @@
 # T-Agent.app (macOS shell app)
 
-A native window for the T-Agent web service: the page in a WKWebView, a menu bar item with the service's state, its web addresses and Start / Restart / Stop, and `t-agent://` links. The Node server is not part of the app; PM2 or launchd keeps running it, and browsers, phones and linked devices keep using it. Quitting the app never stops the server. AppKit and WebKit (plus Carbon's input source calls) only, built with the Command Line Tools. The design is in `docs/design/mac-app.md`.
+A native window for the T-Agent web service: the page in a WKWebView, a menu bar item with the service's state, its web addresses and Start / Restart / Stop, and `t-agent://` links. The Node server is not part of the app; PM2 or launchd keeps running it, and browsers, phones and linked devices keep using it. Quitting the app never stops the server. AppKit and WebKit (plus Carbon's input source and hot key calls; Vision, VisionKit and ScreenCaptureKit for the screenshot tools) only, built with the Command Line Tools. The design is in `docs/design/mac-app.md`.
 
 | File | What is in it |
 |------|---------------|
@@ -19,13 +19,24 @@ A native window for the T-Agent web service: the page in a WKWebView, a menu bar
 | `InputSource.swift` | English input while spelling: the `tagentInputSource` messages (`inputSourceRequest`), the remember / switch / restore state, the injected input source calls (Carbon TIS) |
 | `Reopen.swift` | Starting the installed app again from the page (`tagentReopen`): which bundle, the detached waiter command, then quit |
 | `AppDelegate.swift` | The wiring, the Apple Event for links, the alerts, the preferences, the real services |
+| `SnipGeometry.swift` | Screenshot tools: the selection and its handles, toolbar, badge and magnifier placement, window picking, pin zoom and opacity limits, the colour text |
+| `SnipHotKeys.swift` | The shortcut presets, the Snipaste rule, the Carbon hot keys, what a key does in the capture overlay |
+| `SnipDrawing.swift` | The drawings as objects with undo and redo, how they are drawn, the finished picture at pixel size |
+| `SnipText.swift` | Recognising and selecting text: Vision lines, VisionKit's overlay, the view over the picture |
+| `SnipController.swift` | What the menu and the hot keys do, the permission path, copy, save, pin, the menu entries; every outside effect is injected |
+| `SnipOverlayView.swift` | The capture overlay of one display and its toolbar |
+| `SnipPin.swift` | A pinned picture: zoom, opacity, text selection, right-click menu |
+| `SnipLive.swift` | The real capture, window list, permission, pasteboard, save panel and the windows |
+| `SnipPreview.swift` | `--snip-preview <dir>`: the screens drawn offscreen from a made-up picture |
+| `SnipSelfTest.swift` | The screenshot tools' checks of `--self-test`, with their fakes |
 | `SelfTest.swift` | `--self-test` and its fakes |
 
 ## Build and check
 
 ```bash
-swiftc -O -swift-version 5 -target x86_64-apple-macos12.0 -framework AppKit -framework WebKit $(ls apps/macos/*.swift | sort) -o "$TMPDIR/tagent-app"
+swiftc -O -swift-version 5 -target x86_64-apple-macos12.0 -framework AppKit -framework WebKit -framework Vision -Xlinker -weak_framework -Xlinker ScreenCaptureKit -Xlinker -weak_framework -Xlinker VisionKit $(ls apps/macos/*.swift | sort) -o "$TMPDIR/tagent-app"
 "$TMPDIR/tagent-app" --self-test   # ok / FAIL lines, then "N passed, M failed"; exit 0 only when all passed
+"$TMPDIR/tagent-app" --snip-preview <dir>   # the screenshot tools' screens as PNG files, offscreen
 "$TMPDIR/tagent-app" --version     # CFBundleShortVersionString, "dev" outside a bundle
 ```
 

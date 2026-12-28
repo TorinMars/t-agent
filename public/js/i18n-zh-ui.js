@@ -5544,6 +5544,8 @@ I18n.add({
   "Started: how it ended is not recorded": "已开始：结果未记录",
   "Read the whole change before you answer: lines with - are removed, lines with + are added.": "回答前请看完整改动：以 - 开头的行会删除，以 + 开头的行会新增。",
   // The Editor app (scripts/h5-shell/Editor*.jsx; docs/design/file-editor.md)
+  "Screenshot": "截图",
+  "Capture, draw on and pin pictures of the screen in the Mac app": "在 Mac 应用里截图、标注并把图片钉在屏幕上",
   "Editor": "编辑器",
   "editor": "编辑器",
   "auto save": "自动保存",

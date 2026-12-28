@@ -117,7 +117,8 @@ test('a universal build runs the exact commands and lays out a signed bundle wit
       const call = compiles.find(item => item.argv.includes(`${arch}-apple-macos12.0`));
       assert.ok(call, `a compile for ${arch}`);
       const out = call.argv[call.argv.length - 1];
-      assert.deepEqual(call.argv, ['-O', '-swift-version', '5', '-target', `${arch}-apple-macos12.0`, '-framework', 'AppKit', '-framework', 'WebKit', ...sources, '-o', out]);
+      assert.deepEqual(call.argv, ['-O', '-swift-version', '5', '-target', `${arch}-apple-macos12.0`, '-framework', 'AppKit', '-framework', 'WebKit', '-framework', 'Vision',
+        '-Xlinker', '-weak_framework', '-Xlinker', 'ScreenCaptureKit', '-Xlinker', '-weak_framework', '-Xlinker', 'VisionKit', ...sources, '-o', out]);
       assert.equal(path.basename(out), `T-Agent-${arch}`);
       assert.ok(out.startsWith(path.join(fx.tmp, 'ta-mac-app-')), 'executables are built in the temporary folder');
       assert.equal(call.sdkroot, '/fake/MacOSX.sdk', 'swiftc gets the SDK from xcrun');

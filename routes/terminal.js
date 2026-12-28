@@ -28,6 +28,7 @@ const notebookFormat = require('../lib/notebook-format');
 const { createRunLog } = require('../lib/attention-run-log');
 const { bootId } = require('../lib/boot-id');
 const terminalRestore = require('../lib/terminal-restore');
+const { settingsAtSwitch } = require('../lib/terminal-session-settings');
 const { readClaudeScreen, createBoxWatch, BOX_STABLE_MS, UNKNOWN_SCREEN_MS } = require('../lib/claude-screen');
 const agentBackends = require('../lib/agent-backends');
 const claudeBackground = require('../lib/claude-background');
@@ -798,7 +799,7 @@ function createChat(taskId, id, { backend, named, options }) {
   return { terminal_id: id, title, agent: 'claude', ui: 'chat', ...(backend ? { backend } : {}), work_dir: workDir, has_start_command: false };
 }
 
-// What is kept of one chat session: { model?, permission_mode?, effort?, resume?, usage?, seen? }.
+// What is kept of one chat session: { model?, permission_mode?, effort?, resume?, usage?, seen?, terminal_at? (when its terminal was started) }.
 const chatStateKey = (taskId, id) => `claude_chat_v1:${Number(taskId)}:${id}`;
 function readChatState(taskId, id) {
   const row = prepared('SELECT value FROM system_state WHERE key = ?').get(chatStateKey(taskId, id));
@@ -848,7 +849,7 @@ const chatAdapter = {
   row(taskId, id) {
     const row = chatRow(taskId, id);
     if (!row || row.ui !== 'chat' || row.agent !== 'claude') return null;
-    const { resume, usage, seen, ...settings } = readChatState(taskId, id);
+    const { resume, usage, seen, terminal_at: terminalAt, ...settings } = readChatState(taskId, id);
     return { sessionId: row.agent_session_id, title: row.title, workDir: row.work_dir, backend: agentBackends.isBackend(row.backend) ? row.backend : null, archived: Boolean(row.archived_at), settings };
   },
   // The same environment, settings and tools as a terminal session of this row starts with (terminalLaunch), taken at every start of a process.
@@ -1381,6 +1382,9 @@ function startTerminalFromChat(taskId, id, row, saved) {
     saved.permission_mode && saved.permission_mode !== 'default' ? ` --permission-mode ${shellQuote(saved.permission_mode)}` : '',
   ].join('');
   dropTurn(key);
+  // What the terminal is started with, and when: what a switch back to the chat starts from (lib/terminal-session-settings.js).
+  const given = Object.fromEntries(['model', 'effort', 'permission_mode'].filter(name => saved[name]).map(name => [name, saved[name]]));
+  writeChatState(taskId, id, { ...readChatState(taskId, id), ...given, terminal_at: Date.now() });
   pendingStartup.set(key, { agent: 'claude', command: `${exists ? startupCommand('claude', sessionId) : newClaudeCommand(sessionId)}${flags}`, resumeId: null });
   switchStarting = key;
   let started;
@@ -1413,13 +1417,33 @@ function chatSwitch() {
     isBackground: row => Boolean(backgroundAttach('claude', row.agent_session_id)),
     hasTranscript: (taskId, id, sessionId) => agentSessionExists('claude', terminalWorkDir(db.prepare('SELECT * FROM tasks WHERE id = ?').get(Number(taskId)), id) || os.homedir(), sessionHome('claude'), sessionId),
     endTerminal: endTerminalForChat,
-    openChat(taskId, id, sessionId) {
+    // What the terminal runs with now, for the chat; {} when it cannot be read.
+    terminalSettings(taskId, id, sessionId) {
+      try {
+        const s = liveSession(taskId, id);
+        const row = chatRow(taskId, id);
+        const backend = agentBackends.isBackend(row.backend) ? row.backend : null;
+        const state = readChatState(taskId, id);
+        const names = s ? foregroundCommand(s.pty) : [];
+        return settingsAtSwitch({
+          file: sessionFile('claude', (s && s.startDir) || row.work_dir || os.homedir(), sessionHome('claude'), sessionId),
+          screen: names.length && !isShellForeground(names, s.shellName) ? s.snapshot.screenLines().rows : null,
+          since: state.terminal_at || 0, saved: state, backend, defaults: chatDefaults(taskId, backend), models: chatAdapter.modelsFor(backend),
+        });
+      } catch (error) {
+        console.warn(`[terminal] the settings of the terminal could not be carried to the chat: ${error.message}`);
+        return {};
+      }
+    },
+    openChat(taskId, id, sessionId, carried = {}) {
       const key = sessionKey(taskId, id);
       db.prepare("UPDATE task_terminals SET ui = 'chat', agent_session_id = ?, start_command = '' WHERE task_id = ? AND terminal_id = ?").run(sessionId, Number(taskId), id);
       const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(Number(taskId));
       const exists = agentSessionExists('claude', terminalWorkDir(task, id) || os.homedir(), sessionHome('claude'), sessionId);
-      const { resume, ...saved } = readChatState(taskId, id);
-      writeChatState(taskId, id, { ...saved, ...(exists ? { resume: true } : {}) });
+      const { resume, terminal_at: terminalAt, ...saved } = readChatState(taskId, id);
+      const state = { ...saved, ...carried, ...(exists ? { resume: true } : {}) };
+      if (state.effort === null) delete state.effort;
+      writeChatState(taskId, id, state);
       dropTurn(key);
     },
     changed: () => notifyActivity(),

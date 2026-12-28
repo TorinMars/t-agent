@@ -340,7 +340,7 @@ export function taskList(items, tasks) {
   }
   return list;
 }
-// Works on beside the conversation: what the footer row counts as "N background tasks" (a sub-agent the turn waits for is not one).
+// Works on beside the conversation: what the footer row counts, by kind (a sub-agent the turn waits for is not one).
 export const inBackground = entry => entry.state === 'running' && Boolean(entry.task && entry.task.background);
 // The side panel's running entries: `beside`, the background tasks it counts (the footer's number), and `turn`, what the turn itself waits for.
 export function panelGroups(entries) {
@@ -355,6 +355,17 @@ export function taskType(entry, kind = taskKind(entry)) {
   if (kind === 'monitor') return 'monitor';
   if (kind === 'agent') return task.agent_type || agentType(entry.item && entry.item.name, entry.item && entry.item.input) || (/workflow/i.test(task.type || '') ? 'workflow' : 'agent');
   return !task.type || /bash/i.test(task.type) ? 'shell' : task.type.replace(/^(local|remote)_/, '').replace(/_task$/, '');
+}
+// The footer's count by kind, as Claude Code writes it in a terminal ("2 shells", "1 monitor", "3 agents"; its own words, not translated): of the entries
+// `inBackground`, shells, monitors, agents, then another kind under the SDK's own name (a workflow), so that the sum is the number of rows.
+export function taskCounts(entries) {
+  const counts = new Map([['shell', 0], ['monitor', 0], ['agent', 0]]);
+  for (const entry of entries.filter(inBackground)) {
+    const kind = taskKind(entry);
+    const name = kind === 'shell' ? taskType(entry, kind) : kind === 'agent' && /workflow/i.test((entry.task && entry.task.type) || '') ? 'workflow' : kind;
+    counts.set(name, (counts.get(name) || 0) + 1);
+  }
+  return [...counts].filter(([, count]) => count).map(([name, count]) => `${count} ${name}${count === 1 ? '' : 's'}`);
 }
 // "315.2k" as Claude Code writes a count of tokens; '' when it is not known.
 export function tokenCount(tokens) {

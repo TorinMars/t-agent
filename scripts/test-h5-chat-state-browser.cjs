@@ -368,6 +368,10 @@ async function main() {
   const chat = { agent: 'claude', ui: 'chat' };
   const near = await world(here, TASK_HERE, { chat, other: chat, one: { ...chat, title: SESSION_NAME }, two: chat, claude: { agent: 'claude', title: SESSION_NAME }, shell: { title: 'Plain shell' } });
   const far = await world(there, TASK_THERE, { chat, other: chat });
+  // The terminal session of the header comparison stays one: opening it would move it to the chat (a session whose view was switched never moves by itself).
+  const kept = new Database(path.join(here.data, 'db.sqlite'));
+  kept.prepare('UPDATE task_terminals SET view_chosen = 1 WHERE terminal_id = ?').run(near.claude);
+  kept.close();
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   try {
     const computer = await openPage(browser, here);

@@ -312,6 +312,15 @@ without `force` even when no process runs). The answer comes after the old way h
   (400, a bad body), `CHAT_SWITCH_FAILED` (500; the old program did not end, or the terminal did not start and the row stays a chat). A session of
   another backend can be switched both ways: the chat supports the backends.
 
+**Existing sessions move to the chat** (the owner's decision, 2026-12-28, prototype `pr-zh1zmgyp1o`). The terminal list marks a Claude terminal row
+`chat_auto: true` while its view was never switched and it has no start command; opening such a row the page sends `POST …/chat/switch { ui: 'chat',
+auto: true }`. An older engine sends no mark, so it is never asked. Nothing is forced and nothing fails: the answer has `changed: false` when the
+session is busy (it is tried again at the next opening) or when the switch would lose something: a restart's continue prompt still waits, a question at
+Claude's start shows, and, once anything was typed into the shell, Claude is not at its empty input box (text not sent, a shell prompt, another screen)
+or its command line carries an option given by hand (`--add-dir`, `--append-system-prompt` and such; `startedWithOwnOptions`). A background session
+(`claude --bg`) answers `refusal`. Every switch that happens sets `task_terminals.view_chosen`, after which the session never moves by itself; the
+column goes with a moved task. A session switched to the terminal before this has `terminal_at` in its chat state and counts the same.
+
 ## Commands and mentions
 
 Capability `terminal:claude-chat-commands`. `GET …/chat/commands` -> `{ commands: [{ name, description, argument_hint, aliases, source,

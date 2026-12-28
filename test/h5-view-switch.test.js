@@ -23,8 +23,9 @@ async function device(server) {
       seen.posts.push(body);
       if (server.busy && !body.force) throw Object.assign(new Error('busy'), { data: { error: 'CHAT_SESSION_BUSY', state: server.busy, queued: 0 } });
       if (server.refuse) throw Object.assign(new Error(server.refuse), { data: { error: server.refuse, message: 'No conversation.' } });
+      if (body.auto && server.answer) return server.answer;
       server.view = body.ui;
-      return {};
+      return body.auto ? { changed: true } : {};
     },
     current: () => (me.shown ? target : other),
     fresh: async () => read(),
@@ -136,5 +137,42 @@ test('an engine without the gate is asked about first unless its data says idle'
     page.viewer.confirm();
     await tick();
     assert.deepEqual(page.seen.posts, [{ ui: 'chat', force: true }], status);
+  }
+});
+
+test('a marked terminal session moves to the chat when the person opens it, with a note; the foreground and an unmarked one do not', async () => {
+  const server = { view: 'terminal' };
+  const page = await device(server);
+  page.viewer.sync();
+  await tick(); await tick();
+  assert.deepEqual(page.seen.posts, [], 'no mark: an older engine, or a view that was switched before');
+
+  page.row.chat_auto = true;
+  page.viewer.foreground();
+  await tick(); await tick();
+  assert.deepEqual(page.seen.posts, []);
+
+  page.leave();
+  await page.read();
+  await tick(); await tick();
+  assert.deepEqual(page.seen.posts, [{ ui: 'chat', auto: true }]);
+  assert.equal(page.row.ui, 'chat');
+  assert.deepEqual(page.seen.state.bar, { kind: 'auto', view: 'chat' });
+  page.viewer.dismiss();
+  assert.equal(page.seen.state.bar, null);
+});
+
+test('a session that stays a terminal is told nothing; only a reason that will not change turns the control off', async () => {
+  for (const answer of [{ changed: false }, { changed: false, refusal: { error: 'CHAT_SWITCH_BACKGROUND', message: 'It runs in the background.' } }]) {
+    const page = await device({ view: 'terminal', answer });
+    page.row.chat_auto = true;
+    page.viewer.sync();
+    await tick(); await tick(); await tick();
+    assert.equal(page.seen.posts.length, 1);
+    assert.equal(page.row.ui, undefined);
+    assert.equal(page.seen.ask, null);
+    assert.deepEqual(page.seen.said, []);
+    assert.equal(page.seen.state.bar, null);
+    assert.deepEqual(page.seen.state.off, answer.refusal ? { message: 'It runs in the background.' } : null);
   }
 });

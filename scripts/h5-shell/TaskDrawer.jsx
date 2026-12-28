@@ -893,7 +893,7 @@ export function NewTaskDialog({ state, ui }) {
     ui.actions.loadTargetInfo(onKey).then(() => { if (live) setInfoSeen(count => count + 1); }).catch(() => {});
     return () => { live = false; };
   }, [open, onKey]);
-  const offered = offeredStarts(agent => (target.runsAgent ? target.runsAgent(agent) : true));
+  const offered = offeredStarts(agent => (target.runsAgent ? target.runsAgent(agent) : true), Boolean(target.chats));
   const chosenStart = resolveStart(startOn === null ? lastStart : startOn, offered);
   useEffect(() => {
     if (!open || !target.local) return;

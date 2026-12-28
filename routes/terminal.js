@@ -28,7 +28,7 @@ const notebookFormat = require('../lib/notebook-format');
 const { createRunLog } = require('../lib/attention-run-log');
 const { bootId } = require('../lib/boot-id');
 const terminalRestore = require('../lib/terminal-restore');
-const { settingsAtSwitch } = require('../lib/terminal-session-settings');
+const { settingsAtSwitch, startedWithOwnOptions } = require('../lib/terminal-session-settings');
 const { readClaudeScreen, createBoxWatch, BOX_STABLE_MS, UNKNOWN_SCREEN_MS } = require('../lib/claude-screen');
 const agentBackends = require('../lib/agent-backends');
 const claudeBackground = require('../lib/claude-background');
@@ -539,7 +539,7 @@ const MAX_TERMINAL_TITLE = 40;
 // `names` (a Map, optional) gets terminal id -> session name for every terminal that shows its session's name.
 // A row of an agent this server does not know (an old 'codex' or 'opencode' row) is listed as a plain terminal.
 function withAgentSessions(taskId, rows, names) {
-  const meta = prepared("SELECT t.terminal_id, t.agent, t.backend, t.agent_session_id, t.agent_started_at, t.title_custom, t.ui, COALESCE(t.work_dir, k.work_dir) AS work_dir FROM task_terminals t JOIN tasks k ON k.id = t.task_id WHERE t.task_id = ? AND t.agent = 'claude' ORDER BY t.rowid").all(taskId);
+  const meta = prepared("SELECT t.terminal_id, t.agent, t.backend, t.agent_session_id, t.agent_started_at, t.title_custom, t.ui, t.view_chosen, t.start_command, COALESCE(t.work_dir, k.work_dir) AS work_dir FROM task_terminals t JOIN tasks k ON k.id = t.task_id WHERE t.task_id = ? AND t.agent = 'claude' ORDER BY t.rowid").all(taskId);
   if (!meta.length) return rows;
   const lists = new Map();
   const sessionsOf = (agent, dir) => {
@@ -553,11 +553,18 @@ function withAgentSessions(taskId, rows, names) {
     if (!item) return row;
     const backend = agentBackends.isBackend(item.backend) ? { backend: item.backend } : {}; // the backend a Claude terminal runs on, for the page's badge
     if (item.ui === 'chat') backend.ui = 'chat';
+    else if (maySwitchByItself(taskId, row.terminal_id, item)) backend.chat_auto = true; // the page moves it to the chat when the person opens it
     if (item.title_custom) return { ...row, agent: item.agent, ...backend }; // a name the person gave (at creation or by a rename) wins over the session's name
     const session = item.agent_session_id && sessionsOf(item.agent, item.work_dir).find(entry => entry.id === item.agent_session_id);
     if (session && names) names.set(row.terminal_id, session.title);
     return { ...row, agent: item.agent, ...backend, title: session ? session.title : row.title };
   });
+}
+
+// Whether opening a terminal session may move it to the chat: never one whose view was switched before (`terminal_at`: a switch of an earlier version), nor
+// one with a start command of its own.
+function maySwitchByItself(taskId, id, row) {
+  return Boolean(row.agent_session_id) && !row.view_chosen && !row.start_command && !readChatState(taskId, id).terminal_at;
 }
 
 // The session names of a task's agent terminals as its last terminal listing found them: task id -> { at, names: Map(terminal id -> name) }.
@@ -1342,6 +1349,9 @@ function processesBelow(pid) {
   tree.delete(pid);
   return [...tree];
 }
+const commandLineOf = pid => {
+  try { return require('node:child_process').execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', maxBuffer: 1024 * 1024 }); } catch { return ''; }
+};
 const processAlive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 // Ends a terminal's shell as closing it does, and waits until it and what ran in it are gone: only then may another program write its conversation.
 async function endTerminalForChat(taskId, id) {
@@ -1400,13 +1410,26 @@ function chatSwitch() {
   chatSwitchService = require('../services/claude-chat-switch').createClaudeChatSwitch({
     row(taskId, id) {
       if (id === 'default') return null;
-      const row = db.prepare('SELECT t.ui, t.agent, t.agent_session_id, t.fork_from, t.backend, k.archived_at FROM task_terminals t JOIN tasks k ON k.id = t.task_id WHERE t.task_id = ? AND t.terminal_id = ?').get(Number(taskId), id);
+      const row = db.prepare('SELECT t.ui, t.agent, t.agent_session_id, t.fork_from, t.backend, t.view_chosen, t.start_command, k.archived_at FROM task_terminals t JOIN tasks k ON k.id = t.task_id WHERE t.task_id = ? AND t.terminal_id = ?').get(Number(taskId), id);
       return row ? { ...row, archived: Boolean(row.archived_at) } : null;
     },
     chatState: (taskId, id) => (chatHost ? chatHost.get(taskId, id) : null),
     releaseChat: (taskId, id) => chats().handOver(Number(taskId), id),
     setUi: (taskId, id, ui) => { db.prepare('UPDATE task_terminals SET ui = ? WHERE task_id = ? AND terminal_id = ?').run(ui, Number(taskId), id); },
     startTerminal: startTerminalFromChat,
+    // The view of this session was switched: from now on only a switch changes it.
+    chose: (taskId, id) => { db.prepare('UPDATE task_terminals SET view_chosen = 1 WHERE task_id = ? AND terminal_id = ?').run(Number(taskId), id); },
+    // Whether a switch that nobody asked for may go ahead: it must lose nothing. Busy is the switch's own check.
+    autoAllowed(taskId, id, row) {
+      const key = sessionKey(taskId, id);
+      if (!maySwitchByItself(taskId, id, row) || continues.has(key)) return false; // continues: a prompt still waits to be typed into its shell
+      const s = liveSession(taskId, id);
+      if (!s) return true;
+      const { kind } = claudeScreen(s);
+      if (!s.inputs) return kind !== 'trust' && kind !== 'question'; // nothing was ever typed into this shell
+      // Claude at its empty input box: no text that was not sent, no shell prompt of the person's, no option given by hand that the chat would drop.
+      return kind === 'input' && foregroundCommand(s.pty).includes('claude') && !processesBelow(s.pty.pid).some(pid => startedWithOwnOptions(commandLineOf(pid)));
+    },
     terminalState(taskId, id) {
       const s = liveSession(taskId, id);
       if (!s) return null;

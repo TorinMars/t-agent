@@ -915,7 +915,7 @@ async function testStartWith(browser, wide) {
   await t.sheet();
   await t.press(page.locator('#h5-add-task'));
   await page.locator('#h5-new-task-start').waitFor();
-  assert.deepEqual(await page.locator('#h5-new-task-start option').allTextContents(), ['Claude session', 'Terminal', 'Nothing'], `${label}: the kinds of this machine`);
+  assert.deepEqual(await page.locator('#h5-new-task-start option').allTextContents(), ['Claude session (chat)', 'Terminal', 'Nothing'], `${label}: the kinds of this machine`);
   assert.equal(await page.locator('#h5-new-task-start').inputValue(), 'claude', `${label}: Claude session by default`);
   assert.equal((await page.locator('#h5-new-task-start-help').textContent()).trim(), 'Remembered for next time');
   // A linked service offers the same kinds.
@@ -928,7 +928,7 @@ async function testStartWith(browser, wide) {
   await create('Task one', null);
   await page.waitForFunction(() => true);
   await pollTerminal(world, terminalWrites, 1);
-  assert.deepEqual(terminalWrites().at(-1)[2], { agent: 'claude' }, `${label}: the default starts a Claude session`);
+  assert.deepEqual(terminalWrites().at(-1)[2], { agent: 'claude', ui: 'chat' }, `${label}: the default starts a Claude session`);
   // Terminal: remembered for next time.
   await create('Task two', 'terminal');
   await pollTerminal(world, terminalWrites, 2);

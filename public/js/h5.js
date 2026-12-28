@@ -1561,7 +1561,7 @@
   // The service a new task is made on, for the new-task form: its default folder rule is shown only for this machine (a remote one keeps its own).
   ui.actions.newTaskTarget = (key = 'local') => {
     const from = sources.find(item => item.key === key) || LOCAL;
-    return { local: from.key === 'local', label: from.label, runsAgent: agent => runsAgent(from, agent) };
+    return { local: from.key === 'local', label: from.label, runsAgent: agent => runsAgent(from, agent), chats: chatRuns(from) };
   };
   // The capabilities of the service a new task goes to (they decide which kinds "Start with" offers); resolves when they are known.
   ui.actions.loadTargetInfo = key => {
@@ -2822,6 +2822,8 @@
   // would start a plain shell for it, so the row is greyed with "<engine> needs an update first" ("Session menu" in docs/design/page-task-list.md).
   const AGENT_CAPABILITY = { notebook: 'terminal:notebook' };
   const runsAgent = (from, agent) => !AGENT_CAPABILITY[agent] || from.key === 'local' || Boolean(Array.isArray(from.capabilities) && from.capabilities.includes(AGENT_CAPABILITY[agent]));
+  // Whether a new Claude session of this engine starts in the chat view ("The session kind" in docs/design/claude-chat-page.md). Else: in the terminal.
+  const chatRuns = from => from.key === 'local' || Boolean(Array.isArray(from.capabilities) && from.capabilities.includes('terminal:claude-chat'));
   // The time an earlier session was last used, on the second line of its row in a sub-list: "11-22 18:40" (local time), '' without a time.
   const two = value => String(value).padStart(2, '0');
   const sessionTime = at => {
@@ -2873,7 +2875,8 @@
     const kind = ([name, label]) => {
       const agent = name;
       // The backend of the Claude row is its segmented control: no tag and no caption of its own.
-      const caption = KIND_NOTES[name] ? tr(KIND_NOTES[name]) : '';
+      const note = KIND_NOTES[name] || (name === 'claude' && chatRuns(from) ? 'Opens in chat' : '');
+      const caption = note ? tr(note) : '';
       const mark = { icon: name };
       if (!runsAgent(from, name)) return [label, null, null, false, null, true, { ...mark, note: known ? tr(`${keep(sourceName(from))} needs an update first`) : caption }];
       if (!ui.backend.rowRuns(from, agent, choice)) return [label, null, null, false, null, true, { ...mark, note: known ? tr(`${keep(sourceName(from))} needs an update first`) : caption }];
@@ -3498,8 +3501,14 @@
     const from = source;
     try {
       await terminalsLoaded; // a new one made while the list is on its way is not wiped by that list (a task with no terminal answers an empty one)
+      // A new Claude session starts in the chat view; an earlier session, a fork and a session with a command of its own are made as terminals.
+      let body = options;
+      if (options.agent === 'claude' && options.session_id === undefined && options.fork_from === undefined && !options.command) {
+        if (from.key !== 'local' && !Array.isArray(from.capabilities)) await readInfo(from).catch(() => { /* offline: the request says so */ });
+        if (chatRuns(from)) body = { ...options, ui: 'chat' };
+      }
       if (current !== task) return false;
-      const row = await api('POST', `${from.tasksBase}/${current.id}/terminals`, options);
+      const row = await api('POST', `${from.tasksBase}/${current.id}/terminals`, body);
       if (!row || !row.terminal_id) throw new Error('The engine returned no terminal');
       if (current !== task) return false;
       // A notebook file that already has a row answers that row (`existing: true`): it is opened, not listed twice.

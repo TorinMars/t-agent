@@ -1,4 +1,4 @@
-// The background tasks of a chat, one row each ("Background task rows" in docs/design/claude-chat-page.md): what the server keeps of the SDK's
+// The background tasks of a chat, the sub-agents one row each ("Background task rows" in docs/design/claude-chat-page.md): what the server keeps of the SDK's
 // messages (a sub-agent's type and tokens, a monitor and its last event) and the pure rules of the rows. The messages have the shape of the SDK
 // 0.3.355 (Claude Code 2.1.355).
 'use strict';
@@ -53,30 +53,54 @@ test('a monitor\'s last event is read from the lines the transcript gained', () 
 const task = (id, extra = {}) => ({ id, tool_use_id: `toolu_${id}`, type: 'local_bash', description: id, status: 'running', background: true, started_at: 1000, ...extra });
 const call = (id, name, input) => ({ kind: 'tool', key: `k${id}`, id: `toolu_${id}`, name, input, status: 'done' });
 
-test('the rows: the three kinds mixed, the oldest first, at most the limit and how many more', async () => {
+test('the rows are the sub-agents and workflows, never a shell or a monitor, the oldest first', async () => {
   const { taskList, taskRows } = await format();
   const list = taskList([call('mon', 'Monitor', { command: 'gh run watch' })], [
     task('ag', { type: 'local_agent', agent_type: 'Explore', tokens: 315200, started_at: 3000 }),
     task('mon', { started_at: 1000, monitor: true, last_event_at: 1500 }),
     task('sh', { started_at: 2000 }),
-    task('over', { status: 'completed' }),
-    task('fore', { background: false }),
-    task('d', { started_at: 4000 }), task('e', { started_at: 5000 }), task('f', { started_at: 6000 }),
+    task('flow', { type: 'local_workflow', started_at: 4000 }),
+    task('over', { type: 'local_agent', status: 'completed' }),
+    task('fore', { type: 'local_agent', background: false }),
+    task('mcp', { type: 'mcp_task' }),
   ]);
   const { rows, more } = taskRows(list, 5);
-  assert.deepEqual(rows.map(row => [row.type, row.description]), [['monitor', 'mon'], ['shell', 'sh'], ['Explore', 'ag'], ['shell', 'd'], ['shell', 'e']]);
-  assert.equal(more, 1);
-  assert.deepEqual([rows[0].lastEventAt, rows[0].tokens, rows[2].tokens, rows[1].tokens], [1500, '', '315.2k', '']);
+  assert.deepEqual(rows.map(row => [row.type, row.description, row.tokens]), [['Explore', 'ag', '315.2k'], ['workflow', 'flow', '']]);
+  assert.equal(more, 0);
+  assert.deepEqual(taskRows(taskList([], [task('sh'), task('m', { monitor: true })]), 5), { rows: [], more: 0 }, 'only shells and monitors: no list');
   assert.deepEqual(taskRows(taskList([], []), 5), { rows: [], more: 0 });
+});
+
+test('7 agents and 3 shells: 5 rows and 2 more, the shells counted nowhere in them', async () => {
+  const { taskList, taskRows, taskCounts } = await format();
+  const list = taskList([], [
+    ...[1, 2, 3].map(n => task(`s${n}`, { started_at: n })),
+    ...[1, 2, 3, 4, 5, 6, 7].map(n => task(`a${n}`, { type: 'local_agent', started_at: 10 + n })),
+  ]);
+  const { rows, more } = taskRows(list, 5);
+  assert.deepEqual(rows.map(row => row.description), ['a1', 'a2', 'a3', 'a4', 'a5']);
+  assert.equal(more, 2);
+  assert.deepEqual(taskCounts(list), ['3 shells', '7 agents']);
 });
 
 test('the rows of an engine that sends none of the new fields', async () => {
   const { taskList, taskRows } = await format();
-  const items = [call('mon', 'Monitor', { command: 'tail -f log' }), call('ag', 'Agent', { subagent_type: 'Plan', description: 'Plan it' }), call('sh', 'Bash', { command: 'npm test' })];
-  const { rows } = taskRows(taskList(items, [task('mon', { description: '' }), task('ag', { type: 'local_agent', description: '' }), task('sh', { description: '' }),
-    task('gone', { type: 'local_agent', started_at: 2000 }), task('mcp', { type: 'mcp_task', started_at: 3000 })]), 5);
-  assert.deepEqual(rows.map(row => [row.type, row.description, row.tokens, row.lastEventAt]),
-    [['monitor', 'tail -f log', '', null], ['Plan', 'Plan it', '', null], ['shell', 'npm test', '', null], ['agent', 'gone', '', null], ['mcp', 'mcp', '', null]]);
+  const items = [call('ag', 'Agent', { subagent_type: 'Plan', description: 'Plan it' })];
+  const { rows } = taskRows(taskList(items, [task('ag', { type: 'local_agent', description: '' }), task('gone', { type: 'local_agent', started_at: 2000 })]), 5);
+  assert.deepEqual(rows.map(row => [row.type, row.description, row.tokens]), [['Plan', 'Plan it', ''], ['agent', 'gone', '']]);
+});
+
+test('the footer counts by kind: shells, monitors, agents, another kind under its own name; the rows are its agents and workflows', async () => {
+  const { taskList, taskCounts, taskRows } = await format();
+  const counts = tasks => taskCounts(taskList([], tasks));
+  const agent = id => task(id, { type: 'local_agent', agent_type: 'Explore' });
+  assert.deepEqual(counts([]), []);
+  assert.deepEqual(counts([agent('a'), task('m', { monitor: true }), task('s')]), ['1 shell', '1 monitor', '1 agent']);
+  assert.deepEqual(counts([agent('a'), agent('b'), agent('c'), task('s'), task('t')]), ['2 shells', '3 agents']);
+  assert.deepEqual(counts([task('m', { monitor: true }), task('n', { monitor: true })]), ['2 monitors']);
+  const mixed = [task('w', { type: 'local_workflow' }), task('x', { type: 'mcp_task' }), agent('a'), task('over', { status: 'completed' }), task('fore', { background: false })];
+  assert.deepEqual(counts(mixed), ['1 agent', '1 workflow', '1 mcp']);
+  assert.deepEqual(taskRows(taskList([], mixed), 5).rows.map(row => row.type), ['workflow', 'Explore'], 'as many as the agents and workflows of the count');
 });
 
 test('tokens as Claude Code writes them', async () => {
@@ -84,14 +108,12 @@ test('tokens as Claude Code writes them', async () => {
   assert.deepEqual([undefined, 0, 800, 1000, 315200, 999999, 1250000].map(tokenCount), ['', '', '800', '1.0k', '315.2k', '1.0M', '1.3M']);
 });
 
-test('what gives way: the extras (the tokens of all sub-agents or none), then the type column; the time stays', async () => {
+test('what gives way: the tokens of all rows or none, then the type column; the time stays', async () => {
   const { giveWay } = await format();
-  const kinds = ['monitor', 'agent', 'agent', 'shell'];
-  const run = cramped => { const out = giveWay(kinds, cramped); return [[...out.bare].sort(), out.narrow]; };
-  assert.deepEqual(run(() => []), [[], false]);
-  assert.deepEqual(run(({ bare }) => (bare.size ? [] : [0])), [[0], false], 'a monitor alone loses its last event');
-  assert.deepEqual(run(({ bare }) => (bare.size ? [] : [2])), [[1, 2], false], 'one cramped sub-agent takes the tokens of all');
-  assert.deepEqual(run(({ narrow }) => (narrow ? [] : [3])), [[3], true], 'still no room: the type column shortens');
+  const run = cramped => giveWay(cramped);
+  assert.deepEqual(run(() => []), { bare: false, narrow: false });
+  assert.deepEqual(run(({ bare }) => (bare ? [] : [2])), { bare: true, narrow: false }, 'one cramped row takes the tokens of all');
+  assert.deepEqual(run(({ narrow }) => (narrow ? [] : [3])), { bare: true, narrow: true }, 'still no room: the type column shortens');
 });
 
 test('beside the rows there is one count of the background work: what goes on now counts nothing, also for tasks not marked as background', async () => {

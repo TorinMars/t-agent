@@ -231,6 +231,15 @@ and its page are found. A parent that is not in what was read is looked for furt
 and a transcript over 256 MiB still gives its pages. `next` stays a uuid of the main thread. `readConversation` (search, export) and the to-do list read
 everything, up to 256 MiB.
 
+**Messages written while a turn ran.** Claude Code writes what was handed to it during a turn as an `attachment` entry of type `queued_command`
+and never as a `user` entry, so history, search, export and the newest-message lookup read these too. One is the person's message when its
+`commandMode` is `prompt` (not `task-notification`), neither it nor its entry is `isMeta`, the entry is not a sidechain's, and it passes the rule of
+a `user` entry: `origin.kind`, when there is one, is `human` (a message of another agent or session has `peer`; the chat's own sends have no origin),
+and without an origin the text is not a task notice as a whole. It is returned as a `user` message with `uuid` = `source_uuid` (the id the page sent
+it with, so the live row and the history row are one; the entry's own uuid without one), the time it was handed over, and its `origin`. It stands at
+its place in the chain, after the result of the step it came in at, as it is drawn live. A message stands once: of two entries that hold it (a `user`
+entry, another hand-over) the newest. A queued task notice adds no note, as before.
+
 **Sub-agents.** What a sub-agent did is read from `<transcript without .jsonl>/subagents/agent-<agentId>.jsonl` (the `agentId` of the call's
 `toolUseResult`), its last 200 messages, with `parent_tool_use_id` set to the call. A sub-agent whose call has no result yet, or whose file is gone, is
 not in the history; live events have `parent_tool_use_id` from the SDK. The rule: **a page holds the messages of the sub-agents whose calls it holds**,
@@ -270,6 +279,18 @@ without `force` even when no process runs). The answer comes after the old way h
   WebSocket is closed with **4011 `SWITCHED_TO_CHAT`** (the page shows the chat and does not reconnect), the shell ends the documented way of closing a
   terminal, and the switch waits until it and what ran in it are gone. Then `ui` is `chat`, with the conversation id the terminal last had; the next
   message resumes it. No process starts before that message.
+  **The chat goes on with the terminal's model, effort and permission mode** (`lib/terminal-session-settings.js`), read before the terminal is ended
+  and written into the chat's saved settings, so the footer shows them at once. Sources:
+  - Permission mode: the mode line under Claude Code's input box ("bypass permissions on", "manual mode on", ...), which follows Shift+Tab at once;
+    only the rows under the box count. Without it (a question instead of the box, a hint in its place, Claude gone), the transcript: the mode of the
+    newest message, or a later `permission-mode` line if that is more careful (one written as a process ends, or by a chat process, does not count:
+    it can say `auto` for a session in another mode). `bypassPermissions` is carried from the screen only.
+  - Model and effort: the newest answer of the main thread (`message.model`, `effort`), and a later `/model` or `/effort`. An alias or a `[1m]`
+    name the chat or the defaults of new sessions use is kept when it stands for that model. A provider backend carries the mode only.
+  - A terminal started from the chat remembers when (`terminal_at`): older records do not replace a value the chat already holds.
+  - What cannot be told stays as the chat had it, else as before (the settings files). Any error carries nothing.
+  - Not covered: a model or effort given only as a start flag of a terminal that has had no message; a change of model by the picker whose output
+    names no model (such as "Default"); a `[1m]` choice the transcript does not show.
 - **What counts as busy in a terminal.** `waiting` (a waiting request), `running` (the activity state, or Claude's own "esc to interrupt" on the screen,
   also when a silent turn's state went back to done), `background` (the turn is over, but sub-agents, background commands, tasks or monitors of the
   session still run: `runningBackground`, the count the lists show) or `unknown` (no activity tracker, or the terminal cannot be read). At the shell

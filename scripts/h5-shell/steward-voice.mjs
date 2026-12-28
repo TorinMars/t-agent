@@ -1,8 +1,10 @@
 // Speaking with the steward, joined to the page ("Voice conversation" in docs/design/attention-steward.md): a spoken message and the reading of its
 // answer, and the voice conversation. The rules are steward-voice-model.mjs; the recorder is assignee-voice.mjs on the page's voice input, the
-// speech speech-out.mjs, the chat the view's own controller (AttentionSteward.jsx hands it over while the conversation is shown). One for each page
+// speech the server's cloud voice (cloud-voice.mjs) with speech-out.mjs as the fallback, the chat the view's own controller (AttentionSteward.jsx hands it over while the conversation is shown). One for each page
 // store (`stewardVoiceOf`). What it keeps is for this page only: the answer is read on the device that sent the words, once.
 import { createRecorder } from './assignee-voice.mjs';
+import { cloudVoice, fitText, MAX_CHARS } from './cloud-voice.mjs';
+import { readShared } from './shared-store.mjs';
 import { canReadAtAll, langOf, primeSpeech, readAloud } from './speech-out.mjs';
 import { answerOf, createVoiceLoop, expectAnswer, speechText } from './steward-voice-model.mjs';
 import { stewardOf } from './attention-steward-feed.mjs';
@@ -14,8 +16,14 @@ export function stewardVoiceOf(ui) {
   return voices.get(ui);
 }
 
-export function createStewardVoice(ui, store, { win = typeof window !== 'undefined' ? window : null, makeRecorder = createRecorder } = {}) {
-  let state = { talk: null, reading: false }; // talk: { phase, text }
+// The person's choices, on every device (the shared page state): the cloud voice or this device's, and the Chinese voice ('<provider>:<id>').
+export const SOURCE_KEY = 'steward-voice-source';
+export const VOICE_KEY = 'steward-voice-zh';
+export const voiceSource = () => (readShared(SOURCE_KEY) === 'device' ? 'device' : 'cloud');
+
+export function createStewardVoice(ui, store, { win = typeof window !== 'undefined' ? window : null, makeRecorder = createRecorder, cloud = cloudVoice() } = {}) {
+  // talk: { phase, text }; loading: the audio of the reading is being fetched; sample: what reads is the Listen of the settings.
+  let state = { talk: null, reading: false, loading: false, sample: false };
   const listeners = new Set();
   const emit = patch => { state = { ...state, ...patch }; for (const listener of [...listeners]) listener(); };
   let chat = null; // the controller of the conversation that is shown
@@ -41,24 +49,61 @@ export function createStewardVoice(ui, store, { win = typeof window !== 'undefin
     const current = reading;
     reading = null;
     if (current && current.speech) current.speech.stop();
-    if (state.reading) emit({ reading: false });
+    if (state.reading || state.loading || state.sample) emit({ reading: false, loading: false, sample: false });
   }
-  // Reads an answer; `done` when it is over by itself (not when it was stopped).
+  // Reads an answer; `done` when it is over by itself (not when it was stopped). The cloud voice when it can, else this device's.
   function read(answer, done = () => {}) {
     stopReading();
-    const words = speechText(answer, t('The rest is on the screen.'));
+    const rest = t('The rest is on the screen.');
+    const words = speechText(answer, rest);
     if (!words || (win.document && win.document.hidden)) { Promise.resolve().then(done); return; }
+    const lang = langOf(answer);
     const mine = {};
     reading = mine;
-    emit({ reading: true });
-    mine.speech = readAloud(words, langOf(answer), {
-      onEnd: (outcome, reason) => {
-        if (outcome === 'unavailable' && reason === 'old-app' && !toldApp) { toldApp = true; ui.notify(t('Update the app to hear answers in Chinese'), 'info'); }
+    const finish = () => {
+      if (reading !== mine) return;
+      reading = null;
+      emit({ reading: false, loading: false });
+      done();
+    };
+    const device = () => {
+      if (reading !== mine) return;
+      emit({ loading: false });
+      mine.speech = readAloud(words, lang, {
+        onEnd: (outcome, reason) => {
+          if (outcome === 'unavailable' && reason === 'old-app' && !toldApp) { toldApp = true; ui.notify(t('Update the app to hear answers in Chinese'), 'info'); }
+          finish();
+        },
+      });
+    };
+    const source = voiceSource();
+    if (cloud.skips(lang, source)) { emit({ reading: true }); device(); return; }
+    emit({ reading: true, loading: true });
+    mine.speech = cloud.read(fitText(words, () => speechText(answer, rest, MAX_CHARS - rest.length - 1)), lang, {
+      source, stored: readShared(VOICE_KEY) || '',
+      onStart: () => { if (reading === mine) emit({ loading: false }); },
+      onEnd: finish,
+      onFallback: info => {
         if (reading !== mine) return;
-        reading = null;
-        emit({ reading: false });
-        done();
+        if (info.notice) ui.notify(canReadAtAll() ? `${t(info.message)} \u00b7 ${t('This device\u2019s voice reads instead')}` : t(info.message), 'info');
+        device();
       },
+    });
+  }
+
+  // "Try the voice" of the settings: the sample with the chosen cloud voice, never this device's.
+  function listen(sample) {
+    stopReading();
+    cloud.prime();
+    const mine = {};
+    reading = mine;
+    const finish = () => { if (reading === mine) { reading = null; emit({ sample: false, loading: false }); } };
+    emit({ sample: true, loading: true });
+    mine.speech = cloud.read(sample, 'zh-CN', {
+      stored: readShared(VOICE_KEY) || '', trial: true,
+      onStart: () => { if (reading === mine) emit({ loading: false }); },
+      onEnd: finish,
+      onFallback: info => { if (reading !== mine) return; ui.notify(t(info.message || 'The cloud voice is not available right now'), 'warning'); finish(); },
     });
   }
 
@@ -101,13 +146,19 @@ export function createStewardVoice(ui, store, { win = typeof window !== 'undefin
     return mic;
   }
   const NOTICES = { silence: 'Voice conversation ended: nothing was heard', permission: 'Voice conversation ended: the steward needs your permission' };
+  // Call from a press or a click: what reads later is prepared inside the gesture.
+  const prime = () => {
+    primeSpeech();
+    if (voiceSource() === 'cloud') { cloud.prime(); void cloud.load(); }
+  };
+  const canRead = () => canReadAtAll() || cloud.usable(voiceSource());
   // Call from a click: the microphone and the speech are prepared inside the gesture.
   function startTalk() {
-    if (loop || !canReadAtAll() || !voiceReady()) return false;
+    if (loop || !canRead() || !voiceReady()) return false;
     const current = recorder();
     if (!current) return false;
-    primeSpeech();
     stopReading();
+    prime();
     pending = null;
     toldApp = false;
     const made = createVoiceLoop({
@@ -150,9 +201,9 @@ export function createStewardVoice(ui, store, { win = typeof window !== 'undefin
       return () => { off(); if (chat === controller) { chat = null; leave(); } };
     },
     send, voiceReady,
-    startTalk, endTalk, leave, stopReading,
+    startTalk, endTalk, leave, stopReading, listen, canRead,
     speakNow: () => { if (loop) loop.speakNow(); },
     // The person starts to speak: what is read stops.
-    speaking() { primeSpeech(); stopReading(); },
+    speaking() { stopReading(); prime(); },
   };
 }

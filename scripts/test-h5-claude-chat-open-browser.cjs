@@ -235,6 +235,35 @@ const SCENARIOS = {
     assert.ok((await atEnd(page)) <= 2, 'at the newest message');
     return out;
   },
+  // Back after a long hiding: a new visit, whose divider and pill come with the missed messages; sooner, the visit's own stay.
+  async away(t, engine) {
+    const { page } = t;
+    const chat = engine.chats.t1;
+    const skip = ms => page.evaluate(by => { const real = window.__realNow || (window.__realNow = Date.now.bind(Date)); window.__skip = (window.__skip || 0) + by; Date.now = () => real() + window.__skip; }, ms);
+    const pill = page.locator('.h5-chat-new');
+    await page.evaluate(() => window.__visible(false));
+    chat.seenAt = Date.now() - 1000;
+    news(chat, 10, Date.now());
+    await skip(61000);
+    chat.chunk = { size: 5, delay: 40 };
+    await start(page);
+    await page.evaluate(() => window.__visible(true));
+    await pill.waitFor(WAIT);
+    await shown(page, 'Turn 110');
+    await sleep(1000);
+    assert.equal(await pill.innerText(), '20 new messages');
+    assert.equal(await page.locator('.h5-chat-new-since').innerText(), 'New messages \u00b7 20');
+    const out = await numbers(page);
+    // Hidden only for a moment: the same divider, though more came.
+    await page.evaluate(() => window.__visible(false));
+    turn(chat, 200, Date.now(), { live: true });
+    await skip(30000);
+    await page.evaluate(() => window.__visible(true));
+    await shown(page, 'Turn 200');
+    assert.equal(await page.locator('.h5-chat-new-since').innerText(), 'New messages \u00b7 20');
+    assert.equal(await pill.innerText(), '20 new messages');
+    return out;
+  },
   // Read further up, the page hidden: the same row stays.
   async hiddenUp(t, engine) {
     const { page } = t;

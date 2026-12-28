@@ -116,9 +116,9 @@ const answerTurns = chat => {
     say(chat, fx.assistant(`m-later-${i}`, [fx.text(`Done with number ${i}.\n\nThe checks pass and nothing is committed yet.`)]));
   }
 };
-// Six background tasks, of the shape of the server's records: five rows under the box and "+1 more".
+// Six sub-agents at work in the background, of the shape of the server's records: five rows under the box and "+1 more".
 const sixTasks = () => Array.from({ length: 6 }, (_, i) => ({
-  id: `task${i}`, tool_use_id: `toolu_task${i}`, type: 'local_bash', description: `npm run job-${i}`, status: 'running', background: true, summary: null, output_file: null, ended_at: null, started_at: Date.now() - 60000 + i * 1000,
+  id: `task${i}`, tool_use_id: `toolu_task${i}`, type: 'local_agent', agent_type: 'Explore', description: `Search job ${i}`, status: 'running', background: true, summary: null, output_file: null, ended_at: null, started_at: Date.now() - 60000 + i * 1000,
 }));
 async function withTasks(t, chat, name) {
   const { page, wide } = t;

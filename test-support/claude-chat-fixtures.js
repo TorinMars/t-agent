@@ -87,10 +87,10 @@ const QUESTION = { id: 'req-2', kind: 'question', tool_name: 'AskUserQuestion', 
 const PLAN = { id: 'req-3', kind: 'plan', tool_name: 'ExitPlanMode', tool_use_id: 'toolu_pl1', input: { plan: ['## Plan', '', ...Array.from({ length: 14 }, (_, i) => `${i + 1}. Step ${i + 1}: change one file and run its test.`)].join('\n') }, suggestions: [], created_at: at(42) };
 
 // A stand-in for `<tasksBase>/<task>/terminals/:terminal/chat...` on an express app. `chat` lets a test push events, drop the streams and
-// read what the page sent.
+// read what the page sent. `refuse`: the event stream is refused, as while the connection is away.
 function createChatStub({ history = historyMessages(), info = INFO, state = 'idle', pageSize = 100 } = {}) {
   const chat = {
-    seq: 0, events: [], streams: new Set(), calls: [], history, info: { ...info }, state, pending: [], queue: [], sendNow: false, refuseSendNow: false, opened: 0, unsupported: false, turnStartedAt: null,
+    seq: 0, events: [], streams: new Set(), calls: [], history, info: { ...info }, state, pending: [], queue: [], sendNow: false, refuseSendNow: false, opened: 0, unsupported: false, refuse: false, turnStartedAt: null,
     // What a slow line and a newer engine add: `delay` (ms before the snapshot and a history page), `chunk` ({ size, delay }: the replay of the
     // missed events in pieces), `caughtUp` (the stream says when the replay is done), `seenAt` (the snapshot's `seen_at`), `fillSize` (what
     // `history?fill=1` returns; 0: the parameter is ignored, as an older engine does), `replay` (the snapshot says the server's log holds every event).
@@ -141,6 +141,7 @@ function createChatStub({ history = historyMessages(), info = INFO, state = 'idl
       app.get(`${path}/events`, (req, res) => {
         chat.opened += 1;
         note(req, { after: Number(req.query.after) });
+        if (chat.refuse) { res.status(503).json({ error: 'DOWN' }); return; }
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
         res.write(': open\n\n');
         const frame = event => `data: ${JSON.stringify(event)}\n\n`;

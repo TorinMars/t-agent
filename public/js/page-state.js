@@ -29,6 +29,7 @@
     'h5-tasks-expanded',
     'ta-saved-commands-used', 'h5-mindmap-list-folded', 'word-translate', 'ta-lang', 'ta-start-commands',
     'h5-apps-pinned', 'h5-apps-recent', 'h5-apps-known',
+    'steward-voice-source', 'steward-voice-zh',
   ];
   // Kept on the server as JSON (not as the text the browser keeps), so the server can merge it: the recency of saved commands, per command, and the
   // recent initial commands of a new terminal (scripts/h5-shell/start-commands.mjs), and the apps pinned to the bar and the rail: a flat map { <app id>: ms },

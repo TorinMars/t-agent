@@ -1,7 +1,7 @@
 // The two rows under a Claude chat's input box ("The input box and the rows under it" in docs/design/claude-chat-page.md): what Claude Code's own footer
 // says in a terminal, in the page's font at 12px. The first: the model and the effort (and the plan's usage near its limit), bold, one button for the menu
 // of the model; at its right end, dim, the working folder's own name, its git branch and the context used. The second: the permission mode in Claude Code's words, the background
-// tasks at work, and what goes on now (the turn, what Claude waits for, an error); under them one row for each background task (ChatTaskRows.jsx). Drawn by the chat view into the bottom area (`#h5-chat-footer`,
+// tasks at work, and what goes on now (the turn, what Claude waits for, an error); under them one row for each sub-agent at work in the background (ChatTaskRows.jsx). Drawn by the chat view into the bottom area (`#h5-chat-footer`,
 // Terminal.jsx `BottomArea`), which gives them their column, their font and their height (`--h5-ib-row`).
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useTheme } from '@mui/material/styles';
@@ -11,7 +11,7 @@ import CircularProgress from '@mui/material/CircularProgress';
 import { keep, t, tfill } from '../common.jsx';
 import { TOUCH } from '../theme.mjs';
 import { useStore } from '../use-store.mjs';
-import { contextPercent, folderLabel, folderName, inBackground, statusShape, taskList, taskRows, workingWords } from './chat-format.mjs';
+import { contextPercent, folderLabel, folderName, inBackground, statusShape, taskCounts, taskList, taskRows } from './chat-format.mjs';
 import { isActive } from './chat-state.mjs';
 import { ModeControl, Selector } from './ChatModelMenu.jsx';
 import { ChatTaskRows } from './ChatTaskRows.jsx';
@@ -24,7 +24,7 @@ const Busy = () => <CircularProgress size={10} thickness={6} color="inherit" ari
 
 // A control of a row looks like its text. A finger gets at least 44px of width and the height there is (`::after`): the two rows stand close over each
 // other, so each has its own band, the first from the input box's bottom edge (`--h5-chat-gap`) to its own bottom, the second from its top to the bottom
-// of the page's area (`--h5-chat-foot`). With the rows of the background tasks under it, the second one's band ends with the row (`last` false).
+// of the page's area (`--h5-chat-foot`). With the rows of the sub-agents under it, the second one's band ends with the row (`last` false).
 const control = (up, last = true) => theme => ({
   position: 'static', minWidth: 0, height: ROW, p: 0, m: 0, borderRadius: 0, font: 'inherit', letterSpacing: 0, color: 'inherit', whiteSpace: 'nowrap', justifyContent: 'flex-start',
   '@media (hover: hover)': { '&:hover': { color: theme.palette.text.primary } }, '&.Mui-focusVisible': { outline: `1px solid ${theme.palette.primary.main}` },
@@ -97,6 +97,7 @@ export function ChatFooter({ ui, chat, view, phone, onPanel, onTask, selected })
   const tap = now && !now.stopped && !now.error && (phone || now.tap);
   const tasks = taskList(chat.items, chat.tasks);
   const beside = tasks.filter(inBackground);
+  const total = tfill(beside.length === 1 ? '{1} background task: {2}' : '{1} background tasks: {2}', beside.length, taskCounts(beside).join(' \u00b7 '));
   // While a keyboard is up on a touch screen only the count stays.
   const listed = touch && typing ? { rows: [], more: 0 } : taskRows(tasks, rowLimit);
   const below = listed.rows.length > 0;
@@ -123,9 +124,9 @@ export function ChatFooter({ ui, chat, view, phone, onPanel, onTask, selected })
         {beside.length ? (
           <>
             {DOT}
-            <ButtonBase id="h5-chat-tasks" className="h5-chat-tasks" aria-haspopup="dialog" title={workingWords(beside).map(([words, count]) => tfill(words, count)).join(' \u00b7 ')} data-count={beside.length} onClick={onPanel}
+            <ButtonBase id="h5-chat-tasks" className="h5-chat-tasks" aria-haspopup="dialog" aria-label={total} title={total} data-count={beside.length} onClick={onPanel}
               sx={[control(false, !below), theme => ({ flex: '0 0 auto', color: theme.inputRow.tasks, '@media (hover: hover)': { '&:hover': { color: theme.inputRow.tasks, textDecoration: 'underline', textUnderlineOffset: '2px' } } })]}>
-              <span translate="no">{tfill(beside.length === 1 ? '{1} background task' : '{1} background tasks', beside.length)}</span>
+              <span translate="no">{taskCounts(beside).map((words, index) => <span key={words}>{index ? DOT : null}{words}</span>)}</span>
             </ButtonBase>
           </>
         ) : null}

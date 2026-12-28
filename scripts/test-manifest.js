@@ -145,7 +145,7 @@ module.exports = {
   areas: [
     {
       name: 'attention',
-      sources: [H + 'Attention*.jsx', H + 'AskCard.jsx', H + 'attention-*.mjs', H + 'assignee-voice.mjs', H + 'hold-to-speak.jsx', H + 'steward-voice*.mjs', H + 'speech-out.mjs', 'lib/steward-rules.js', 'lib/attention-*.mjs', H + 'bound-schedules.mjs', H + 'Calendar*.jsx', H + 'calendar-*.mjs', H + 'screen-attention.jsx', H + 'guide-model.mjs',
+      sources: [H + 'Attention*.jsx', H + 'AskCard.jsx', H + 'attention-*.mjs', H + 'assignee-voice.mjs', H + 'hold-to-speak.jsx', H + 'steward-voice*.mjs', H + 'cloud-voice.mjs', H + 'speech-out.mjs', 'lib/steward-rules.js', 'lib/approval-rules.js', 'services/steward-approvals.js', 'lib/attention-*.mjs', H + 'bound-schedules.mjs', H + 'Calendar*.jsx', H + 'calendar-*.mjs', H + 'screen-attention.jsx', H + 'guide-model.mjs',
         'services/attention*.js', 'routes/attention*.js', 'lib/attention-*.js', 'lib/lunar.js', 'widgets/macos/**', H + 'map-task-links.mjs', 'lib/map-task-link.js', H + 'map-session-links.mjs', 'lib/map-session-link.js'],
       tests: ['scripts/test-h5-attention*-browser.cjs', 'scripts/test-h5-open-attention-link-browser.cjs', 'scripts/test-h5-map-task-links-browser.cjs', 'scripts/test-h5-mindmap-task-e2e-browser.cjs', 'scripts/test-h5-start-attention-browser.cjs'],
     },
@@ -245,7 +245,7 @@ module.exports = {
     {
       name: 'claude-chat',
       sources: ['scripts/h5-shell/chat/**', 'scripts/h5-shell/session-kind.mjs', 'scripts/h5-shell/ChatComposer.jsx', 'scripts/h5-shell/chat-box-rows*.mjs', 'scripts/h5-shell/ViewSwitch.jsx', 'scripts/h5-shell/screen-view-switch.jsx', 'scripts/h5-shell/view-switch.mjs', 'scripts/h5-shell/ClaudeChatLimit.jsx', 'scripts/h5-shell/Switcher.jsx', 'scripts/h5-shell/RecentStrip.jsx', 'scripts/h5-shell/screen-recent-strip.jsx', 'scripts/h5-shell/recent-row.mjs', 'scripts/h5-shell/row-motion.mjs', 'scripts/h5-shell/recent-voice.mjs', 'routes/session-voice.js', 'services/claude-chat*.js', 'routes/claude-chat*.js', 'test-support/claude-chat-fixtures.js', 'test-support/fake-chat-server.js', 'test-support/fake-claude-person.js', 'test-support/fake-claude-sdk.js', 'lib/own-link.js'],
-      tests: ['scripts/test-h5-claude-chat-browser.cjs', 'scripts/test-h5-claude-chat-e2e-browser.cjs', 'scripts/test-h5-claude-chat-scroll-browser.cjs', 'scripts/test-h5-claude-chat-open-browser.cjs', 'scripts/test-h5-view-switch-browser.cjs', 'scripts/test-h5-recent-row-browser.cjs', 'scripts/test-h5-chat-state-browser.cjs', 'scripts/test-h5-chat-images-browser.cjs', 'scripts/test-h5-chat-row-browser.cjs', 'scripts/test-h5-chat-files-browser.cjs', 'scripts/test-h5-chat-decisions-browser.cjs', 'scripts/test-h5-chat-sent-pictures-browser.cjs'],
+      tests: ['scripts/test-h5-claude-chat-browser.cjs', 'scripts/test-h5-claude-chat-e2e-browser.cjs', 'scripts/test-h5-claude-chat-scroll-browser.cjs', 'scripts/test-h5-claude-chat-open-browser.cjs', 'scripts/test-h5-view-switch-browser.cjs', 'scripts/test-h5-recent-row-browser.cjs', 'scripts/test-h5-chat-state-browser.cjs', 'scripts/test-h5-chat-images-browser.cjs', 'scripts/test-h5-chat-row-browser.cjs', 'scripts/test-h5-chat-files-browser.cjs', 'scripts/test-h5-chat-decisions-browser.cjs', 'scripts/test-h5-chat-sent-pictures-browser.cjs', 'scripts/test-h5-chat-queued-history-browser.cjs'],
     },
     {
       name: 'login-page',

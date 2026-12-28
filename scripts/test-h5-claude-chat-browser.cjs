@@ -503,6 +503,18 @@ async function computer(browser, base, engine) {
   assert.ok(engine.chat.opened > opened);
   assert.ok(calls(engine, '/events', 'GET').at(-1).after >= last);
 
+  // A short break says nothing; "Reconnecting" is said after 3 s away, and goes when the stream is back.
+  const reconnecting = page.locator('.h5-chat-status', { hasText: 'Reconnecting' });
+  const lost = Date.now();
+  engine.chat.refuse = true;
+  engine.chat.drop();
+  await page.waitForTimeout(2000);
+  assert.equal(await reconnecting.count(), 0, 'nothing of a short break');
+  await reconnecting.waitFor(WAIT);
+  assert.ok(Date.now() - lost >= 3000, 'after 3 s');
+  engine.chat.refuse = false;
+  await reconnecting.waitFor({ state: 'detached', ...WAIT });
+
   // A reset loads everything again.
   engine.chat.setState('idle');
   engine.chat.history = fx.historyMessages(CWD).slice(0, 2);
@@ -1141,7 +1153,7 @@ async function row(browser, base, engine, { wide, width = 390, zh = false, class
   engine.chat.tasks = [task('a1', 'toolu_a1', 'local_agent', 'Fix the README')];
   engine.chat.push({ type: 'tasks', tasks: engine.chat.tasks });
   // The classic line says it in the status; the footer row counts what runs in the background after the mode.
-  const beside = classic ? page.locator('.h5-chat-status', { hasText: zh ? '1 \u4e2a\u5b50\u4ee3\u7406\u5728\u5de5\u4f5c' : '1 subagent working' }) : page.locator('#h5-chat-tasks', { hasText: zh ? '1 \u4e2a\u540e\u53f0\u4efb\u52a1' : '1 background task' });
+  const beside = classic ? page.locator('.h5-chat-status', { hasText: zh ? '1 \u4e2a\u5b50\u4ee3\u7406\u5728\u5de5\u4f5c' : '1 subagent working' }) : page.locator('#h5-chat-tasks', { hasText: '1 agent' });
   await beside.waitFor(WAIT);
   await shot(page, `row-${name}-working.png`);
   // Stop ends the turn only: the line goes on saying what runs, and opens the panel.
@@ -1368,8 +1380,10 @@ async function ownLinks(browser, { wide, app = false, linkedSession = false }) {
   const inChinese = `${OWN}/open?to=%2Fh5%3Fproto%3D${made.id}`;
   engine.chat.push({ type: 'user', id: 'u-links', text: `\u770B${own}\u3002`, images: 0, source: 'page' });
   engine.chat.push({ type: 'sdk', message: fx.assistant('m-links', [fx.text(`\u6253\u5F00${own}\u770B\u770B\u3002\n\n\u89C1 ${inChinese}\uFF0C\u7136\u540E\n\n[linked](${linked}) [missing](${missing}) [web](${FOREIGN})`)]) });
-  const answer = page.locator('.h5-chat-answer', { hasText: 'linked' }).last();
-  await answer.locator('a', { hasText: 'web' }).waitFor(WAIT);
+  // By the link's whole name: the prototype's id is random, and the bare addresses that show it must not match by chance.
+  const answer = page.locator('.h5-chat-answer').filter({ has: page.getByRole('link', { name: 'linked', exact: true }) }).last();
+  const named = name => answer.getByRole('link', { name, exact: true });
+  await named('web').waitFor(WAIT);
   // The bare addresses in Chinese sentences end where the terminal ends them.
   assert.deepEqual(await answer.locator('a').evaluateAll(nodes => nodes.map(node => node.getAttribute('href'))), [own, inChinese, linked, missing, FOREIGN]);
   const press = locator => (wide ? locator.click() : locator.tap());
@@ -1392,7 +1406,7 @@ async function ownLinks(browser, { wide, app = false, linkedSession = false }) {
   if (app) assert.deepEqual(await page.evaluate(() => window.appOpened), [], 'not handed to the app');
 
   // A prototype the linked engine's address names but this page's Prototypes lacks is left to open outside, like any other link.
-  await press(answer.locator('a', { hasText: 'missing' }));
+  await press(named('missing'));
   if (app) await until(async () => (await page.evaluate(() => window.appOpened.length)) === 1, 'handed to the app');
   else {
     await page.locator('#h5-confirm-accept').waitFor(WAIT);
@@ -1402,7 +1416,7 @@ async function ownLinks(browser, { wide, app = false, linkedSession = false }) {
   assert.equal(await page.locator('#h5-protos').count(), 0);
 
   // An ordinary web link does what it did; a browser's Cmd or Ctrl click on an own link still opens a new tab.
-  await press(answer.locator('a', { hasText: 'web' }));
+  await press(named('web'));
   await until(() => popups.length === 1, 'a new tab');
   assert.equal(await page.locator('#h5-protos').count(), 0);
   if (wide && !app) {

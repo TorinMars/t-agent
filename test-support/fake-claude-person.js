@@ -181,6 +181,7 @@ function createFakePerson() {
       for (let i = 0; i < 50 && !query.closed; i += 1) await sleep(100);
       query.toolResult(use, 'ok');
       record(query, 'user', [{ type: 'tool_result', tool_use_id: use, content: 'ok' }]);
+      await sleep(300); // what was written meanwhile is handed over here, before the next words
       return say(query, 'done');
     }
     if ((out = /create a file named (\S+)/i.exec(text))) {
@@ -256,6 +257,15 @@ function createFakePerson() {
     return say(query, /queued/.test(text) ? 'queued' : 'hello');
   }
 
+  // A message handed over while a turn runs, as Claude Code writes it down: an `attachment` of type queued_command, never a `user` entry.
+  function recordQueued(query, message) {
+    const me = state.get(query);
+    const uuid = crypto.randomUUID();
+    const timestamp = new Date().toISOString();
+    fs.appendFileSync(fileOf(query, me.id), `${JSON.stringify({ uuid, parentUuid: me.last, isSidechain: false, type: 'attachment', attachment: { type: 'queued_command', commandMode: 'prompt', prompt: message.message.content, source_uuid: message.uuid, rowSource: 'local', timestamp }, cwd: query.options.cwd, sessionId: me.id, timestamp })}\n`);
+    me.last = uuid;
+  }
+
   async function turn(query, message) {
     const me = state.get(query);
     const content = message.message.content;
@@ -298,7 +308,9 @@ function createFakePerson() {
       query.close = () => { for (const id of [...me.tasks.keys()]) endTask(me, id); close(); };
       query.setPermissionMode = async mode => { await setPermissionMode(mode); emit(query, { type: 'system', subtype: 'status', status: null, permissionMode: mode }); };
     }
-    me.chain = me.chain.then(() => turn(query, message)).catch(error => console.warn(`[fake claude] ${error.message}`));
+    // "By the way ..." during a turn is taken into that turn; anything else waits for its own.
+    if (me.busy && JSON.stringify(message.message.content).includes('By the way')) { recordQueued(query, message); return; }
+    me.chain = me.chain.then(async () => { me.busy = true; try { await turn(query, message); } finally { me.busy = false; } }).catch(error => console.warn(`[fake claude] ${error.message}`));
   };
   return sdk;
 }

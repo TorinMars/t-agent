@@ -731,12 +731,15 @@ function createLearnSync(options) {
     // The Bailian voice (services/learn-speech.js): made with this machine's key and kept in its cache. The service links carry JSON only, so the
     // audio travels as base64 inside it; the company computer decodes it. The key is saved here (the home's key) and never answered ("Bailian voice"
     // in docs/design/learn-english-voice.md).
-    if (['speech-status', 'bailian-speech', 'bailian-key', 'bailian-key-remove'].includes(action)) {
+    if (['speech-status', 'bailian-speech', 'bailian-key', 'bailian-key-remove', 'voice-status', 'voice-read'].includes(action)) {
       let voice = null;
       if (loadSpeech) { try { voice = loadSpeech(); } catch { voice = null; } }
       if (!voice) throw fault('NOT_FOUND', 404);
       const given = isPlainObject(body) ? body : {};
       if (action === 'speech-status') return voice.status(name);
+      // The general reading entry (routes/speech-voice.js).
+      if (action === 'voice-status') return voice.voiceStatus(name);
+      if (action === 'voice-read') return voice.read(name, given).then(({ audio, provider, fallback }) => ({ type: 'audio/wav', audio: audio.toString('base64'), provider, fallback }));
       if (action === 'bailian-key') return voice.saveBailianKey(name, { api_key: given.api_key, workspace: given.workspace });
       if (action === 'bailian-key-remove') return voice.removeBailianKey(name);
       return voice.speak(name, { ...given, engine: 'bailian' }).then(audio => ({ type: 'audio/wav', audio: audio.toString('base64') }));
@@ -1117,12 +1120,14 @@ function createLearnSync(options) {
   }
 
   // A read or an action of the mistake reports on a company computer, made on its home. `offline`: the message while the home cannot be reached.
-  async function askHome(route, { method = 'GET', body, offline = 'Mistake reports are kept on a normal computer, which cannot be reached right now', timeout = timeoutMs } = {}) {
+  async function askHome(route, { method = 'GET', body, offline = 'Mistake reports are kept on a normal computer, which cannot be reached right now', timeout = timeoutMs, maxBytes, missingIs404 = false } = {}) {
     const home = homePeer();
     if (!home || !request) throw new learnModule.LearnError(offline, 503);
-    try { return await request(home.baseUrl, `${ROUTE}/${route}`, home.token, { method, body, timeoutMs: timeout }); } catch (error) {
+    try { return await request(home.baseUrl, `${ROUTE}/${route}`, home.token, { method, body, timeoutMs: timeout, ...(maxBytes ? { maxBytes } : {}) }); } catch (error) {
       // The home answered (its refusal or the model's error, with its message); anything else means it cannot be reached.
       const status = error && error.statusCode;
+      // `missingIs404`: a home without the route at all (an older version) answers 404 with no JSON; said as such instead of "away".
+      if (missingIs404 && status === 404 && !(error.peerBody && typeof error.peerBody.error === 'string')) throw Object.assign(new Error('NOT_FOUND'), { statusCode: 404 });
       if (Number.isInteger(status) && status >= 400 && status < 600 && error.peerBody && typeof error.peerBody.error === 'string') {
         // A stable `code` of the home's answer (Listen's 409s) goes on; an older home sends none.
         const code = typeof error.peerBody.code === 'string' && /^[A-Z0-9_]{1,64}$/.test(error.peerBody.code) ? error.peerBody.code : null;

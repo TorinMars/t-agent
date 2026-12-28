@@ -6,7 +6,7 @@
 //   deepseek   `claude-backends:<owner>`  { deepseek: { apiKey, model, smallModel } } (group claude-backends)   the translator's DeepSeek key (`translator:<owner>`, group translate)
 //   glm        `agent-backends:<owner>`   { glm: { apiKey, codingPlanKey, ... } } (group agent-backends)       the translator's GLM key (`translator:<owner>`, group translate)
 //   cos        `oss-images:<owner>`   the Tencent Cloud COS settings (group oss): SecretId, SecretKey and the bucket, read by the voice input
-//                                     with cos() below. Read only here: it is written by services/oss-images.js alone and has no old copy.
+//                                     and the cloud voice (services/tencent-tts.js) with cos() below. Read only here: it is written by services/oss-images.js alone and has no old copy.
 //
 // The rules (all of them keep what an older linked engine reads, because the old rows keep their shape and their sync groups):
 //  - ensure(): while the provider's place has no key and an old copy has one, the old copy is copied into the provider's place (once; it is a no-op after

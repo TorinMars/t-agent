@@ -503,3 +503,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.378.0 Mac app: screenshot tools (F1 capture with drawing, F3 pins a picture on the screen, on-device text recognition with selection, a menu bar "Screenshot" menu) and a fixed local signing certificate, so macOS can keep the Screen Recording permission across rebuilds
 > v2.378.1 Mac app screenshots: Option+A captures by default, and Shortcuts > Custom records your own keys for capture, pin and hide or show pins
 > v2.379.0 The T-Attention steward may approve permission requests of other chat sessions (off by default, the server enforces the limits), and a task's links stay shown after switching sessions
+> v2.379.1 The Mac app signs with its own certificate on macOS 26 too, so the Screen Recording permission is kept across rebuilds

@@ -503,6 +503,18 @@ async function computer(browser, base, engine) {
   assert.ok(engine.chat.opened > opened);
   assert.ok(calls(engine, '/events', 'GET').at(-1).after >= last);
 
+  // A short break says nothing; "Reconnecting" is said after 3 s away, and goes when the stream is back.
+  const reconnecting = page.locator('.h5-chat-status', { hasText: 'Reconnecting' });
+  const lost = Date.now();
+  engine.chat.refuse = true;
+  engine.chat.drop();
+  await page.waitForTimeout(2000);
+  assert.equal(await reconnecting.count(), 0, 'nothing of a short break');
+  await reconnecting.waitFor(WAIT);
+  assert.ok(Date.now() - lost >= 3000, 'after 3 s');
+  engine.chat.refuse = false;
+  await reconnecting.waitFor({ state: 'detached', ...WAIT });
+
   // A reset loads everything again.
   engine.chat.setState('idle');
   engine.chat.history = fx.historyMessages(CWD).slice(0, 2);
@@ -1141,7 +1153,7 @@ async function row(browser, base, engine, { wide, width = 390, zh = false, class
   engine.chat.tasks = [task('a1', 'toolu_a1', 'local_agent', 'Fix the README')];
   engine.chat.push({ type: 'tasks', tasks: engine.chat.tasks });
   // The classic line says it in the status; the footer row counts what runs in the background after the mode.
-  const beside = classic ? page.locator('.h5-chat-status', { hasText: zh ? '1 \u4e2a\u5b50\u4ee3\u7406\u5728\u5de5\u4f5c' : '1 subagent working' }) : page.locator('#h5-chat-tasks', { hasText: zh ? '1 \u4e2a\u540e\u53f0\u4efb\u52a1' : '1 background task' });
+  const beside = classic ? page.locator('.h5-chat-status', { hasText: zh ? '1 \u4e2a\u5b50\u4ee3\u7406\u5728\u5de5\u4f5c' : '1 subagent working' }) : page.locator('#h5-chat-tasks', { hasText: '1 agent' });
   await beside.waitFor(WAIT);
   await shot(page, `row-${name}-working.png`);
   // Stop ends the turn only: the line goes on saying what runs, and opens the panel.

@@ -250,8 +250,10 @@ async function look(browser, base, engine, view) {
   const tasks = page.locator('#h5-chat-tasks[data-count="3"]');
   await tasks.waitFor(WAIT);
   await page.locator('#h5-chat-mode[data-mode="auto"]').waitFor(WAIT);
-  assert.equal(await tasks.textContent(), zh ? '3 \u4e2a\u540e\u53f0\u4efb\u52a1' : '3 background tasks');
-  assert.match(await page.locator('.h5-chat-footer-mode').textContent(), zh ? /^\u25b8\u25b8 \u81ea\u52a8\u6a21\u5f0f \u00b7 3/ : /^\u25b8\u25b8 auto mode on \u00b7 3 background tasks \u00b7 /, `${name}: the order of the second row`);
+  assert.equal(await tasks.textContent(), '3 shells');
+  assert.equal(await tasks.getAttribute('aria-label'), zh ? '3 \u4e2a\u540e\u53f0\u4efb\u52a1\uff1a3 shells' : '3 background tasks: 3 shells');
+  assert.equal(await tasks.getAttribute('title'), await tasks.getAttribute('aria-label'));
+  assert.match(await page.locator('.h5-chat-footer-mode').textContent(), zh ? /^\u25b8\u25b8 \u81ea\u52a8\u6a21\u5f0f \u00b7 3 shells/ : /^\u25b8\u25b8 auto mode on \u00b7 3 shells \u00b7 /, `${name}: the order of the second row`);
   assert.deepEqual([await tasks.evaluate(node => getComputedStyle(node).color), await page.locator('#h5-chat-mode').evaluate(node => getComputedStyle(node).color)], [CYAN, WARNING], `${name}: the colours of the tasks and of the auto mode`);
   await settled(page);
   await shot(page, `${name}-tasks`);
@@ -268,7 +270,12 @@ async function look(browser, base, engine, view) {
   await page.locator('#h5-chat-mode[data-mode="bypassPermissions"]').waitFor(WAIT);
   await settled(page);
   const full = await geometryOf(page);
-  assert.ok(await tasks.evaluate(node => node.getBoundingClientRect().right <= innerWidth && node.scrollWidth <= node.clientWidth + 1), `${name}: the count of the tasks stays whole`);
+  assert.ok(await tasks.evaluate(node => {
+    // The words, not the button's scroll width: a short count has a tap area wider than its words.
+    const box = node.getBoundingClientRect();
+    const words = node.firstElementChild.getBoundingClientRect();
+    return box.right <= innerWidth && words.width <= box.width + 1;
+  }), `${name}: the count of the tasks stays whole`);
   assert.ok(full.rows.every(row => row.over <= 1 && Math.abs(row.height - (touch ? 20 : 18)) < 0.6 && row.right <= width + 0.5), `${name}: the longest mode fits ${JSON.stringify(full)}`);
   await shot(page, `${name}-bypass`);
   setInfo(engine, { permission_mode: 'default' });
@@ -872,8 +879,22 @@ async function taskRows(browser, base, engine, view) {
   if (width >= 390) {
     assert.match(rows[0].extra, zh ? /\u524d\u6709\u4e8b\u4ef6/ : /^ \u00b7 event \d+s ago$/, what);
     assert.equal(rows[1].extra, ` \u00b7 \u2193 315.2k${touch ? '' : ' tokens'}`, what);
-  } else assert.deepEqual(rows.map(row => row.extra), ['', '', ''], `320px: the tokens and the last event give way, ${what}`);
+  } else if (width < 360) assert.deepEqual(rows.map(row => row.extra), ['', '', ''], `320px: the tokens and the last event give way, ${what}`);
+  assert.equal(await page.locator('#h5-chat-tasks').textContent(), '1 shell \u00b7 1 monitor \u00b7 1 agent', name);
+  assert.equal(await page.locator('#h5-chat-tasks').getAttribute('aria-label'), zh ? '3 \u4e2a\u540e\u53f0\u4efb\u52a1\uff1a1 shell \u00b7 1 monitor \u00b7 1 agent' : '3 background tasks: 1 shell \u00b7 1 monitor \u00b7 1 agent', name);
+  // With the longest mode and nothing else going on, both the mode and the counts are whole from 360px on.
+  setInfo(engine, { permission_mode: 'bypassPermissions', allow_bypass: true });
+  await page.locator('#h5-chat-mode[data-mode="bypassPermissions"]').waitFor(WAIT);
+  await settled(page);
+  const second = await page.locator('.h5-chat-footer-mode').evaluate(node => ({
+    over: node.scrollWidth - node.clientWidth, height: node.getBoundingClientRect().height,
+    cut: [...node.querySelectorAll('#h5-chat-mode, #h5-chat-mode .h5-chat-mode-words, #h5-chat-tasks')].filter(part => part.scrollWidth > part.clientWidth + 1).map(part => part.id || part.className),
+    right: document.getElementById('h5-chat-tasks').getBoundingClientRect().right,
+  }));
+  assert.ok(second.over <= 1 && second.height <= 20.5 && second.right <= width + 0.5, `${name}: one line ${JSON.stringify(second)}`);
+  if (width >= 360) assert.deepEqual(second.cut, [], `${name}: whole`);
   await shot(page, `${name}-3`);
+  setInfo(engine, { permission_mode: 'default' });
 
   setTasks(engine, sixTasks());
   await page.locator('.h5-chat-taskmore').waitFor(WAIT);
@@ -948,6 +969,7 @@ async function taskRows(browser, base, engine, view) {
     await page.setViewportSize({ width, height: 420 });
     await page.locator('.h5-chat-taskrows').waitFor({ state: 'detached', ...WAIT });
     assert.equal(await page.locator('#h5-chat-tasks').getAttribute('data-count'), '4', `${name}: the count stays`);
+    assert.equal(await page.locator('#h5-chat-tasks').textContent(), '2 shells \u00b7 1 monitor \u00b7 1 agent', name);
     await shot(page, `${name}-keyboard`);
     await page.evaluate(() => document.activeElement.blur());
     await page.setViewportSize({ width, height: view.height });
@@ -993,7 +1015,7 @@ async function taskRows(browser, base, engine, view) {
     for (const view of [{ width: 390, height: 844, touch: true }, { width: 1440, height: 900 }, { width: 390, height: 844, touch: true, reduced: true }]) {
       await twoRows(browser, base, engine, view);
     }
-    for (const view of [{ width: 390, height: 844, touch: true }, { width: 1440, height: 900 }, { width: 320, height: 640, touch: true }, { width: 390, height: 844, touch: true, zh: true }]) await taskRows(browser, base, engine, view);
+    for (const view of [{ width: 390, height: 844, touch: true }, { width: 1440, height: 900 }, { width: 320, height: 640, touch: true }, { width: 360, height: 800, touch: true }, { width: 390, height: 844, touch: true, zh: true }]) await taskRows(browser, base, engine, view);
     for (const view of [{ width: 360, height: 800 }, { width: 390, height: 844 }, { width: 412, height: 915 }]) await edges(browser, base, engine, view);
     await fingers(browser, base, engine);
     await others(browser, base, engine, { width: 390, height: 844, touch: true });

@@ -369,3 +369,46 @@ test('terminal to chat: a turn that the screen shows is busy although the activi
   await wait(40);
   assert.deepEqual(await refusal(() => terminal.switchSessionUi(task.id, id, { ui: 'chat' })), { code: 'CHAT_SESSION_BUSY', state: 'running', queued: 0 });
 });
+
+// The terminal's model, effort and permission mode come with the switch to the chat ("To the chat" in docs/design/claude-chat.md).
+test('a switch to the chat carries what the terminal runs with, again after a change there, and keeps it on the way back', async () => {
+  const id = newChat();
+  await say(id, 'work');
+  const sessionId = row(id).agent_session_id;
+  transcript(sessionId);
+  const file = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', work.replace(/[^A-Za-z0-9]/g, '-'), `${sessionId}.jsonl`);
+  const turn = (model, effort) => {
+    const time = new Date(Date.now() + 1000).toISOString();
+    fs.appendFileSync(file, `${JSON.stringify({ type: 'user', entrypoint: 'cli', permissionMode: 'default', timestamp: time, message: { role: 'user', content: 'go' } })}\n`);
+    fs.appendFileSync(file, `${JSON.stringify({ type: 'assistant', entrypoint: 'cli', effort, timestamp: time, message: { role: 'assistant', model, content: [] } })}\n`);
+  };
+  const rule = '\u2500'.repeat(30);
+  const toChat = async (modeLine) => {
+    const pty = fakePty.made.at(-1);
+    pty.process = 'claude';
+    pty.say(`${CLEAR}${rule}\r\n${POINTER} \r\n${rule}\r\n  ${modeLine}\r\n`);
+    await wait(60);
+    await terminal.switchSessionUi(task.id, id, { ui: 'chat', force: true });
+  };
+  const chosen = () => {
+    const { model, effort, permission_mode } = host.snapshot(task.id, id).info;
+    return { model, effort, permission_mode };
+  };
+
+  await terminal.switchSessionUi(task.id, id, { ui: 'terminal', force: true });
+  turn('claude-opus-5-5', 'high');
+  await toChat('\u23f5\u23f5 accept edits on');
+  assert.deepEqual(chosen(), { model: 'claude-opus-5-5', effort: 'high', permission_mode: 'acceptEdits' });
+
+  await terminal.switchSessionUi(task.id, id, { ui: 'terminal' });
+  await wait(20);
+  turn('claude-sonnet-5-5', 'max');
+  await toChat('\u23f8 plan mode on');
+  assert.deepEqual(chosen(), { model: 'claude-sonnet-5-5', effort: 'max', permission_mode: 'plan' });
+
+  const before = fakePty.made.length;
+  await terminal.switchSessionUi(task.id, id, { ui: 'terminal' });
+  await until(() => fakePty.made.length > before && fakePty.made.at(-1).typed.includes('--resume'), 'the terminal');
+  const { typed } = fakePty.made.at(-1);
+  for (const flag of [/--model '?claude-sonnet-5-5'?/, /--effort '?max'?/, /--permission-mode '?plan'?/]) assert.match(typed, flag);
+});

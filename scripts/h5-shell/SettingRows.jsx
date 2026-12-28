@@ -327,7 +327,7 @@ export const selectSx = theme => ({
 
 // A row with a select that saves when a value is chosen. `options`: [[value, English text]] (the text is translated); `save(value)` as useRowSave.
 // `extra(shown)` draws what goes under the row for the value shown; `errorValue` is the value drawn in the error colour (and its option).
-export function ChoiceRow({ id, sec = null, title, desc = null, descId, side = null, value, options, save, disabled = false, disabledValues = undefined, errorValue, extra = null, errorId, savedId, after = null, keepWords = false }) {
+export function ChoiceRow({ id, sec = null, title, desc = null, descId, side = null, value, options, save, disabled = false, disabledValues = undefined, errorValue, extra = null, errorId, savedId, after = null, keepWords = false, sx }) {
   const row = useRowSave();
   const [pending, setPending] = useState(null);
   const shown = pending === null ? value : pending;
@@ -340,7 +340,7 @@ export function ChoiceRow({ id, sec = null, title, desc = null, descId, side = n
   };
   return (
     <SettingRow
-      ref={row.ref} title={title} titleId={titleId} desc={desc} descId={describedBy} side={side} error={row.error} errorId={errorId || `${id}-error`}
+      ref={row.ref} title={title} titleId={titleId} desc={desc} descId={describedBy} side={side} error={row.error} errorId={errorId || `${id}-error`} sx={sx}
       extra={extra ? extra(shown) : null}
       control={(
         <>

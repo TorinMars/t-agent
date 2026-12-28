@@ -420,7 +420,9 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
   }));
 
   router.put('/by-ref/:ref', wrap((req, res) => {
-    const { created, item } = service.upsertByRef(req.params.ref, req.body, { actor: actor(req), defaultSource: defaultSource(req), tagent: tagentOf(req), steward: req.stewardCall });
+    // A permission request the T-Attention steward is being asked about does not make the session's task wait yet.
+    const body = steward ? steward().holdReport(req.params.ref, req.body) : req.body;
+    const { created, item } = service.upsertByRef(req.params.ref, body, { actor: actor(req), defaultSource: defaultSource(req), tagent: tagentOf(req), steward: req.stewardCall });
     res.status(created ? 201 : 200).json(item);
   }));
 

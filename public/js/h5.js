@@ -138,6 +138,8 @@
   let linksReading = null; // the ref whose links are being read
   let shownRunning = ''; // the shown session while its program runs
   let linksDialogSeq = 0;
+  let linksClock = 0; // counts the link lists this page took from a request of its own
+  const linksSet = new Map(); // task ref -> { at, links }: the last of them for that task
   // The row a ref names. A bare id (T-Attention's way back) is a task of this machine.
   function resolveRef(ref) {
     const text = String(ref);
@@ -452,6 +454,7 @@
     const seq = (from.loadSeq += 1);
     const stale = () => seq !== from.loadSeq || !sources.includes(from);
     const askedAt = (from.checkedAt = Date.now());
+    const linksAsked = linksClock;
     try {
       const [list, groupRows] = await Promise.all([
         api('GET', from.tasksBase),
@@ -462,6 +465,7 @@
       // A task that was in the list and is not any more: deleted, archived, or hidden from this machine by the machine that owns it (only a real list says so).
       const gone = Array.isArray(list) ? from.tasks.filter(row => !list.some(next => next.id === row.id)) : [];
       from.tasks = Array.isArray(list) ? list : [];
+      for (const row of from.tasks) { const newer = newerLinks(from, row.id, linksAsked); if (newer) row.links = newer; }
       from.tasksAt = Array.isArray(list) ? askedAt : 0; // when this list was asked: a Recent entry learned later is not judged by it (`publishRecent`)
       from.lastKnown = null;
       from.status = 'ready';
@@ -5285,16 +5289,22 @@
     const before = ui.get().taskLinks;
     const patch = { taskLinks: next };
     // Another task (or none) is shown: the open menu or sheet of the old one goes.
-    if (!next || !before || before.ref !== next.ref) { if (ui.get().linksPopup) patch.linksPopup = null; if (ui.get().linkMenu) patch.linkMenu = null; }
+    const another = !next || !before || before.ref !== next.ref;
+    if (another) { if (ui.get().linksPopup) patch.linksPopup = null; if (ui.get().linkMenu) patch.linkMenu = null; }
     ui.set(patch);
+    // The list the page holds may be older than the task's links (added in another window): read them for the task that is now shown.
+    if (next && next.ok && (another || !before.ok)) refreshTaskLinks();
   }
   // The list of tasks of `from` keeps the links its requests answered with.
   function setTaskItemLinks(from, taskId, links) {
     const item = findTask(from, taskId);
     if (!item || !Array.isArray(links)) return;
     item.links = links;
+    linksSet.set(taskRef(from, item.id), { at: (linksClock += 1), links });
     publishTaskLinks();
   }
+  // A task list or a links read asked before `asked` (a `linksClock` value) may answer after a newer change: the newer links stay.
+  const newerLinks = (from, taskId, asked) => { const set = linksSet.get(taskRef(from, taskId)); return set && set.at > asked ? set.links : null; };
   const linksPath = (from, taskId) => `${from.tasksBase}/${taskId}/links`;
   // A refusal that says the engine has no links: its entries are disabled from then on.
   function noteLinksRefusal(from, error) {
@@ -5310,8 +5320,9 @@
     const hit = shown && shown.ok && resolveRef(shown.ref);
     if (!hit || linksReading === shown.ref) return;
     linksReading = shown.ref;
+    const asked = linksClock;
     api('GET', linksPath(hit.from, hit.item.id))
-      .then(answer => setTaskItemLinks(hit.from, hit.item.id, answer && answer.links), error => { noteLinksRefusal(hit.from, error); })
+      .then(answer => { if (!newerLinks(hit.from, hit.item.id, asked)) setTaskItemLinks(hit.from, hit.item.id, answer && answer.links); }, error => { noteLinksRefusal(hit.from, error); })
       .finally(() => { linksReading = null; });
   }
   window.addEventListener('focus', refreshTaskLinks);

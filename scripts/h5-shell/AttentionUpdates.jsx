@@ -22,13 +22,15 @@ function UpdateRow({ entry, open, onToggle, dense }) {
   const from = (entry.from && entry.from.name) || '';
   const line = firstLine(entry.text);
   const time = updateTime(entry.at, new Date(), language());
+  // A line T-Agent wrote itself is translated; what an agent sent is shown as it is.
+  const title = from === 'T-Attention steward' && entry.title ? t(entry.title) : entry.title;
   const dot = <Box component="span" className="h5-update-dot" aria-hidden="true" sx={{ flex: '0 0 auto', width: 8, height: 8, borderRadius: '50%', bgcolor: entry.read ? 'transparent' : 'primary.main' }} />;
   const urgent = entry.level === 'urgent' ? <Box component="span" className="h5-update-urgent" sx={{ flex: '0 0 auto', typography: 'caption', fontWeight: 600, color: 'warning.light' }}>{t('Urgent')}</Box> : null;
   const sender = <Box component="span" className="h5-update-from" translate="no" title={from} sx={{ ...CUT, flex: '0 1 auto', maxWidth: SENDER_WIDTH, typography: 'caption', color: 'primary.light' }}>{from}</Box>;
   const when = <Box component="span" className="h5-update-time" sx={{ flex: '0 0 auto', typography: 'caption', color: 'text.secondary', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', ...(dense ? { minWidth: 88 } : {}) }}>{time}</Box>;
   const head = (
     <>
-      {entry.title ? <Box component="span" className="h5-update-title" translate="no" sx={{ ...CUT, flex: '0 1 auto', maxWidth: '100%', fontWeight: 500, color: 'text.primary' }}>{entry.title}</Box> : null}
+      {entry.title ? <Box component="span" className="h5-update-title" translate="no" sx={{ ...CUT, flex: '0 1 auto', maxWidth: '100%', fontWeight: 500, color: 'text.primary' }}>{title}</Box> : null}
       {entry.title && (!dense || open) ? null : <Box component="span" className="h5-update-line" translate="no" sx={{ ...CUT, flex: '1 1 0', color: 'text.secondary' }}>{line}</Box>}
     </>
   );

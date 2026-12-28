@@ -3,7 +3,7 @@
 // and limits.
 //
 //   Stored   system_state `attention_steward_v1` = { session: { instance, task, terminal } | null, enabled, tidy, brief: { enabled, time }, model,
-//            voice: { read }, permission_mode, set_up_at, at, by } (shared; settings sync group `attention-steward`). One record: the later `at` wins (a tie: the greater `by`).
+//            voice: { read }, permission_mode, approvals: { level }, set_up_at, at, by } (shared; settings sync group `attention-steward`). One record: the later `at` wins (a tie: the greater `by`).
 //   Home     the engine that holds the tasks (the main one when one is marked, else this engine) has the session, its folder and the brief's schedule.
 //   Limits   what only the person may do is refused to the session's own token in the routes (guard), whatever its rules file says.
 const fs = require('node:fs');
@@ -14,6 +14,8 @@ const { startWithoutDefaultTerminal } = require('../lib/task-default-terminal');
 const { AttentionError } = require('./attention');
 const { PERSON_LIMITS } = require('./session-messages');
 const rules = require('../lib/steward-rules');
+const approvalRules = require('../lib/approval-rules');
+const { createStewardApprovals } = require('./steward-approvals');
 
 const KEY = 'attention_steward_v1';
 const GROUP = 'attention-steward';
@@ -55,6 +57,7 @@ function validValue(value) {
     brief: { enabled: brief.enabled !== false, time: TIME.test(brief.time) ? brief.time : DEFAULT_TIME },
     model: typeof value.model === 'string' && MODEL.test(value.model) ? value.model : null,
     voice: { read: voice.read !== false }, permission_mode: PERMISSION_MODES.includes(value.permission_mode) ? value.permission_mode : 'default', // whether the answer to a spoken message is read aloud
+    approvals: { level: approvalRules.LEVELS.includes(object(value.approvals).level) ? value.approvals.level : 'off' },
     set_up_at: typeof value.set_up_at === 'string' && value.set_up_at.length <= 40 ? value.set_up_at : null,
     at: value.at,
     by: typeof value.by === 'string' && INSTANCE_ID.test(value.by) ? value.by : '',
@@ -138,7 +141,7 @@ const defaultFolder = () => path.join(require('../lib/data-home').paths().root, 
 // clock and timers. `terminalUser()`: the user a root service starts sessions as, who must own the folder.
 function createAttentionSteward({
   db, service, commands, assignees, messages, main = () => null, sessions = createSessionsPort({ db }), instance, owner, folder = defaultFolder,
-  terminalUser = () => null, node = process.execPath, install = path.resolve(__dirname, '..'), now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, log = console,
+  terminalUser = () => null, updates = () => null, node = process.execPath, install = path.resolve(__dirname, '..'), now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, log = console,
 }) {
   const me = () => instance() || '';
   const read = () => readValue(db) || validValue({ at: 0 });
@@ -220,6 +223,7 @@ function createAttentionSteward({
     return {
       set_up: Boolean(state.session), session: state.session, enabled: state.enabled, tidy: state.tidy, brief: state.brief, model: state.model, voice: state.voice,
       permission_mode: state.permission_mode, bypass_blocked: bypassBlocked(),
+      approvals: { level: state.approvals.level, always_ask: approvalRules.ALWAYS_ASK },
       state: here(state) ? sessions.state(state.session.task, state.session.terminal) : 'missing',
       home: home(),
     };
@@ -253,6 +257,10 @@ function createAttentionSteward({
     if (given.voice !== undefined) {
       if (!isPlainObject(given.voice) || typeof given.voice.read !== 'boolean') throw invalid('voice is { read: true or false }');
       out.voice = { read: given.voice.read };
+    }
+    if (given.approvals !== undefined) {
+      if (!isPlainObject(given.approvals) || !approvalRules.LEVELS.includes(given.approvals.level)) throw invalid(`approvals is { level: ${approvalRules.LEVELS.join(', ')} }`);
+      out.approvals = { level: given.approvals.level };
     }
     const brief = given.brief === undefined ? {} : given.brief;
     if (!isPlainObject(brief)) throw invalid('brief is { enabled, time }');
@@ -358,6 +366,42 @@ function createAttentionSteward({
     return { run: await commands().post(person(), { target: targetOf(steward.session), header: rules.autoHeader({ tag }), text }) };
   }
 
+  // ---- Permission requests of other sessions ----
+  const approvals = createStewardApprovals({
+    read, here: state => here(state) && !through(), exists: (task, terminal) => sessions.exists(task, terminal), service, updates, now, setTimer, clearTimer, log,
+    assigneeName: item => ((assignees().get(String((item.context || {}).assignee || '')) || {}).name || null),
+    async post(header, text, wanted) {
+      const state = read();
+      await applyMode();
+      return wanted() ? commands().post(asSteward(), { target: targetOf(state.session), header, text }) : null;
+    },
+    cancel: runId => messages().cancel(asSteward(), runId),
+  });
+  // A request of a chat session of this engine (routes/terminal.js). A failure here leaves the request to the person.
+  function offerPermission(event) {
+    try { return approvals.offer(event); } catch (error) {
+      log.warn(`T-Attention steward: a permission request was not offered: ${error.message}`);
+      return null;
+    }
+  }
+  function allow(auth, ref) {
+    onlySteward(auth);
+    return approvals.allow(ref);
+  }
+  function leave(auth, ref, body) {
+    onlySteward(auth);
+    return approvals.leave(ref, body);
+  }
+  const holdReport = (externalRef, body) => approvals.holdReport(externalRef, body);
+  // Today's decisions, for the daily brief.
+  function approvalsToday() {
+    const from = new Date(now());
+    from.setHours(0, 0, 0, 0);
+    const rows = db.prepare(`SELECT data FROM attention_events WHERE at >= ? AND data LIKE '%"kind":"approval"%'`).all(from.toISOString());
+    const count = decision => rows.filter(row => { try { return JSON.parse(row.data).decision === decision; } catch { return false; } }).length;
+    return { allowed: count('allow'), left: count('leave') + count('timeout') };
+  }
+
   // ---- The commands of the steward ----
   function isSteward(auth) {
     const tagent = auth && auth.kind === 'token' && auth.tagent;
@@ -422,6 +466,7 @@ function createAttentionSteward({
     };
     const open = items.filter(item => !FINISHED.has(item.status) && !(item.context && item.context.steward));
     return {
+      approvals_today: approvalsToday(),
       assignees: list.map(assignee => ({
         id: assignee.id, name: assignee.name, short: assignee.short, tags: assignee.tags, state: stateOf(assignee.session),
         tasks: open.filter(item => belongs(item, assignee)).slice(0, OPEN_TASKS_MAX).map(item => ({ id: item.id, status: item.status, title: item.title })),
@@ -515,12 +560,22 @@ function createAttentionSteward({
     await commands().post(asSteward(), { target: targetOf(state.session), text: rules.tidyLine(entries.slice(0, TIDY_IDS_MAX)) });
   }
 
+  // The brief's schedule keeps the prompt it was made with; a newer wording reaches it here.
+  function renewBriefPrompt() {
+    const item = service.getByRef(BRIEF_REF);
+    const action = item && item.then_action;
+    if (action && action.kind === 'prompt' && action.text !== rules.BRIEF_PROMPT) service.update(item.id, { then_action: { ...action, text: rules.BRIEF_PROMPT } }, { actor: 'user' });
+  }
+
   let unsubscribe = null;
+  let unwatch = null;
   function start() {
     if (unsubscribe) return;
     unsubscribe = service.onChange(collect);
+    unwatch = onChange(() => approvals.check());
     const state = read();
     if (!here(state)) return;
+    try { renewBriefPrompt(); } catch (error) { log.warn(`T-Attention steward: the daily brief was not updated: ${error.message}`); }
     try { writeFiles(); } catch (error) { log.warn(`T-Attention steward: its folder could not be written: ${error.message}`); }
     // No process runs yet: the stored settings of the session are enough.
     try { sessions.configure(state.session.task, state.session.terminal, { permission_mode: state.permission_mode }); } catch (error) { log.warn(`T-Attention steward: its permission mode was not applied: ${error.message}`); }
@@ -528,12 +583,15 @@ function createAttentionSteward({
   function stop() {
     if (unsubscribe) unsubscribe();
     unsubscribe = null;
+    if (unwatch) unwatch();
+    unwatch = null;
+    approvals.stop();
     if (timer) clearTimer(timer);
     timer = null;
     collected.clear();
   }
 
-  return { view, current, sessionMode, setup, patch, message, auto, send, handout, overview, isSteward, guard, start, stop, writeFiles, onChange, limits: PERSON_LIMITS };
+  return { view, current, sessionMode, setup, patch, message, auto, send, handout, overview, offerPermission, holdReport, allow, leave, isSteward, guard, start, stop, writeFiles, onChange, limits: PERSON_LIMITS };
 }
 
 let shared = null;
@@ -550,6 +608,7 @@ function getAttentionSteward() {
     instance: () => require('./engine-identity').getEngineIdentity().engine_id,
     owner: () => require('./single-user').ensureSingleUser(db).login,
     terminalUser: () => require('../lib/terminal-user').resolveTerminalUser().user || null,
+    updates: () => require('./attention-updates').getAttentionUpdates(),
   });
   return shared;
 }

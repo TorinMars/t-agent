@@ -7,6 +7,7 @@ import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
 import Drawer from '@mui/material/Drawer';
 import IconButton from '@mui/material/IconButton';
+import LinearProgress from '@mui/material/LinearProgress';
 import Portal from '@mui/material/Portal';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
@@ -16,7 +17,7 @@ import { openSurfaces } from '../layer-subs.mjs';
 import { Icon } from '../Icons.jsx';
 import { CHAT_TEXT, TOUCH } from '../theme.mjs';
 import { Since } from './Since.jsx';
-import { agentReport, duration, panelGroups, taskList, taskType, tokenCount, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
+import { agentReport, duration, panelGroups, progressParts, redirectsOutput, taskList, taskProgress, taskType, tokenCount, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
 import { Output, Spinner, TodoItem } from './chat-rows.jsx';
 
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
@@ -51,12 +52,39 @@ function useOutput(entry, output) {
   return text ? text.replace(/\n$/, '').split('\n').slice(-12).join('\n') : '';
 }
 
+// The line of a command that says its progress; while it runs it is put again every 15s, so that the time left and "no update" stay true.
+function ProgressLine({ progress, state, sx }) {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (state !== 'running') return undefined;
+    const timer = setInterval(() => setTick(tick => tick + 1), 15000);
+    return () => clearInterval(timer);
+  }, [state]);
+  const parts = progressParts(progress, { state, now: Date.now(), tr: (words, value) => (value === undefined ? t(words) : tfill(words, value)) });
+  return (
+    <Box component="span" className="h5-chat-progress-line" sx={{ display: 'block', minWidth: 0, fontSize: 12, fontVariantNumeric: 'tabular-nums', ...ELLIPSIS, ...sx }}>
+      {parts.map((part, index) => <Box key={part.key} component="span" data-part={part.key} sx={part.bad ? { color: 'error.main' } : undefined}>{index ? ' \u00b7 ' : ''}{part.text}</Box>)}
+    </Box>
+  );
+}
+
+// The bar of a running command and its line, in the second column of its row.
+function Progress({ progress }) {
+  return (
+    <Box component="span" className="h5-chat-progress" sx={{ gridColumn: '2 / 4', display: 'block', minWidth: 0, pt: '5px' }}>
+      <LinearProgress variant="determinate" value={(progress.done / progress.total) * 100} aria-label={progress.label ? t(progress.label) : t('Progress')} sx={theme => ({ height: theme.chat.progress })} />
+      <ProgressLine progress={progress} state="running" sx={{ color: 'text.secondary', mt: '3px' }} />
+    </Box>
+  );
+}
+
 // What a task has done: a sub-agent's type, tokens and calls; a command's line and its last output lines.
 function Done({ entry, steps, cwd, output }) {
   const tail = useOutput(entry, output);
   const task = entry.task || {};
   const summary = task.summary && (entry.kind === 'agent' ? agentReport(task.summary) : task.summary);
   const command = entry.kind === 'command' && entry.item && typeof entry.item.input?.command === 'string' ? entry.item.input.command : '';
+  const progress = taskProgress(entry);
   const about = entry.kind === 'agent' ? [task.agent_type, task.tokens ? `\u2193 ${tokenCount(task.tokens)} tokens` : ''].filter(Boolean).join(' \u00b7 ') : '';
   return (
     <Box className="h5-chat-panel-done" sx={{ pl: '30px', pr: 1.5, pb: 1 }}>
@@ -68,9 +96,21 @@ function Done({ entry, steps, cwd, output }) {
           <Box component="code" translate="no" sx={{ typography: 'chatMono', ...ELLIPSIS }}>{toolSummary(step.name, step.input, cwd).text}</Box>
         </Box>
       ))}
+      {progress && progress.fails ? (
+        <Box className="h5-chat-panel-fails" sx={{ mb: 0.5 }}>
+          <Box sx={{ fontSize: 12, color: 'text.disabled' }}>{t('Failed items')}</Box>
+          {progress.fails.map(name => <Box key={name} translate="no" sx={{ typography: 'chatMono', color: 'error.light', overflowWrap: 'anywhere' }}>{`\u2717 ${name}`}</Box>)}
+        </Box>
+      ) : null}
+      {progress && progress.running && entry.state === 'running' ? (
+        <Box className="h5-chat-panel-long" sx={{ mb: 0.5 }}>
+          <Box sx={{ fontSize: 12, color: 'text.disabled' }}>{t('Running for over a minute')}</Box>
+          {progress.running.map(name => <Box key={name} translate="no" sx={{ typography: 'chatMono', color: 'text.secondary', overflowWrap: 'anywhere' }}>{name}</Box>)}
+        </Box>
+      ) : null}
       {summary ? <Box translate="no" sx={{ typography: 'chatMono', color: 'text.secondary', overflowWrap: 'anywhere' }}>{summary}</Box> : null}
       {tail ? <Output text={tail} expanded /> : null}
-      {!steps.length && !summary && !tail ? <Box sx={{ fontSize: 12, color: 'text.disabled' }}>{t('No output yet')}</Box> : null}
+      {!steps.length && !summary && !tail ? <Box sx={{ fontSize: 12, color: 'text.disabled' }}>{t(progress && redirectsOutput(command) ? 'The output goes to a file, so there is nothing to show here' : 'No output yet')}</Box> : null}
     </Box>
   );
 }
@@ -85,6 +125,7 @@ function TaskRow({ entry, steps, cwd, open, onToggle, stop, output, focus }) {
   const name = nameOf(entry, cwd);
   const took = !running && entry.startedAt && entry.endedAt ? duration(entry.endedAt - entry.startedAt, t) : '';
   const tokens = running && entry.kind === 'agent' && entry.task ? tokenCount(entry.task.tokens) : '';
+  const progress = taskProgress(entry);
   return (
     <Box ref={node} className="h5-chat-panel-card" data-state={entry.state} data-kind={entry.kind} sx={theme => ({ borderBottom: 1, borderColor: 'divider', bgcolor: open ? theme.chat.card : 'transparent' })}>
       <Box sx={{ display: 'flex', alignItems: 'stretch' }}>
@@ -97,12 +138,14 @@ function TaskRow({ entry, steps, cwd, open, onToggle, stop, output, focus }) {
               <Since at={entry.startedAt} sx={{ typography: 'chatMono', fontSize: 12, color: 'text.secondary', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }} />
               <Box component="span" className="h5-chat-panel-words" translate="no" sx={{ gridColumn: 2, color: 'text.secondary', ...ELLIPSIS }}>{name}</Box>
               <Box component="span" className="h5-chat-panel-tokens" translate="no" sx={{ typography: 'chatMono', fontSize: 12, color: 'text.disabled', textAlign: 'right' }}>{tokens ? `\u2193 ${tokens}` : null}</Box>
+              {progress ? <Progress progress={progress} /> : null}
             </>
           ) : (
             <>
               <Box component="span" role="img" aria-label={t(label)} title={t(label)} sx={{ display: 'inline-flex', color }}><Icon name={icon} size={10} /></Box>
               <Box component="span" className="h5-chat-panel-words" translate="no" sx={{ color: 'text.secondary', ...ELLIPSIS }}>{name}</Box>
               <Box component="span" sx={{ typography: 'chatMono', fontSize: 12, color: 'text.disabled', textAlign: 'right' }}>{took}</Box>
+              {progress ? <ProgressLine progress={progress} state={entry.state} sx={{ gridColumn: '2 / 4', color: 'text.disabled' }} /> : null}
             </>
           )}
         </ButtonBase>

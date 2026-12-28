@@ -107,7 +107,8 @@ function createLinkedCapabilities({ serviceLinks, request, now = Date.now }) {
   }
 
   // What an /api route calls. `configured` is read first and alone decides whether a peer is involved at all.
-  async function run(feature, { configured, local, route, body, timeoutMs, maxBytes }) {
+  // `older`: the message of a 409 for a linked service without the route (an older version answers 404).
+  async function run(feature, { configured, local, route, body, timeoutMs, maxBytes, older = null }) {
     if (configured()) return local();
     const peer = await providerFor(feature);
     if (!peer) {
@@ -118,6 +119,7 @@ function createLinkedCapabilities({ serviceLinks, request, now = Date.now }) {
     try {
       return await request(peer.baseUrl, `${ROUTE_BASE}${route}`, peer.token, { method: 'POST', body, timeoutMs, ...(maxBytes ? { maxBytes } : {}) });
     } catch (error) {
+      if (older && error && error.statusCode === 404) throw new LinkedServiceError(409, { error: older });
       throw failure(error, peer);
     }
   }

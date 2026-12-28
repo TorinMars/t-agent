@@ -231,13 +231,13 @@ function Body({ chat, cwd, stopTask, output, focus }) {
 
 // Escape on a computer closes the side panel when the focus is in it, or when nothing else takes the key: no dialog, menu or small surface is open and
 // no field (the box, the terminal) has the focus.
-function useSidePanelEscape(active, onClose) {
+export function useSidePanelEscape(active, onClose, selector = 'aside#h5-chat-panel') {
   useEffect(() => {
     if (!active) return undefined;
     const onKey = event => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
       if (document.querySelector('.MuiModal-root:not(.MuiModal-hidden), dialog[open]')) return;
-      const side = document.querySelector('aside#h5-chat-panel');
+      const side = document.querySelector(selector);
       const at = document.activeElement;
       if (!(side && side.contains(at)) && (openSurfaces().length || (at && at.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')))) return;
       event.preventDefault();
@@ -251,7 +251,7 @@ function useSidePanelEscape(active, onClose) {
 
 // On a computer the panel takes its width from the session area; when that would leave the conversation less than `theme.chat.sideRoom`, it lies over
 // it instead, from under the session header. Returns null (beside) or { top } (over).
-function useOver(active, width, room) {
+export function useOver(active, width, room) {
   const [over, setOver] = useState(null);
   useLayoutEffect(() => {
     if (!active) return undefined;

@@ -29,6 +29,7 @@ import { api, errorText, named, t, useShared } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import './learn-icons.mjs';
 import { announceLearnSettings } from './study-options.mjs';
+import { LearnModeRow } from './LearnModeRow.jsx';
 import { overlay } from './overlay.mjs';
 import { SwitchRow } from './Form.jsx';
 import TextField from './TextField.jsx';
@@ -2713,6 +2714,8 @@ function SettingsView({ frame, ui, data, openTranslator, open, focus = '' }) {
   return (
     <ViewFrame {...frame}>
       {failed ? <Alert severity="error" id="h5-learn-settings-error" role="alert">{failed}</Alert> : null}
+      {/* "English learning mode" of the Claude chat view (docs/design/claude-chat-page.md). */}
+      <Card sx={{ px: 2, py: 1, '&:not(:has(.h5-english-mode-row))': { display: 'none' } }}><LearnModeRow ui={ui} inputId="h5-english-mode" /></Card>
       <LevelSettings current={current} settings={settings} busy={busy} save={save} fail={fail} clearFailed={() => setFailed('')} openTranslator={openTranslator}
         openPicked={() => open({ kind: 'material', source: 'translation', parent: { kind: 'settings' } })} />
       {/* "Study while you wait": the settings of the study bubble of the mouse handle ("Study with the handle" in docs/design/study-spelling.md), their own card under the

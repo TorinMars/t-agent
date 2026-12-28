@@ -3,6 +3,7 @@
 // stand-in model. No model is called.
 // - one Chinese line a sentence, lists and the code line; pointing at either side lights both, a click does not pin;
 // - a word popover keeps its sentence lit and has no button for the sentence's Chinese;
+// - the same with reading help off, which turning the help on and off does not change;
 // - the line at the edge when the partner is out of view; in touch input mode a tap sets, a second tap or a tap elsewhere clears.
 // SCREENSHOTS=<dir> saves the pictures.
 const assert = require('node:assert/strict');
@@ -150,11 +151,13 @@ const litLines = page => page.locator('.h5-chat-zl[data-lit]').evaluateAll(nodes
 const lights = page => page.locator('.h5-chat-pair-light').evaluateAll(nodes => nodes.map(node => { const r = node.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; }));
 const covers = (boxes, point) => boxes.some(box => point.x >= box.x && point.x <= box.x + box.w && point.y >= box.y && point.y <= box.y + box.h);
 
-async function start(browser, base, wide, extra) {
+async function start(browser, base, wide, extra, help = true) {
   const t = await openChat(browser, base, wide, extra);
   const foot = t.page.locator('.h5-chat-foot');
-  await press(t, foot.locator('.h5-chat-help'));
-  await t.page.locator('.h5-chat-mark-dotted').first().waitFor(WAIT);
+  if (help) {
+    await press(t, foot.locator('.h5-chat-help'));
+    await t.page.locator('.h5-chat-mark-dotted').first().waitFor(WAIT);
+  }
   await press(t, foot.locator('.h5-chat-translate'));
   await t.page.locator('.h5-chat-zl').first().waitFor(WAIT);
   await t.page.waitForTimeout(200);
@@ -275,6 +278,42 @@ async function phone(browser, base, engine, extra = {}) {
   await t.context.close();
 }
 
+// Reading help off: the pairs work the same, by pointing or tapping; turning the help on and off leaves the translation shown.
+async function withoutHelp(browser, base, wide, extra = {}) {
+  const t = await start(browser, base, wide, extra, false);
+  const { page } = t;
+  assert.equal(await page.locator('.h5-chat-zl[data-pair]').count(), EN.length);
+  assert.equal(await page.locator('.h5-chat-marks, .h5-chat-help-line').count(), 0);
+  await place(page, '.h5-chat-lines', 330);
+  const line = lineOf(page, 4).locator('p');
+  await (wide ? line.hover() : line.tap());
+  await page.locator('.h5-chat-pair-light').first().waitFor(WAIT);
+  assert.deepEqual(await litLines(page), [ZH.get(EN[4])]);
+  assert.ok(covers(await lights(page), await englishAt(page, 'random delay')), 'the English sentence is lit');
+  if (wide) await page.mouse.move(5, 5); else await line.tap();
+  await page.locator('.h5-chat-pair-light').waitFor({ state: 'detached', ...WAIT });
+  const number = await englishAt(page, '38');
+  if (wide) await page.mouse.move(number.x, number.y); else await page.touchscreen.tap(number.x, number.y);
+  await page.locator('.h5-chat-zl[data-lit]').waitFor(WAIT);
+  assert.deepEqual(await litLines(page), [ZH.get(EN[5])]);
+  assert.equal(await page.locator('.h5-chat-word, .h5-chat-pop').count(), 0, 'no word popover without the help');
+  const help = page.locator('.h5-chat-foot .h5-chat-help');
+  await press(t, help);
+  await page.locator('.h5-chat-mark-dotted').first().waitFor(WAIT);
+  await press(t, help);
+  await page.locator('.h5-chat-mark-dotted').first().waitFor({ state: 'detached', ...WAIT });
+  assert.equal(await page.locator('.h5-chat-zl[data-pair]').count(), EN.length, 'the translation stays');
+  if (wide) {
+    await place(page, '.h5-chat-zl[data-pair]', 40);
+    await page.setViewportSize({ width: 1440, height: 420 });
+    await place(page, '.h5-chat-zl[data-pair]', 40);
+    await lineOf(page, 0).locator('p').hover();
+    await page.locator('.h5-chat-pair-edge[data-dir="above"]').waitFor(WAIT);
+  }
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+}
+
 (async () => {
   if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
   const engine = createEngine();
@@ -285,6 +324,8 @@ async function phone(browser, base, engine, extra = {}) {
     const extra = SHOTS ? { locale: 'zh-CN' } : {};
     await computer(browser, base, engine, extra);
     await phone(browser, base, engine, extra);
+    await withoutHelp(browser, base, true, extra);
+    await withoutHelp(browser, base, false, extra);
     console.log('line translation: ok');
   } finally {
     await browser.close();

@@ -667,3 +667,22 @@ test('hand-over: a row the main cannot take is never "held": the data stays and 
   assert.equal(B.sync.leftover(), false);
   assert.equal(tableCounts(A).cards, 30);
 });
+
+test('hand-over of the sentence checks: they stay here while the main is older, and move once it keeps them', async t => {
+  const older = [CAPABILITY, REPORTS_CAPABILITY, TIER_CAPABILITY, HOME_CAPABILITY, mainEngineModule.CAPABILITY];
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']], capabilities: { A: older } });
+  await noStarter(A);
+  await noStarter(B);
+  await B.page('POST', '/cards', word('legacy'));
+  const uid = `chk-${'0'.repeat(32)}`;
+  B.db.prepare("INSERT INTO learn_sentence_chats (owner, uid, thread, role, text, at, sync_seq) VALUES ('me', 'abcdefgh', ?, 'user', 'why', 1, 1)").run(`mine:${uid}`);
+  const count = side => side.db.prepare('SELECT COUNT(*) FROM learn_sentence_chats').pluck().get();
+  markEverywhere({ A, B }, 'A');
+  await B.sync.syncAll();
+  assert.deepEqual(B.words(), [], 'the rest moved');
+  assert.equal(count(B), 1, 'kept: an older main would drop it');
+  A.capabilities.push('learn:writing-check');
+  await B.sync.syncAll();
+  assert.equal(count(B), 0);
+  assert.equal(count(A), 1);
+});

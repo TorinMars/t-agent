@@ -28,6 +28,7 @@ import { checkText } from './learn-mode-model.mjs';
 import { checks, discussion } from './learn-mode-store.mjs';
 import { SentenceLight } from './LineTranslation.jsx';
 import { pairs } from './line-pairs.mjs';
+import { resultWords } from './background-turns.mjs';
 import { translations } from './chat-translate.mjs';
 
 const WRAP = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' };
@@ -325,6 +326,28 @@ function LiveStep({ step, ctx }) {
   );
 }
 
+// The line of a turn that a background result started: what ended, whether there is a reply, and, when it holds something, a tap that opens it. It
+// keeps the class and the title of the note it was.
+function BackgroundRow({ row, ctx }) {
+  const note = row.item;
+  const failed = note.tone === 'error';
+  const { label, name } = resultWords(note);
+  const said = row.waits ? t('Needs your decision') : row.running ? t('Replying\u2026') : row.reply ? t('Has a reply') : '';
+  const title = note.raw ? keep(note.text) : t(note.text);
+  const Root = row.inside ? ButtonBase : Box;
+  return (
+    <Root className="h5-chat-note h5-chat-bg" title={title} data-waits={row.waits || undefined} {...(row.inside ? { 'aria-expanded': row.open, onClick: () => ctx.toggleResult(row.key, row.open) } : null)}
+      sx={[{ ...LINE, fontSize: 12, lineHeight: '20px', color: failed ? 'error.main' : 'text.secondary', [TOUCH]: row.inside ? { minHeight: 44 } : { minHeight: 32 } }, row.inside ? HOVER : null]}>
+      {row.waits
+        ? <Box component="span" aria-hidden="true" sx={theme => ({ flex: '0 0 auto', width: 8, height: 8, mx: '3px', borderRadius: '50%', bgcolor: theme.chat.accent, boxShadow: `0 0 0 2px ${theme.palette.notice.main}` })} />
+        : <Mark name={failed ? 'close' : 'check'} color={failed ? 'error.main' : 'text.disabled'} />}
+      <Box component="span" sx={ELLIPSIS}>{label ? t(label) : null}{label && name ? ' \u00b7 ' : null}{name ? <Box component="span" translate="no">{name}</Box> : null}</Box>
+      {said ? <Box component="span" className="h5-chat-bg-said" sx={theme => ({ flex: '0 0 auto', color: row.waits ? theme.chat.accent : 'text.disabled', fontWeight: row.waits ? 600 : 400 })}>{`\u00b7 ${said}`}</Box> : null}
+      {row.inside ? <Box component="span" sx={{ ml: 'auto', display: 'inline-flex' }}><Chevron open={row.open} /></Box> : null}
+    </Root>
+  );
+}
+
 // Several steps as one line: "3 steps · 18s  Thought · Run · Read". While they go on they are listed, as one touch target that opens them.
 function FoldRow({ row, ctx }) {
   const failed = row.tools.some(tool => tool.status === 'error');
@@ -614,8 +637,9 @@ function RowBody({ row, ctx }) {
     case 'result': return <ResultRow row={row} ctx={ctx} />;
     case 'decision': return <DecisionBlock decision={JSON.parse(row.decision)} actions={ctx.decide} />;
     case 'thinking': return <ThinkingRow row={row} ctx={ctx} />;
-    case 'note': return ( // the end of a task is one line, whole in its title
-      <Box className="h5-chat-note" title={item.task === undefined ? undefined : item.raw ? keep(item.text) : t(item.text)} sx={{ fontSize: 12, lineHeight: '20px', py: 0.5, color: item.tone === 'error' ? 'error.main' : 'text.secondary', ...(item.task === undefined ? WRAP : ELLIPSIS) }}>
+    case 'bg': return <BackgroundRow row={row} ctx={ctx} />;
+    case 'note': return (
+      <Box className="h5-chat-note" sx={{ fontSize: 12, lineHeight: '20px', py: 0.5, color: item.tone === 'error' ? 'error.main' : 'text.secondary', ...WRAP }}>
         {item.raw ? <Box component="span" translate="no">{item.text}</Box> : t(item.text)}{item.detail ? <Box component="span" translate="no">{` · ${item.detail}`}</Box> : null}
       </Box>
     );
@@ -641,12 +665,13 @@ const STEP_ROWS = new Set(['tool', 'thinking', 'fold']);
 const rowSpace = (row, side) => {
   if (row.type === 'user') return side === 'top' ? (row.turn ? 1.5 : 0.5) : 0.75;
   if (row.depth) return 0;
+  if (row.type === 'bg') return 0.25;
   if (STEP_ROWS.has(row.type)) return 0.75;
   return 0.5;
 };
 export const ChatRow = memo(function ChatRow({ row, ctx }) {
   return (
-    <Box sx={{ pt: rowSpace(row, 'top'), pb: rowSpace(row, 'bottom'), ml: row.depth ? `${6 + (row.depth - 1) * 16}px` : 0, ...(row.depth ? { pl: 1.5, borderLeft: 1, borderColor: 'divider' } : null) }} data-row={row.key} data-depth={row.depth || undefined}>
+    <Box sx={{ pt: rowSpace(row, 'top'), pb: rowSpace(row, 'bottom'), ml: row.depth ? `${6 + (row.depth - 1) * 16 + (row.bg ? 10 : 0)}px` : 0, ...(row.depth || row.bg ? { pl: 1.5, borderLeft: 1, borderColor: 'divider' } : null) }} data-row={row.key} data-depth={row.depth || undefined} data-bg={row.bg || undefined}>
       <RowBody row={row} ctx={ctx} />
     </Box>
   );

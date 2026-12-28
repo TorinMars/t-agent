@@ -1619,7 +1619,10 @@ async function taskNotice(browser, base, engine, wide) {
   await openChat(t);
   const notes = page.locator('.h5-chat-note');
   await notes.first().waitFor(WAIT);
-  assert.deepEqual(await notes.allTextContents(), ['Agent "Count the files" finished']);
+  assert.deepEqual(await notes.allTextContents(), ['Background task done \u00b7 Count the files\u00b7 Has a reply']);
+  assert.equal(await page.locator('.h5-chat-answer', { hasText: 'There are nine files.' }).count(), 0, 'the reply is inside the line');
+  await (wide ? notes.first().click() : notes.first().tap());
+  await page.locator('.h5-chat-answer', { hasText: 'There are nine files.' }).waitFor(WAIT);
   assert.equal(await page.locator('.h5-chat-user').count(), 1);
   assert.doesNotMatch(await page.locator('.h5-chat-scroll').innerText(), /<task-notification>|task-id|\.output/);
   if (SHOTS) await shot(page, `task-notice-${wide ? 'computer-1440' : 'phone-390'}.png`);
@@ -1631,9 +1634,8 @@ async function taskNotice(browser, base, engine, wide) {
   engine.chat.push({ type: 'tasks', tasks: [{ id: 't11', type: 'local_agent', description: long, status: 'completed' }] });
   engine.chat.push({ type: 'sdk', message: { type: 'system', subtype: 'task_notification', uuid: fx.uuid(998), task_id: 't11', status: 'completed', summary: '**Done.** The report of the sub-agent.\nMore of it.' } });
   await until(async () => (await notes.count()) === 3, 'the note of the sub-agent');
-  const said = `Agent "${long}" finished`;
-  assert.deepEqual([await notes.last().textContent(), await notes.last().getAttribute('title')], [said, said]);
-  assert.ok((await notes.last().boundingBox()).height <= 30, 'one line');
+  assert.deepEqual([await notes.last().textContent(), await notes.last().getAttribute('title')], [`Background task done \u00b7 ${long}`, `Agent "${long}" finished`]);
+  assert.ok((await notes.last().boundingBox()).height <= (wide ? 34 : 46), 'one line');
   assert.deepEqual(t.errors, []);
   await t.context.close();
 }

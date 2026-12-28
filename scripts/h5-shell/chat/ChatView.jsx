@@ -25,6 +25,7 @@ import { openDecisions, questionLang, quoted } from './decision-model.mjs';
 import { queueHint } from './queue-hint.mjs';
 import { blockEnabled, footerSlot, subscribe as subscribeBlock } from '../input-block-state.mjs';
 import { isActive, queuedMessages, toRows } from './chat-state.mjs';
+import { toggled } from './background-turns.mjs';
 import { DIVIDER_KEY, markNew, newestTime, withDivider } from './new-since.mjs';
 import { useStore } from '../use-store.mjs';
 import { useLearnMode } from '../learn-mode.mjs';
@@ -183,6 +184,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
   useEffect(() => panel.subscribe(() => { if (discussion.get() && !sheet) { discussion.close(); if (!panel.get()) panel.open(); } }), [panel, sheet]);
   useEffect(() => { if (!learn) discussion.close(); }, [learn]);
   const toggle = useCallback(key => setOpen(was => { const next = new Set(was); if (!next.delete(key)) next.add(key); return next; }), []);
+  const toggleResult = useCallback((key, shown) => setOpen(was => toggled(was, key, shown)), []);
   const showMore = useCallback((key, part) => setMore(was => new Map(was).set(key, new Set([...(was.get(key) || []), part]))), []);
   const cwd = (info && info.cwd) || '';
   const retry = useCallback(text => { controller.send({ text }).catch(error => controller.notify(error.message)); }, [controller]);
@@ -191,7 +193,8 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
   const latest = useRef(chat);
   latest.current = chat;
   const decide = useMemo(() => {
-    const rowOfDecision = id => toRows(controller.state, open).find(row => row.type === 'decision' && row.decisionId === id);
+    // Looked for with every background line open; the line that holds it is then opened.
+    const rowOfDecision = id => toRows(controller.state, new Set([...open, '*bg'])).find(row => row.type === 'decision' && row.decisionId === id);
     return {
       answer: (decision, option) => { void controller.answerDecision(decision.id, { option }); },
       // The quote goes into the box, before what is typed already; what is sent with it answers the question (chat-api.mjs `send`).
@@ -210,13 +213,14 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
       jump: async decision => {
         let row = rowOfDecision(decision.id);
         for (let pages = 0; !row && controller.state.historyNext && pages < 10; pages += 1) { await controller.older(); row = rowOfDecision(decision.id); }
+        if (row && row.bg) setOpen(was => toggled(was, row.bg, false));
         if (row) setJump(was => ({ key: row.key, seq: (was ? was.seq : 0) + 1 }));
         else controller.notify('The question is not in this conversation any more');
       },
     };
   }, [controller, quote, edit, ui, open]);
   const canJump = useCallback(decision => Boolean(decision.tool_use_id) && (chat.items.some(item => item.id === decision.tool_use_id) || Boolean(chat.historyNext)), [chat.items, chat.historyNext]);
-  const ctx = useMemo(() => ({ open, more, toggle, showMore, cwd, openFile, pictureUrl: controller.api.picture, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch, decide, words: ui.chatUserWords, openTranslationSettings: () => ui.actions.openSettings('translation'), openLearn: ui.actions.openLearn && ui.get().learnEnabled !== false ? () => openApp(ui, { id: 'learn', opens: 'page' }) : null, learn, lang: () => (window.I18n && window.I18n.get() === 'zh' ? 'zh' : 'en'), notify: message => controller.notify(message) }), [open, more, toggle, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch, decide, ui, learn]);
+  const ctx = useMemo(() => ({ open, more, toggle, toggleResult, showMore, cwd, openFile, pictureUrl: controller.api.picture, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch, decide, words: ui.chatUserWords, openTranslationSettings: () => ui.actions.openSettings('translation'), openLearn: ui.actions.openLearn && ui.get().learnEnabled !== false ? () => openApp(ui, { id: 'learn', opens: 'page' }) : null, learn, lang: () => (window.I18n && window.I18n.get() === 'zh' ? 'zh' : 'en'), notify: message => controller.notify(message) }), [open, more, toggle, toggleResult, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch, decide, ui, learn]);
   const files = useMemo(() => ({ source: fileSource, open: openFile, cwd }), [fileSource, openFile, cwd]);
   const stopTask = useCallback(id => { void controller.stopTask(id); }, [controller]);
   const output = useCallback(id => controller.api.output(id), [controller]);

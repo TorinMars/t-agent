@@ -48,6 +48,11 @@ export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sen
   const held = useRef(false); // the person opens or closes a line: what they see stays, also at the end
   const [above, setAbove] = useState(false); // the divider of what is new is above the view
   const [done, setDone] = useState(false); // it was in view, or the person wrote: the pill has gone for this visit
+  // What a background result brings never moves the view: the end is not followed from then on, and its line is offered by a pill until it was seen.
+  const known = useRef(null); // the keys of the rows that were there at the last render
+  const unseen = useRef(new Set()); // the keys of new result lines that were not in view yet
+  const [results, setResults] = useState({ count: 0, waits: false, first: null });
+  const paused = useRef(false); // following was stopped for a result, and the person has not scrolled since
 
   // While the end is followed the window keeps to the last LIMIT rows; scrolled up, nothing above the person is taken away.
   let start = Math.max(0, rows.length - LIMIT);
@@ -81,6 +86,21 @@ export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sen
     if (mark && mark.offsetTop + mark.offsetHeight > node.scrollTop && mark.offsetTop < node.scrollTop + node.clientHeight) { setDone(true); return; }
     setAbove(!mark || mark.offsetTop < node.scrollTop);
   };
+  // The new result lines that were not in view: what is in view now is dropped, the rest is what the pill says.
+  const lookForResults = () => {
+    const node = box.current;
+    if (!node || !content.current || !node.clientHeight) return;
+    const left_ = [];
+    for (const key of unseen.current) {
+      const at = content.current.querySelector(`[data-key="${CSS.escape(key)}"]`);
+      const row = rows.find(entry => entry.key === key);
+      // Seen: the line itself (its first 32px) is wholly in view, not only an edge of it at the bottom.
+      if (!row || (at && at.offsetTop + Math.min(at.offsetHeight, 32) <= node.scrollTop + node.clientHeight && at.offsetTop >= node.scrollTop - 4)) unseen.current.delete(key);
+      else left_.push(row);
+    }
+    const next = { count: left_.length, waits: left_.some(row => row.waits), first: left_.length ? left_[0].key : null };
+    setResults(was => (was.count === next.count && was.waits === next.waits && was.first === next.first ? was : next));
+  };
   // After anything changed what is drawn or how tall it is, before it is painted: to the end while following; else the remembered row stays put.
   const keep = () => {
     const node = box.current;
@@ -99,6 +119,7 @@ export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sen
     }
     remember();
     lookForNew();
+    lookForResults();
     if (held.current) { // the line is open or shut now: at the end the end is followed again
       held.current = false;
       follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < AT_END;
@@ -124,7 +145,38 @@ export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sen
     setAway(false);
     setDone(true);
   }, [sends]);
+  // Before the list is brought to its place: what is new at the end. A background turn's rows stop the following; the person's own next message
+  // starts it again when they did not scroll since.
+  const drawnBefore = useRef(drawn);
+  useLayoutEffect(() => {
+    const before = known.current;
+    const whole = drawnBefore.current !== drawn;
+    drawnBefore.current = drawn;
+    if (!rows.length) return;
+    known.current = new Set(rows.map(row => row.key));
+    if (!before || whole || updating) return;
+    let from = rows.length;
+    while (from > 0 && !before.has(rows[from - 1].key)) from -= 1;
+    const added = rows.slice(from);
+    const background = added.filter(row => row.type === 'bg' || row.bg || row.quiet);
+    for (const row of added) if (row.type === 'bg') unseen.current.add(row.key);
+    if (background.length && follow.current) {
+      follow.current = false;
+      paused.current = true;
+      if (from > 0) left.current = rows[from - 1].key;
+      setAway(true);
+    } else if (paused.current && added.some(row => row.type === 'user')) {
+      follow.current = true;
+      paused.current = false;
+      setAway(false);
+    }
+  }, [rows, drawn, updating]);
   useLayoutEffect(() => keeper.current());
+  // A short conversation shows the new line at once: nothing is away.
+  useLayoutEffect(() => {
+    const node = box.current;
+    if (paused.current && node && node.scrollHeight - node.scrollTop - node.clientHeight < AT_END) setAway(false);
+  }, [rows]);
   // Heights that change without a new render of the list (code colours that load, a picture, a cut text shown) and a view that changes its own
   // height (the keyboard, a request).
   useEffect(() => {
@@ -147,6 +199,7 @@ export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sen
   const note = () => {
     const was = follow.current;
     const node = box.current;
+    if (Math.abs(node.scrollTop - last.current) > 1) paused.current = false;
     const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
     // Any step up leaves the end at once, so that following never pulls against a finger; coming down to the end takes it up again. A position that is
     // smaller because the content got shorter (code colours that arrive change a block's height) is the browser's step, not the person's.
@@ -156,6 +209,7 @@ export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sen
     remember();
     setAway(!follow.current);
     lookForNew();
+    lookForResults();
     if (!follow.current) older(); // at the end nothing older is asked for: the first screen came full
   };
   // Only a view that is really not filled asks for more by itself.
@@ -203,7 +257,18 @@ export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sen
     remember();
     held.current = true;
   };
-  const jump = () => { follow.current = true; setAway(false); setVersion(value => value + 1); keep(); };
+  // The pill's tap: the oldest result line that was not seen is brought near the top.
+  const toResult = () => {
+    const node = content.current.querySelector(`[data-key="${CSS.escape(results.first)}"]`);
+    if (!node) return;
+    follow.current = false;
+    paused.current = false;
+    box.current.scrollTop = Math.max(0, node.offsetTop - 16);
+    remember();
+    setAway(box.current.scrollHeight - box.current.scrollTop - box.current.clientHeight >= AT_END);
+    lookForResults();
+  };
+  const jump = () => { paused.current = false; follow.current = true; setAway(false); setVersion(value => value + 1); keep(); };
   const from = away ? rows.findIndex(row => row.key === left.current) : -1;
   const fresh = from < 0 ? 0 : rows.slice(from + 1).filter(row => (row.type === 'text' && !row.depth) || row.type === 'user').length;
   return (
@@ -229,7 +294,12 @@ export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sen
           {stale ? <Button size="small" className="h5-chat-refresh" onClick={retry} sx={{ fontSize: 'inherit', minWidth: 0, [TOUCH]: { minWidth: 44, minHeight: 44 } }}>{t('Retry')}</Button> : null}
         </Box>
       ) : null}
-      {away ? (
+      {results.count ? (
+        <Button size="small" variant="contained" color="inherit" className="h5-chat-results" onClick={toResult} startIcon={<Icon name="arrowDown" size={16} />} data-count={results.count} data-waits={results.waits || undefined}
+          sx={theme => ({ ...pill(theme), bottom: theme.chat.pill.edge, [TOUCH]: { ...pill(theme)[TOUCH], bottom: 16 }, ...(results.waits ? { bgcolor: 'notice.main', color: 'notice.contrastText', '&:hover': { bgcolor: 'notice.main' } } : null) })}>
+          {`${results.count === 1 ? t('1 new result') : tfill('{1} new results', results.count)}${results.waits ? ` \u00b7 ${t('Needs your decision')}` : ''}`}
+        </Button>
+      ) : away ? (
         <Button size="small" variant="contained" color="inherit" className="h5-chat-latest" onClick={jump} startIcon={<Icon name="arrowDown" size={16} />} data-count={fresh || undefined}
           sx={theme => ({ ...pill(theme), bottom: theme.chat.pill.edge, [TOUCH]: { ...pill(theme)[TOUCH], bottom: 16 } })}>{fresh ? `${t('Jump to latest')} · ${tfill('{1} new', fresh)}` : t('Jump to latest')}</Button>
       ) : null}

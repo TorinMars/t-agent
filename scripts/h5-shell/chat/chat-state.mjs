@@ -2,12 +2,13 @@
 // contract into the items of the transcript, and `toRows` turns those into the rows that are drawn. No DOM, no requests: test/claude-chat-state.test.js.
 import { AGENT_TOOLS, LIVE_TASKS, agentReport, changedFiles } from './chat-format.mjs';
 import { RECORD_TOOL, decisionOfCall, decisionsOf, isDecisionTool } from './decision-model.mjs';
+import { asks, isBoundary, isOpen, isResult, split } from './background-turns.mjs';
 
 export function createChat() {
   return {
     items: [], held: [], pictures: false, queue: [], sendNow: false, pending: [], orphans: {}, gone: [],
     state: 'none', error: null, turnStartedAt: null, info: null, sessionId: null,
-    lastSeq: 0, historyNext: null, loaded: false, reset: 0,
+    lastSeq: 0, historyNext: null, loaded: false, reset: 0, woke: false,
     todos: [], tasks: [], usage: null, // the session's to-do list, background tasks and last turn (the server's `todos`, `tasks`, `usage`)
     decisions: null, mine: {}, // the server's `decisions` (null: an engine without them) and what this page did and has no answer for yet
   };
@@ -62,7 +63,7 @@ function noticeNote(status, summary) {
   const said = String(summary || '').replace(/&(?:lt|gt|quot|apos|amp);/g, entity => ENTITIES[entity]).replace(/\s+/g, ' ').trim();
   const failed = status === 'failed';
   const text = said || (failed ? 'Background task failed' : status === 'stopped' || status === 'killed' ? 'Background task stopped' : 'Background task finished');
-  return { text, tone: failed ? 'error' : 'dim', raw: Boolean(said) }; // `raw`: Claude Code's own words, shown untranslated
+  return { text, status: status || null, tone: failed ? 'error' : 'dim', raw: Boolean(said) }; // `raw`: Claude Code's own words, shown untranslated
 }
 // History and the live event can both tell of one end of a task: the same task within this time is one note.
 const SAME_END_MS = 60000;
@@ -80,6 +81,13 @@ function historyNotices(state, text, ctx) {
 // history has it. A command's or monitor's summary is that sentence already. Of a task nothing is known about, only such a sentence is taken.
 const AGENT_SENTENCE = /^Agent "[^\n]*" (?:finished|is waiting on its own background work|was stopped by (?:Claude|user)|failed(?:: [^\n]*)?)$/;
 const TASK_SENTENCE = /^(?:Agent|Background|Monitor|Dynamic workflow)\b[^\n]*$/;
+// A command reports its end with a `summary` too when it was not sent to the background (a long command of a sub-agent does): that is the command
+// itself, not a sentence, and history has no notice for it. Only a command of the conversation that was started in the background counts without one.
+function foregroundCommand(message, task, call) {
+  const command = /bash|shell/i.test((task && task.type) || '') || (call && call.name === 'Bash');
+  if (!command || TASK_SENTENCE.test(String(message.summary || '').trim())) return false;
+  return !(call && (call.input.run_in_background || (task && task.background)));
+}
 const AGENT_ENDS = { failed: 'failed', stopped: 'was stopped', killed: 'was stopped' };
 function liveSummary(message, task, call) {
   const summary = String(message.summary || '').trim();
@@ -100,7 +108,8 @@ function liveNotice(state, message, at) {
   const use = message.tool_use_id || (task && task.tool_use_id);
   const call = state.items.find(item => item.kind === 'tool' && item.id === use);
   if (call && call.parent) return state;
-  const item = { kind: 'note', key: `n:task:live:${message.uuid || `${message.task_id}:${at}`}`, detail: null, tag: null, task: message.task_id || null, at, ...noticeNote(message.status, liveSummary(message, task, call)) };
+  if (foregroundCommand(message, task, call)) return state;
+  const item = { kind: 'note', key: `n:task:live:${message.uuid || `${message.task_id}:${at}`}`, detail: null, tag: null, task: message.task_id || null, at, spent: (state.usage && state.usage.last_turn) || null, ...noticeNote(message.status, liveSummary(message, task, call)) };
   return state.items.some(entry => entry.key === item.key || (entry.kind === 'note' && sameEnd(entry, item))) ? state : append(state, item);
 }
 
@@ -141,6 +150,15 @@ function toolResult(state, block, extra, at) {
   return replaceAt(state, index, applyResult(state.items[index], result, at));
 }
 
+// A turn that began by itself, without the person and without a note (a monitor's line): what comes is marked as a turn of its own, so that the
+// reply before it stays as it was. `woke` is set when the state goes to running and read at the first item of the turn.
+function unprompted(state, parent) {
+  if (!state.woke || parent) return state;
+  const last = state.items[findLastIndex(state.items, item => !item.parent && (item.kind === 'user' || item.kind === 'text' || isBoundary(item)))];
+  const out = { ...state, woke: false };
+  return last && last.kind === 'text' ? append(out, { kind: 'turn', key: `turn:${state.items.length}:${last.key}`, spent: (state.usage && state.usage.last_turn) || null }) : out;
+}
+
 // One finished block of an assistant message. A block that was built from deltas is replaced by the final one (same key, so its row stays).
 function assistantBlock(state, message, block, ctx, n) {
   const messageId = message.id || ctx.uuid || '';
@@ -151,7 +169,7 @@ function assistantBlock(state, message, block, ctx, n) {
     if (streaming >= 0) return replaceAt(state, streaming, { text: text || state.items[streaming].text, streaming: false, doneAt: ctx.at, uuid: ctx.uuid, time: ctx.at });
     if (kind === 'text' && !text.trim()) return state;
     if (state.items.some(item => item.kind === kind && item.messageId === messageId && item.text === text)) return state;
-    return append(state, { kind, key: `a:${ctx.uuid || messageId}:${n}:${kind}`, messageId, text, streaming: false, parent: ctx.parent, at: ctx.startedAt || null, doneAt: ctx.startedAt ? ctx.at : null, uuid: ctx.uuid, time: ctx.at });
+    return append(unprompted(state, ctx.parent), { kind, key: `a:${ctx.uuid || messageId}:${n}:${kind}`, messageId, text, streaming: false, parent: ctx.parent, at: ctx.startedAt || null, doneAt: ctx.startedAt ? ctx.at : null, uuid: ctx.uuid, time: ctx.at });
   }
   if (block.type === 'tool_use' || block.type === 'server_tool_use' || block.type === 'mcp_tool_use') {
     const key = `t:${block.id}`;
@@ -166,7 +184,7 @@ function assistantBlock(state, message, block, ctx, n) {
       delete orphans[block.id];
       next = { ...state, orphans };
     }
-    return append(next, tool);
+    return append(unprompted(next, ctx.parent), tool);
   }
   return state;
 }
@@ -208,7 +226,7 @@ function delta(state, event) {
   }
   // A block that is already final (history read after the delta was made) is not built a second time.
   if (state.items.some(item => item.messageId === event.message_id && item.kind === event.kind && !item.streaming && item.text.startsWith(String(event.text || '')) && event.text)) return state;
-  return append(state, { kind: event.kind, key, messageId: event.message_id, text: String(event.text || ''), streaming: true, parent: event.parent_tool_use_id || null, at: event.at || null, doneAt: null });
+  return append(unprompted(state, event.parent_tool_use_id), { kind: event.kind, key, messageId: event.message_id, text: String(event.text || ''), streaming: true, parent: event.parent_tool_use_id || null, at: event.at || null, doneAt: null });
 }
 
 // ── SDK messages ──
@@ -293,12 +311,16 @@ function finish(state) {
 
 function setState(state, next) {
   const out = { ...state, state: next.state || 'none', error: next.error || null, turnStartedAt: stamp(next.turn_started_at) || (isActive(next.state) ? state.turnStartedAt : null) };
-  return isActive(out.state) ? out : finish(out);
+  if (isActive(out.state)) return !isActive(state.state) && state.loaded ? { ...out, woke: true } : out;
+  return finish({ ...out, woke: false });
 }
 
 function addRequest(state, request) {
   if (!request || state.pending.some(entry => entry.id === request.id)) return state;
-  return { ...state, pending: [...state.pending, request] };
+  // A request inside a turn that a background result started: its line opens and stays open.
+  const at = findLastIndex(state.items, item => !item.parent && (item.kind === 'user' || isResult(item)));
+  const out = at >= 0 && isResult(state.items[at]) && !state.items[at].asked ? replaceAt(state, at, { asked: true }) : state;
+  return { ...out, pending: [...out.pending, request] };
 }
 const dropRequest = (state, id) => ({ ...state, pending: state.pending.filter(entry => entry.id !== id) });
 
@@ -354,7 +376,7 @@ export function reduce(state, action) {
       const snap = action.snapshot || {};
       const tasks = Array.isArray(snap.tasks) ? snap.tasks : [];
       let next = setState({ ...state, tasks }, snap.state && typeof snap.state === 'object' ? snap.state : { state: snap.state, error: snap.error, turn_started_at: snap.turn_started_at });
-      next = { ...next, pictures: Boolean(snap.pictures), info: snap.info || next.info, sessionId: snap.session_id || next.sessionId, lastSeq: Number(snap.last_seq) || 0, pending: Array.isArray(snap.pending) ? snap.pending : [], todos: Array.isArray(snap.todos) ? snap.todos : [], usage: snap.usage || null, decisions: Array.isArray(snap.decisions) ? snap.decisions : null };
+      next = { ...next, pictures: Boolean(snap.pictures), info: snap.info || next.info, sessionId: snap.session_id || next.sessionId, lastSeq: Number(snap.last_seq) || 0, pending: Array.isArray(snap.pending) ? snap.pending : [], todos: Array.isArray(snap.todos) ? snap.todos : [], usage: snap.usage || null, decisions: Array.isArray(snap.decisions) ? snap.decisions : null, woke: false };
       const queue = Array.isArray(snap.queue) ? snap.queue : [];
       return { ...next, queue, sendNow: Boolean(snap.send_now), held: queue.map(heldItem) };
     }
@@ -423,7 +445,7 @@ const lastTodoWrite = items => { for (let i = items.length - 1; i >= 0; i -= 1) 
 function todoCards(top, todos) {
   const turns = [[]];
   for (const item of top) {
-    if (item.kind === 'user') turns.push([]);
+    if (item.kind === 'user' || isBoundary(item)) turns.push([]);
     if (item.kind === 'tool' && TODO_TOOLS.has(item.name)) turns[turns.length - 1].push(item);
   }
   const used = turns.filter(calls => calls.length);
@@ -447,7 +469,7 @@ function changes(rows, state, live) {
   const turnOf = new Map();
   let turn = '';
   for (const item of state.items) {
-    if (item.kind === 'user' && !item.parent) turn = item.key;
+    if ((item.kind === 'user' && !item.parent) || isBoundary(item)) turn = item.key;
     if (item.kind !== 'tool') continue;
     const own = item.parent ? turnOf.get(item.parent) ?? turn : turn;
     turnOf.set(item.id, own);
@@ -462,39 +484,39 @@ function changes(rows, state, live) {
     at = null;
   };
   for (const row of rows) {
-    if (row.type === 'user') { close(false); shown = row.item.key; } else if (row.type === 'text' && !row.depth) at = row;
+    if (row.type === 'user' || row.type === 'bg' || row.type === 'turn') { close(false); shown = row.item.key; } else if (row.type === 'text' && !row.depth) at = row;
   }
   close(true);
 }
 
-// The foot of each finished turn (Copy, and on the very last answer Retry and the turn's time and cost) goes under its last answer.
+// The foot of each finished turn (Copy, and on the person's last turn Retry and the turn's time and cost) goes under its last answer. A turn that a
+// background result started has its own, so the reply before it keeps its text, its buttons and its reading help as they are.
 function feet(rows, state, live) {
-  let prompt = '';
-  let texts = [];
-  let at = -1;
-  let answers = [];
-  const close = last => {
-    if (at >= 0 && !(last && live)) {
-      rows[at].foot = texts.join('\n\n');
-      // Every answer row of the turn knows the turn: reading help marks them all.
-      const help = `${rows[at].key}\n${rows[at].foot}`;
-      for (const row of answers) row.help = help;
-      if (last) {
-        rows[at].lastFoot = true;
-        if (prompt) rows[at].retry = prompt;
-        const turn = state.usage && state.usage.last_turn;
-        if (turn) rows[at].spent = [turn.duration_ms || 0, (turn.input_tokens || 0) + (turn.output_tokens || 0), turn.cost_usd || 0].join(' ');
-      }
-    }
-    texts = [];
-    answers = [];
-    at = -1;
-  };
+  const turns = [{ prompt: '', answers: [], at: -1, own: false, spent: null }];
   rows.forEach((row, index) => {
-    if (row.type === 'user') { close(false); prompt = row.item.text; }
-    else if (row.type === 'text' && !row.depth) { texts.push(row.item.text); answers.push(row); at = index; }
+    const turn = turns[turns.length - 1];
+    if (row.type === 'user') turns.push({ prompt: row.item.text, answers: [], at: -1, own: false, spent: null });
+    else if (row.type === 'bg' || row.type === 'turn') turns.push({ prompt: '', answers: [], at: -1, own: true, spent: row.item.spent || null });
+    else if (row.type === 'text' && !row.depth) { turn.answers.push(row); turn.at = index; }
   });
-  close(true);
+  const final = turns.length - 1;
+  let persons = final;
+  while (persons > 0 && turns[persons].own) persons -= 1;
+  const usage = state.usage && state.usage.last_turn;
+  turns.forEach((turn, n) => {
+    if (turn.at < 0 || (live && n === final)) return;
+    const at = rows[turn.at];
+    at.foot = turn.answers.map(row => row.item.text).join('\n\n');
+    // Every answer row of the turn knows the turn: reading help marks them all.
+    const help = `${at.key}\n${at.foot}`;
+    for (const row of turn.answers) row.help = help;
+    if (n !== persons && n !== final) return;
+    at.lastFoot = true;
+    if (n === persons && turn.prompt) at.retry = turn.prompt;
+    // What the turn took: the newest numbers for the newest turn, and for the person's turn before a background one those kept when it began.
+    const took = n === final ? usage : turns[n + 1].spent;
+    if (took) at.spent = [took.duration_ms || 0, (took.input_tokens || 0) + (took.output_tokens || 0), took.cost_usd || 0].join(' ');
+  });
 }
 
 // The calls of the decision tools: a record_decision is the inline block at its place ("For the page" in docs/design/claude-chat-decisions.md), once
@@ -538,7 +560,7 @@ export function toRows(state, open = new Set()) {
   const { cards, hidden } = todoCards(top, state.todos || []);
   const rows = [];
   const live = isActive(state.state);
-  const walk = (items, depth) => {
+  const walk = (items, depth, tail) => {
     for (let i = 0; i < items.length; i += 1) {
       const item = items[i];
       if (!depth && cards.has(item.key)) rows.push({ type: 'todos', key: `todo:${item.key}`, todos: cards.get(item.key), depth, open: open.has(`todo:${item.key}`) });
@@ -550,7 +572,7 @@ export function toRows(state, open = new Set()) {
           const tools = items.slice(i, end);
           const key = `f:${tools[0].key}`;
           // The steps that go on now (the last of the conversation) are a list of their own until the turn is over or the person opens them.
-          rows.push({ type: 'fold', key, tools, depth, open: open.has(key), live: live && end === items.length && !open.has(key) });
+          rows.push({ type: 'fold', key, tools, depth, open: open.has(key), live: tail && live && end === items.length && !open.has(key) });
           if (open.has(key)) for (const tool of tools) push(tool, depth + 1);
           i = end - 1;
           continue;
@@ -564,15 +586,40 @@ export function toRows(state, open = new Set()) {
     const decision = blocks.get(item.key);
     if (decision) { rows.push({ type: 'decision', key: item.key, item, depth, decisionId: decision.id, decision: JSON.stringify(decision) }); return; }
     rows.push({ type: item.kind, key: item.key, item, depth, open: open.has(item.key), children: countSteps(own) });
-    if (own && (item.status === 'running' || open.has(item.key))) walk(own, depth + 1);
+    if (own && (item.status === 'running' || open.has(item.key))) walk(own, depth + 1, live);
     if (item.kind === 'tool' && open.has(item.key) && agentResultDue(item, own)) rows.push({ type: 'result', key: `r:${item.key}`, item, depth: depth + 1 });
   };
-  walk(top, 0);
+  // A turn that a background result started is one line until it is opened; it opens by itself only when it asks the person something.
+  const parts = split(top);
+  parts.forEach((part, n) => {
+    const tail = n === parts.length - 1;
+    const marker = part.marker;
+    if (!marker) { walk(part.items, 0, tail); return; }
+    const from = rows.length;
+    if (marker.kind === 'turn') {
+      rows.push({ type: 'turn', key: marker.key, item: marker, depth: 0 });
+      walk(part.items, 0, tail);
+      for (let i = from + 1; i < rows.length; i += 1) rows[i].quiet = true;
+      return;
+    }
+    const need = asks(part, { blocks, pending: tail && state.pending.length > 0 });
+    const inside = part.items.length > 0;
+    const shown = inside && isOpen(open, marker.key, need.open);
+    const row = {
+      type: 'bg', key: marker.key, item: marker, depth: 0, inside, open: shown, waits: need.waits, running: tail && live && inside,
+      reply: part.items.some(item => item.kind === 'text' && item.text.trim()),
+    };
+    rows.push(row);
+    if (!shown) { row.holds = part.items.map(item => item.key).join('\n'); return; }
+    walk(part.items, 0, tail);
+    for (let i = from + 1; i < rows.length; i += 1) rows[i].bg = marker.key;
+  });
   // What waits in the server's queue is drawn above the composer (ChatView.jsx); what was just sent and is on its way is a message already.
   const queued = new Set(state.queue.map(entry => entry.id));
   for (const item of state.held) if (!queued.has(item.id)) rows.push({ type: 'user', key: item.key, item, depth: 0 });
   feet(rows, state, live);
   changes(rows, state, live);
+  for (let i = rows.length - 1; i >= 0; i -= 1) if (rows[i].type === 'turn') rows.splice(i, 1);
   // The person's last message shows its actions without being pointed at on a touch screen; the last row of all has room for them under it.
   for (let i = rows.length - 1; i >= 0; i -= 1) if (rows[i].type === 'user') { rows[i].lastUser = true; if (i === rows.length - 1) rows[i].atEnd = true; break; }
   // Where a new turn starts.

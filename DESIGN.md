@@ -208,7 +208,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.380.0 Claude chat: a Translate button shows a reply in Chinese below it, and background tasks are listed in the right panel (a panel from the right on a phone), so the input box no longer moves
 > v2.380.1 Mac app: building with install no longer leaves a second T-Agent.app in the source folder
 > v2.381.0 Claude sessions open in chat by default: new ones, and existing idle ones the first time they are opened; a session you switch back stays in the terminal
 > v2.382.0 Claude chat: Reading help replaces Translate under a reply: the words above your Learn level are marked, a tap on a word shows its meaning and saves it to Learn, one more tap shows that sentence in Chinese, and the whole translation is the last step
@@ -228,3 +227,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.389.1 The shell hint keeps a folder's name untranslated.
 > v2.390.0 A browser approval can be answered inside its session, in chat and terminal views, and the session shows Needs you.
 > v2.391.0 All bookmarks of T-Agent Browser sync through T-Agent between computers (up to 200,000).
+> v2.392.0 Claude chat gets rewind (files, conversation or both), fork, find in chat (Cmd/Ctrl+F) and export; the Edit action is replaced by rewind.

@@ -252,6 +252,12 @@ Platforms: the page on every client; engines with the capability `terminal:claud
 
 Mind map topics bound to sessions (2026-12-23, [mind-map-session-links.md](mind-map-session-links.md)) are part of the Mind maps app: no new app, pinned place or setting; its tcli commands are in the `mindmap` group.
 
+### Screenshot (the gate, answered)
+
+The owner's request (2026-12-28): screenshots with pinned pictures and text recognition in the Mac app ([mac-screenshot.md](mac-screenshot.md)). (1) **Core or app?** App. Registry entry `screenshot` ("Screenshot"), `platforms: ['mac']`, `screen: 'none'` (it has no screen in the page). (2) **A pinned place?** None (`pinnable: false`). (3) **Settings?** None in the page in this version: its switch ("Screenshot Tools", which is the app's on and off) and the shortcut presets are in the Mac app's menu bar menu, kept in that app's defaults on that Mac, so it is a choice of one device. `tcli settings` lists `app.screenshot` as set there.
+
+And: default on; no tcli group, no page-time surface, no area of the browser tests (its checks are in the app's `--self-test`); the app's text is English only, the registry's title and summary have Chinese; nothing of it is kept on the server.
+
 ## Usage decides
 
 - An app's page shows use from `usage_time` (this week and 30 days; built in step 9). An app not opened in 30 days is marked "Not opened in 30 days" with a suggestion to turn it off; nothing is turned off by itself (prototype C, `apps-add`; built in step 11, "Built in step 11" below).

@@ -13,6 +13,12 @@ protocol AppPreferences: AnyObject {
     var webInspector: Bool { get }
     /// Hidden: the data home when the app cannot see TAGENT_HOME (`defaults write local.t-agent.app DataHome <path>`).
     var dataHome: String? { get }
+    /// "Screenshot Tools" (default on).
+    var screenshotTools: Bool { get set }
+    /// The shortcut preset of the screenshot tools (SnipPreset).
+    var screenshotPreset: String? { get set }
+    /// The folder the last screenshot was saved in.
+    var screenshotFolder: String? { get set }
 }
 
 final class UserDefaultsPreferences: AppPreferences {
@@ -20,7 +26,7 @@ final class UserDefaultsPreferences: AppPreferences {
 
     init(_ defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        defaults.register(defaults: ["StartServiceOnLaunch": true, "WebInspector": false])
+        defaults.register(defaults: ["StartServiceOnLaunch": true, "WebInspector": false, "ScreenshotTools": true])
     }
 
     var startServiceOnLaunch: Bool {
@@ -37,12 +43,30 @@ final class UserDefaultsPreferences: AppPreferences {
     }
 
     var dataHome: String? { defaults.string(forKey: "DataHome") }
+
+    var screenshotTools: Bool {
+        get { defaults.bool(forKey: "ScreenshotTools") }
+        set { defaults.set(newValue, forKey: "ScreenshotTools") }
+    }
+
+    var screenshotPreset: String? {
+        get { defaults.string(forKey: "ScreenshotPreset") }
+        set { defaults.set(newValue, forKey: "ScreenshotPreset") }
+    }
+
+    var screenshotFolder: String? {
+        get { defaults.string(forKey: "ScreenshotFolder") }
+        set { defaults.set(newValue, forKey: "ScreenshotFolder") }
+    }
 }
 
 final class MemoryPreferences: AppPreferences {
     var startServiceOnLaunch = true
     var webInspector = false
     var dataHome: String?
+    var screenshotTools = true
+    var screenshotPreset: String?
+    var screenshotFolder: String?
 }
 
 // MARK: - App delegate
@@ -53,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MainMenuActions, NSMen
     let monitor: ServiceMonitor
     private(set) var window: MainWindowController?
     private var statusMenu: StatusMenuController?
+    private var snipTools: SnipTools?
     /// A page path from a t-agent://open link, loaded when the page shows.
     private(set) var pendingPath: String?
     /// Another linked engine while this Mac's server is down (Failover.swift).
@@ -87,9 +112,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MainMenuActions, NSMen
         window.placeholder.retryButton.target = self
         window.placeholder.retryButton.action = #selector(retryFromPlaceholder(_:))
         self.window = window
+        snipTools = SnipTools(preferences: preferences, reopen: reopenInstalledApp)
         statusMenu = StatusMenuController(entries: { [weak self] in
             guard let self = self else { return [] }
-            return statusMenuEntries(self.monitor.state, config: self.monitor.config, autoStart: self.preferences.startServiceOnLaunch)
+            return statusMenuEntries(self.monitor.state, config: self.monitor.config, autoStart: self.preferences.startServiceOnLaunch,
+                                     screenshot: self.snipTools.map { snipMenuEntries($0.controller.menuState) } ?? [])
         }, perform: { [weak self] command in self?.perform(command) })
         monitor.onChange = { [weak self] in self?.stateChanged() }
         monitor.onEffect = { [weak self] effect in self?.handle(effect) }
@@ -197,6 +224,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MainMenuActions, NSMen
         case .openAddress(let url): if let target = URL(string: url) { services.openURL(target) }
         case .service(let action): request(action)
         case .toggleAutoStart: toggleAutoStart(nil)
+        case .snip(let command): snipTools?.controller.perform(command)
         case .quit: NSApp.terminate(nil)
         }
     }

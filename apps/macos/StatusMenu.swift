@@ -12,6 +12,7 @@ enum MenuCommand: Equatable {
     case openAddress(String)
     case service(ServiceAction)
     case toggleAutoStart
+    case snip(SnipCommand)
     case quit
 }
 
@@ -24,6 +25,11 @@ struct MenuEntry: Equatable {
     var alternate: Bool = false
     var indent: Int = 0
     var separator: Bool = false
+    /// The key shown beside the item.
+    var key: String = ""
+    var modifiers: NSEvent.ModifierFlags = []
+    /// A submenu.
+    var children: [MenuEntry] = []
 
     static let line = MenuEntry(title: "", enabled: false, separator: true)
 }
@@ -54,7 +60,8 @@ func serviceActionEnabled(_ action: ServiceAction, _ state: MonitorState, config
 /// The menu bar menu: the status (and that browsers use the same service), Open T-Agent, Open in Browser, the web
 /// addresses (a click copies one, Option-click opens it in the browser), Start / Restart / Stop, the launch preference
 /// and Quit.
-func statusMenuEntries(_ state: MonitorState, config: AppConfig, autoStart: Bool) -> [MenuEntry] {
+/// `screenshot` is the Screenshot group (SnipController.swift).
+func statusMenuEntries(_ state: MonitorState, config: AppConfig, autoStart: Bool, screenshot: [MenuEntry] = []) -> [MenuEntry] {
     var entries: [MenuEntry] = [
         MenuEntry(title: statusLine(state, config: config), enabled: false),
         MenuEntry(title: "The same web service your browsers use", enabled: false),
@@ -75,6 +82,10 @@ func statusMenuEntries(_ state: MonitorState, config: AppConfig, autoStart: Bool
         entries.append(MenuEntry(title: action.title, command: .service(action), enabled: serviceActionEnabled(action, state, config: config)))
     }
     entries.append(.line)
+    if !screenshot.isEmpty {
+        entries.append(contentsOf: screenshot)
+        entries.append(.line)
+    }
     entries.append(MenuEntry(title: "Start T-Agent when the app opens", command: .toggleAutoStart, checked: autoStart))
     entries.append(.line)
     entries.append(MenuEntry(title: "Quit T-Agent app", command: .quit))
@@ -99,6 +110,16 @@ func buildMenuItems(_ entries: [MenuEntry], target: AnyObject?, action: Selector
         item.state = entry.checked ? .on : .off
         item.indentationLevel = entry.indent
         item.representedObject = MenuCommandBox(entry.command)
+        if !entry.key.isEmpty {
+            item.keyEquivalent = entry.key
+            item.keyEquivalentModifierMask = entry.modifiers
+        }
+        if !entry.children.isEmpty {
+            let menu = NSMenu(title: entry.title)
+            menu.autoenablesItems = false
+            buildMenuItems(entry.children, target: target, action: action).forEach { menu.addItem($0) }
+            item.submenu = menu
+        }
         if entry.alternate {
             item.isAlternate = true
             item.keyEquivalentModifierMask = [.option]

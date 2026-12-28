@@ -17,13 +17,25 @@
 //   InputSource     English input while the person spells a word on the Learn page (Carbon TIS, injected)
 //   Reopen          starting the installed app again when the page asks (the bundle on disk was replaced)
 //   AppDelegate     the wiring, the links, the preferences, the real services
+//   SnipGeometry    screenshot tools: selection, placement, window picking, pin limits (pure)
+//   SnipHotKeys     screenshot tools: shortcut presets, the Snipaste rule, the overlay's keys, Carbon hot keys
+//   SnipDrawing     screenshot tools: the drawings, undo and redo, the finished picture
+//   SnipText        screenshot tools: recognising and selecting text (Vision, VisionKit)
+//   SnipController  screenshot tools: the menu and hot key actions, permission, save, menu entries (effects injected)
+//   SnipOverlayView screenshot tools: the capture overlay and its toolbar
+//   SnipPin         screenshot tools: a pinned picture
+//   SnipLive        screenshot tools: capture, pasteboard, save panel, the real windows
+//   SnipPreview     --snip-preview
+//   SnipSelfTest    the screenshot tools' checks of --self-test
 //   SelfTest        --self-test
 //
-//   swiftc -O -swift-version 5 -target x86_64-apple-macos12.0 -framework AppKit -framework WebKit $(ls apps/macos/*.swift | sort) -o T-Agent
+//   swiftc -O -swift-version 5 -target x86_64-apple-macos12.0 -framework AppKit -framework WebKit -framework Vision -Xlinker -weak_framework -Xlinker ScreenCaptureKit -Xlinker -weak_framework -Xlinker VisionKit $(ls apps/macos/*.swift | sort) -o T-Agent
 //
 // --self-test  run the logic checks with fake files, health checks, processes, timers and openers: no window, no network,
 //              no process, never the real ~/.tagent or the app's defaults; print ok / FAIL lines and "N passed, M failed",
 //              exit 0 only when every check passed
+// --snip-preview <dir>  draw the screenshot tools' screens from a made-up picture into PNG files in <dir>: no window, no
+//              permission, no picture of the real screen
 // --version    print the version of the app (CFBundleShortVersionString; "dev" outside a bundle) and exit
 import AppKit
 
@@ -31,6 +43,10 @@ import AppKit
 
 if CommandLine.arguments.contains("--self-test") {
     runSelfTest()
+}
+if let flag = CommandLine.arguments.firstIndex(of: "--snip-preview") {
+    let next = flag + 1
+    runSnipPreview(next < CommandLine.arguments.count ? CommandLine.arguments[next] : "")
 }
 if CommandLine.arguments.contains("--version") {
     print(appVersion())

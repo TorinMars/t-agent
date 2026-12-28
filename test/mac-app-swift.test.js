@@ -65,14 +65,14 @@ test('the app compiles and its self-test passes', { skip: skip || false, timeout
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-mac-app-'));
   try {
     const binary = path.join(dir, 'tagent-app');
-    const build = spawnSync('swiftc', ['-Onone', '-swift-version', '5', '-framework', 'AppKit', '-framework', 'WebKit', ...SOURCES, '-o', binary],
+    const build = spawnSync('swiftc', ['-Onone', '-swift-version', '5', ...require('../scripts/build-mac-app').FRAMEWORKS, ...SOURCES, '-o', binary],
       { encoding: 'utf8', timeout: 240000 });
     assert.equal(build.status, 0, `swiftc failed:\n${build.stderr}`);
     assert.doesNotMatch(build.stderr, /warning:/, `swiftc warnings:\n${build.stderr}`);
     // A data home of its own: the self-test reads no file, but nothing could reach the real ~/.tagent either.
     const env = { ...process.env, TAGENT_HOME: dir };
     delete env.T_AGENT_DATA_DIR;
-    const run = spawnSync(binary, ['--self-test'], { encoding: 'utf8', timeout: 60000, env });
+    const run = spawnSync(binary, ['--self-test'], { encoding: 'utf8', timeout: 90000, env });
     const lines = run.stdout.split('\n');
     const failed = lines.filter(line => line.startsWith('FAIL'));
     assert.deepEqual(failed, [], `self-test failures:\n${failed.join('\n')}\n${run.stderr}`);

@@ -231,6 +231,15 @@ and its page are found. A parent that is not in what was read is looked for furt
 and a transcript over 256 MiB still gives its pages. `next` stays a uuid of the main thread. `readConversation` (search, export) and the to-do list read
 everything, up to 256 MiB.
 
+**Messages written while a turn ran.** Claude Code writes what was handed to it during a turn as an `attachment` entry of type `queued_command`
+and never as a `user` entry, so history, search, export and the newest-message lookup read these too. One is the person's message when its
+`commandMode` is `prompt` (not `task-notification`), neither it nor its entry is `isMeta`, the entry is not a sidechain's, and it passes the rule of
+a `user` entry: `origin.kind`, when there is one, is `human` (a message of another agent or session has `peer`; the chat's own sends have no origin),
+and without an origin the text is not a task notice as a whole. It is returned as a `user` message with `uuid` = `source_uuid` (the id the page sent
+it with, so the live row and the history row are one; the entry's own uuid without one), the time it was handed over, and its `origin`. It stands at
+its place in the chain, after the result of the step it came in at, as it is drawn live. A message stands once: of two entries that hold it (a `user`
+entry, another hand-over) the newest. A queued task notice adds no note, as before.
+
 **Sub-agents.** What a sub-agent did is read from `<transcript without .jsonl>/subagents/agent-<agentId>.jsonl` (the `agentId` of the call's
 `toolUseResult`), its last 200 messages, with `parent_tool_use_id` set to the call. A sub-agent whose call has no result yet, or whose file is gone, is
 not in the history; live events have `parent_tool_use_id` from the SDK. The rule: **a page holds the messages of the sub-agents whose calls it holds**,

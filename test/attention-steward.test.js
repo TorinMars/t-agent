@@ -89,7 +89,7 @@ const chatRow = (task, terminal) => db.prepare('SELECT * FROM task_terminals WHE
 
 test('set-up: the folder, the session, the state, the brief; twice changes nothing; a gone session is made again', async t => {
   const { call, service, setUp, folder } = await setup(t);
-  assert.deepEqual((await call('GET', '/steward')).body.steward, { set_up: false, session: null, enabled: false, tidy: true, brief: { enabled: true, time: '09:00' }, model: null, voice: { read: true }, permission_mode: 'default', bypass_blocked: null, state: 'missing', home: 'engine-a' });
+  assert.deepEqual((await call('GET', '/steward')).body.steward, { set_up: false, session: null, enabled: false, tidy: true, brief: { enabled: true, time: '09:00' }, model: null, voice: { read: true }, permission_mode: 'default', bypass_blocked: null, approvals: { level: 'off', always_ask: require('../lib/approval-rules').ALWAYS_ASK }, state: 'missing', home: 'engine-a' });
   assert.equal((await call('PATCH', '/steward', { tidy: false })).body.error, 'STEWARD_NOT_SET_UP');
   for (const body of [{ brief_time: '9:00' }, { model: 'a b' }, { tidy: 'yes' }]) assert.equal((await call('POST', '/steward/setup', body)).body.error, 'VALIDATION_FAILED', JSON.stringify(body));
 
@@ -107,7 +107,7 @@ test('set-up: the folder, the session, the state, the brief; twice changes nothi
   assert.ok(fs.readFileSync(path.join(folder, 'tcli'), 'utf8').includes('tcli.js'));
 
   const brief = service.getByRef('steward:brief');
-  assert.deepEqual([brief.title, brief.schedule.rule, brief.then_action.kind, brief.then_action.terminal_id, brief.then_action.text], ['Daily brief', { freq: 'daily', time: '08:30' }, 'prompt', state.session.terminal, '[T-Attention: write the daily brief.]']);
+  assert.deepEqual([brief.title, brief.schedule.rule, brief.then_action.kind, brief.then_action.terminal_id, brief.then_action.text], ['Daily brief', { freq: 'daily', time: '08:30' }, 'prompt', state.session.terminal, rules.BRIEF_PROMPT]);
 
   assert.deepEqual(await setUp({ model: 'haiku' }), state);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM task_terminals WHERE task_id = ?').get(state.session.task).n, 1);
@@ -462,6 +462,7 @@ test('the command line', async t => {
   assert.equal(await run(['note', String(made.id), 'On it.']), 0);
   assert.equal(await run(['assignees']), 0);
   assert.match(out.at(-1), /TAGENT \(TAG\) {2}session: missing\n(?: {4}#\d+ Working: .*\n)* {4}#\d+ Working: Fix it/);
+  assert.match(out.at(-1), /\nPermission requests today: allowed 0, left to the person 0$/);
   assert.equal(await run(['send', 'x']), cli.EXIT.usage);
   assert.equal(await run(['note', '1']), cli.EXIT.usage);
 });

@@ -16,6 +16,7 @@ import { TOUCH } from './theme.mjs';
 import { clockWords } from './ago.mjs';
 import { eventSentence } from './attention-model.mjs';
 import { REPLY_LINES } from './attention-desk-model.mjs';
+import { approvalWords } from './attention-steward-model.mjs';
 
 const timeText = value => clockWords(Date.parse(value || ''));
 const hourText = value => { const date = new Date(value); return Number.isNaN(date.getTime()) ? '' : `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`; };
@@ -70,6 +71,20 @@ function Latest({ text }) {
   );
 }
 
+// One decision of the steward on a permission request: its glyph and one line.
+function Approval({ line }) {
+  const { words, detail, raw } = approvalWords(line);
+  return (
+    <Box className="h5-desk-line" data-line="approval" data-decision={line.decision} sx={{ display: 'flex', gap: 0.75, typography: 'caption', color: 'text.secondary', minWidth: 0 }}>
+      <Box component="span" sx={{ flex: '0 0 auto', display: 'inline-flex', mt: '2px' }}><Icon name="robot" size={14} /></Box>
+      <Box component="span" title={detail ? `${detail}` : undefined} sx={{ minWidth: 0, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+        {t(words)}
+        {detail ? <>{' '}{raw ? <span translate="no">{detail}</span> : <span>{t(detail)}</span>}</> : null}
+      </Box>
+    </Box>
+  );
+}
+
 export function DeskThread({ lines, pending }) {
   if (!lines.length && !pending.length) return null;
   return (
@@ -77,6 +92,7 @@ export function DeskThread({ lines, pending }) {
       {lines.map((line, index) => {
         const key = `${line.type}-${line.id ?? index}`;
         if (line.type === 'me') return <Mine key={key} line={line} />;
+        if (line.type === 'approval') return <Approval key={key} line={line} />;
         if (line.type === 'steward') {
           return (
             <Box key={key} className="h5-desk-line" data-line="steward">

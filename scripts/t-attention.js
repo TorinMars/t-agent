@@ -270,6 +270,11 @@ Commands
   note <id|ref:R> "<text>"
                           a note on the task's
                           timeline
+  allow <ref>             steward only: allow once a
+                          permission request offered
+                          to it
+  leave <ref> "<why>"     steward only: leave that
+                          request to the user
   join <id|ref:R> <into>  a task made by a command of
                           the user becomes an
                           instruction on another task
@@ -649,7 +654,7 @@ function firstLines(text, count, cols) {
   return String(text || '').split('\n').map(line => line.trim()).filter(Boolean).slice(0, count).map(line => clip(line, cols));
 }
 
-const ACTIVITY_LABELS = { prompt: 'Prompt', permission: 'Permission', question: 'Question', resumed: 'Resumed', turn_end: 'Turn ended', error: 'Error', session_end: 'Session ended', note: 'Note', instruction: 'Instruction', ask: 'Asked', report: 'Report', answer: 'Answer' };
+const ACTIVITY_LABELS = { prompt: 'Prompt', permission: 'Permission', question: 'Question', resumed: 'Resumed', turn_end: 'Turn ended', error: 'Error', session_end: 'Session ended', note: 'Note', instruction: 'Instruction', ask: 'Asked', report: 'Report', answer: 'Answer', approval: 'Steward' };
 
 function eventLine(event) {
   const when = String(event.at || '').slice(0, 16).replace('T', ' ');
@@ -948,7 +953,11 @@ async function run(argv, { env = process.env, print, printError, ask = defaultAs
       `${entry.id}  ${oneLine(entry.name)} (${entry.short})${entry.tags.length ? `  tags: ${entry.tags.map(oneLine).join(', ')}` : ''}  session: ${entry.state}`,
       ...entry.tasks.map(task => `    #${task.id} ${STATUS_LABELS[task.status] || task.status}: ${oneLine(task.title)}`),
     ]);
-    show(answer, lines.length ? lines.join('\n') : 'No assignees.');
+    if (!lines.length) lines.push('No assignees.');
+    // What the daily brief counts: the permission requests the steward decided since midnight.
+    const today = answer.approvals_today;
+    if (today) lines.push(`Permission requests today: allowed ${today.allowed}, left to the person ${today.left}`);
+    show(answer, lines.join('\n'));
     return EXIT.ok;
   }
 
@@ -971,6 +980,17 @@ async function run(argv, { env = process.env, print, printError, ask = defaultAs
     const api = connect(flags, env);
     const answer = await api.stewardHandout({ id: await resolveId(api, target(args[0], command)), to: flags.to });
     show(answer, `Handed out #${answer.item.id} ${oneLine(answer.item.title)}`);
+    return EXIT.ok;
+  }
+
+  if (command === 'allow' || command === 'leave') {
+    only(flags, [], command);
+    if (args.length < 1 || args.length > (command === 'allow' ? 1 : 2) || !/^[A-Za-z0-9]{1,64}$/.test(args[0])) {
+      throw new UsageError(command === 'allow' ? 'allow needs the ref of the request: t-attention allow <ref>' : 'leave needs the ref and why, in quotes: t-attention leave <ref> "<why>"');
+    }
+    const api = connect(flags, env);
+    const answer = command === 'allow' ? await api.stewardAllow(args[0]) : await api.stewardLeave(args[0], args[1] || '');
+    show(answer, command === 'allow' ? `Allowed (task #${answer.item})` : `Left to the user (task #${answer.item})`);
     return EXIT.ok;
   }
 

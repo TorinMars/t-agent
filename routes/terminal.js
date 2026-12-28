@@ -885,6 +885,8 @@ const chatAdapter = {
     };
   },
   release(taskId, id) { endAttentionToken(taskId, id); },
+  // A permission request of a session: the T-Attention steward may be asked before the person is told.
+  offerPermission(event) { return require('../services/attention-steward').getAttentionSteward().offerPermission(event); },
   // A mode changed inside a conversation: the T-Attention steward keeps its own choice in step with it.
   modeChanged(taskId, id, mode) { require('../services/attention-steward').getAttentionSteward().sessionMode(taskId, id, mode); },
   bypassAllowed(taskId, id) {

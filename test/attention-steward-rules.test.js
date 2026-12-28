@@ -51,7 +51,7 @@ test('the header lines of the wake-ups', () => {
   assert.equal(rules.aboutHeader({ id: 7, title: 'say "hi"' }), '[T-Attention: the user asks about task #7 "say \'hi\'". Answer with: t-attention note 7 "<your answer>", and say it here too.]');
   assert.equal(rules.autoHeader(), '[T-Attention: the user gave this to "Auto". File it: decide whose it is and whether it continues an open task.]');
   assert.equal(rules.tidyLine([{ id: 12, kind: 'ask' }, { id: 15, kind: 'report' }]), '[T-Attention: rewrite these tasks into the stored format if their record allows it: #12 (ask), #15 (report).]');
-  assert.equal(rules.BRIEF_PROMPT, '[T-Attention: write the daily brief.]');
+  assert.equal(rules.BRIEF_PROMPT, '[T-Attention: write the daily brief, with the day\'s count of permission requests.]');
 });
 
 test('a spoken message: its header, the remark in a question about a task, and the part of the rules', () => {

@@ -12,6 +12,7 @@ import LinearProgress from '@mui/material/LinearProgress';
 import Paper from '@mui/material/Paper';
 import Popper from '@mui/material/Popper';
 import { keep, named, t, tfill } from '../common.jsx';
+import { stepOf } from '../attention-browser-requests.mjs';
 import { Icon } from '../Icons.jsx';
 import { CHAT_SIZE, CHAT_TEXT, SIDE_BY_SIDE, TOUCH } from '../theme.mjs';
 import { PREVIEW_LINES, agentType, clip, clockTime, duration, money, relativePath, resultNote, stepsSpan, tokens, toolDetail, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
@@ -228,6 +229,17 @@ function ResultRow({ row, ctx }) {
 const NOTE = { lines: '{1} lines', files: '{1} files' };
 // A tool without a verb of its own is named by its own name (an MCP server's): kept as it is in every language.
 const kindWords = name => (toolKind(name).verb ? t(toolKind(name).verb) : keep(toolLabel(name)));
+// How a browser question of the session ended ("Browser requests" in docs/design/claude-chat-page.md).
+function BrowserStepRow({ entry }) {
+  const step = stepOf(entry, { t, tf: tfill });
+  return (
+    <Box className="h5-chat-browser-step" data-outcome={entry.outcome} title={step.text} sx={[stepSx(0), { color: step.ok ? 'text.secondary' : 'error.light' }]}>
+      <Mark name={step.ok ? 'check' : 'close'} color={step.ok ? 'text.disabled' : 'error.light'} />
+      <Box component="span" sx={ELLIPSIS}>{step.text}</Box>
+    </Box>
+  );
+}
+
 function ToolRow({ row, ctx }) {
   const tool = row.item;
   const summary = toolSummary(tool.name, tool.input, ctx.cwd);
@@ -257,6 +269,7 @@ function ToolRow({ row, ctx }) {
               {row.children || took ? <Box component="span" className="h5-chat-steps" sx={{ flex: '0 0 auto', color: 'text.disabled' }}>{` · ${[row.children ? tfill('{1} steps', row.children) : '', took].filter(Boolean).join(' · ')}`}</Box> : null}
             </Box>
           ) : summary.path ? null : <Box component="span" className="h5-chat-summary" translate="no" sx={{ typography: 'chatMono', flex: '0 1 auto', color: 'text.disabled', ...ELLIPSIS }}>{summary.text}</Box>}
+          {running && ctx.waitingCall === tool.id ? <Box component="span" className="h5-chat-waiting-you" sx={{ flex: '0 0 auto', color: 'text.disabled' }}>{`\u00b7 ${t('waiting for you')}`}</Box> : null}
           {running && !summary.path ? <Since at={tool.startedAt} /> : null}
           {agent || (top && !summary.path) ? <Chevron open={row.open} /> : null}
           {!agent && !summary.path && right ? <Box component="span" className="h5-chat-took" sx={RIGHT}>{right}</Box> : null}
@@ -594,6 +607,7 @@ function RowBody({ row, ctx }) {
     case 'fold': return <FoldRow row={row} ctx={ctx} />;
     case 'todos': return <TodosRow row={row} ctx={ctx} />;
     case 'result': return <ResultRow row={row} ctx={ctx} />;
+    case 'browser': return <BrowserStepRow entry={JSON.parse(row.entry)} />;
     case 'decision': return <DecisionBlock decision={JSON.parse(row.decision)} actions={ctx.decide} />;
     case 'thinking': return <ThinkingRow row={row} ctx={ctx} />;
     case 'note': return ( // the end of a task is one line, whole in its title
@@ -619,7 +633,7 @@ function RowBody({ row, ctx }) {
 // behind a line. Drawn again only when something of it changed (toRows makes new row objects each time): an answer that streams redraws its own row.
 const sameRow = (a, b) => a.ctx === b.ctx && Object.keys(b.row).length === Object.keys(a.row).length && Object.entries(b.row).every(([key, value]) => (key === 'tools' ? value.length === a.row.tools.length && value.every((tool, i) => tool === a.row.tools[i]) : value === a.row[key]));
 // 12px before the person's message and 4px around an answer's text; the steps stand 6px from their neighbours, rows of an opened run touch.
-const STEP_ROWS = new Set(['tool', 'thinking', 'fold']);
+const STEP_ROWS = new Set(['tool', 'thinking', 'fold', 'browser']);
 const rowSpace = (row, side) => {
   if (row.type === 'user') return side === 'top' ? (row.turn ? 1.5 : 0.5) : 0.75;
   if (row.depth) return 0;

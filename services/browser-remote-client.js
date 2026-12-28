@@ -178,7 +178,7 @@ function createBrowserRemoteClient({
           if (!shown && isPlainObject(answer.request)) {
             shown = true;
             const id = held;
-            approvals().putRemote(localRequest(answer.request, context, labels), reply => forwardAnswer(peer.instanceId, id, reply, peer.name));
+            approvals().putRemote({ ...localRequest(answer.request, context, labels), browser_computer: peer.name }, reply => forwardAnswer(peer.instanceId, id, reply, peer.name));
           }
         } else if (held) {
           await close();

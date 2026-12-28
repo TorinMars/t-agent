@@ -37,7 +37,7 @@ const LABELS = {
   'h5-browser-app-pair-button': 'Pair T-Agent Browser', 'h5-browser-app-profile-copy': 'Copied', 'h5-browser-remote-switch': 'Let my other computers use this browser', 'h5-browser-remote-row': 'Let my other computers use this browser', 'h5-browser-pair': 'Pair a browser',
   'h5-browser-pair-close': 'Done', 'h5-browser-pair-copy': 'Copy the code', 'h5-browser-pair-new': 'New code', 'h5-browser-remove': 'Remove', 'h5-browser-remove-accept': 'Remove',
   'h5-browser-remove-cancel': 'Cancel', 'h5-browser-rename': 'Rename', 'h5-browser-rename-cancel': 'Cancel', 'h5-browser-rename-save': 'Save',
-  'h5-browser-request-button': 'Answer a browser request', 'h5-browser-skill': 'Browser skill', 'h5-browser-skill-row': 'Browser skill', 'h5-browser-workflows-new': 'New from a recording',
+  'h5-ask-button': 'Answer a browser request', 'h5-ask-got-it': 'Got it', 'h5-browser-request-button': 'Answer a browser request', 'h5-browser-skill': 'Browser skill', 'h5-browser-skill-row': 'Browser skill', 'h5-browser-workflows-new': 'New from a recording',
   'h5-cal-add': 'New event', 'h5-cal-allday-event': 'All-day event', 'h5-cal-block': 'Event', 'h5-cal-cell': 'Day', 'h5-cal-coming-row': 'Lunar', 'h5-cal-day-open': 'Open the day',
   'h5-cal-event-done': 'Mark as done', 'h5-cal-event-open': 'All day', 'h5-cal-head': 'Day heading', 'h5-cal-new-cancel': 'Cancel', 'h5-cal-new-close': 'Close', 'h5-cal-new-save': 'Save',
   'h5-cal-next': 'Next', 'h5-cal-prev': 'Previous', 'h5-cal-strip-day': 'Day', 'h5-cal-today': 'Today', 'h5-cal-undated': 'No date', 'h5-cal-undated-close': 'Close',

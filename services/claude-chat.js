@@ -359,13 +359,36 @@ function createClaudeChatHost({
     entry.sendNow = offered;
     emit(entry, queueEvent(entry));
   }
+  // A shell call that drives the browser, with the words Claude gave it: what a browser question of this session says it is part of.
+  function browserCommand(block) {
+    const input = block.input || {};
+    if (block.name !== 'Bash' || !/\btcli\b[\s\S]*?\bbrowser\b/.test(String(input.command || ''))) return {};
+    return { browser: { after: block.id, intent: String(input.description || '') } };
+  }
+  function browserCall(taskId, terminalId) {
+    const entry = entries.get(`${Number(taskId)}:${terminalId}`);
+    if (!entry) return null;
+    return [...entry.calls.values()].reverse().find(call => call.browser)?.browser || null;
+  }
+  // How the browser questions of the session ended ("Browser requests" in docs/design/claude-chat.md), sent again when it changes.
+  const browserAnswersOf = entry => adapter.browserAnswers?.(entry.taskId, entry.terminalId) || [];
+  function browserAnswersChanged() {
+    for (const entry of entries.values()) {
+      if (!entry.listeners.size) continue;
+      const list = browserAnswersOf(entry);
+      const text = JSON.stringify(list);
+      if (text === entry.sentBrowser || (!entry.sentBrowser && !list.length)) continue;
+      entry.sentBrowser = text;
+      emit(entry, { type: 'browser_answers', browser_answers: list });
+    }
+  }
   // The main thread's calls that have started and have no result yet.
   function noteCalls(entry, message) {
     noteDecisionCalls(entry, message);
     if (message.parent_tool_use_id) return;
     const content = message.message && Array.isArray(message.message.content) ? message.message.content : [];
     for (const block of content) {
-      if (message.type === 'assistant' && block && block.type === 'tool_use') entry.calls.set(block.id, { at: now(), movable: false });
+      if (message.type === 'assistant' && block && block.type === 'tool_use') entry.calls.set(block.id, { at: now(), movable: false, ...browserCommand(block) });
       else if (message.type === 'user' && block && block.type === 'tool_result') entry.calls.delete(block.tool_use_id);
     }
   }
@@ -1082,6 +1105,7 @@ function createClaudeChatHost({
       info: shownInfo(entry), pending: [...entry.pending.values()].map(item => item.request), queue: queueView(entry), send_now: entry.sendNow,
       usage: usageView(entry), todos: entry.todos.list(), tasks: entry.tasks.list(),
       ...(decisions ? { decisions: decisions.list(entry.taskId, entry.terminalId) } : {}),
+      ...(adapter.browserAnswers ? { browser_answers: browserAnswersOf(entry) } : {}),
       seen_at: adapter.seenAt?.(entry.taskId, entry.terminalId) ?? null,
       first_seq: entry.log.firstSeq(), last_seq: entry.log.lastSeq(),
     };
@@ -1568,7 +1592,7 @@ function createClaudeChatHost({
   }
 
   return {
-    answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, linkResult, commands, search, picture, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, choosePermission, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
+    answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, linkResult, commands, search, picture, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, choosePermission, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename, browserCall, browserAnswersChanged,
     get: (taskId, terminalId) => {
       const entry = known(taskId, terminalId);
       const background = entry ? [...entry.background.values()] : [];

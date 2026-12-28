@@ -1099,3 +1099,25 @@ test('a service of this server chooses a mode: applied to the running query, a n
   await assert.rejects(t.host.choosePermission(1, 'a', 'root'), { message: 'INVALID_CHAT_SETTINGS' });
   t.host.dispose();
 });
+
+test('a browser command that runs is named for its question, and how the question ends goes to the open chat', async () => {
+  let answers = [];
+  const t = setup({ adapter: { browserAnswers: () => answers } });
+  const events = t.watch();
+  assert.deepEqual(t.host.snapshot(1, 'a').browser_answers, []);
+  await t.say('submit it');
+  await until(() => t.sdk.last().received.length === 1, 'the message');
+  t.sdk.last().emit({ type: 'assistant', parent_tool_use_id: null, session_id: SESSION, message: { id: 'm', role: 'assistant', content: [
+    { type: 'tool_use', id: 'toolu_b', name: 'Bash', input: { command: 'tcli browser click --text Send', description: 'Submit the report' } },
+  ] } });
+  await until(() => t.host.browserCall(1, 'a'), 'the call');
+  assert.deepEqual(t.host.browserCall(1, 'a'), { after: 'toolu_b', intent: 'Submit the report' });
+  assert.equal(t.host.browserCall(1, 'b'), null);
+  t.host.browserAnswersChanged();
+  assert.equal(of(events, 'browser_answers').length, 0, 'nothing to say yet');
+  answers = [{ id: 'ap_1', outcome: 'allowed' }];
+  t.host.browserAnswersChanged();
+  t.host.browserAnswersChanged();
+  assert.deepEqual(of(events, 'browser_answers').map(event => event.browser_answers), [answers], 'once per change');
+  events.stop();
+});

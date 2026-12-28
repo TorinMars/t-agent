@@ -206,6 +206,18 @@ areas in fast scrolling 779px / 606px (computer / phone) to 0; position writes d
 (1.1.6, MIT) was tried for the following of the end and not taken: it follows a frame late (61px behind while streaming), adds 5.5 KB, and does
 nothing for the rows above. Not measured: a real phone and WebKit.
 
+## Pictures of the person's messages
+
+The owner's request (2026-12-28): the message shows its pictures small, and a tap opens one. They stand in the block above the text
+(`chat/SentPictures.jsx`), side by side and wrapping, 8px apart: 80px high, as wide as the ratio gives between 44px and 160px (cut beyond,
+`object-fit: cover`; 80px when the size is not known), 8px corners, the frame of the other thumbnails; the numbers are `theme.chat.sent`. The room
+is there before the picture has loaded, from the size the engine sends. A message with only pictures has no text line. A tap or click opens
+`ImageViewer.jsx` on that message's pictures, with next and previous; closing it leaves the list where it was. In touch input mode a long press on a
+picture opens the message's menu as on its text. Each is named "Picture 1 of 2". A message sent from this page shows object URLs of its own data at
+once (`sent-pictures.mjs`, the last 8 messages; a URL that is let go is revoked and the server is asked). Else the address is
+`.../chat/pictures/<id>/<index>` ("Pictures of the person's messages" in claude-chat.md). An engine that sends no sizes keeps the words "1 image" /
+"N images", which the queue chips use too. Not shown: pictures in tool results.
+
 ## Files in an answer
 
 The owner's request (2026-12-27): what Claude sends as a picture, a video or another file is shown in the conversation. Claude sends it as Markdown,

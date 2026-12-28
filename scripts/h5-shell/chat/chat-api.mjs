@@ -1,7 +1,9 @@
 // The requests of one chat session and its controller: the state of the view (chat-state.mjs), the loading, the event stream with its reconnects,
 // and the actions ("Loading and the stream" in docs/design/claude-chat-page.md). `base` is `<tasksBase>/<task>/terminals/<terminal>/chat`, the same
 // for this machine and a linked engine. No React and no DOM here but `fetch`, which a test replaces.
+import picture from '../../../lib/picture-size.js';
 import { createChat, reduce, toRows } from './chat-state.mjs';
+import { dropSent, keepSent } from './sent-pictures.mjs';
 import { answerText, decisionsOf, matchQuote, openDecisions, questionLang } from './decision-model.mjs';
 
 const HEADERS = { 'X-Requested-With': 'XMLHttpRequest' };
@@ -60,6 +62,8 @@ export function createChatApi(base, fetcher = (...args) => fetch(...args)) {
     snapshot: signal => call('GET', '', undefined, { signal }),
     history: (before, signal, fill = false) => call('GET', `/history?limit=50${before ? `&before=${encodeURIComponent(before)}` : ''}${fill ? '&fill=1' : ''}`, undefined, { signal }),
     send: body => call('POST', '/messages', body),
+    // The address of a picture of the person's message, for an <img>.
+    picture: (id, index) => `${base}/pictures/${encodeURIComponent(id)}/${index}`,
     takeBack: id => call('DELETE', `/queue/${encodeURIComponent(id)}`),
     sendNow: id => call('POST', `/queue/${encodeURIComponent(id)}/now`, {}),
     interrupt: () => call('POST', '/interrupt', {}),
@@ -514,13 +518,17 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
       const hit = images.length ? null : matchQuote(text, openDecisions(state));
       if (hit) return answer(hit.decision.id, { text: hit.rest, message: text });
       const id = createId();
-      dispatch({ type: 'send', id, text, images: images.length, at: now() });
+      // An engine that serves sent pictures: they are on the screen at once, from the data here.
+      const shown = state.pictures && images.length > 0;
+      if (shown) keepSent(id, images);
+      dispatch({ type: 'send', id, text, images: images.length, ...(shown ? { pictures: images.map(image => picture.pictureSize(image.data)) } : {}), at: now() });
       try {
         const answer = await api.send({ id, text, images: images.map(image => ({ media_type: image.media_type, data: image.data })), priority });
         dispatch({ type: 'sent', id, queued: Boolean(answer && answer.queued) });
         return id;
       } catch (error) {
         dispatch({ type: 'sendFailed', id });
+        dropSent(id);
         throw new Error(errorSentence(error));
       }
     },
@@ -530,7 +538,7 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
     dropDecision: id => change(id, 'dropped', api.dropDecision),
     reopenDecision: id => change(id, 'open', api.reopenDecision),
     async takeBack(id) {
-      try { await api.takeBack(id); dispatch({ type: 'takenBack', id }); }
+      try { await api.takeBack(id); dispatch({ type: 'takenBack', id }); dropSent(id); }
       catch (error) {
         if (error.code !== 'MESSAGE_NOT_QUEUED') { notify(errorSentence(error)); return; }
         // Too late: Claude has it.

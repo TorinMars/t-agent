@@ -264,6 +264,14 @@ const CHAT = {
   // docs/design/claude-chat-page.md). `height`: "Jump to latest" and "N new messages" (44px in touch input mode); `edge`: from the top or bottom;
   // `quiet`: the smaller "Updating…" capsule, `above` it while "Jump to latest" is there; `text`: the colour of the divider "New messages".
   pill: { height: 36, edge: 12, quiet: 28, quietText: 11, above: 68, text: blue[200] },
+  // Reading help of an answer ("Reading help" in docs/design/claude-chat-page.md; the owner's request of 2026-12-28, prototype pr-a2jyryjp7t). `line`: the
+  // dim line under the reply; `mark` / `markWidth` (dotted) of a word to learn, `seenWidth` (solid) of one that was looked up, `under` below its box;
+  // `current` / `sentence`: the tints of the tapped word and of its sentence while the Chinese is shown; `width` / `edge` / `gap` / `radius` / `shadow`: the
+  // popover (`edge`: from the screen's sides, `gap`: from the word's line); `title` / `text` / `meta` / `small`: its type.
+  help: {
+    line: 28, mark: blue[200], markWidth: 2, seenWidth: 1.5, under: 2, current: 'rgba(144, 202, 249, 0.26)', sentence: 'rgba(255, 255, 255, 0.09)', tintRadius: 3,
+    width: 300, edge: 8, gap: 8, radius: 8, shadow: '0 5px 15px rgba(0, 0, 0, 0.6)', title: 14, text: 13, meta: 12, small: 11,
+  },
   step: 32, status: 28, // the height of a step row, and of the classic composer's status line (its 1px hairline is on top of it)
 };
 

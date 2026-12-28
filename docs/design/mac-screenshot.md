@@ -8,14 +8,18 @@ The owner's request (2026-12-28): screenshots in the Mac app in the manner of Sn
 
 ## Shortcuts
 
-- Global hot keys through Carbon (`RegisterEventHotKey`, no Accessibility permission): **F1** capture, **F3** pin the picture on the clipboard (else the last capture), **Shift+F3** hide or show all pins. On a Mac whose top row does media keys: fn+F1, fn+F3.
-- Presets (menu "Shortcuts"): F1 / F3 (default); Ctrl+Cmd+A / Ctrl+Cmd+P; Option+Cmd+1 / Option+Cmd+2. In the last two, hide or show is the pin key with Shift.
-- While an app whose bundle id contains "snipaste" (any case) runs, the F1 / F3 preset is not registered and the menu says "Snipaste is running and uses F1 / F3"; the other presets work. Checked at launch and when apps start or quit (`NSWorkspace` notifications).
+- Global hot keys through Carbon (`RegisterEventHotKey`, no Accessibility permission): **Option+A** capture, **F3** pin the picture on the clipboard (else the last capture), **Shift+F3** hide or show all pins. On a Mac whose top row does media keys: fn+F3. (macOS 15.0 refused global hot keys whose only modifiers are Option or Option+Shift; 15.2 is reported to allow them again, and registering Option+A succeeded on macOS 27.2.1.)
+- Presets (menu "Shortcuts"): Option+A / F3 (default, and what an invalid saved value means); F1 / F3; Ctrl+Cmd+A / Ctrl+Cmd+P; Option+Cmd+1 / Option+Cmd+2. In all of them, hide or show is the pin key with Shift. A saved choice stays.
+- "Custom…" (checked when in use) opens the window "Screenshot Shortcuts": a row each for Capture, Pin, and Hide or Show Pins. A click on a row records the next combination (Esc cancels); the cross removes that action's shortcut; "Reset to Option+A / F3", Cancel and Save. It starts from the keys in effect. Saving the keys of a preset selects that preset.
+- Accepted: F1 to F19 alone or with modifiers, any other key with Command, Control or Option. Anything else, and the same combination for two actions, is refused with one line in the window.
+- While the window is open, none of the app's hot keys is registered, so that they can be recorded; they are registered again when it closes, however it closes (turning the tools off closes it). A local key monitor hands the presses to the recording row before the menu sees them. A combination macOS itself takes first (for example Shift+Cmd+4) never reaches the window.
+- Names of letter and symbol keys come from the current keyboard layout (`UCKeyTranslate`; for an input method, the layout under it). Keys are kept and registered by key position. The presets are named the same way.
+- While an app whose bundle id contains "snipaste" (any case) runs, F1 and F3 alone or with Shift are not registered (in a preset or recorded keys) and the menu says "Snipaste is running and uses F3" (or "F1 / F3"); other combinations work, so Option+A of the default still captures. Checked at launch and when apps start or quit (`NSWorkspace` notifications).
 - A key that cannot be registered (another app holds it) is named in the menu as not registered.
 
 ## Menu
 
-A "Screenshot" group of the menu bar menu: Capture, Pin from Clipboard, Hide or Show Pins, Close All Pins, the Shortcuts submenu, and "Screenshot Tools" (a checkbox, on by default). Off unregisters the hot keys and hides the other items; pins that are open stay. Preferences (`ScreenshotTools`, `ScreenshotPreset`, `ScreenshotFolder`) are in the app's defaults.
+A "Screenshot" group of the menu bar menu: Capture, Pin from Clipboard, Hide or Show Pins, Close All Pins, the Shortcuts submenu, and "Screenshot Tools" (a checkbox, on by default). Off unregisters the hot keys and hides the other items; pins that are open stay. Preferences (`ScreenshotTools`, `ScreenshotPreset`: a preset or `custom`, `ScreenshotKeys`: the recorded keys as JSON, `ScreenshotFolder`) are in the app's defaults. A recorded value that cannot be read or is invalid means the default.
 
 ## Capture (macOS 14 or newer)
 
@@ -25,7 +29,7 @@ Below macOS 14 the menu item is off with "Capture needs macOS 14". The app itsel
 - The window under the pointer is highlighted (`CGWindowListCopyWindowInfo`, layers 0 to 8); a click takes it (outside every window: the display), a drag takes a region. A magnifier shows 15 x 15 pixels, the pixel position and the colour; **C** copies the colour as `#RRGGBB`. A badge gives the size in pixels.
 - The selection has 8 handles and can be moved; arrows move it 1px, Shift+arrows 10px. With drawings or a tool chosen, a drag outside does not start a new selection.
 - **Toolbar** under the selection (above it, or inside it, when there is no room; never off the screen): rectangle, ellipse, arrow, pen, highlighter, mosaic, text, numbered step; undo, redo; recognise text, pin, save, close, copy (the coloured one). With a drawing tool a second row: 6 colours and 3 widths. Every button has a tooltip with its name or key.
-- Enter or a double click inside copies and closes. Cmd+S saves (PNG with the point size; the save panel opens in the last used folder, else `~/Desktop`), Cmd+C copies, P or the pin key pins at the same place, T recognises text, Cmd+Z and Shift+Cmd+Z undo and redo. Esc leaves the text field, the text mode or the tool first, then cancels.
+- Enter or a double click inside copies and closes. Cmd+S saves (PNG with the point size; the save panel opens in the last used folder, else `~/Desktop`), Cmd+C copies, P or the pin key in effect pins at the same place, T recognises text, Cmd+Z and Shift+Cmd+Z undo and redo. Esc leaves the text field, the text mode or the tool first, then cancels.
 - Drawings are objects until the picture is made; the result is rendered at pixel size.
 
 ## Pins

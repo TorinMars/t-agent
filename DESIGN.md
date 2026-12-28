@@ -205,7 +205,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.366.0 T-Attention desk: the Desk view (Your turn, In progress, Mine, Planned, Done today) with a task pane, the stored four-part ask and six-part report (t-attention ask, t-attention report), answers and instructions sent from the task (say), report steps that can be ticked, hand out of an own task, and the capture box; the old list stays as List
 > v2.367.0 T-Attention steward: one Claude chat session on the desk that the person talks to (it files tasks, hands them to assignees, answers from the tasks' records), takes the texts given to Auto, rewrites asks and reports that came without the stored parts, and writes a daily brief; the server refuses it answering asks, confirming reports and deleting tasks. T-Attention opens over the session at start, by the shared setting Open at start
 > v2.367.1 Pictures in a Claude chat's answer stay inside the reading column: a very wide picture gets a frame as wide as the column and as low as its ratio, shown whole instead of running out of the screen's right edge, and the caption of a picture that stands alone uses the column's width instead of being cut at the thumbnail's.
 > v2.367.2 The end of a background sub-agent is one line in a Claude chat (Agent "…" finished, failed or was stopped), the same live and after a reload; the start of the sub-agent's own report, which is written for Claude, no longer shows there.
@@ -225,3 +224,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.376.2 Under a Claude chat's input box only the sub-agents and workflows are listed; shells and monitors show as numbers in the line above (2 shells, 1 monitor, 3 agents) and in the panel, where each can be stopped.
 > v2.377.0 T-Attention steward: a permission choice including full permission, "Who is working" in its pane, cloud voice reading in Chinese (Tencent Cloud first, Alibaba Cloud Bailian as the fallback, the device's voice after that), and fixes to the voice conversation
 > v2.378.0 Mac app: screenshot tools (F1 capture with drawing, F3 pins a picture on the screen, on-device text recognition with selection, a menu bar "Screenshot" menu) and a fixed local signing certificate, so macOS can keep the Screen Recording permission across rebuilds
+> v2.378.1 Mac app screenshots: Option+A captures by default, and Shortcuts > Custom records your own keys for capture, pin and hide or show pins

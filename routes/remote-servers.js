@@ -313,6 +313,16 @@ router.post('/:id/apply-update', async (req, res) => {
   }
 });
 
+router.post('/:id/restart-update', async (req, res) => {
+  const row = getServer(req);
+  if (!row) return res.status(404).json({ error: 'REMOTE_NOT_FOUND' });
+  try {
+    res.status(202).json(await remoteUpdates.restart(row, config.sessionSecret));
+  } catch (error) {
+    res.status(error.statusCode || 502).json({ error: safeError(error) });
+  }
+});
+
 router.post('/:id/update-when-idle', async (req, res) => {
   const row = getServer(req);
   if (!row) return res.status(404).json({ error: 'REMOTE_NOT_FOUND' });

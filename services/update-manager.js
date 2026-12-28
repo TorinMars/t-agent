@@ -707,6 +707,7 @@ function publicState() {
     check_interval_seconds: config.updateCheckIntervalMs / 1000,
     log: recentLog(),
     update_when_idle: idleUpdate.publicState(),
+    restart_now: serverRestart.support().supported, // a linked engine's page may ask for the restart of code on disk (restartNow)
     ...preparation.publicState((localManifest && localManifest.app_version) || state.local_version),
   };
 }
@@ -735,9 +736,20 @@ async function updateWhenIdle() {
   return { ...publicState(), requested };
 }
 
+// "Restart now" of a linked engine's row (POST /v1/update/restart): load the code already on disk at once, with no idle wait. Refused with a code when
+// there is nothing to restart for or it cannot run now; otherwise the restart is prepared in the background (restartForPending).
+function restartNow() {
+  const refuse = code => Object.assign(new Error(code), { statusCode: 409 });
+  if (!serverRestart.support().supported) throw refuse('NO_PROCESS_MANAGER');
+  if (applyPromise || restartPromise || preparation.running()) throw refuse('UPDATE_IN_PROGRESS');
+  if (serverRestart.pending()) throw refuse('RESTART_PENDING');
+  const target = state.status === 'restart_pending' ? state.restart_target : null;
+  if (!target) throw refuse('NO_RESTART_NEEDED');
+  restartForPending({ target }).catch(error => console.error('[restart-now]', error.message));
+}
 const restartSupport = () => serverRestart.support();
 const requestRestart = () => serverRestart.request();
 // True from an accepted restart until the exit, and while a restart is being prepared: POST /api/system/apply-update answers 409 RESTART_PENDING.
 const restartPending = () => serverRestart.pending() || Boolean(restartPromise);
 
-module.exports = { apply, check, markNotified, publicState, readLocalManifest, start, npmEnv, bootId, runningVersion, setIdleProbe, updateWhenIdle, restartSupport, requestRestart, restartPending, background };
+module.exports = { apply, check, markNotified, publicState, readLocalManifest, start, npmEnv, bootId, runningVersion, setIdleProbe, updateWhenIdle, restartNow, restartSupport, requestRestart, restartPending, background };

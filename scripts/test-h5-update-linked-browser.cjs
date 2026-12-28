@@ -34,7 +34,7 @@ const sleep = ms => new Promise(done => setTimeout(done, ms));
 function world(over = {}) {
   return {
     local: localStatus(), servers: [], links: [], checks: {}, applies: {}, after: {}, holdCheck: {}, holdApply: {}, applied: new Set(), log: [], navigations: 0,
-    idle: {}, skew: null, skewView: null, pageKeys: {}, ...over,
+    idle: {}, restarts: {}, skew: null, skewView: null, pageKeys: {}, ...over,
   };
 }
 const json = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -67,6 +67,14 @@ async function serve(w, route) {
     w.applied.add(id);
     w.after[id] = w.after[id] || remote({ auto_update: { requested: true, state: 'waiting', waiting_for: [{ code: 'terminal_running', count: 2 }] } });
     return json(route, { ...w.after[id], requested: true });
+  }
+  const restart = pathname.match(/^\/api\/remote-servers\/(\d+)\/restart-update$/);
+  if (restart) {
+    const id = Number(restart[1]);
+    const answer = w.restarts[id];
+    if (Array.isArray(answer)) return json(route, { error: answer[0] }, answer[1]);
+    w.applied.add(id);
+    return json(route, { accepted: true }, 202);
   }
   const engine = pathname.match(/^\/api\/remote-servers\/(\d+)\/(check-update|apply-update|update-status)$/);
   if (engine) {
@@ -275,6 +283,107 @@ const SCENARIOS = {
     await waitRow(page, 7, 'waiting');
     assert.equal(w.log.some(entry => entry.pathname === '/api/system/apply-update'), false, 'not at once');
     assert.ok(w.log.some(entry => entry.pathname === '/api/system/update-when-idle'));
+    await context.close();
+  },
+  async 'a waiting row has Update now: one question, Cancel does nothing, confirmed it starts that engine once and follows it'(browser) {
+    const waiting = { requested: true, state: 'waiting', action: 'update', waiting_for: [{ code: 'terminal_running', count: 1 }] };
+    const w = world({
+      local: localStatus({ status: 'current', remote_version: '1.0.0' }),
+      servers: [{ id: 7, name: 'TM1' }, { id: 8, name: 'VPS' }, { id: 9, name: 'Old' }],
+      links: [{ id: 'l1', remote_server_id: 7, state: 'online' }],
+      checks: { 7: remote({ update_when_idle: waiting }), 8: remote(), 9: remote({ update_when_idle: waiting }) },
+      applies: { 9: ['UPDATE_IN_PROGRESS', 409] },
+    });
+    w.holdApply[7] = deferred();
+    const { context, page } = await open(browser, w);
+    await openDialog(page);
+    await waitRow(page, 7, 'waiting');
+    await waitRow(page, 8, 'ready');
+    assert.equal(await rowText(page, 7), 'Waiting: 1 terminal running');
+    const button = id => row(page, id).locator('.h5-update-linked-now');
+    assert.equal(await button(7).textContent(), 'Update now');
+    assert.equal(await button(8).textContent(), 'Update now', 'no other way to start it from here: this machine has no update');
+    assert.equal(await button('local').count(), 0);
+    const size = await button(7).boundingBox();
+    assert.ok(size.height >= 44 && size.width >= 44, `button target ${size.width}x${size.height}`);
+    await sleep(500); // the spinner of a waiting row never stops
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'row-waiting-390.png') });
+    await button(7).tap();
+    const question = page.locator('#h5-confirm [role="dialog"]');
+    await question.waitFor();
+    assert.equal(await page.locator('#h5-confirm-title').textContent(), 'Update TM1 now?');
+    assert.deepEqual(await page.locator('#h5-confirm .h5-confirm-line').allTextContents(),
+      ['Sessions restart: agent conversations resume, but running commands and terminal history are lost.', '1 terminal is running there now.']);
+    assert.deepEqual(await page.locator('#h5-confirm .MuiDialogActions-root button').allTextContents(), ['Cancel', 'Update now']);
+    assert.match(await page.locator('#h5-confirm-accept').getAttribute('class'), /Error/);
+    await sleep(500); // the spinner of a waiting row never stops
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'confirm-390.png') });
+    await page.locator('#h5-confirm-cancel').tap();
+    await question.waitFor({ state: 'hidden' });
+    assert.equal(w.log.some(entry => /apply-update$/.test(entry.pathname)), false, 'Cancel starts nothing');
+    assert.equal(await rowState(page, 7), 'waiting');
+    await button(7).tap();
+    await page.locator('#h5-confirm-accept').tap();
+    await waitRow(page, 7, 'starting');
+    assert.equal(await button(7).count(), 0, 'nothing to press twice');
+    w.holdApply[7].resolve();
+    // The old idle wait is no longer followed: its next read would put "Waiting" back.
+    await sleep(5600);
+    assert.ok(['accepted', 'updating'].includes(await rowState(page, 7)));
+    w.after[7] = remote({ status: 'current', local_version: '2.0.0', remote_version: '2.0.0' });
+    await waitRow(page, 7, 'done');
+    assert.equal(w.log.filter(entry => entry.pathname === '/api/remote-servers/7/apply-update').length, 1);
+    // A refusal shows on the row.
+    await button(9).tap();
+    await page.locator('#h5-confirm-accept').tap();
+    await waitRow(page, 9, 'failed');
+    assert.equal(await rowText(page, 9), 'Update did not start: The remote engine is running another update');
+    await context.close();
+  },
+  async 'only a restart is left: Restart now asks, restarts once and follows; an engine that cannot be asked has no button'(browser) {
+    const pending = over => remote({ status: 'restart_pending', local_version: '2.0.0', remote_version: '2.0.0', ...over });
+    const asked = { requested: true, state: 'waiting', action: 'restart', waiting_for: [{ code: 'terminal_running', count: 3 }] };
+    const w = world({
+      local: localStatus({ status: 'current', remote_version: '1.0.0' }),
+      servers: [{ id: 7, name: 'TM1' }, { id: 8, name: 'VPS' }, { id: 9, name: 'Old' }, { id: 10, name: 'Gone' }],
+      checks: { 7: pending({ restart_now: true, update_when_idle: asked }), 8: pending({ restart_now: true }), 9: pending(), 10: pending({ restart_now: true }) },
+      restarts: { 10: ['RESTART_UNSUPPORTED', 501] },
+    });
+    const { context, page } = await open(browser, w);
+    await openDialog(page);
+    await waitRow(page, 7, 'waiting');
+    await waitRow(page, 8, 'restart');
+    await waitRow(page, 9, 'unavailable');
+    const button = id => row(page, id).locator('.h5-update-linked-now');
+    assert.equal(await rowText(page, 7), 'Waiting to restart: 3 terminals running');
+    assert.equal(await rowText(page, 8), 'Service restart needed · 2.0.0');
+    assert.equal(await button(7).textContent(), 'Restart now');
+    assert.equal(await button(8).textContent(), 'Restart now');
+    assert.equal(await button(9).count(), 0, 'an older engine has no way to be asked');
+    await sleep(500); // the spinner of a waiting row never stops
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'row-restart-390.png') });
+    await button(7).tap();
+    assert.equal(await page.locator('#h5-confirm-title').textContent(), 'Restart TM1 now?');
+    assert.match(await page.locator('#h5-confirm-body').textContent(), /3 terminals are running there now\./);
+    await page.locator('#h5-confirm-accept').tap();
+    await waitFor(() => w.log.some(entry => entry.pathname === '/api/remote-servers/7/restart-update'), 'the restart');
+    assert.equal(w.log.some(entry => /apply-update$/.test(entry.pathname)), false);
+    // Still waiting for the restart: the version on disk is the target already, which is not "done".
+    w.after[7] = pending({ restart_now: true });
+    await sleep(3500);
+    assert.equal(await rowState(page, 7), 'updating');
+    w.after[7] = remote({ status: 'current', local_version: '2.0.0', remote_version: '2.0.0' });
+    await waitRow(page, 7, 'done');
+    // The restart could not run: the engine says why.
+    await button(8).tap();
+    w.after[8] = pending({ error: 'NPM_INSTALLING_FAILED' });
+    await page.locator('#h5-confirm-accept').tap();
+    await waitRow(page, 8, 'failed');
+    assert.equal(await rowText(page, 8), 'The remote engine failed to install dependencies');
+    await button(10).tap();
+    await page.locator('#h5-confirm-accept').tap();
+    await waitRow(page, 10, 'failed');
+    assert.equal(await rowText(page, 10), 'Restart did not start: The remote engine is too old to be restarted from here');
     await context.close();
   },
   async 'the banner names the older engine and what is out of step, opens the dialog, and is closed for that version on every device'(browser) {

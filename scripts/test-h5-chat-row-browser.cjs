@@ -9,7 +9,7 @@
 //   reduced motion, the conversation staying over the box;
 // - "+" opens the file picker at once; a computer's right click keeps the dense menu of tools; the header's More menu has the chat's own rows;
 // - a pull up on the box and on the rows opens nothing; the microphone held and released sends as spoken;
-// - the rows of the background tasks under them ("Background task rows" there): the three kinds, their alignment, five and "+1 more", what gives way at
+// - the rows of the sub-agents under them ("Background task rows" there): shells and monitors only counted, the alignment, five and "+2 more", what gives way at
 //   320px, a press opens the panel on its task, an ended task's row goes, none while a phone's keyboard is up, the conversation does not jump;
 // - the switch "Input line over the prompt" off brings the classic composer and its status line back, and on again the box.
 // SCREENSHOTS=<dir> saves the pictures.
@@ -73,6 +73,9 @@ async function openPage(browser, base, { width, height, touch = false, zh = fals
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  // Keeps the file chooser intercepted for the page's whole life: switched on only by `waitForEvent`, it can lose the race with the key press that follows,
+  // and the chooser then opens unseen ("+" pressed with Enter).
+  page.on('filechooser', () => {});
   pages.push(page);
   await context.addInitScript(saved => {
     if (window !== window.top) return;
@@ -475,7 +478,7 @@ async function edges(browser, base, engine, { width, height }) {
   await said(page);
   await page.locator('#h5-recent-row .h5-recent-circle').nth(1).waitFor(WAIT);
   setTasks(engine, threeTasks());
-  await page.locator('.h5-chat-taskrow').nth(2).waitFor(WAIT);
+  await page.locator('.h5-chat-taskrow').waitFor(WAIT);
   await settled(page);
   g = await edgesOf(page);
   line(g, ['composer']);
@@ -832,10 +835,20 @@ const threeTasks = () => [
   background('a1', { type: 'local_agent', agent_type: 'general-purpose', description: 'Reading test helpers', tokens: 315200, started_at: Date.now() - 135000 }),
   background('s1', { description: 'npm run test:quick -- test/chat.test.js', started_at: Date.now() - 74000 }),
 ];
-const sixTasks = () => [...threeTasks(),
+const shellTasks = () => [
+  ...threeTasks().filter(task => task.id !== 'a1'),
+  background('s2', { description: 'Build the Android app', started_at: Date.now() - 20000 }),
+];
+// Two sub-agents, three shells and a monitor.
+const mixedTasks = () => [...threeTasks(),
   background('a2', { type: 'local_agent', agent_type: 'Explore', description: 'Searching for taskList callers', tokens: 800, started_at: Date.now() - 30000 }),
   background('s2', { description: 'Build the Android app', started_at: Date.now() - 20000 }),
-  background('m2', { description: 'tail -f server.log | grep ERROR', monitor: true, started_at: Date.now() - 10000 }),
+  background('s3', { description: 'tail -f server.log', started_at: Date.now() - 10000 }),
+];
+// Seven sub-agents and three shells.
+const manyTasks = () => [
+  ...['s1', 's2', 's3'].map(id => background(id, { description: `npm run ${id}`, started_at: Date.now() - 200000 })),
+  ...[1, 2, 3, 4, 5, 6, 7].map(n => background(`a${n}`, { type: 'local_agent', agent_type: n === 1 ? 'general-purpose' : 'Explore', description: `Agent work ${n}`, tokens: 1000 * n, started_at: Date.now() - 100000 + n * 1000 })),
 ];
 const setTasks = (engine, tasks) => { engine.chat.tasks = tasks; engine.chat.push({ type: 'tasks', tasks }); };
 const taskRowsOf = page => page.locator('#h5-chat-footer .h5-chat-taskrow').evaluateAll(nodes => nodes.map(node => {
@@ -853,20 +866,48 @@ const listAt = page => page.evaluate(() => { const node = document.querySelector
 
 async function taskRows(browser, base, engine, view) {
   const { width, touch, zh } = view;
-  const name = `tasks-${touch ? `phone-${width}` : 'computer'}${zh ? '-zh' : ''}`;
+  const name = `tasks-${touch ? 'phone' : 'computer'}-${width}${zh ? '-zh' : ''}`;
   engine.reset({ history: [...fx.historyMessages(CWD), ...Array.from({ length: 30 }, (_, i) => fx.assistant(`long${i}`, [fx.text(`Line ${i}.`)]))] });
   const t = await openPage(browser, base, view);
   const { page } = t;
   await rowOn(page);
   await said(page);
   assert.equal(await page.locator('.h5-chat-taskrows').count(), 0, `${name}: nothing runs, no rows`);
-  setTasks(engine, threeTasks());
-  await page.locator('.h5-chat-taskrow').nth(2).waitFor(WAIT);
+  const footerHeight = () => page.locator('#h5-chat-footer').evaluate(node => node.getBoundingClientRect().height);
+  const opened = () => page.locator('#h5-chat-panel .h5-chat-panel-name[aria-expanded="true"]').evaluateAll(nodes => nodes.map(node => node.textContent));
+  const close = async () => {
+    if (touch) await page.keyboard.press('Escape'); else await page.locator('#h5-chat-panel-close').click();
+    await page.locator('#h5-chat-panel').waitFor({ state: 'detached', ...WAIT });
+    await settled(page);
+  };
+  const countLine = () => page.locator('#h5-chat-tasks').textContent();
+  await settled(page);
+  const empty = await footerHeight();
+
+  // Only shells and monitors: the count says them, there is no list and no room for one, and the panel lists each with its Stop.
+  setTasks(engine, shellTasks());
+  await page.locator('#h5-chat-tasks[data-count="3"]').waitFor(WAIT);
+  await settled(page);
+  assert.equal(await countLine(), '2 shells \u00b7 1 monitor', name);
+  assert.equal(await page.locator('.h5-chat-taskrows').count(), 0, `${name}: only shells and monitors: no list`);
+  near(await footerHeight(), empty, 0.5, `${name}: no empty space`);
+  assert.ok((await listAt(page)).left < 2, `${name}: the end stays in view`);
+  await shot(page, `${name}-shells`);
+  await t.press(page.locator('#h5-chat-tasks'));
+  await page.locator('#h5-chat-panel .h5-chat-panel-card').nth(2).waitFor(WAIT);
+  assert.equal(await page.locator('#h5-chat-panel .h5-chat-task-stop').count(), 3, `${name}: each can be stopped`);
+  await t.press(page.locator('#h5-chat-panel .h5-chat-panel-name', { hasText: 'npm run test:quick' }));
+  await page.locator('#h5-chat-panel .h5-chat-panel-done', { hasText: 'line two' }).waitFor(WAIT);
+  await close();
+
+  setTasks(engine, mixedTasks());
+  await page.locator('.h5-chat-taskrow').nth(1).waitFor(WAIT);
   await settled(page);
   const g = await geometryOf(page);
   const rows = await taskRowsOf(page);
   const what = `${name}: ${JSON.stringify(rows)}`;
-  assert.deepEqual(rows.map(row => [row.kind, row.type]), [['monitor', 'monitor'], ['agent', 'general-purpose'], ['shell', 'shell']], `the oldest first, ${what}`);
+  assert.deepEqual(rows.map(row => row.type), ['general-purpose', 'Explore'], `the sub-agents only, the oldest first, ${what}`);
+  near(await footerHeight(), empty + 2 * (touch ? 20 : 18), 1, `${name}: the room of the two rows`);
   for (const row of rows) {
     near(row.height, touch ? 20 : 18, 0.6, what);
     near(row.left, g.answer, 1, `the mark on the answer's text, ${what}`);
@@ -876,12 +917,10 @@ async function taskRows(browser, base, engine, view) {
   }
   near(rows[1].top - rows[0].top, rows[0].height, 0.6, `no gap and no overlap, ${what}`);
   near(rows[0].top, g.rows[1].bottom, 1, `under the two rows, ${what}`);
-  if (width >= 390) {
-    assert.match(rows[0].extra, zh ? /\u524d\u6709\u4e8b\u4ef6/ : /^ \u00b7 event \d+s ago$/, what);
-    assert.equal(rows[1].extra, ` \u00b7 \u2193 315.2k${touch ? '' : ' tokens'}`, what);
-  } else if (width < 360) assert.deepEqual(rows.map(row => row.extra), ['', '', ''], `320px: the tokens and the last event give way, ${what}`);
-  assert.equal(await page.locator('#h5-chat-tasks').textContent(), '1 shell \u00b7 1 monitor \u00b7 1 agent', name);
-  assert.equal(await page.locator('#h5-chat-tasks').getAttribute('aria-label'), zh ? '3 \u4e2a\u540e\u53f0\u4efb\u52a1\uff1a1 shell \u00b7 1 monitor \u00b7 1 agent' : '3 background tasks: 1 shell \u00b7 1 monitor \u00b7 1 agent', name);
+  const tokens = width < 360 ? ['', ''] : [` \u00b7 \u2193 315.2k${touch ? '' : ' tokens'}`, ` \u00b7 \u2193 800${touch ? '' : ' tokens'}`];
+  if (width >= 390 || width < 360) assert.deepEqual(rows.map(row => row.extra), tokens, what);
+  assert.equal(await countLine(), '3 shells \u00b7 1 monitor \u00b7 2 agents', name);
+  assert.equal(await page.locator('#h5-chat-tasks').getAttribute('aria-label'), zh ? '6 \u4e2a\u540e\u53f0\u4efb\u52a1\uff1a3 shells \u00b7 1 monitor \u00b7 2 agents' : '6 background tasks: 3 shells \u00b7 1 monitor \u00b7 2 agents', name);
   // With the longest mode and nothing else going on, both the mode and the counts are whole from 360px on.
   setInfo(engine, { permission_mode: 'bypassPermissions', allow_bypass: true });
   await page.locator('#h5-chat-mode[data-mode="bypassPermissions"]').waitFor(WAIT);
@@ -893,36 +932,29 @@ async function taskRows(browser, base, engine, view) {
   }));
   assert.ok(second.over <= 1 && second.height <= 20.5 && second.right <= width + 0.5, `${name}: one line ${JSON.stringify(second)}`);
   if (width >= 360) assert.deepEqual(second.cut, [], `${name}: whole`);
-  await shot(page, `${name}-3`);
+  await shot(page, `${name}-mixed`);
   setInfo(engine, { permission_mode: 'default' });
 
-  setTasks(engine, sixTasks());
+  setTasks(engine, manyTasks());
   await page.locator('.h5-chat-taskmore').waitFor(WAIT);
   await settled(page);
-  assert.equal((await taskRowsOf(page)).length, 5, name);
-  assert.equal(await page.locator('.h5-chat-taskmore').textContent(), zh ? '\u8fd8\u6709 1 \u6761' : '+1 more', name);
-  assert.equal(await page.locator('#h5-chat-tasks').getAttribute('data-count'), '6', name);
+  assert.equal((await taskRowsOf(page)).length, 5, `${name}: 7 agents and 3 shells`);
+  assert.equal(await page.locator('.h5-chat-taskmore').textContent(), zh ? '\u8fd8\u6709 2 \u6761' : '+2 more', name);
+  assert.equal(await page.locator('#h5-chat-tasks').getAttribute('data-count'), '10', name);
   assert.ok((await listAt(page)).left < 2, `${name}: the end stays in view`);
-  await shot(page, `${name}-6`);
+  await shot(page, `${name}-many`);
 
-  // A press opens the panel on that task; "+1 more" opens it with none opened.
-  const opened = () => page.locator('#h5-chat-panel .h5-chat-panel-name[aria-expanded="true"]').evaluateAll(nodes => nodes.map(node => node.textContent));
-  const close = async () => {
-    if (touch) await page.keyboard.press('Escape'); else await page.locator('#h5-chat-panel-close').click();
-    await page.locator('#h5-chat-panel').waitFor({ state: 'detached', ...WAIT });
-    await settled(page);
-  };
+  // A press opens the panel on that sub-agent; "+2 more" opens it with none opened.
   await t.press(page.locator('.h5-chat-taskmore'));
   await page.locator('#h5-chat-panel .h5-chat-panel-card').first().waitFor(WAIT);
   assert.deepEqual(await opened(), [], `${name}: none opened`);
   await close();
-  await t.press(page.locator('.h5-chat-taskrow[data-key="task:s1"]'));
+  await t.press(page.locator('.h5-chat-taskrow[data-key="task:a1"]'));
   await page.locator('#h5-chat-panel .h5-chat-panel-name[aria-expanded="true"]').waitFor(WAIT);
   const open = await opened();
-  assert.ok(open.length === 1 && open[0].includes('npm run test:quick') && open[0].startsWith('shell'), `${name}: ${open}`);
-  await page.locator('#h5-chat-panel .h5-chat-panel-done', { hasText: 'line two' }).waitFor(WAIT);
+  assert.ok(open.length === 1 && open[0].includes('Agent work 1'), `${name}: ${open}`);
   await settled(page);
-  if (!touch) assert.equal(await page.locator('.h5-chat-taskrow[data-selected]').getAttribute('data-key'), 'task:s1', name);
+  if (!touch) assert.equal(await page.locator('.h5-chat-taskrow[data-selected]').getAttribute('data-key'), 'task:a1', name);
   await shot(page, `${name}-panel`);
   await close();
 
@@ -954,22 +986,30 @@ async function taskRows(browser, base, engine, view) {
   assert.equal(await tab(), zh ? '\u540e\u53f0\u4efb\u52a1' : 'Background tasks', name);
   assert.equal(await panel.locator('[data-group="turn"] .h5-chat-stop-all').count(), 1, name);
   await close();
-  setTasks(engine, sixTasks());
+  setTasks(engine, manyTasks());
   await page.locator('.h5-chat-taskmore').waitFor(WAIT);
 
-  // A task that ends loses its row at once.
-  setTasks(engine, sixTasks().slice(1).map(task => (task.id === 'a1' ? { ...task, status: 'completed' } : task)));
+  // A sub-agent that ends loses its row at once.
+  const ended = ids => manyTasks().map(task => (ids.includes(task.id) ? { ...task, status: 'completed' } : task));
+  setTasks(engine, ended(['a1', 'a2', 'a3']));
   await page.locator('.h5-chat-taskmore').waitFor({ state: 'detached', ...WAIT });
   assert.equal(await page.locator('.h5-chat-taskrow').count(), 4, name);
   assert.equal(await page.locator('.h5-chat-taskrow[data-key="task:a1"]').count(), 0, name);
+  // A shell that ends or starts changes the count and nothing of the height.
+  await settled(page);
+  const held = await footerHeight();
+  setTasks(engine, ended(['a1', 'a2', 'a3', 's1']));
+  await page.locator('#h5-chat-tasks[data-count="6"]').waitFor(WAIT);
+  await settled(page);
+  near(await footerHeight(), held, 0.5, `${name}: a shell ends`);
 
   if (touch) {
     // The keyboard: the field has the focus and the visible height is much smaller.
     await page.locator('#h5-translate-input').tap();
     await page.setViewportSize({ width, height: 420 });
     await page.locator('.h5-chat-taskrows').waitFor({ state: 'detached', ...WAIT });
-    assert.equal(await page.locator('#h5-chat-tasks').getAttribute('data-count'), '4', `${name}: the count stays`);
-    assert.equal(await page.locator('#h5-chat-tasks').textContent(), '2 shells \u00b7 1 monitor \u00b7 1 agent', name);
+    assert.equal(await page.locator('#h5-chat-tasks').getAttribute('data-count'), '6', `${name}: the count stays`);
+    assert.equal(await countLine(), '2 shells \u00b7 4 agents', name);
     await shot(page, `${name}-keyboard`);
     await page.evaluate(() => document.activeElement.blur());
     await page.setViewportSize({ width, height: view.height });
@@ -986,7 +1026,7 @@ async function taskRows(browser, base, engine, view) {
   await page.locator('.h5-chat-taskrows').waitFor({ state: 'detached', ...WAIT });
   await settled(page);
   near((await listAt(page)).top, before.top, 1, `${name}: the place as the rows go`);
-  setTasks(engine, sixTasks());
+  setTasks(engine, manyTasks());
   await page.locator('.h5-chat-taskmore').waitFor(WAIT);
   await settled(page);
   near((await listAt(page)).top, before.top, 1, `${name}: and as they come`);
@@ -1015,7 +1055,7 @@ async function taskRows(browser, base, engine, view) {
     for (const view of [{ width: 390, height: 844, touch: true }, { width: 1440, height: 900 }, { width: 390, height: 844, touch: true, reduced: true }]) {
       await twoRows(browser, base, engine, view);
     }
-    for (const view of [{ width: 390, height: 844, touch: true }, { width: 1440, height: 900 }, { width: 320, height: 640, touch: true }, { width: 360, height: 800, touch: true }, { width: 390, height: 844, touch: true, zh: true }]) await taskRows(browser, base, engine, view);
+    for (const view of [{ width: 390, height: 844, touch: true }, { width: 1440, height: 900 }, { width: 1280, height: 800 }, { width: 320, height: 640, touch: true }, { width: 360, height: 800, touch: true }, { width: 390, height: 844, touch: true, zh: true }]) await taskRows(browser, base, engine, view);
     for (const view of [{ width: 360, height: 800 }, { width: 390, height: 844 }, { width: 412, height: 915 }]) await edges(browser, base, engine, view);
     await fingers(browser, base, engine);
     await others(browser, base, engine, { width: 390, height: 844, touch: true });

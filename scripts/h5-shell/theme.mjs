@@ -267,10 +267,12 @@ const CHAT = {
   // Reading help of an answer ("Reading help" in docs/design/claude-chat-page.md; the owner's request of 2026-12-28, prototype pr-a2jyryjp7t). `line`: the
   // dim line under the reply; `mark` / `markWidth` (dotted) of a word to learn, `seenWidth` (solid) of one that was looked up, `under` below its box;
   // `current` / `sentence`: the tints of the tapped word and of its sentence while the Chinese is shown; `width` / `edge` / `gap` / `radius` / `shadow`: the
-  // popover (`edge`: from the screen's sides, `gap`: from the word's line); `title` / `text` / `meta` / `small`: its type.
+  // popover (`edge`: from the screen's sides, `gap`: from the word's line); `title` / `text` / `meta` / `small`: its type. `pair`: the tint of a sentence and
+  // its translated line; `outOfView`: the dim line at the conversation's edge that says where the partner is.
   help: {
     line: 28, mark: blue[200], markWidth: 2, seenWidth: 1.5, under: 2, current: 'rgba(144, 202, 249, 0.26)', sentence: 'rgba(255, 255, 255, 0.09)', tintRadius: 3,
     width: 300, edge: 8, gap: 8, radius: 8, shadow: '0 5px 15px rgba(0, 0, 0, 0.6)', title: 14, text: 13, meta: 12, small: 11,
+    pair: 'rgba(144, 202, 249, 0.18)', outOfView: { height: 22, text: 11, ground: 'rgba(18, 18, 18, 0.94)' },
   },
   // "English learning mode" ("English learning mode" in docs/design/claude-chat-page.md; the owner's request of 2026-12-28, prototypes
   // pr-yx3trsiwtv and pr-xwd6zoryj4). The check under the person's message: `text` / `line` its type, `rule` / `inset` the 2px rule at its left and

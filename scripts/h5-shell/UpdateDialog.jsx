@@ -118,6 +118,7 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
   const hereName = (sources.find(source => source.key === 'local') || {}).name || t('This machine'); // named in the text of a failed check
   const linked = useLinkedUpdates(open, idleStateLine); // the connected services, "Also update" and "Update all" (LinkedUpdates.jsx)
   const [allStarted, setAllStarted] = useState(false); // "Update all" was pressed in this opening
+  const [nowStarted, setNowStarted] = useState(false); // and "Restart all now"
   useEffect(() => () => { alive.current = false; clearInterval(timer.current); }, []);
   useEffect(() => { const node = logNode.current; if (node) node.scrollTop = node.scrollHeight; }, [log]);
 
@@ -178,18 +179,16 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
     } else setView({ phase: 'current', status: next });
   };
 
-  // "Update now": the ticked services first, then this machine. A service's request goes through this machine (a linked one through its reverse tunnel), so
-  // it must be sent before this machine restarts; the wait ends as soon as each was accepted or refused, and a refusal stops nothing else.
+  // "Update now": this machine. With other services ticked it is "Restart all now": this machine's server updates them first and itself last.
   const start = async () => {
     const forced = force && view.forceOffered && view.status && view.status.install_type !== 'archive';
     const here = view.phase === 'available' && Boolean(view.status && view.status.is_update_admin);
-    const before = view;
-    if (linked.selected) {
-      setView(previous => ({ ...previous, phase: 'updating', message: 'Starting the updates of the other services…' }));
-      if (here) manual.current = true;
-      await linked.start();
-      if (!alive.current) return;
-      if (!here) { setView(before); return; } // only the other services: their rows show the rest
+    if (here && !forced && linked.selected) {
+      setAllStarted(true);
+      setNowStarted(true);
+      if (reloadAfterRestart) reloadAfterRestart.current = true; // this machine restarts after the others: the page reloads once it may
+      await linked.start({ here: { target: view.status.remote_version } });
+      return;
     }
     if (here) await applyHere(forced);
   };
@@ -222,6 +221,7 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
   useLayoutEffect(() => {
     if (!open) return;
     setAllStarted(false);
+    setNowStarted(false);
     if (applyNow && applyNow.current) {
       applyNow.current = false;
       setLog('');
@@ -270,9 +270,10 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
   const prepared = shown && shown.prepared && shown.prepared.version === shown.remote_version ? shown.prepared : null;
   // With a version downloaded ahead, or on its way, the status row says that instead of only that there is one.
   const readyText = shown && shown.status === 'available' && (prepared ? (noRestart ? 'Downloaded, ready to install' : 'Downloaded, ready to restart') : shown.preparing ? 'Downloading in the background' : null);
-  const nowLabel = forcing ? 'Force update now' : prepared ? (noRestart ? 'Install now' : 'Restart now') : 'Update now';
+  const together = !forcing && linked.selected > 0; // the ticked engines restart with this machine
+  const nowLabel = forcing ? 'Force update now' : prepared ? (noRestart ? 'Install now' : together ? 'Restart all now' : 'Restart now') : together ? 'Update all now' : 'Update now';
   // "Update now" updates this machine at once, with the ticked services; the others are updated by "Update all" (each when it is idle).
-  const offerNow = updateHere;
+  const offerNow = updateHere && !nowStarted;
   const listed = Boolean(linked.rows && linked.rows.length);
   const offerAll = listed && !busy && !allStarted && (linked.updatable > 0 || updateHere);
   // The one primary action, focused when the update appears: it updates everything that needs it. With another engine to update that is "Update all" (this
@@ -385,7 +386,7 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
           />
         ) : null}
         <LinkedList linked={linked} locked={view.phase === 'updating'} here={here} choose={updateHere} ui={ui} />
-        {offerAll ? <Typography id="h5-update-all-hint" variant="body2" color="text.secondary" sx={{ mt: 1 }}>{t(updateHere && linked.updatable && prepared ? (noRestart ? 'Install now installs it on this machine and updates the ticked engines at once. Update all lets each engine update by itself when its terminals are idle.' : 'Restart now restarts this machine and updates the ticked engines at once. Update all lets each engine update by itself when its terminals are idle.') : updateHere && linked.updatable ? 'Update now updates this machine and the ticked engines at once. Update all lets each engine update by itself when its terminals are idle.' : 'Update all lets each engine update by itself when its terminals are idle.')}{waiting ? <Box component="span" sx={{ display: 'block' }}>{tfill('{1} first, then update this engine.', keep(waiting.name))}</Box> : null}</Typography> : null}
+        {offerAll ? <Typography id="h5-update-all-hint" variant="body2" color="text.secondary" sx={{ mt: 1 }}>{t(updateHere && linked.selected ? (noRestart ? 'Install now installs it here and on the ticked engines. Update all waits until every online engine has it and is idle, then restarts them together.' : 'Restart all now restarts the ticked engines first and this machine last. Update all waits until every online engine has it and is idle, then restarts them together.') : 'Update all waits until every online engine has it and is idle, then restarts them together.')}{waiting ? <Box component="span" sx={{ display: 'block' }}>{tfill('{1} first, then update this engine.', keep(waiting.name))}</Box> : null}</Typography> : null}
         {log ? <Paper id="h5-update-log" component="pre" variant="outlined" ref={logNode} aria-label={t('Update log')} aria-live="off" sx={{ ...MONO, m: 0, mt: 2, p: 1, maxHeight: '30vh', overflow: 'auto', whiteSpace: 'pre-wrap' }}>{log}</Paper> : null}
       </DialogContent>
       {/* The one dialog pattern: text buttons at the bottom right, the dismissive Close first, the primary action last and focused ("Update all" when another engine has an update, else "Update now"; a forced update in the warning colour). */}

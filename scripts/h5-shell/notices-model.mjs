@@ -42,6 +42,8 @@ export function makeNotice(id, message, type, options = {}, now = Date.now()) {
     const action = { label: String(entry.label), run: entry.run };
     if (entry.tone === 'primary' || entry.tone === 'danger') action.tone = entry.tone;
     if (entry.raw === true) action.raw = true;
+    if (entry.id) action.id = String(entry.id);
+    if (entry.detail) action.detail = String(entry.detail);
     return action;
   });
   const event = options.event && typeof options.event === 'object' ? options.event : null;
@@ -60,6 +62,10 @@ export function makeNotice(id, message, type, options = {}, now = Date.now()) {
     record.time = Number.isFinite(Number(event.time)) && event.time !== null && event.time !== '' ? Number(event.time) : now;
     record.open = typeof event.open === 'function' ? event.open : null;
     if (options.sticky === true && actions.length) record.sticky = true;
+    // A list under the text ([{ key, name, note, state, tone }]) and a status line, already translated: the notice that lists the engines of a restart.
+    if (Array.isArray(options.rows)) record.rows = options.rows;
+    if (options.status) record.status = String(options.status);
+    if (options.sign) record.sign = String(options.sign);
   }
   return record;
 }
@@ -70,6 +76,9 @@ export function makeNotice(id, message, type, options = {}, now = Date.now()) {
 // - Events: the same title and text again replaces the earlier one; at most MAX_EVENTS are kept (the oldest go first).
 export function addNotice(list, record) {
   if (!record) return list;
+  // A notice that stays and changes what it says keeps its place (and does not come in again).
+  const held = record.key && record.sticky ? list.find(entry => entry.key === record.key && entry.sticky) : null;
+  if (held) return list.map(entry => (entry === held ? { ...record, id: held.id } : entry));
   let next = record.key ? list.filter(entry => entry.key !== record.key) : list; // the same condition again: one notice, not two
   if (record.shape === FEEDBACK) next = next.filter(entry => entry.shape !== FEEDBACK || (entry.type === 'error') !== (record.type === 'error'));
   else next = next.filter(entry => !(entry.shape === EVENT && entry.title === record.title && entry.message === record.message && entry.kind === record.kind));

@@ -277,6 +277,19 @@ function createUpdateWhenIdle({
     catch { return []; }
   }
 
+  // The `idle` of the update status: whether nothing would be lost by a restart right now. `at_idle` null: the check gave no answer (or there is
+  // nothing to restart for), which never reads as idle. Restart all (services/restart-all.js) waits for this.
+  function idleNow() {
+    const update = updateState();
+    if (!probe || !['available', 'restart_pending'].includes(update.status)) return { at_idle: null, reasons: [] };
+    try {
+      const reasons = idleBlockers(probe(), { quietMs, now: now() });
+      return { at_idle: reasons.length === 0, reasons };
+    } catch {
+      return { at_idle: null, reasons: [] };
+    }
+  }
+
   // The `update_when_idle` of the update status. `requested` is false (and the state `idle`) until a person pressed "Update all".
   function publicState() {
     const { supported, unsupported_reason: unsupportedReason } = support();
@@ -301,7 +314,7 @@ function createUpdateWhenIdle({
     };
   }
 
-  return { tick, request, setIdleProbe, publicState };
+  return { tick, request, setIdleProbe, publicState, idleNow };
 }
 
 module.exports = { createUpdateWhenIdle, RESTART_REQUIRED, DEFAULT_QUIET_MS, MAX_ATTEMPTS, TICK_MS, UNSUPPORTED };

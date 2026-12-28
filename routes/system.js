@@ -52,8 +52,32 @@ const noticeDue = req => { try { return updatedNotice().shouldShow(req.session.u
 // ("When engines run different versions" in docs/design/update-check-and-versions.md). From the cache only: the page's banner reads the details.
 const versionSkew = () => require('../services/version-skew').getVersionSkew();
 const skewDue = () => { try { return versionSkew().flag(); } catch { return null; } };
+// "Restart all" (services/restart-all.js): the request this engine keeps, and what the page's notice and Update dialog draw of the other engines.
+const restartAll = () => require('../services/restart-all').getRestartAll();
+const restartAllDue = () => { try { return restartAll().summary(); } catch { return null; } };
 router.get('/update-status', (req, res) => {
-  res.json({ ...updates.publicState(), is_update_admin: isAdmin(req), restart: updates.restartSupport(), updated_notice: noticeDue(req), version_skew: skewDue() });
+  res.json({ ...updates.publicState(), is_update_admin: isAdmin(req), restart: updates.restartSupport(), updated_notice: noticeDue(req), version_skew: skewDue(), restart_all: restartAllDue() });
+});
+const restartAllAnswer = async (req, res, run) => {
+  if (!isAdmin(req)) return res.status(403).json({ error: 'UPDATE_ADMIN_REQUIRED' });
+  try {
+    await run();
+    res.json({ ...(await restartAll().view()), is_update_admin: isAdmin(req) });
+  } catch (error) {
+    if (!error.statusCode) console.error('[restart-all]', error.message);
+    res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : 'RESTART_ALL_FAILED' });
+  }
+};
+const engineIds = value => (Array.isArray(value) ? value.filter(id => Number.isInteger(id)).slice(0, 100) : []);
+router.get('/restart-all', (req, res) => restartAllAnswer(req, res, () => {}));
+router.post('/restart-all', (req, res) => {
+  if (!req.body || req.body.confirm !== true) return res.status(400).json({ error: 'UPDATE_CONFIRMATION_REQUIRED' });
+  return restartAllAnswer(req, res, () => restartAll().request({ mode: req.body.mode, add: engineIds(req.body.add), skip: engineIds(req.body.skip) }));
+});
+router.delete('/restart-all', (req, res) => restartAllAnswer(req, res, () => restartAll().cancel()));
+router.post('/restart-all/anyway', (req, res) => {
+  if (!req.body || req.body.confirm !== true) return res.status(400).json({ error: 'UPDATE_CONFIRMATION_REQUIRED' });
+  return restartAllAnswer(req, res, () => restartAll().anyway());
 });
 router.get('/version-skew', async (req, res) => {
   try { res.json(await versionSkew().view()); }

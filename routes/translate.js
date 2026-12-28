@@ -1,6 +1,7 @@
 const express = require('express');
 const clientOrigin = require('../middleware/client-origin');
 const { createTranslator, TranslatorError, cleanContext, needsProvider, translationTimeoutMs, needsChineseProvider, toChineseTimeoutMs, TIMEOUT_MS } = require('../services/translator');
+const { translateLines } = require('../services/translate-lines');
 const { getLinkedCapabilities, LinkedServiceError, TIMEOUT_MARGIN_MS, TRANSLATION_MAX_BYTES } = require('../services/linked-capabilities');
 
 // The one error mapping of these calls, also used where a linked service calls them (routes/linked-services.js).
@@ -11,6 +12,8 @@ function translateErrors(error, req, res, next) {
   if (error.type === 'entity.too.large') return res.status(413).json({ error: 'The content is too large' });
   return res.status(500).json({ error: 'The translation service is temporarily unavailable' });
 }
+
+const OLDER_LINES = 'The linked computer translates a block at a time';
 
 function createTranslateRouter(options = {}) {
   const service = options.service || createTranslator({ db: require('../db'), sessionSecret: require('../config').sessionSecret });
@@ -53,6 +56,29 @@ function createTranslateRouter(options = {}) {
         local, route: '/translate/zh', body: { text },
         timeoutMs: toChineseTimeoutMs(text) + TIMEOUT_MARGIN_MS, maxBytes: TRANSLATION_MAX_BYTES,
       }));
+    } catch (error) { next(error); }
+  });
+  // One piece of a Claude reply into Chinese, sentence by sentence: { text } -> { blocks, translated } (services/translate-lines.js). A linked
+  // service of an earlier version has no such route: each block is then asked of its /translate/zh and stands as one line.
+  router.post('/zh-lines', async (req, res, next) => {
+    try {
+      const text = req.body && req.body.text;
+      const local = () => service.translateLines(owner(req), text);
+      if (!linked) return res.json(await local());
+      const configured = () => service.isConfigured(owner(req)) || !needsChineseProvider(text);
+      try {
+        return res.json(await linked.run('translate', {
+          configured, local, route: '/translate/zh-lines', body: { text },
+          timeoutMs: 3 * toChineseTimeoutMs(text) + TIMEOUT_MARGIN_MS, maxBytes: TRANSLATION_MAX_BYTES, older: OLDER_LINES,
+        }));
+      } catch (error) {
+        if (error.message !== OLDER_LINES) throw error;
+      }
+      const block = async part => (await linked.run('translate', {
+        configured, local: () => service.translateToChinese(owner(req), part), route: '/translate/zh', body: { text: part },
+        timeoutMs: toChineseTimeoutMs(part) + TIMEOUT_MARGIN_MS, maxBytes: TRANSLATION_MAX_BYTES,
+      })).text;
+      res.json(await translateLines(text.trim(), { chat: null, block }));
     } catch (error) { next(error); }
   });
   // One English word for the tap-to-translate option of the chat: { word, context } -> { word, base, phonetic, pos, meaning }.

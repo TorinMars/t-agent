@@ -1167,6 +1167,8 @@ server.listen(config.port, config.host, () => {
   // "Updated to v…": a version that went up since the last start leaves a notice for the person's next visit (services/updated-notice.js).
   try { require('./services/updated-notice').getUpdatedNotice().record(); } catch (error) { console.error('[updated-notice]', error.message); }
   updates.start();
+  // A "Restart all" that was under way when the service restarted goes on (services/restart-all.js).
+  try { require('./services/restart-all').getRestartAll().start(); } catch (error) { console.error('[restart-all]', error.message); }
   // Plan usage (services/agent-usage.js): each installed agent's plan windows are read at start, kept under 10 minutes old, and read after each Claude
   // turn in a terminal. Off with AGENT_USAGE_SCHEDULE=off, NODE_ENV=test and in CI.
   if (require('./services/agent-usage').scheduleEnabled()) {

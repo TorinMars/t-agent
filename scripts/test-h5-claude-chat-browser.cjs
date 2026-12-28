@@ -726,11 +726,10 @@ async function parts(browser, base, engine, wide, width = 390) {
     await page.locator('.h5-chat-foot .h5-chat-copy-answer').click();
     await until(async () => (await page.evaluate(() => navigator.clipboard.readText())).includes('Two sessions'), 'copied');
   }
-  // The whole translation, the last step of reading help: under the last answer, hidden and shown again without a second request; a failure with Retry;
+  // The whole translation, offered without reading help: under the last answer, hidden and shown again without a second request; a failure with Retry;
   // no translator set up.
-  assert.equal(await page.locator('.h5-chat-foot .h5-chat-translate').count(), 0);
-  await press(page.locator('.h5-chat-foot .h5-chat-help'));
-  await page.locator('.h5-chat-help-line', { hasText: 'No words above your level' }).waitFor(WAIT);
+  assert.equal(await page.locator('.h5-chat-foot .h5-chat-translate').count(), 1);
+  assert.equal(await page.locator('.h5-chat-foot .h5-chat-help').getAttribute('aria-pressed'), 'false');
   const translate = page.locator('.h5-chat-foot .h5-chat-translate');
   const translation = page.locator('.h5-chat-translation');
   engine.state.translated = [];
@@ -825,14 +824,12 @@ async function parts(browser, base, engine, wide, width = 390) {
   assert.ok(Math.abs((pill.x + pill.width / 2) - (view.x + view.width / 2)) < 2, 'centred');
   await press(page.locator('.h5-chat-latest'));
   await page.locator('.h5-chat-latest').waitFor({ state: 'detached', ...WAIT });
-  // An older answer offers Reading help where it offers Copy, and then the whole translation: over it (a pointer) or in its menu (touch).
+  // An older answer offers Reading help and the whole translation where it offers Copy: over it (a pointer) or in its menu (touch).
   const earlier = page.locator('.h5-chat-answer', { hasText: 'The build passes now' }).or(page.locator('.h5-chat-answer').first()).first();
   if (wide) {
-    await earlier.hover(); await earlier.locator('.h5-chat-float .h5-chat-help').click();
     await earlier.hover(); await earlier.locator('.h5-chat-float .h5-chat-translate').click();
   } else {
-    await earlier.tap({ position: { x: 4, y: 4 } }); await page.locator('.h5-chat-pop-help').tap();
-    await earlier.locator('.h5-chat-help-line').tap(); await page.locator('.h5-chat-pop-translate').tap();
+    await earlier.tap({ position: { x: 4, y: 4 } }); await page.locator('.h5-chat-pop-translate').tap();
   }
   await earlier.locator('.h5-chat-translation').waitFor(WAIT);
   await shot(page, `translate-older-${wide ? 'computer' : 'phone'}.png`);

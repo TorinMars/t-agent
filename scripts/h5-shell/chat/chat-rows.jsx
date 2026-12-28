@@ -1,7 +1,7 @@
 // The rows of the transcript of a Claude chat ("The look" in docs/design/claude-chat-page.md): the person's message in a small block on the right,
 // answers as plain text, and what Claude did folded into one line that opens in place. Sizes and colours are the theme's `chat` variants and
 // `theme.chat`.
-import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -29,6 +29,7 @@ import { checks, discussion } from './learn-mode-store.mjs';
 import { SentenceLight } from './LineTranslation.jsx';
 import { pairs } from './line-pairs.mjs';
 import { resultWords } from './background-turns.mjs';
+import { translations } from './chat-translate.mjs';
 
 const WRAP = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' };
 const HOVER = { '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } }, '&.Mui-focusVisible': { outline: 2, outlineColor: 'primary.main', outlineOffset: -2 } };
@@ -570,7 +571,7 @@ const spentWords = spent => {
 
 // The last answer of a finished turn has Copy (the turn's text); the very last one of all shows it in a row with Retry and what the turn took. An
 // older one takes no room for it: with a pointer the button shows on the answer while it is pointed at or has the focus, to touch a tap on the answer
-// opens it. Reading help stands wherever Copy is offered and marks every answer row of the turn; the whole translation is its last step, under the text.
+// opens it. Reading help stands wherever Copy is offered and marks every answer row of the turn; the whole translation is offered in the same places, with the help on or off, and stands under the text.
 function AnswerRow({ row, ctx }) {
   const item = row.item;
   const older = row.foot !== undefined && !row.lastFoot;
@@ -581,13 +582,15 @@ function AnswerRow({ row, ctx }) {
   const tap = useWordTap(help, text);
   const menu = older && ctx.touch;
   const click = event => { if (!tap.onTap(event) && menu && !pairs.onSentence(row.help, event)) open(event); };
-  const whole = help.on && translation.can;
+  const whole = translation.can;
+  // The whole translation stands with or without reading help: every answer row of the turn lights its English for it.
+  const paired = useSyncExternalStore(translations.subscribe, () => translations.showing(row.help || ''));
   return (
     <Box className="h5-chat-answer" data-streaming={item.streaming || undefined} data-help={help.on || undefined} onClick={click} onPointerDown={tap.onPointerDown}
       {...(menu ? { tabIndex: 0, 'aria-haspopup': 'menu', onKeyDown: event => { if (event.key === 'Enter' && event.target === event.currentTarget) open(event); } } : null)}
       sx={{ position: 'relative', minWidth: 0, borderRadius: 1, outline: 'none', '&:focus-visible': { outline: 2, outlineColor: 'primary.main' }, ...SHOW_ACTS }}>
       <Box sx={{ position: 'relative', minWidth: 0 }}>
-        {help.on && text ? <SentenceLight turn={row.help} root={text} /> : null}
+        {(help.on || paired) && text ? <SentenceLight turn={row.help} root={text} /> : null}
         {help.on && text ? <Marks root={text} help={help} /> : null}
         <Box ref={setText} className="h5-chat-answer-text" sx={{ position: 'relative', minWidth: 0, ...(help.on ? { cursor: 'pointer' } : null) }}>
           <Markdown text={item.text} />

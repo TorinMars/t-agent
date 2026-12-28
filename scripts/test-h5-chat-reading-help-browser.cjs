@@ -183,7 +183,7 @@ async function flow(browser, base, engine, wide) {
   engine.db.prepare('DELETE FROM learn_cards').run();
   Object.assign(state, { mark: 'ok', marked: [], words: [], sentences: [], whole: 0 });
   const foot = page.locator('.h5-chat-foot');
-  assert.equal(await page.locator('.h5-chat-translate').count(), 0, 'no whole translation before the help is on');
+  assert.equal(await foot.locator('.h5-chat-translate').count(), 1, 'the whole translation is offered without reading help');
   const before = await textBoxes(page);
   await shot(t, 'off');
   await press(t, foot.locator('.h5-chat-help'));
@@ -260,13 +260,16 @@ async function flow(browser, base, engine, wide) {
   await shot(t, 'whole');
   const wholeAsked = state.whole + state.sentences.length;
   await press(t, foot.locator('.h5-chat-help'));
-  await page.locator('.h5-chat-translation').waitFor({ state: 'detached', ...WAIT });
-  assert.equal(await page.locator('.h5-chat-marks, .h5-chat-word, .h5-chat-help-line, .h5-chat-translate').count(), 0);
+  await page.locator('.h5-chat-help-line').waitFor({ state: 'detached', ...WAIT });
+  assert.equal(await page.locator('.h5-chat-marks, .h5-chat-word').count(), 0);
+  assert.equal(await page.locator('.h5-chat-translation').count(), 1, 'the translation stays when the help goes off');
+  assert.equal(await foot.locator('.h5-chat-translate').getAttribute('aria-pressed'), 'true');
   await press(t, foot.locator('.h5-chat-help'));
   await page.locator('.h5-chat-help-saved').waitFor(WAIT);
   await page.locator('.h5-chat-mark-dotted').first().waitFor(WAIT);
   assert.equal(state.marked.length, 1, 'kept, not asked again');
-  assert.equal(await page.locator('.h5-chat-translation').count(), 0);
+  await press(t, foot.locator('.h5-chat-translate'));
+  await page.locator('.h5-chat-translation').waitFor({ state: 'detached', ...WAIT });
   await press(t, foot.locator('.h5-chat-translate'));
   await page.locator('.h5-chat-translation').waitFor(WAIT);
   assert.equal(state.whole + state.sentences.length, wholeAsked);

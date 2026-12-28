@@ -4,7 +4,8 @@
 // - on, the marks in every answer row of the turn, nothing moves; a marked word and its popover above it; the sentence; a word that is not marked;
 //   Escape and a tap outside; code and links open nothing; the whole translation; off and on again without a request;
 // - in touch input mode a tap on a word of an older answer opens no menu, a tap elsewhere does;
-// - a failure of marking with Retry, and no translator set up.
+// - a failure of marking with Retry, and no translator set up;
+// - a long reply: its pieces are marked one by one, a failed piece keeps the others' marks, Retry asks only for it.
 // SCREENSHOTS=<dir> saves the pictures.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -57,23 +58,28 @@ function history() {
   ];
 }
 
-function createEngine() {
-  const chat = fx.createChatStub({ history: history(), info: { ...fx.INFO, cwd: CWD }, pageSize: 100 });
+function createEngine(entries = history()) {
+  const chat = fx.createChatStub({ history: entries, info: { ...fx.INFO, cwd: CWD }, pageSize: 100 });
   const db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
   db.exec(fs.readFileSync(path.join(root, 'db', 'schema.sql'), 'utf8'));
-  const state = { mark: 'ok', marked: [], words: [], sentences: [], whole: 0 };
+  const state = { mark: 'ok', marked: [], words: [], sentences: [], whole: 0, hold: null };
   const learn = createLearn({ db, timeZone: 'UTC', lookupPhonetic: () => '' });
   const pick = createLearnPick({
-    db, learn, linked: null, isConfigured: () => state.mark !== 'setup', owner: () => 'me', log: { warn() {}, info() {} },
+    db, learn, linked: null, readingCacheMs: 0, isConfigured: () => state.mark !== 'setup', owner: () => 'me', log: { warn() {}, info() {} },
     lookupPhonetic: word => (word === 'intermittently' ? '/\u02cc\u026ant\u0259r\u02c8m\u026at\u0259ntli/' : ''),
     chat: async (owner, system, user) => {
-      const { text } = JSON.parse(user);
+      const { sentences } = JSON.parse(user);
+      const text = sentences.map(item => item.text).join(' ');
       state.marked.push(text);
       if (state.mark === 'setup') throw Object.assign(new Error('Translation service not configured yet'), { statusCode: 409 });
       if (state.mark === 'fail') throw Object.assign(new Error('The model is busy; try again'), { statusCode: 502 });
       await new Promise(resolve => setTimeout(resolve, 200));
-      return JSON.stringify({ words: MARKS.filter(([, sentence]) => text.includes(sentence)).map(([word, sentence, zh]) => ({ word, sentence, zh })) });
+      if (state.hold && text.includes('Second part')) await state.hold();
+      return JSON.stringify({ words: MARKS.flatMap(([word, sentence, zh]) => {
+        const found = sentences.find(item => sentence.includes(item.text.replace(/^[^A-Za-z]+/, '')) && item.text.includes(word));
+        return found ? [{ n: found.n, word, zh }] : [];
+      }) });
     },
   });
   const app = express();
@@ -319,6 +325,39 @@ async function failures(browser, base, engine) {
   }
 }
 
+// A reply of two pieces: the marks of the first are drawn while the second is on its way.
+async function pieces(browser) {
+  const filler = 'The job runs again every night at the usual time. '.repeat(24).trim();
+  const long = history().slice(0, 4);
+  long[3] = { ...long[3], message: { ...long[3].message, content: [fx.text(`${S.fails} ${filler}\n\nSecond part. ${S.delay} ${filler}`)] } };
+  const engine = createEngine(long);
+  const server = await new Promise(resolve => { const s = engine.app.listen(0, '127.0.0.1', () => resolve(s)); });
+  try {
+    let fail;
+    engine.state.hold = () => new Promise((resolve, reject) => { fail = () => reject(Object.assign(new Error('The model is busy; try again'), { statusCode: 502 })); });
+    const t = await openChat(browser, `http://127.0.0.1:${server.address().port}`, true);
+    await press(t, t.page.locator('.h5-chat-foot .h5-chat-help'));
+    const marks = t.page.locator('.h5-chat-mark-dotted');
+    await marks.first().waitFor(WAIT);
+    assert.equal(await marks.count(), 1, 'the first piece is drawn');
+    assert.equal(await t.page.locator('.h5-chat-help-line', { hasText: 'Marking words' }).count(), 1, 'the second is on its way');
+    assert.equal(engine.state.marked.length, 2);
+    fail();
+    await t.page.locator('.h5-chat-help-failed', { hasText: 'The model is busy' }).waitFor(WAIT);
+    assert.equal(await marks.count(), 1, 'the marks of the other piece stay');
+    engine.state.hold = null;
+    await press(t, t.page.locator('.h5-chat-help-retry'));
+    await t.page.locator('.h5-chat-help-line', { hasText: '2 marked' }).waitFor(WAIT);
+    await t.page.waitForFunction(() => document.querySelectorAll('.h5-chat-mark-dotted').length === 2, null, WAIT);
+    assert.equal(engine.state.marked.length, 3, 'only the failed piece is asked again');
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+}
+
 async function chinese(browser, base, engine) {
   Object.assign(engine.state, { mark: 'ok' });
   const t = await openChat(browser, base, false, { locale: 'zh-CN' });
@@ -344,6 +383,7 @@ async function chinese(browser, base, engine) {
     const base = `http://127.0.0.1:${server.address().port}`;
     for (const wide of [false, true]) await flow(browser, base, engine, wide);
     await failures(browser, base, engine);
+    await pieces(browser);
     await chinese(browser, base, engine);
     console.log('reading help: ok');
   } finally {

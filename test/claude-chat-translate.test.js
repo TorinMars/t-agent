@@ -1,4 +1,4 @@
-// "Translating a reply" in docs/design/claude-chat-page.md: what of a reply is sent to the translator, and what is kept of the answer. No provider.
+// The whole translation of "Reading help" in docs/design/claude-chat-page.md: what of a reply is sent to the translator, and what is kept of the answer. No provider.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { MAX_TO_CHINESE_CHARS } = require('../services/translator');
@@ -71,4 +71,18 @@ test('a failure can be tried again; no translator set up is its own state', asyn
   const offline = createTranslations(async () => { throw new TypeError('Failed to fetch'); });
   await offline.toggle('a', 'Good.');
   assert.deepEqual(offline.get('a'), { status: 'failed', message: '' });
+});
+
+test('putting it away keeps it: a running one finishes unseen, a finished one is hidden', async () => {
+  const { createTranslations } = await load();
+  let answer;
+  const store = createTranslations(() => new Promise(resolve => { answer = resolve; }));
+  const running = store.toggle('a', 'Good.');
+  store.hide('a');
+  answer('\u597d');
+  await running;
+  assert.deepEqual([store.get('a').status, store.get('a').shown], ['done', false]);
+  await store.toggle('a', 'Good.');
+  store.hide('a');
+  assert.equal(store.get('a').shown, false);
 });

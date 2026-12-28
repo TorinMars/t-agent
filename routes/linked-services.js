@@ -5,6 +5,9 @@ const express = require('express');
 const { createTranslator } = require('../services/translator');
 const { createSpeech } = require('../services/speech');
 const { createOssImages } = require('../services/oss-images');
+const { TranslatorError } = require('../services/translator');
+const { buildReadingPrompt, readingText } = require('../services/learn-pick');
+const { LEVELS } = require('../services/learn');
 const { translateErrors } = require('./translate');
 const { speechErrors } = require('./speech');
 const { ossErrors } = require('./oss');
@@ -54,6 +57,14 @@ function createLinkedServicesRouter(options = {}) {
   post('/translate', '1mb', translateErrors, (id, body) => translator.translate(id, body && body.text, body && body.context));
   post('/translate/zh', '1mb', translateErrors, (id, body) => translator.translateToChinese(id, body && body.text));
   post('/translate/word', '1mb', translateErrors, (id, body) => translator.translateWord(id, body));
+  // Reading help of an engine without a translator of its own: the model's raw answer, checked by the engine that asked. The prompt is made here.
+  post('/reading-words', '64kb', translateErrors, async (id, body) => {
+    let text;
+    try { text = readingText(body); } catch (error) { throw new TranslatorError(error.message, 400); }
+    if (!LEVELS.includes(body.level)) throw new TranslatorError('Invalid level', 400);
+    const { system, user } = buildReadingPrompt({ level: body.level, text });
+    return { answer: await translator.chat(id, system, user, { json: true, timeoutMs: 90_000, temperature: 0.2 }) };
+  });
   // An engine of an earlier version sends no `engines` and knows the Alibaba protocol only.
   post('/speech/token', '16kb', speechErrors, (id, body) => speech.createToken(id, { acceptsTencent: Boolean(body && Array.isArray(body.engines) && body.engines.includes('tencent')) }));
   post('/oss/upload-policy', '4kb', ossErrors, (id, body) => oss.signUpload(id, body));

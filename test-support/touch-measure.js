@@ -34,8 +34,9 @@ function measure(min) {
     const r = min / 2 - 1.5;
     const d = r * Math.SQRT1_2;
     // The rule for icon buttons side by side (SIDE_BY_SIDE in theme.mjs; the owner's decision, 2026-12-27): 32px wide is enough beside another one that
-    // touches it. Plan usage (bars and a number) and Links (icon and count) of the header are icon buttons in all but their class.
-    const icon = node => Boolean(node) && node.matches('.MuiIconButton-root, #h5-usage, #h5-header-links');
+    // touches it. Plan usage (bars and a number) and Links (icon and count) of the header are icon buttons in all but their class. So are, as neighbours,
+    // the text buttons of the row under a chat's last answer ("Reading help", "Whole translation"), between which Copy and Retry stand.
+    const icon = node => Boolean(node) && node.matches('.MuiIconButton-root, #h5-usage, #h5-header-links, .h5-chat-foot > .MuiButton-root');
     const touches = step => {
       let node = control[step];
       while (node && !node.getBoundingClientRect().width) node = node[step];

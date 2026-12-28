@@ -80,6 +80,8 @@ function createLearnSync(options) {
     timeZone, now = Date.now, log = console,
     intervalMs = SYNC_INTERVAL_MS, debounceMs = DEBOUNCE_MS, companyDebounceMs = COMPANY_DEBOUNCE_MS, timeoutMs = REQUEST_TIMEOUT_MS,
     pageSize = PAGE_SIZE, readWaitMs = READ_WAIT_MS,
+    // A company computer handed over looked-up sentences, which it never translates: their Chinese is asked here (services/learn.js fillSentences).
+    onLookupSentences = name => require('./learn').sharedLearn().fillSentences(name),
   } = options;
   const me = () => identity().instance_id;
   const own = by => (by === me() ? '' : by); // a version this device made is stored with ''
@@ -681,6 +683,10 @@ function createLearnSync(options) {
       && payload.cards.some(card => isPlainObject(card) && card.kind === 'sentence' && card.source === 'translation')) {
       try { picker.afterSentence(owner()); } catch { /* the hourly check picks them */ }
     }
+    if (applied && state.company === true && Array.isArray(payload.cards)
+      && payload.cards.some(card => isPlainObject(card) && card.kind === 'sentence' && card.source === 'lookup')) {
+      Promise.resolve().then(() => onLookupSentences(owner())).catch(() => { /* a later queue asks again */ });
+    }
     return { applied, rejected: rejects.count, have };
   }
   // The routes a company computer calls on its home: the summary, the settings, the starter list, the wrong answers and the mistake reports live on
@@ -699,6 +705,14 @@ function createLearnSync(options) {
     if (action === 'level' || action === 'level-check') {
       if (!picker) throw fault('NOT_FOUND', 404);
       return action === 'level' ? picker.view(name) : picker.check(name);
+    }
+    if (action === 'reading-help') {
+      if (!picker) throw fault('NOT_FOUND', 404);
+      // A translator on a third engine that cannot be reached: its message and status, as the routes of this file answer them.
+      return picker.readingHelp(name, body).catch(error => {
+        if (error && error.name === 'LinkedServiceError') throw new learnModule.LearnError(error.body.error, error.statusCode);
+        throw error;
+      });
     }
     if (action === 'starter') return service().starter(name, body);
     if (action === 'new-words') return service().addNewWords(name, body);

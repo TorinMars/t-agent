@@ -32,13 +32,19 @@ const CWD = '/home/t/tasks/self';
 
 function createEngine({ instanceId = '', linkedChat = false } = {}) {
   const chat = fx.createChatStub({ history: fx.historyMessages(CWD), info: { ...fx.INFO, cwd: CWD }, pageSize: 2500 });
-  const state = { gitAsked: 0, addressesAsked: 0, terminals: [{ terminal_id: 't1', title: 'Chat one', agent: 'claude', ui: 'chat', session_id: 'sess-1', work_dir: CWD }], posts: [] };
+  const state = { translated: [], translate: 'ok', gitAsked: 0, addressesAsked: 0, terminals: [{ terminal_id: 't1', title: 'Chat one', agent: 'claude', ui: 'chat', session_id: 'sess-1', work_dir: CWD }], posts: [] };
   const app = express();
   app.get(['/', '/h5'], (req, res) => res.type('html').sendFile(path.join(root, 'public/h5.html')));
   app.use(express.static(path.join(root, 'public'), { index: false }));
   const protos = express.Router();
   app.use('/api/prototypes', protos);
   app.get('/api/system/own-addresses', (req, res) => { state.addressesAsked += 1; res.json({ port: 3000, urls: ['http://10.8.8.10:3000'], linked: [{ instance_id: 'vps-id', urls: ['http://10.8.8.7:3000'] }] }); });
+  app.post('/api/translate/zh', express.json({ limit: '1mb' }), (req, res) => {
+    state.translated.push(req.body.text);
+    if (state.translate === 'fail') return res.status(504).json({ error: 'Translation timed out; please retry' });
+    if (state.translate === 'setup') return res.status(409).json({ error: 'Translation service not configured yet' });
+    setTimeout(() => res.json({ text: '\u8fd9\u662f\u8bd1\u6587\uff1a\u6392\u5e8f\u5df2\u4fee\u597d\u3002', translated: true }), 150);
+  });
   app.get('/auth/me', (req, res) => res.json({ effective_work_dir: '/home/t/tasks' }));
   app.get('/api/remote-servers', (req, res) => res.json([{ id: 7, name: 'VPS', status: 'online', base_url: 'http://10.0.0.7:14002', enabled: true, ...(instanceId ? { instance_id: instanceId } : {}) }]));
   app.get('/api/remote-servers/7/info', (req, res) => res.json({ capabilities: ['tasks:archive', 'terminal:control', 'terminal:notebook', ...(linkedChat ? ['terminal:claude-chat'] : [])] }));
@@ -706,12 +712,43 @@ async function parts(browser, base, engine, wide, width = 390) {
   });
   const { edge, ...measured } = foot;
   assert.ok(Math.abs(edge) <= 2, `the Copy icon is on the text's edge: ${edge}`);
-  assert.deepEqual(measured, wide ? { sizes: [[26, 26], [26, 26]], centres: 30, words: 8, height: 32 } : { sizes: [[32, 44], [32, 44]], centres: 32, words: 8, height: 36 });
+  assert.deepEqual(measured, wide ? { sizes: [[26, 26], [26, 26]], centres: 60, words: 8, height: 32 } : { sizes: [[32, 44], [32, 44]], centres: 64, words: 8, height: 36 });
   if (wide) {
     await page.locator('.h5-chat-answer').last().hover();
     await page.locator('.h5-chat-foot .h5-chat-copy-answer').click();
     await until(async () => (await page.evaluate(() => navigator.clipboard.readText())).includes('Two sessions'), 'copied');
   }
+  // Translate: under the last answer, hidden and shown again without a second request; a failure with Retry; no translator set up.
+  const translate = page.locator('.h5-chat-foot .h5-chat-translate');
+  const translation = page.locator('.h5-chat-translation');
+  engine.state.translated = [];
+  engine.state.translate = 'fail';
+  await press(translate);
+  await page.locator('.h5-chat-translate-failed').waitFor(WAIT);
+  await shot(page, `translate-failed-${wide ? 'computer' : 'phone'}.png`);
+  engine.state.translate = 'setup';
+  await press(page.locator('.h5-chat-translate-retry'));
+  await page.locator('.h5-chat-translate-setup').waitFor(WAIT);
+  await shot(page, `translate-setup-${wide ? 'computer' : 'phone'}.png`);
+  await press(page.locator('.h5-chat-translate-dismiss'));
+  await page.locator('.h5-chat-translate-setup').waitFor({ state: 'detached', ...WAIT });
+  engine.state.translate = 'ok';
+  engine.state.translated = [];
+  await press(translate);
+  await page.locator('.h5-chat-translating').waitFor(WAIT);
+  await translation.waitFor(WAIT);
+  assert.match(await translation.textContent(), /Chinese translation.*\u8fd9\u662f\u8bd1\u6587/s);
+  assert.equal(await translate.getAttribute('aria-pressed'), 'true');
+  const asked = engine.state.translated.length;
+  assert.ok(asked >= 1 && engine.state.translated.every(text => !text.includes('```')), 'code blocks are not sent');
+  await settled(page);
+  await shot(page, `translate-done-${wide ? 'computer' : 'phone'}.png`);
+  await press(translate);
+  await translation.waitFor({ state: 'detached', ...WAIT });
+  await press(translate);
+  await translation.waitFor(WAIT);
+  assert.equal(engine.state.translated.length, asked, 'kept, not asked again');
+  await press(translate);
   if (wide) {
     await page.locator('.h5-chat-bubble').first().hover();
     await page.locator('.h5-chat-edit').first().click();
@@ -776,6 +813,12 @@ async function parts(browser, base, engine, wide, width = 390) {
   assert.ok(Math.abs((pill.x + pill.width / 2) - (view.x + view.width / 2)) < 2, 'centred');
   await press(page.locator('.h5-chat-latest'));
   await page.locator('.h5-chat-latest').waitFor({ state: 'detached', ...WAIT });
+  // An older answer offers Translate where it offers Copy: over it (a pointer) or in its menu (touch).
+  const earlier = page.locator('.h5-chat-answer', { hasText: 'The build passes now' }).or(page.locator('.h5-chat-answer').first()).first();
+  if (wide) { await earlier.hover(); await earlier.locator('.h5-chat-float .h5-chat-translate').click(); }
+  else { await earlier.tap(); await page.locator('.h5-chat-pop-translate').tap(); }
+  await earlier.locator('.h5-chat-translation').waitFor(WAIT);
+  await shot(page, `translate-older-${wide ? 'computer' : 'phone'}.png`);
 
   if (!wide) {
     // Nothing is wider than the screen; with the keyboard's room taken the composer stays in view.

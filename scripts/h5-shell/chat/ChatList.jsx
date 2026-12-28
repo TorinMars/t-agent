@@ -31,7 +31,7 @@ const pill = theme => ({
 // `onFill`: the view is not filled, older pages are wanted. `drawn`: how often a whole conversation was put there at once (then nothing fades in).
 // `fresh`: what was new when the visit began ({ count, plus, key }, new-since.mjs); `onNew` brings its divider into view. `updating` / `stale`: a
 // kept conversation is being brought up to date, or could not be (`retry`).
-export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sends = 0, memory = {}, jump: target = null, drawn = 0, fresh: news = null, onNew, updating = false, stale = false, retry }) {
+export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sends = 0, memory = {}, jump: target = null, drawn = 0, fresh: news = null, visit = 0, onNew, updating = false, stale = false, retry }) {
   const [back] = useState(() => (memory.place && !memory.place.follow && rows.some(row => row.key === memory.place.key) ? memory.place : null));
   const restore = useRef(back);
   const box = useRef(null);
@@ -64,11 +64,15 @@ export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sen
     let low = 0;
     let high = list.length;
     while (low < high) { const mid = (low + high) >> 1; if (list[mid].offsetTop + list[mid].offsetHeight > node.scrollTop) high = mid; else low = mid + 1; }
+    // Never the divider: it goes to another place with a new visit, and the view must not go with it.
+    if (low + 1 < list.length && list[low].dataset.key === 'new-since') low += 1;
     anchor.current = low < list.length ? { node: list[low], top: list[low].offsetTop } : null;
     last.current = node.scrollTop;
     height.current = node.scrollHeight;
     if (anchor.current && node.clientHeight) memory.place = { follow: follow.current, key: list[low].dataset.key, offset: list[low].offsetTop - node.scrollTop, left: left.current };
   };
+  // A new visit has its own divider: the pill may come again.
+  const visited = useRef(visit);
   // Where the divider of what is new is: in view it has done its work, above the view the pill says so.
   const lookForNew = () => {
     const node = box.current;
@@ -103,6 +107,13 @@ export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sen
   };
   const keeper = useRef(keep);
   keeper.current = keep;
+
+  useLayoutEffect(() => {
+    if (visited.current === visit) return;
+    visited.current = visit;
+    setDone(false);
+    setAbove(false);
+  }, [visit]);
 
   // The person sent a message: it goes to the end, also from further up, so that they see it arrive.
   const sent = useRef(sends);

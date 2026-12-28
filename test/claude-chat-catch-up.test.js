@@ -1,10 +1,11 @@
 'use strict';
-// The controller of a Claude chat while it catches up ("Loading and the stream" in docs/design/claude-chat-page.md), with a stand-in fetcher, and the
-// divider of what is new (chat/new-since.mjs). No browser.
+// The controller of a Claude chat while it catches up ("Loading and the stream" in docs/design/claude-chat-page.md), with a stand-in fetcher. No
+// browser. The divider itself: test/claude-chat-new-since.test.js.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const load = () => Promise.all([import('../scripts/h5-shell/chat/chat-api.mjs'), import('../scripts/h5-shell/chat/chat-state.mjs'), import('../scripts/h5-shell/chat/new-since.mjs')]);
+const load = () => Promise.all([import('../scripts/h5-shell/chat/chat-api.mjs')]);
+const { createChatSeen } = require('../lib/chat-seen');
 const tick = (ms = 0) => new Promise(resolve => setTimeout(resolve, ms));
 const until = async (check, message, timeout = 4000) => {
   const end = Date.now() + timeout;
@@ -286,6 +287,65 @@ test('a read that fails says it is not up to date and keeps the text', async () 
   t.controller.destroy();
 });
 
+// What the page says of a lost connection: `away` (and "Not up to date" with it) only after `awayMs`.
+async function connected(e, awayMs) {
+  const t = await run(e, { cached: await kept(e), awayMs });
+  const aways = [];
+  t.controller.subscribe(() => aways.push(t.controller.getSnapshot().away));
+  t.controller.start();
+  await until(() => e.streams.length === 1, 'stream');
+  const lose = () => { e.fail = true; e.stream().end(); };
+  return { ...t, lose, aways, view: () => t.controller.getSnapshot() };
+}
+
+test('a short break is not said', async () => {
+  const e = engine({ messages: 5 });
+  const t = await connected(e, 300);
+  t.lose();
+  await until(() => !t.view().connected, 'lost');
+  await tick(100);
+  e.fail = false;
+  await until(() => t.view().connected, 'back');
+  await tick(350);
+  assert.ok(!t.aways.includes(true), 'never said');
+  t.controller.destroy();
+});
+
+test('a long break is said after its time, which failed attempts do not start again; a connection that is back ends it', async () => {
+  const e = engine({ messages: 5 });
+  const t = await connected(e, 300);
+  const began = Date.now();
+  t.lose();
+  await until(() => t.view().stale, 'two attempts failed');
+  assert.equal(t.view().away, false, 'not yet, and "Not up to date" waits with it');
+  await until(() => t.view().away, 'away');
+  const took = Date.now() - began;
+  assert.ok(took >= 290 && took < 600, `from the loss: ${took}`);
+  assert.ok(e.calls.filter(call => call.includes('/events')).length >= 4, 'attempts meanwhile');
+  e.fail = false;
+  await until(() => t.view().connected && !t.view().away && !t.view().stale, 'back');
+  t.controller.destroy();
+});
+
+test('the time of a break starts when a hidden page is shown again', async () => {
+  const e = engine({ messages: 5 });
+  const t = await connected(e, 300);
+  t.lose();
+  await until(() => !t.view().connected, 'lost');
+  await tick(100);
+  t.controller.pause();
+  await tick(350);
+  assert.equal(t.view().away, false, 'hidden: it does not count');
+  const shown = Date.now();
+  t.controller.resume();
+  await until(() => t.view().away, 'away');
+  assert.ok(Date.now() - shown >= 290, 'from the showing');
+  t.controller.pause();
+  await tick();
+  assert.equal(t.view().away, false);
+  t.controller.destroy();
+});
+
 test('a short first page reads older pages before the first draw, at most three', async () => {
   const e = engine({ messages: 100 });
   e.pageSize = 4;
@@ -314,20 +374,88 @@ test('seen_at of the first snapshot is kept for the visit; older engines have no
   old.controller.destroy();
 });
 
-test('the divider: place, count, fixed for the visit, plus for an older page, main thread only', async () => {
-  const [, , since] = await load();
-  const item = (key, kind, time, extra = {}) => ({ key, kind, time, at: time, ...extra });
-  const state = { historyNext: null, items: [item('a', 'user', 10), item('b', 'text', 20), item('c', 'user', 30), item('d', 'tool', 31, { startedAt: 31 }), item('e', 'text', 40), item('s', 'text', 45, { parent: 'x' })] };
-  const until_ = since.newestTime(state);
-  assert.equal(until_, 40, 'sub-agent items are not counted');
-  assert.deepEqual(since.markNew(state, 20, until_), { key: 'c', count: 2, plus: false });
-  assert.equal(since.markNew(state, 40, until_), null, 'nothing new');
-  assert.equal(since.markNew(state, 5, until_), null, 'all new and nothing older');
-  assert.equal(since.markNew(state, null, until_), null, 'no seen_at');
-  const later = { ...state, items: [...state.items, item('f', 'text', 90)] };
-  assert.equal(since.markNew(later, 20, until_).count, 2, 'what comes later changes nothing');
-  assert.deepEqual(since.markNew({ ...state, historyNext: 'u1' }, 5, until_), { key: null, count: 4, plus: true });
-  const rows = [{ key: 'a' }, { key: 'b' }, { key: 'f:c', tools: [{ key: 'c' }] }];
-  assert.deepEqual(since.withDivider(rows, { key: 'c', count: 2 }).map(row => row.key), ['a', 'b', 'new-since', 'f:c']);
-  assert.equal(since.withDivider(rows, { key: null, count: 2 }), rows);
+// A visit, the page hidden for `seconds`, 20 messages meanwhile, shown again -> the controller and what was published with each change of the items.
+async function back(seconds, { snapshot = {}, onSnapshot = () => {} } = {}) {
+  let time = 1000000;
+  const e = engine({ messages: 5, snapshot });
+  const t = await run(e, { now: () => time });
+  const changes = [];
+  let last = null;
+  t.controller.subscribe(() => {
+    const view = t.controller.getSnapshot();
+    if (view.chat.items !== last) changes.push({ items: view.chat.items.length, visit: view.visit, seenAt: view.seenAt });
+    last = view.chat.items;
+  });
+  t.controller.start();
+  await until(() => e.streams.length === 1, 'stream');
+  await tick(20);
+  changes.length = 0;
+  t.controller.pause();
+  const hiddenAt = time;
+  e.add(20);
+  time += seconds * 1000;
+  onSnapshot(e, hiddenAt);
+  t.controller.resume();
+  await until(() => e.streams.length === 2, 'stream');
+  return { e, t, changes, hiddenAt };
+}
+
+test('back after 60 s or more is a new visit, in the same change as what was missed', async () => {
+  const { e, t, changes } = await back(60, { onSnapshot: (engine_, at) => { engine_.extra.seen_at = at - 2000; } });
+  await replay(e, 0, 4, 5);
+  await until(() => t.shown().length === 25, 'caught up');
+  assert.deepEqual(changes, [{ items: 25, visit: 1, seenAt: 998000 }]);
+  t.controller.destroy();
+});
+
+test('back sooner keeps the visit', async () => {
+  const { e, t, changes } = await back(59, { snapshot: { seen_at: 500 } });
+  await replay(e, 0, 4, 5);
+  await until(() => t.shown().length === 25, 'caught up');
+  assert.deepEqual(changes, [{ items: 25, visit: 0, seenAt: 500 }]);
+  t.controller.destroy();
+});
+
+test('a new visit without seen_at (an older engine, or null) takes the time the page was hidden', async () => {
+  for (const snapshot of [{}, { seen_at: null }]) {
+    const { e, t, changes, hiddenAt } = await back(3600, { snapshot });
+    await replay(e, 0, 4, 5);
+    await until(() => t.shown().length === 25, 'caught up');
+    assert.deepEqual(changes, [{ items: 25, visit: 1, seenAt: hiddenAt }]);
+    t.controller.destroy();
+  }
+});
+
+test('caught-up before the snapshot waits for its seen_at', async () => {
+  const { e, t, changes } = await back(60, { onSnapshot: engine_ => { engine_.delay = 50; engine_.extra.seen_at = 777; } });
+  e.stream().send(...e.log, { type: 'caught-up', last_seq: 20 });
+  await until(() => t.shown().length === 25, 'caught up');
+  assert.deepEqual(changes, [{ items: 25, visit: 1, seenAt: 777 }]);
+  t.controller.destroy();
+});
+
+test('far behind after a long hiding: replaced, as a new visit', async () => {
+  const { e, t, changes } = await back(60, { onSnapshot: engine_ => { engine_.add(1000); engine_.pageSize = 3000; engine_.extra.seen_at = 888; } });
+  await until(() => t.shown().length === 1025, 'replaced');
+  assert.deepEqual(changes, [{ items: 1025, visit: 1, seenAt: 888 }]);
+  e.streams.length = 0;
+  t.controller.destroy();
+});
+
+// The server's own `seen_at` (lib/chat-seen.js): the page reports hidden and then visible, or its hidden report is lost.
+test('the server gives the end of the visit before, also when the presence report comes before the snapshot', () => {
+  for (const lost of [false, true]) {
+    for (const order of ['snapshot first', 'presence first']) {
+      let at = 1000000;
+      const kept = new Map();
+      const seen = createChatSeen({ now: () => at, read: (task, id) => kept.get(`${task}:${id}`) || null, write: (task, id, record) => kept.set(`${task}:${id}`, record) });
+      for (let i = 0; i < 8; i += 1) { seen.report(1, 'a', 'phone', true); at += 15000; }
+      seen.report(1, 'a', 'phone', true);
+      const end = at;
+      if (!lost) seen.report(1, 'a', 'phone', false);
+      at += 60000;
+      if (order === 'presence first') seen.report(1, 'a', 'phone', true);
+      assert.equal(seen.seenAt(1, 'a'), end, `${order}, hidden report ${lost ? 'lost' : 'received'}`);
+    }
+  }
 });

@@ -79,6 +79,19 @@ test('the rows of an engine that sends none of the new fields', async () => {
     [['monitor', 'tail -f log', '', null], ['Plan', 'Plan it', '', null], ['shell', 'npm test', '', null], ['agent', 'gone', '', null], ['mcp', 'mcp', '', null]]);
 });
 
+test('the footer counts by kind: shells, monitors, agents, another kind under its own name; the sum is the number of rows', async () => {
+  const { taskList, taskCounts, taskRows } = await format();
+  const counts = tasks => taskCounts(taskList([], tasks));
+  const agent = id => task(id, { type: 'local_agent', agent_type: 'Explore' });
+  assert.deepEqual(counts([]), []);
+  assert.deepEqual(counts([agent('a'), task('m', { monitor: true }), task('s')]), ['1 shell', '1 monitor', '1 agent']);
+  assert.deepEqual(counts([agent('a'), agent('b'), agent('c'), task('s'), task('t')]), ['2 shells', '3 agents']);
+  assert.deepEqual(counts([task('m', { monitor: true }), task('n', { monitor: true })]), ['2 monitors']);
+  const mixed = [task('w', { type: 'local_workflow' }), task('x', { type: 'mcp_task' }), agent('a'), task('over', { status: 'completed' }), task('fore', { background: false })];
+  assert.deepEqual(counts(mixed), ['1 agent', '1 workflow', '1 mcp']);
+  assert.equal(taskRows(taskList([], mixed), 5).rows.length, 3, 'as many as the counts say');
+});
+
 test('tokens as Claude Code writes them', async () => {
   const { tokenCount } = await format();
   assert.deepEqual([undefined, 0, 800, 1000, 315200, 999999, 1250000].map(tokenCount), ['', '', '800', '1.0k', '315.2k', '1.0M', '1.3M']);

@@ -279,3 +279,128 @@ test('bridge: each language keeps its own status, no-voice stays no-voice, and C
   assert.equal(voice.speakOnce('\u4f60\u597d', { lang: 'zh-CN' }), false);
   fire();
 });
+
+// ── The cloud voice (scripts/h5-shell/cloud-voice.mjs) ──
+const cloudModule = () => import('../scripts/h5-shell/cloud-voice.mjs');
+const STATUS = {
+  ready: true, reason: null, provider: 'tencent',
+  languages: { 'zh-CN': { default: '101027', voices: [{ id: '101027', name: 'Zhimei', gender: 'female' }, { id: '501000', name: 'Zhibin', gender: 'male', kind: 'large-model' }] }, 'en-US': { default: '101050', voices: [{ id: '101050', name: 'WeJack', gender: 'male' }] } },
+};
+
+test('cloud or device, and the voice by provider', async () => {
+  const { cloudRequest, chosenVoice } = await cloudModule();
+  const ask = extra => cloudRequest({ source: 'cloud', status: STATUS, lang: 'zh-CN', ...extra });
+  assert.deepEqual(ask(), { lang: 'zh-CN' }, 'the default voice names no provider, so the server can hand over');
+  assert.deepEqual(ask({ stored: 'tencent:501000' }), { lang: 'zh-CN', provider: 'tencent', voice: '501000' });
+  assert.deepEqual(ask({ stored: 'bailian:longshu_v3.1' }), { lang: 'zh-CN' }, 'a voice of the other provider is ignored');
+  assert.deepEqual(ask({ stored: 'tencent:gone' }), { lang: 'zh-CN' });
+  assert.deepEqual(ask({ lang: 'en-US', stored: 'tencent:501000' }), { lang: 'en-US' }, 'English reads with the default');
+  assert.equal(ask({ source: 'device' }), null);
+  assert.equal(ask({ status: { ready: false, reason: 'no_key', provider: null, languages: STATUS.languages } }), null);
+  assert.equal(ask({ lang: 'en-US', status: { ...STATUS, languages: { 'zh-CN': STATUS.languages['zh-CN'] } } }), null, 'no English voices: the device reads');
+  assert.equal(chosenVoice(STATUS, ''), '');
+});
+
+test('the text stays within 500 characters with the sentence after the cut', async () => {
+  const { fitText, MAX_CHARS } = await cloudModule();
+  const { speechText } = await model();
+  for (const answer of ['One sentence here. '.repeat(60), 'x'.repeat(900), '\ud83d\ude00'.repeat(600)]) {
+    const rest = 'The rest is on the screen.';
+    const fitted = fitText(speechText(answer, rest), () => speechText(answer, rest, MAX_CHARS - rest.length - 1));
+    assert.ok(fitted.length <= MAX_CHARS, `${fitted.length}`);
+  }
+  assert.equal(fitText('Short.', () => { throw new Error('not asked'); }), 'Short.');
+});
+
+// A stand-in for the two routes, the audio element and the clock.
+async function cloudRig({ read = () => ({ status: 200 }), status = STATUS } = {}) {
+  const { createCloudVoice } = await cloudModule();
+  const rig = { time: 1000, asked: [], played: [], started: 0, ended: 0, fell: [], timers: [], revoked: [] };
+  const element = {
+    src: '',
+    play() { if (this.src.startsWith('blob:')) { rig.played.push(this.src); queueMicrotask(() => this.onplaying && this.onplaying()); } return Promise.resolve(); },
+    pause() {},
+  };
+  rig.element = element;
+  rig.voice = createCloudVoice({
+    fetchImpl: async (url, init) => {
+      if (url.endsWith('/status')) return { ok: true, status: 200, json: async () => status };
+      rig.asked.push(JSON.parse(init.body));
+      const answer = await read(init);
+      return { ok: answer.status === 200, status: answer.status, json: async () => ({ message: answer.message }), blob: async () => ({}) };
+    },
+    makeAudio: () => element, createUrl: () => `blob:${rig.asked.length}`, revokeUrl: url => rig.revoked.push(url), now: () => rig.time,
+    setTimer: (fn, ms) => { rig.timers.push({ fn, ms }); return rig.timers.length - 1; }, clearTimer: id => { rig.timers[id] = null; },
+  });
+  rig.read = (text = 'Hello.', options = {}) => rig.voice.read(text, 'zh-CN', { onStart: () => { rig.started += 1; }, onEnd: () => { rig.ended += 1; }, onFallback: info => rig.fell.push(info), ...options });
+  return rig;
+}
+const turn = () => new Promise(resolve => setTimeout(resolve, 5));
+
+test('a reading is asked, played and ended; stopping drops one that is still on its way', async () => {
+  const rig = await cloudRig();
+  rig.read('Hello.', { stored: 'tencent:501000' });
+  await turn();
+  assert.deepEqual(rig.asked, [{ text: 'Hello.', lang: 'zh-CN', provider: 'tencent', voice: '501000' }]);
+  assert.deepEqual([rig.played.length, rig.started, rig.ended], [1, 1, 0]);
+  rig.element.onended();
+  assert.equal(rig.ended, 1);
+  assert.deepEqual(rig.revoked, ['blob:1']);
+
+  let signal = null;
+  const slow = await cloudRig({ read: init => { ({ signal } = init); return new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')))); } });
+  const reading = slow.read();
+  await turn();
+  reading.stop();
+  await turn();
+  assert.equal(signal.aborted, true);
+  assert.deepEqual([slow.played.length, slow.ended, slow.fell.length], [0, 0, 0]);
+});
+
+test('after 402 or 409 the cloud is not asked for 5 minutes and the person is told once', async () => {
+  for (const code of [402, 409]) {
+    const rig = await cloudRig({ read: () => ({ status: code, message: 'Refused' }) });
+    rig.read();
+    await turn();
+    assert.deepEqual(rig.fell, [{ status: code, message: 'Refused', notice: true }]);
+    assert.equal(rig.voice.skips('zh-CN', 'cloud'), true);
+    assert.equal(rig.voice.failure(), 'Refused');
+    rig.time += 5 * 60000 - 1;
+    rig.read();
+    await turn();
+    assert.equal(rig.asked.length, 1);
+    assert.equal(rig.fell.length, 2);
+    rig.time += 2;
+    rig.read();
+    await turn();
+    assert.equal(rig.asked.length, 2);
+    assert.equal(rig.fell[2].notice, false, 'once');
+  }
+});
+
+test('other failures fall back without a pause; no answer in 8 s too', async () => {
+  for (const code of [429, 503, 422]) {
+    const rig = await cloudRig({ read: () => ({ status: code, message: 'No' }) });
+    rig.read();
+    await turn();
+    assert.equal(rig.fell.length, 1);
+    assert.equal(rig.voice.skips('zh-CN', 'cloud'), false);
+  }
+  const rig = await cloudRig({ read: init => new Promise((resolve, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted')))) });
+  rig.read();
+  await turn();
+  const timer = rig.timers.filter(Boolean).at(-1);
+  assert.equal(timer.ms, 8000);
+  timer.fn();
+  await turn();
+  assert.equal(rig.fell.length, 1);
+});
+
+test('a reading elsewhere on the page stops the cloud one', async () => {
+  const { claimReading } = await import('../scripts/h5-shell/speech-out.mjs');
+  const rig = await cloudRig();
+  rig.read();
+  await turn();
+  claimReading('learn');
+  assert.equal(rig.ended, 1);
+});

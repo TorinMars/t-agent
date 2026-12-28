@@ -43,7 +43,7 @@ function freshItems() {
   ];
 }
 
-function createServer({ steward, offline = false, assignees = ASSIGNEES, items = null, sessions = [] } = {}) {
+function createServer({ steward, offline = false, assignees = ASSIGNEES, items = null, sessions = [], cloud = null } = {}) {
   const chat = fx.createChatStub({ history: fx.historyMessages('/work/steward'), info: { ...fx.INFO, cwd: '/work/steward' } });
   const state = {
     steward: steward || { set_up: false, session: null, enabled: true, tidy: true, brief: { enabled: true, time: '09:00' }, model: null, voice: { read: true }, permission_mode: 'default', bypass_blocked: null, state: 'stopped', home: 'i1' },
@@ -104,6 +104,17 @@ function createServer({ steward, offline = false, assignees = ASSIGNEES, items =
   });
   app.get('/api/attention/assignees/runs/:run', (req, res) => setTimeout(() => res.json({ run_id: req.params.run, state: 'waiting' }), 2000));
   app.post('/api/attention/assignees/commands/undo', json, (req, res) => { note(req); res.json({ ok: true }); });
+  // The cloud voice (none unless a test hands one in: an engine without the routes).
+  if (cloud) {
+    app.get('/api/speech/voice/status', (req, res) => res.json(cloud.status));
+    app.post('/api/speech/voice/read', json, (req, res) => {
+      note(req);
+      setTimeout(() => {
+        if (cloud.fail) return res.status(cloud.fail).json({ error: cloud.message, message: cloud.message });
+        return res.type('audio/wav').send(Buffer.from('RIFF'));
+      }, cloud.delay || 0);
+    });
+  }
   app.get('/api/attention/plugins', (req, res) => res.json({ listeners: [], notifiers: [] }));
   app.get('/api/attention/settings/guide', (req, res) => res.json({ closed: true }));
   app.get('/api/attention/updates', (req, res) => res.json({ updates: [], unread: 0, total: 0 }));
@@ -628,6 +639,174 @@ async function mute(browser) {
   await t.close();
 }
 
+// ── The cloud voice ──
+const TENCENT_VOICES = [
+  { id: '101027', name: 'Zhimei', gender: 'female', kind: 'premium' }, { id: '101004', name: 'Zhiyun', gender: 'male', kind: 'premium' },
+  { id: '501000', name: 'Zhibin', gender: 'male', kind: 'large-model' }, { id: '501004', name: 'Yuehua', gender: 'female', kind: 'large-model' },
+];
+const cloudStatus = () => {
+  const languages = { 'zh-CN': { default: '101027', voices: TENCENT_VOICES }, 'en-US': { default: '101050', voices: [{ id: '101050', name: 'WeJack', gender: 'male' }] } };
+  return { ready: true, reason: null, has_key: true, provider: 'tencent', providers: {}, languages };
+};
+const noKeyStatus = () => ({ ...cloudStatus(), ready: false, reason: 'no_key', has_key: false, provider: null });
+// The audio element: what is played (a `data:` source is the silence of the gesture).
+const fakeAudio = () => {
+  window.__audio = { plays: [], primed: 0, now: null };
+  window.Audio = class {
+    constructor() { this.src = ''; }
+    play() {
+      if (this.src.startsWith('data:')) { window.__audio.primed += 1; return Promise.resolve(); }
+      const entry = { src: this.src, stopped: false, ended: false };
+      window.__audio.plays.push(entry);
+      window.__audio.now = { entry, element: this };
+      setTimeout(() => { if (!entry.stopped && this.onplaying) this.onplaying(); }, 20);
+      return Promise.resolve();
+    }
+    pause() { const current = window.__audio.now; if (current && current.element === this && !current.entry.ended && this.src === current.entry.src) current.entry.stopped = true; }
+  };
+  window.__audioEnd = () => { const current = window.__audio.now; current.entry.ended = true; current.element.onended(); };
+};
+const plays = page => page.evaluate(() => window.__audio.plays);
+const reads = engine => posted(engine, '/speech/voice/read').map(call => call.body);
+const openSettings = async (page, press) => {
+  await press(page.locator('#h5-steward-more'));
+  await page.locator('#h5-steward-menu [data-action="settings"]').click();
+  await page.locator('#h5-sec-steward-voice, #h5-rows-steward-voice').first().waitFor(WAIT);
+};
+
+async function cloudReading(browser, { phone = false, lang = 'en' } = {}) {
+  const cloud = { status: cloudStatus() };
+  const engine = createServer({ cloud, steward: { set_up: true, session: SESSION, enabled: true, tidy: true, brief: { enabled: true, time: '09:00' }, model: null, voice: { read: true }, state: 'idle' } });
+  const t = await open(browser, engine, { phone, lang });
+  const { page } = t;
+  const zh = lang === 'zh';
+  const press = locator => (phone ? locator.tap() : locator.click());
+  const tag = `${lang}-${phone ? 'phone' : 'computer'}`;
+  await page.evaluate(fakeVoice);
+  await page.evaluate(fakeSpeech);
+  await page.evaluate(fakeAudio);
+  const tile = page.locator('#h5-steward');
+  await until(async () => (await tile.getAttribute('data-state')) === 'idle', 'the steward is read');
+  await press(tile);
+  await page.locator('#h5-steward-chat .h5-chat-answer').first().waitFor(WAIT);
+
+  // The settings: the source, the voices of the status, Listen.
+  await openSettings(page, press);
+  await page.locator('#h5-steward-voice-zh').waitFor(WAIT);
+  const source = page.locator('#h5-sec-steward-voice, #h5-rows-steward-voice').first();
+  assert.ok((await source.innerText()).includes(zh ? '\u817e\u8baf\u4e91' : 'Tencent Cloud'), 'who reads is said');
+  await shot(page, `${tag}-voice-ready.png`);
+  await press(page.locator('#h5-steward-voice-zh'));
+  const items = await page.locator('[role="option"]').allInnerTexts();
+  assert.equal(items.length, 4);
+  assert.ok(items[2].includes('Zhibin') && items[2].includes(zh ? '\u5927\u6a21\u578b' : 'Large model'), items[2]);
+  await shot(page, `${tag}-voice-list.png`);
+  await page.locator('[role="option"][data-value="501000"]').click();
+  const listen = page.locator('#h5-steward-voice-listen');
+  if (phone) assert.ok(await height(listen) >= 43.99);
+  await press(listen);
+  await until(async () => (await plays(page)).length === 1, 'the sample plays');
+  assert.deepEqual(reads(engine)[0], { text: zh ? '\u4f60\u597d\uff0c\u4ee5\u540e\u603b\u7ba1\u7684\u56de\u7b54\u5c31\u7528\u8fd9\u4e2a\u58f0\u97f3\u8bfb\u7ed9\u4f60\u542c\u3002' : 'Hello, this is the voice that will read the steward\u2019s answers to you.', lang: 'zh-CN', provider: 'tencent', voice: '501000' });
+  await press(listen);
+  await until(async () => (await plays(page))[0].stopped, 'stopped');
+  await press(page.locator('#h5-steward-back'));
+  await page.locator('#h5-steward-chat .h5-chat-answer').first().waitFor(WAIT);
+
+  // A spoken turn is read by the cloud voice with the chosen voice; the device says nothing.
+  const spoke = async text => {
+    const release = await hold(page, page.locator('.h5-steward-conversation .h5-desk-mic'), { touch: phone });
+    await say(page, text);
+    const before = spokenSent(engine).length;
+    await release();
+    await until(() => spokenSent(engine).length === before + 1, 'sent');
+  };
+  cloud.delay = 500;
+  await spoke(zhText.asked);
+  reply(engine, zhText.answer);
+  await page.locator('#h5-steward-reading', { hasText: zh ? '\u6b63\u5728\u60f3' : 'Now thinking' }).waitFor(WAIT);
+  await page.locator('#h5-steward-reading', { hasText: zh ? '\u6b63\u5728\u6717\u8bfb' : 'Reading aloud' }).waitFor(WAIT);
+  assert.deepEqual(reads(engine)[1], { text: zhText.read, lang: 'zh-CN', provider: 'tencent', voice: '501000' });
+  assert.equal((await plays(page)).length, 2);
+  assert.deepEqual(await spoken(page), []);
+  await press(page.locator('#h5-steward-read-stop'));
+  await until(async () => (await plays(page))[1].stopped, 'stop stops the audio');
+
+  // Stop while it is still on its way: nothing is played.
+  await spoke('Again');
+  reply(engine, 'Another answer.');
+  await page.locator('#h5-steward-reading').waitFor(WAIT);
+  await press(page.locator('#h5-steward-read-stop'));
+  await page.waitForTimeout(800);
+  assert.equal((await plays(page)).length, 2);
+  assert.deepEqual(reads(engine)[2], { text: 'Another answer.', lang: 'en-US' });
+  assert.deepEqual(await spoken(page), []);
+
+  // The voice conversation: thinking while the audio is fetched, speaking with the sound, listening when it ends.
+  await page.getByText(zh ? '\u5df2\u4ea4\u7ed9\u603b\u7ba1' : 'Given to the steward').first().waitFor({ state: 'detached', timeout: 20000 });
+  await press(page.locator('#h5-steward-talk'));
+  await phase(page, 'listening');
+  await say(page, 'One more');
+  await phase(page, 'thinking');
+  await until(() => spokenSent(engine).length === 3, 'sent');
+  reply(engine, 'It renews on Friday.');
+  await page.locator('#h5-steward-talk-bar[data-loading="true"]').waitFor(WAIT);
+  assert.equal(await page.locator('.h5-steward-talk-state').textContent(), zh ? '\u6b63\u5728\u60f3' : 'Now thinking');
+  await page.locator('#h5-steward-talk-bar[data-phase="speaking"]:not([data-loading])').waitFor(WAIT);
+  assert.equal(await page.locator('.h5-steward-talk-state').textContent(), zh ? '\u6b63\u5728\u6717\u8bfb' : 'Now speaking');
+  await page.evaluate(() => window.__audioEnd());
+  await phase(page, 'listening');
+  await press(page.locator('#h5-steward-talk-end'));
+  cloud.delay = 0;
+
+  // A 409 falls back to the device's voice, says why once, and the cloud is not asked again.
+  cloud.fail = 409;
+  cloud.message = 'Tencent Cloud refused the key: check the SecretId and SecretKey, and allow the key to use Text To Speech in Tencent Cloud access management';
+  const asked = reads(engine).length;
+  await spoke('First after the refusal');
+  reply(engine, 'Read by the device.');
+  await until(async () => (await spoken(page)).length === 1, 'the device reads');
+  const notice = page.getByText(zh ? '\u817e\u8baf\u4e91\u62d2\u7edd\u4e86\u5bc6\u94a5' : 'Tencent Cloud refused the key', { exact: false });
+  await notice.first().waitFor(WAIT);
+  await shot(page, `${tag}-voice-refused-notice.png`);
+  await page.keyboard.press('Escape');
+  await spoke('Second');
+  reply(engine, 'Also read by the device.');
+  await until(async () => (await spoken(page)).length === 2, 'the device reads again');
+  assert.equal(reads(engine).length, asked + 1, 'not asked again');
+  await page.keyboard.press('Escape');
+  await openSettings(page, press);
+  await page.locator('#h5-sec-steward-voice, #h5-rows-steward-voice').first().getByText(zh ? '\u817e\u8baf\u4e91\u62d2\u7edd' : 'refused the key', { exact: false }).waitFor(WAIT);
+  await shot(page, `${tag}-voice-refused.png`);
+
+  // This device's voice: no voice list, no request.
+  await press(page.locator('#h5-steward-voice-source'));
+  await page.locator('[role="option"][data-value="device"]').click();
+  await page.locator('#h5-steward-voice-zh').waitFor({ state: 'detached', timeout: 10000 });
+  await shot(page, `${tag}-voice-device.png`);
+  await press(page.locator('#h5-steward-back'));
+  await page.locator('#h5-steward-chat .h5-chat-answer').first().waitFor(WAIT);
+  cloud.fail = 0;
+  await spoke('Third');
+  reply(engine, 'Device only.');
+  await until(async () => (await spoken(page)).length === 3, 'read by the device');
+  assert.equal(reads(engine).length, asked + 1);
+  await t.close();
+}
+
+// No key saved: the row says so; the device reads.
+async function cloudNoKey(browser, lang, { phone = false } = {}) {
+  const engine = createServer({ cloud: { status: noKeyStatus() }, steward: { set_up: true, session: SESSION, enabled: true, tidy: true, brief: { enabled: true, time: '09:00' }, model: null, voice: { read: true }, state: 'idle' } });
+  const t = await open(browser, engine, { lang, phone });
+  const { page } = t;
+  const press = locator => (phone ? locator.tap() : locator.click());
+  await press(page.locator('#h5-steward'));
+  await openSettings(page, press);
+  await page.getByText(lang === 'zh' ? '\u8fd8\u6ca1\u6709\u4fdd\u5b58\u5bc6\u94a5' : 'No key saved', { exact: false }).waitFor(WAIT);
+  assert.equal(await page.locator('#h5-steward-voice-zh').count(), 0);
+  await shot(page, `${lang}-${phone ? 'phone' : 'computer'}-voice-no-key.png`);
+  await t.close();
+}
+
 // ── Permissions and requests ──
 const option = (page, mode) => page.locator(`[role="option"][data-value="${mode}"]`);
 async function permissions(browser, lang) {
@@ -836,6 +1015,11 @@ async function whoPhone(browser, lang) {
     await speaking(browser);
     await speaking(browser, { phone: true, lang: 'zh' });
     if (SHOTS) await speaking(browser, { lang: 'zh' });
+    await cloudReading(browser);
+    await cloudReading(browser, { phone: true, lang: 'zh' });
+    if (SHOTS) await cloudReading(browser, { lang: 'zh' });
+    await cloudNoKey(browser, 'en');
+    await cloudNoKey(browser, 'zh', { phone: true });
     await silence(browser);
     await mute(browser);
     await permissions(browser, 'en');

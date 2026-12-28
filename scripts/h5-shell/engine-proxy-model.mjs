@@ -38,6 +38,20 @@ export const MODE_ERROR_TEXT = {
   TUN_STOP_FAILED: 'Could not stop the VPN (TUN)',
   TUN_IN_USE: 'Another VPN or tunnel already carries the traffic of this computer',
 };
+// The short line under a failed start or stop of the TUN: the step that failed (an engine that sends none, an older one, has no line).
+export const TUN_STEP_TEXT = {
+  port: 'Failed at: finding a free port',
+  excludes: 'Failed at: reading the addresses to leave outside',
+  config: 'Failed at: building the configuration',
+  program: 'Failed at: finding the proxy program',
+  stage: 'Failed at: writing the temporary configuration',
+  authorization: 'Failed at: the administrator password window',
+  script: 'Failed at: the start or stop commands run as administrator',
+  verify: 'Failed at: checking the result',
+  ready: 'Failed at: waiting for the proxy program to answer',
+  internal: 'Failed at: an internal error',
+};
+export const TUN_ERROR_NUMBER_TEXT = 'AppleScript error {1}';
 export const MODE_LABEL = { process: 'This engine and its terminals only', system: 'System proxy', tun: 'VPN (TUN)' };
 export const MODE_HELP = {
   process: 'Only this engine and the programs it starts use the proxy.',
@@ -129,7 +143,12 @@ export function subscriptionRowText(item) {
 
 function modeState(value) {
   if (!value || typeof value !== 'object') return { state: 'unsupported', error: null };
-  return { state: MODE_STATES.includes(value.state) ? value.state : 'off', error: MODE_ERRORS.includes(value.error) ? value.error : null };
+  return {
+    state: MODE_STATES.includes(value.state) ? value.state : 'off',
+    error: MODE_ERRORS.includes(value.error) ? value.error : null,
+    ...(Object.hasOwn(TUN_STEP_TEXT, value.step) ? { step: value.step } : {}),
+    ...(Number.isInteger(value.number) ? { number: value.number } : {}),
+  };
 }
 
 // Which modes this engine offers: `process` always; `system` and `tun` only where the engine says they are not unsupported (macOS on the main engine).
@@ -142,7 +161,10 @@ export function modeLine(proxy) {
   if (!proxy || !proxy.enabled) return none;
   const part = proxy.mode === 'system' ? proxy.systemProxy : proxy.mode === 'tun' ? proxy.tun : null;
   if (!part) return none;
-  if (part.state === 'failed') return { kind: 'text', text: MODE_ERROR_TEXT[part.error] || (proxy.mode === 'tun' ? MODE_ERROR_TEXT.TUN_START_FAILED : MODE_ERROR_TEXT.SYSTEM_PROXY_FAILED), error: true };
+  if (part.state === 'failed') {
+    const text = MODE_ERROR_TEXT[part.error] || (proxy.mode === 'tun' ? MODE_ERROR_TEXT.TUN_START_FAILED : MODE_ERROR_TEXT.SYSTEM_PROXY_FAILED);
+    return { kind: 'text', text, error: true, ...(part.step ? { step: TUN_STEP_TEXT[part.step], number: part.number ?? null } : {}) };
+  }
   if (proxy.mode === 'system' && part.state === 'on') return { kind: 'text', text: SYSTEM_ON_TEXT, error: false };
   if (proxy.mode === 'tun' && part.state === 'starting') return { kind: 'text', text: TUN_STARTING_TEXT, error: false };
   if (proxy.mode === 'tun' && part.state === 'ready') return { kind: 'text', text: TUN_READY_TEXT, error: false };

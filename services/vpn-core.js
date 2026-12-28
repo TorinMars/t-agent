@@ -695,6 +695,7 @@ function sharedVpnCore() {
         tun: createTunCore({
           dir, binary, freePort: freePortDefault, controller: controllerCall, commandOf,
           tunActive: () => host.tunActiveMac(),
+          vpnLog: require('./vpn-log').sharedVpnLog(),
           excludes: () => collectExcludes({ db: require('../db'), run, resolve4: name => require('node:dns').promises.resolve4(name) }),
         }),
       };

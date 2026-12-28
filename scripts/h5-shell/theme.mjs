@@ -225,21 +225,27 @@ const CHAT_TYPE = {
   chat: { ...CHAT_TEXT, lineHeight: 1.5, letterSpacing: 0, fontWeight: 400 },
   chatMono: { fontFamily: TERMINAL_FONT, ...CHAT_TEXT, lineHeight: '20px', letterSpacing: 0, fontWeight: 400 },
 };
+// The room at the sides in touch input mode: one line for the conversation, the border of the input box, the rows under it and what stands on the box (the
+// owner's request, 2026-12-28).
+const GUTTER_TOUCH = 12;
+// The bottom padding that leaves `px` free above a phone's home indicator.
+export const safeFoot = px => `calc(env(safe-area-inset-bottom) + ${px}px)`;
 // The chat's input box and the two rows under it ("The input box and the rows under it" in docs/design/claude-chat-page.md). The `Touch` values are for
-// touch input mode. `side`: the room beside the box on a session area narrower than the column; `padY` / `padRight`: inside the box (its left side is
+// touch input mode. `side`: the room beside the box on a session area narrower than the column (to touch the conversation's
+// own, `gutterTouch`, at every width; `textTouch`: the draft from the box's border there); `padY` / `padRight`: inside the box (its left side is
 // computed, so the draft stands on the conversation's text); `textLine` / `textLineTouch`: a line of the draft; `line`: the height of one line of the field; `control` /
 // `icon`: "+" and the microphone (`controlWidth`: their width to touch); `mark` / `markIcon`: the round send and Stop, `markGap` the room left of them;
 // `tap`: the least tap area; `thumb`: a waiting image, `thumbGap` under them; `rowFont` / `row`: the two rows' text and height; `rowGap` between the
 // box and the rows, `above` the box, `below` the rows (`belowKeyboard` while the soft keyboard is up); `requestSide`: the room beside a request card
 // on a narrow touch screen.
 const CHAT_BOX = {
-  side: 8, sideTouch: 4, padY: 7, padYTouch: 0, padRight: 9, padRightTouch: 2, textLine: 20, textLineTouch: 18, line: 28, lineTouch: 36,
+  side: 8, sideTouch: GUTTER_TOUCH, textTouch: 12, padY: 7, padYTouch: 0, padRight: 9, padRightTouch: 2, textLine: 20, textLineTouch: 18, line: 28, lineTouch: 36,
   control: 28, controlWidthTouch: 40, controlGap: 2, controlGapTouch: 4, icon: 18, iconTouch: 20, mark: 28, markIcon: 16, markGap: 2, tap: 44,
-  thumb: 56, thumbGap: 8, rowsGap: 2, rowsGapTouch: 4, rowFont: 12, row: 18, rowTouch: 20, rowGap: 6, rowGapTouch: 4, above: 4, aboveTouch: 2, below: 8, belowKeyboard: 4, requestSide: 12,
+  thumb: 56, thumbGap: 8, rowsGap: 2, rowsGapTouch: 4, rowFont: 12, row: 18, rowTouch: 20, rowGap: 6, rowGapTouch: 8, above: 4, aboveTouch: 2, below: 8, belowKeyboard: 4, requestSide: 12,
 };
 const CHAT = {
   box: CHAT_BOX,
-  column: 760, side: 320, gutter: 16, gutterTouch: 12,
+  column: 760, side: 320, gutter: 16, gutterTouch: GUTTER_TOUCH,
   code: '#1e1e1e', card: '#232323', bubble: '#2c2c2c', raised: '#333333', line: 'rgba(255, 255, 255, 0.16)', lineFocus: 'rgba(255, 255, 255, 0.32)',
   body: 'rgba(255, 255, 255, 0.9)', codeInline: '#c5ddf5', accent: blue[400], shadow: '0 2px 10px rgba(0, 0, 0, 0.35)',
   radius: { message: 8, composer: 14, composerTouch: 8, request: 16, card: 12, inner: 8, chip: 18 },
@@ -358,10 +364,10 @@ const ASSIGNEES = Object.freeze({ column: 48, tile: 28, touchTile: 32, target: 4
 
 // The Recent row, the last row of the session page in touch input mode ("Recent row" in docs/design/session-switcher.md; the owner's decision,
 // 2026-12-28, the approved prototype pr-5zs3j4ys2b, version 3, round tiles). Read as `theme.recentRow`: the row's height, a tile's circle, the gap between
-// circles (their pitch is `tile + gap`, the tap area that wide and `height` high, side by side), the room at the row's ends, the tile's text, the bar of
+// circles (their pitch is `tile + gap`, the tap area that wide and `height` high, side by side), the room at the row's ends, the free room under the row (on top of the safe area; none while a keyboard or another bar is under it), the tile's text, the bar of
 // the current session, the hold that records, how far the finger goes from the tile to cancel, how far a press moves before it is a scroll, and the
 // listening box's width.
-const RECENT_ROW = Object.freeze({ height: 44, tile: 32, gap: 8, pad: 12, font: 12, weight: 500, bar: 2, holdMs: 400, away: 60, slop: 8, box: 280 });
+const RECENT_ROW = Object.freeze({ height: 44, tile: 32, gap: 8, pad: 12, below: 8, font: 12, weight: 500, bar: 2, holdMs: 400, away: 60, slop: 8, box: 280 });
 
 // The desk of T-Attention ("The desk on the page" in docs/design/attention-desk.md; the owner's request, 2026-12-27, prototypes pr-c5p75quc3u and
 // pr-hg12jcon0h). Read as `theme.desk`: the list column and the reading column of a computer, a row of one line with a pointer and in touch input

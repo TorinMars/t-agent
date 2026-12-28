@@ -19,6 +19,7 @@ const WIDTH = 390;
 const HEIGHT = 844;
 const KEYBOARD = 336; // an iPhone keyboard with its suggestion bar
 const SAFE_AREA = { top: 47, bottom: 34, left: 0, right: 0 }; // an iPhone 14 in portrait
+const ROOM = 8; // free room under the lowest row, on top of the safe area (`theme.recentRow.below`); none over a keyboard
 // The visible terminal area (from the header to the draft box) of the old layout with this keyboard, in this test's Chromium (no safe areas: on an
 // iPhone, emulated here with SAFE_AREA: the old layout also kept the 34px bottom inset under its buttons).
 const BEFORE_TERMINAL = 267;
@@ -141,7 +142,7 @@ const visibleTerminal = state => Math.round(Math.min(state.terminal.bottom, stat
     check(open.sendLabel.aria === 'Send as is' && open.sendLabel.title === 'Send as is' && open.sendLabel.type === 'submit', `"Send as is" is the form's submit, named "Send as is" (${JSON.stringify(open.sendLabel)})`);
     check(near(open.field.height, open.line + open.pad, 2) && open.field.height >= 44, `the empty field is one 44px line (${open.field.height}px)`);
     // Flush on the keyboard: nothing reserved under the row.
-    check(open.bottomPadding === 0 && open.appPadding === 0, `no safe-area or navigation room under the row while the keyboard is up (${open.bottomPadding}, ${open.appPadding})`);
+    check(open.bottomPadding === 0 && open.appPadding === 0, `no safe-area, free or navigation room under the row while the keyboard is up (${open.bottomPadding}, ${open.appPadding})`);
     check(near(open.form.bottom, HEIGHT - KEYBOARD) && near(open.bottom.bottom, HEIGHT - KEYBOARD), `the draft row ends on the keyboard (${open.form.bottom}, ${open.bottom.bottom}, keyboard top ${HEIGHT - KEYBOARD})`);
     // The header is one row.
     const parts = open.headerParts;
@@ -182,7 +183,7 @@ const visibleTerminal = state => Math.round(Math.min(state.terminal.bottom, stat
     check(near(back.header.height, closed.header.height) && back.headerParts.subline && back.headerParts.usage === closed.headerParts.usage, `the header is whole again (${back.header.height}px)`);
     check(near(back.terminal.height, closed.terminal.height) && back.rows === closed.rows, `the terminal is back to its closed size (${back.terminal.height}px, ${back.rows} rows)`);
     check(back.resizes === closed.resizes, `no PTY resize for the keyboard round trip (${closed.resizes} to ${back.resizes})`);
-    check(back.bottomPadding === SAFE_AREA.bottom || back.appPadding > 0, `the bottom safe area is kept again (${back.bottomPadding}, ${back.appPadding})`);
+    check(back.bottomPadding === SAFE_AREA.bottom + ROOM || back.appPadding > 0, `the bottom safe area and the ${ROOM}px above it are kept again (${back.bottomPadding}, ${back.appPadding})`);
     // A real change of the box still refits: a narrower window gives fewer columns.
     const cols = await page.evaluate(() => window.sockets.at(-1).sent.map(item => { try { return JSON.parse(item); } catch { return null; } }).filter(item => item && item.type === 'resize').at(-1).cols);
     await page.setViewportSize({ width: 320, height: HEIGHT });

@@ -141,7 +141,7 @@ const blur = page => page.evaluate(() => { if (document.activeElement) document.
 async function lastRow(t, what) {
   const row = await box(t.page, '#h5-recent-row');
   assert.ok(Math.abs(row.bottom - t.height) <= 1, `${what}: the row is at the bottom edge (${row.bottom})`);
-  assert.ok(Math.abs(row.height - 45) <= 1, `${what}: 44px and the hairline (${row.height})`);
+  assert.ok(Math.abs(row.height - 53) <= 1, `${what}: 44px, the hairline and 8px under them (${row.height})`);
   // (The floating things, the handle and the answer keys, are no rows of the page.)
   assert.equal(await t.page.evaluate(() => [...document.querySelector('.h5-app').children].filter(node => node.getClientRects().length && !['absolute', 'fixed'].includes(getComputedStyle(node).position)).at(-1).id), 'h5-recent-row', `${what}: the last row`);
   const above = await t.page.evaluate(() => {
@@ -206,6 +206,7 @@ async function phone(browser, base, { zh, viewport }) {
   await page.waitForFunction(() => window.H5UI.get().softKeyboard, null, WAIT);
   await settled(page);
   assert.ok(Math.abs((await box(page, '#h5-recent-row')).bottom - 500) <= 1, 'the row is directly above the keyboard');
+  assert.ok(Math.abs((await box(page, '#h5-recent-row')).height - 45) <= 1, 'no room under it over a keyboard');
   await shot(page, `keyboard-chat-${zh ? 'zh-' : ''}${viewport.width}.png`);
   await page.locator(tile('t1')).tap();
   await page.waitForFunction(() => window.H5UI.get().shownTarget?.terminalId === 't1' && document.activeElement?.id === 'h5-translate-input', null, WAIT);

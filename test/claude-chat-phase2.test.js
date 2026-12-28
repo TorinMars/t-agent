@@ -304,17 +304,20 @@ test('history order with a sub-agent in the background: what it writes after the
   const all = historyPage(file, {});
   assert.deepEqual(uuids(all), ['m1', 'm2', 's1', 'm3', 's2', 'm4', 's3', 'm5', 's4']);
   assert.ok(all.messages.every((message, i) => !i || message.timestamp >= all.messages[i - 1].timestamp));
-  // Pages of any size give the same, in order, with a main-thread cursor.
+  // Pages of any size give every message once, with a main-thread cursor. What a sub-agent wrote goes with the page of its call, at its end when it
+  // was written after it: the page draws it under the call, so the order on the screen is the same.
   for (const limit of [1, 2, 3]) {
     let found = [];
     let before = null;
     do {
       const page = historyPage(file, { before, limit });
+      const own = uuids(page).filter(uuid => uuid.startsWith('s'));
+      assert.deepEqual(own, uuids(page).includes('m2') ? ['s1', 's2', 's3', 's4'] : [], `pages of ${limit}`);
       found = [...uuids(page), ...found];
       before = page.next;
       assert.ok(!before || before.startsWith('m'));
     } while (before);
-    assert.deepEqual(found, uuids(all), `pages of ${limit}`);
+    assert.deepEqual([...found].sort(), [...uuids(all)].sort(), `pages of ${limit}`);
   }
 });
 

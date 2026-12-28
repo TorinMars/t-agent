@@ -11,6 +11,7 @@
 //   historyFile(taskId, terminalId)  the transcript file, or null
 //   busyElsewhere(taskId, terminalId, sessionId)  true when a Claude terminal runs this conversation now
 //   saveQueue(taskId, id, items), loadQueue(taskId, id)   the messages that wait, kept over a restart (optional)
+//   seenAt(taskId, id)               until when a page last showed the session, for the snapshot (optional; lib/chat-seen.js)
 //   decisions()                      the store of services/claude-chat-decisions.js (optional): without it, or with an SDK that has no in-process tools,
 //                                    Claude gets no decision tools and the snapshot has no `decisions` ("claude-chat-decisions.md")
 //   saveUsage(taskId, id, usage), savedUsage(taskId, id), saveCommands(workDir, commands), commandsFor(workDir), claudeHome()   (optional)
@@ -1016,6 +1017,7 @@ function createClaudeChatHost({
       info: shownInfo(entry), pending: [...entry.pending.values()].map(item => item.request), queue: queueView(entry), send_now: entry.sendNow,
       usage: usageView(entry), todos: entry.todos.list(), tasks: entry.tasks.list(),
       ...(decisions ? { decisions: decisions.list(entry.taskId, entry.terminalId) } : {}),
+      seen_at: adapter.seenAt?.(entry.taskId, entry.terminalId) ?? null,
       first_seq: entry.log.firstSeq(), last_seq: entry.log.lastSeq(),
     };
   }
@@ -1058,7 +1060,7 @@ function createClaudeChatHost({
     return { taken: false };
   }
 
-  // `listener(text)` gets each event as its JSON text; `close()` is called when the host ends the stream. Returns { replay: [text], unsubscribe }.
+  // `listener(text)` gets each event as its JSON text; `close()` is called when the host ends the stream. Returns { replay: [text], lastSeq, unsubscribe }.
   function subscribe(taskId, terminalId, after, listener, close = () => {}) {
     const row = rowOf(taskId, terminalId);
     const entry = entryFor(taskId, terminalId);
@@ -1075,7 +1077,7 @@ function createClaudeChatHost({
       entry.opened = true;
       adapter.changed();
     }
-    return { replay, unsubscribe: () => { entry.closers.delete(close); entry.listeners.delete(listener); } };
+    return { replay, lastSeq: entry.log.lastSeq(), unsubscribe: () => { entry.closers.delete(close); entry.listeners.delete(listener); } };
   }
 
   // A message for the session, from the page or from T-Agent itself (`source`). Synchronous: what can be refused is thrown here, what fails at the
@@ -1346,10 +1348,10 @@ function createClaudeChatHost({
     return { info: shownInfo(entry) };
   }
 
-  async function history(taskId, terminalId, { before = null, limit } = {}) {
+  async function history(taskId, terminalId, { before = null, limit, fill = false } = {}) {
     rowOf(taskId, terminalId);
     const file = adapter.historyFile(Number(taskId), String(terminalId));
-    return file ? runInWorker('history', file, { before, limit }, HISTORY_MS) : { messages: [], next: null };
+    return file ? runInWorker('history', file, { before, limit, fill }, HISTORY_MS) : { messages: [], next: null };
   }
 
   // The row was closed or restarted: the process ends, the log stays.

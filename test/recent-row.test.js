@@ -1,4 +1,4 @@
-// The Recent row of a phone ("Recent row" in docs/design/session-switcher.md): the two characters of a tile, the order the tiles keep, when there is a
+// The Recent row of a phone ("Recent row" in docs/design/session-switcher.md): the two characters of a tile, the order of the tiles, when there is a
 // row, the fan without its Recent button, and the route a spoken message goes through (routes/session-voice.js over services/session-messages.js).
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -10,6 +10,7 @@ const { createSessionVoiceRouter } = require('../routes/session-voice');
 
 const rulesModule = import('../scripts/h5-shell/recent-row.mjs');
 const fanModule = import('../scripts/h5-shell/fan-actions.mjs');
+const rowsModule = import('../scripts/h5-shell/recent-rows.mjs');
 
 const row = (key, name, taskTitle = 'T-Agent') => ({ key, name, taskTitle });
 const labelsOf = async list => { const { tileLabels } = await rulesModule; const labels = tileLabels(list); return list.map(entry => labels.get(entry.key)); };
@@ -27,15 +28,25 @@ test('tiles that would read the same are told apart', async () => {
   assert.deepEqual(await labelsOf([row('a', 'Claude', 'SELF'), row('b', 'Claude', 'SELF'), row('c', 'C1 notes')]), ['C2', 'C3', 'C1'], 'the same name in one task: a number, skipping one already taken');
 });
 
-test('the tiles keep their places while the page is open', async () => {
-  const { stableOrder } = await rulesModule;
-  const at = (key, lastUsed) => ({ key, lastUsed });
-  assert.deepEqual(stableOrder([], [at('a', 3), at('b', 2)], { openedAt: 10 }), ['a', 'b']);
-  assert.deepEqual(stableOrder(['a', 'b'], [at('b', 2), at('a', 1)], { openedAt: 10, frozen: false }), ['b', 'a'], 'before the shared list is there the row follows it');
-  assert.deepEqual(stableOrder(['a', 'b', 'c'], [at('c', 20), at('a', 3), at('b', 2)], { openedAt: 10 }), ['a', 'b', 'c'], 'a switch moves nothing');
-  assert.deepEqual(stableOrder(['a', 'b'], [at('n', 20), at('a', 3), at('b', 2)], { openedAt: 10 }), ['n', 'a', 'b'], 'a new one joins at the left end');
-  assert.deepEqual(stableOrder(['a', 'b', 'c'], [at('a', 3), at('c', 1)], { openedAt: 10 }), ['a', 'c'], 'one that is gone leaves');
-  assert.deepEqual(stableOrder(['a', 'c'], [at('a', 3), at('old', 2), at('c', 1)], { openedAt: 10 }), ['a', 'old', 'c'], 'one that answered late goes where the list has it');
+test('the order of the tiles is that of the Recent list, the shown session first', async () => {
+  const { recentRows } = await rowsModule;
+  const list = ['a', 'b', 'c'].map(id => ({ sourceKey: 'local', taskId: '1', terminalId: id, title: id, agent: 'claude' }));
+  const order = (entries, shown) => recentRows(entries, { shown: shown && { sourceKey: 'local', taskId: 1, terminalId: shown } }).map(entry => entry.terminalId);
+  assert.deepEqual(order(list, 'a'), ['a', 'b', 'c']);
+  assert.deepEqual(order(list, 'c'), ['c', 'a', 'b'], 'a switch brings it to the front at once, before the list is noted');
+  assert.deepEqual(order([list[1], list[0], list[2]], 'a'), ['a', 'b', 'c'], 'another device changes the others only');
+});
+
+test('a tile keeps its number when the order changes', async () => {
+  const { tileLabels } = await rulesModule;
+  const claude = key => row(key, 'Claude', 'SELF');
+  const given = new Map();
+  const of = list => Object.fromEntries(tileLabels(list, given));
+  assert.deepEqual(of([claude('b'), claude('a')]), { a: 'C1', b: 'C2' }, 'by key, not by place');
+  assert.deepEqual(of([claude('a'), claude('b')]), { a: 'C1', b: 'C2' });
+  assert.deepEqual(of([claude('0'), claude('b'), claude('a')]), { a: 'C1', b: 'C2', 0: 'C3' }, 'a new one takes no number away');
+  assert.deepEqual(of([claude('0'), claude('b')]), { b: 'C2', 0: 'C3' }, 'one that is gone leaves the others theirs');
+  assert.deepEqual(of([claude('0'), row('n', 'C2 notes'), claude('b')]), { b: 'C1', 0: 'C3', n: 'C2' }, 'a number another tile reads is given up');
 });
 
 test('there is a row in touch input mode with two sessions or more; the fan has no Recent button there', async () => {

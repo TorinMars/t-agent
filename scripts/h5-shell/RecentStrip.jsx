@@ -1,6 +1,7 @@
 // The Recent row: the last row of the session page in touch input mode, one small round tile for every recent session ("Recent row" in
 // docs/design/session-switcher.md). A tap shows the session and brings up the keyboard its input normally takes; a hold records speech and sends the words
-// to that session without switching to it. The rules of the tiles' text and order are recent-row.mjs, the delivery recent-voice.mjs.
+// to that session without switching to it. The tiles stand in the order of the Recent list and slide to new places (row-motion.mjs), never under a finger.
+// The rules of the tiles' text are recent-row.mjs, the delivery recent-voice.mjs.
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import Box from '@mui/material/Box';
@@ -15,7 +16,8 @@ import { blockEnabled, blockOpen, foldOf } from './input-block-state.mjs';
 import { recentRows } from './recent-rows.mjs';
 import { safeFoot } from './theme.mjs';
 import { recentKey } from './recent-sessions.mjs';
-import { stableOrder, tileLabels, voiceTarget } from './recent-row.mjs';
+import { tileLabels, voiceTarget } from './recent-row.mjs';
+import { useRowMotion } from './row-motion.mjs';
 import { sendSpoken } from './recent-voice.mjs';
 import { columnStatus } from './session-state.mjs';
 import { openIn, quietWord, sessionLook } from './session-look.mjs';
@@ -26,9 +28,9 @@ import { useStoreKeys } from './use-store.mjs';
 
 const KEYS = ['recent', 'shownTarget', 'taskList', 'terminalActivity', 'terminalLive', 'attention', 'input', 'sources', 'softKeyboard'];
 const NO_TASKS = [];
-const OPENED = typeof performance !== 'undefined' ? performance.timeOrigin : 0;
-// The order of this page's tiles, kept while the page is open (no storage): also over the row being gone for a moment.
-const memory = { keys: [], frozen: false };
+// The numbers given to tiles that read the same, kept while the page is open (no storage): also over the row being gone for a moment.
+const numbers = new Map();
+const AFTER_MS = 150; // how long after the finger, the scroll or the recording has ended a waiting order is applied
 const SETTLE_MS = 2500; // how long the session tapped may take to show its input before it gets the terminal's keyboard
 const field = () => document.getElementById('h5-translate-input');
 const usable = node => Boolean(node && node.getClientRects().length && node.offsetWidth > 1 && getComputedStyle(node).visibility !== 'hidden');
@@ -81,6 +83,8 @@ function Tile({ row, label, held, handlers }) {
       sx={theme => ({
         position: 'relative', flex: '0 0 auto', width: theme.recentRow.tile + theme.recentRow.gap, height: theme.recentRow.height,
         '&.Mui-focusVisible .h5-recent-circle': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: 2 },
+        // Passing over the others on its way to the front (row-motion.mjs): the same colour, but nothing shows through.
+        '&[data-front] > span.h5-recent-circle': { backgroundColor: theme.palette.background.default, backgroundImage: `linear-gradient(${theme.palette.action.selected}, ${theme.palette.action.selected})` },
         '&::after': row.current ? { content: '""', position: 'absolute', bottom: 0, left: theme.recentRow.gap / 2, right: theme.recentRow.gap / 2, height: theme.recentRow.bar, bgcolor: theme.palette.primary.main } : undefined,
       })}
     >
@@ -141,50 +145,84 @@ export function RecentStrip({ ui }) {
   const rows = useRows(state);
   const [voice, setVoice] = useState(null); // { key, name, task, rect, since, cancel, sending }
   const voiceRef = useRef(null);
-  const show = next => { voiceRef.current = next; setVoice(next); };
+  const down = useRef(''); // the key of the tile the finger came down on
   const press = useRef(null);
   const suppress = useRef(false); // the click after a hold or a scroll is not a tap
   const recorder = useRef(undefined);
   const settling = useRef(() => {});
   const strip = useRef(null);
+  const show = next => { const was = voiceRef.current; voiceRef.current = next; setVoice(next); if (!was !== !next) settle(); };
   // The height of the row, for the keyboard that lies in the bar above it (Terminal.jsx `OSK_INLINE`).
   useLayoutEffect(() => {
     document.documentElement.style.setProperty('--h5-recent-h', `${sizes.height + 1}px`);
     return () => { document.documentElement.style.removeProperty('--h5-recent-h'); };
   }, [sizes.height]);
 
-  // The tiles' places: the list's order when the page opens, then each stays ("Order" in "Recent row").
-  const order = useMemo(() => {
-    // The list itself is in the order of use (`rows` puts the shown session first).
-    const entries = (state.recent || []).map(entry => ({ key: recentKey(entry), lastUsed: entry.lastUsed }));
-    const keys = stableOrder(memory.keys, entries, { openedAt: OPENED, frozen: memory.frozen });
-    memory.keys = keys;
-    const store = window.TAPageState;
-    // An older server, or one with no shared state, never answers: this device's list is the list.
-    if (!store || !store.answered || store.answered() || (store.supported && store.supported() === false)) memory.frozen = true;
-    return keys;
-  }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The tiles stand in the order of the list (the shown session first, then the others, most recently used first), except while a finger is on the row,
+  // while it scrolls or while a recording is shown: the order they had stays, and the new one is applied once afterwards ("Order" in "Recent row").
+  const [, redraw] = useState(0);
+  const busy = useRef({ finger: false, scrolled: false, fling: false, flingTimer: 0 });
+  const hold = useRef({ on: false, keys: [], wanted: [], timer: 0 });
+  const known = useRef(new Map()); // the last data of every tile: one that is gone while the order is held stays until the end
+  const wanted = rows.map(row => row.key);
+  hold.current.wanted = wanted;
+  if (!hold.current.on) hold.current.keys = wanted;
+  for (const row of rows) known.current.set(row.key, row);
   const byKey = new Map(rows.map(row => [row.key, row]));
-  const listed = order.map(key => byKey.get(key)).filter(Boolean);
-  const labels = tileLabels(listed.map(row => ({ key: row.key, name: row.named ? row.name : t(row.name) || kindName(row), taskTitle: row.taskTitle })));
+  const listed = hold.current.keys.map(key => byKey.get(key) || known.current.get(key)).filter(Boolean);
+  const labels = tileLabels(listed.map(row => ({ key: row.key, name: row.named ? row.name : t(row.name) || kindName(row), taskTitle: row.taskTitle })), numbers);
   const currentKey = (rows.find(row => row.current) || {}).key || '';
 
-  // The current tile is in view; nothing moves by itself but this.
-  const reveal = () => {
-    const box = strip.current;
-    const node = box && box.querySelector('[data-current]');
-    if (!node) return;
-    const left = node.offsetLeft;
-    const most = Math.max(0, left - sizes.pad + sizes.gap / 2);
-    const least = left + node.offsetWidth + sizes.pad - sizes.gap / 2 - box.clientWidth;
-    if (box.scrollLeft > most) box.scrollLeft = most;
-    if (box.scrollLeft < least) box.scrollLeft = least;
+  const release = () => {
+    const held = hold.current;
+    clearTimeout(held.timer);
+    if (!held.on) return;
+    held.on = false;
+    if (held.keys.join('\n') !== held.wanted.join('\n')) redraw(count => count + 1);
   };
-  useLayoutEffect(reveal, [currentKey, listed.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Called whenever the finger, the fling, the press or the recording changes.
+  const settle = (delay = AFTER_MS) => {
+    const held = hold.current;
+    const now = busy.current;
+    clearTimeout(held.timer);
+    if (now.finger || now.fling || press.current || voiceRef.current) { held.on = true; return; }
+    if (!held.on) return;
+    if (!delay || held.keys.join('\n') === held.wanted.join('\n')) release();
+    else held.timer = setTimeout(release, delay);
+  };
+  const flingOn = () => {
+    const now = busy.current;
+    clearTimeout(now.flingTimer);
+    now.fling = true;
+    now.flingTimer = setTimeout(() => { now.fling = false; settle(0); }, AFTER_MS);
+  };
+  const touched = event => {
+    const node = event.currentTarget;
+    const now = busy.current;
+    const down = [...event.touches].some(touch => node.contains(touch.target));
+    if (down && !now.finger) now.scrolled = false;
+    now.finger = down;
+    if (!down && now.scrolled) flingOn(); // the row goes on by itself after a swipe
+    settle();
+  };
+  useEffect(() => () => { clearTimeout(hold.current.timer); clearTimeout(busy.current.flingTimer); }, []);
+
+  const motion = useRowMotion(strip, { current: currentKey });
+  // A rotated or resized page keeps the current tile in view.
   useEffect(() => {
     const box = strip.current;
     if (!box || typeof ResizeObserver !== 'function') return undefined;
-    const observer = new ResizeObserver(reveal);
+    let width = box.clientWidth;
+    const observer = new ResizeObserver(() => {
+      const node = box.querySelector('[data-current]');
+      if (!node || box.clientWidth === width) return;
+      width = box.clientWidth;
+      const left = node.offsetLeft;
+      const most = Math.max(0, left - sizes.pad + sizes.gap / 2);
+      const least = left + node.offsetWidth + sizes.pad - sizes.gap / 2 - width;
+      if (box.scrollLeft > most) box.scrollLeft = most;
+      if (box.scrollLeft < least) box.scrollLeft = least;
+    });
     observer.observe(box);
     return () => observer.disconnect();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -203,8 +241,8 @@ export function RecentStrip({ ui }) {
       recorder.current = createRecorder({ id: 'h5-recent-voice' });
       if (recorder.current) {
         recorder.current.onFail(detail => {
-          show(null);
           press.current = null;
+          show(null);
           ui.notify(t(detail.message || 'Voice input failed'), 'error', detail.notConfigured ? { action: { label: 'Set up', run: setUp } } : undefined);
         });
       }
@@ -234,8 +272,8 @@ export function RecentStrip({ ui }) {
     if (!held) return;
     clearTimeout(held.timer);
     const mic = recorder.current;
-    if (!held.recording) { if (mic) mic.unprime(); return; }
-    if (!send || (voiceRef.current && voiceRef.current.cancel)) { mic.cancel(); show(null); return; }
+    if (!held.recording) { if (mic) mic.unprime(); settle(); return; }
+    if (!send || (voiceRef.current && voiceRef.current.cancel)) { mic.cancel(); show(null); settle(); return; }
     if (voiceRef.current) show({ ...voiceRef.current, sending: true });
     void mic.finish().then(({ text, failure }) => {
       show(null);
@@ -254,7 +292,7 @@ export function RecentStrip({ ui }) {
 
   // Shows the session of a tile and gives it the keyboard. The field is focused inside the tap itself: iOS opens a keyboard only then.
   const open = row => {
-    memory.frozen = true; // a tile that was tapped stays where it was, also when the shared list is not there yet
+    release(); // the person's own switch is seen at once
     settling.current();
     const chat = row.ui === 'chat';
     const wantsField = chat || !blockEnabled() || blockOpen(foldOf({ terminalAgent: row.agent, input: ui.get().input }));
@@ -266,19 +304,28 @@ export function RecentStrip({ ui }) {
   useEffect(() => () => { settling.current(); if (recorder.current) recorder.current.dispose(); }, []);
   // A hidden page ends a recording without sending it.
   useEffect(() => {
-    const hidden = () => { if (document.hidden) endPress(false); };
+    const hidden = () => {
+      if (!document.hidden) return;
+      endPress(false);
+      clearTimeout(busy.current.flingTimer);
+      Object.assign(busy.current, { finger: false, scrolled: false, fling: false });
+      settle(0);
+    };
     document.addEventListener('visibilitychange', hidden);
     return () => document.removeEventListener('visibilitychange', hidden);
   });
 
   const handlers = row => ({
     onPointerDown: event => {
-      if (event.button || press.current || voiceRef.current) return;
+      if (event.button || press.current) return;
+      down.current = row.key;
+      if (voiceRef.current) return;
       suppress.current = false;
       const node = event.currentTarget;
       try { node.setPointerCapture(event.pointerId); } catch { /* the pointer is gone */ }
       if (row.agent === 'claude') { const mic = recorderNow(); if (mic && mic.enabled) mic.prime(); }
       press.current = { row, pointerId: event.pointerId, x: event.clientX, y: event.clientY, rect: node.getBoundingClientRect(), recording: false, held: false, timer: setTimeout(() => { if (press.current) press.current.held = true; startVoice(); }, sizes.holdMs) };
+      settle();
     },
     onPointerMove: event => {
       const held = press.current;
@@ -297,15 +344,21 @@ export function RecentStrip({ ui }) {
     // The tile takes no focus from the input that has the keyboard up.
     onMouseDown: event => event.preventDefault(),
     onContextMenu: event => event.preventDefault(),
-    onClick: event => {
-      if (suppress.current && event.detail !== 0) { suppress.current = false; return; }
-      open(row);
-    },
   });
+  // One click handler for the row: a tap goes to the tile the finger came down on, also when the tiles slide on under it (and the click lands elsewhere).
+  const click = event => {
+    const pointer = event.detail !== 0;
+    const key = pointer ? down.current : event.target.closest?.('.h5-recent-tile')?.dataset.key;
+    down.current = '';
+    if (suppress.current && pointer) { suppress.current = false; return; }
+    const row = key && known.current.get(key);
+    if (row) open(byKey.get(key) || row);
+  };
 
   return (
     <Box
       id="h5-recent-row" role="group" aria-label={t('Recent sessions')}
+      onTouchStart={touched} onTouchEnd={touched} onTouchCancel={touched}
       sx={{
         flex: '0 0 auto', position: 'relative', boxSizing: 'border-box', width: '100%', borderTop: 1, borderColor: 'divider', bgcolor: 'background.default',
         pb: state.softKeyboard ? 0 : safeFoot(theme.recentRow.below), userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none',
@@ -315,10 +368,17 @@ export function RecentStrip({ ui }) {
       }}
     >
       <Box
-        ref={strip} className="h5-recent-strip" onScroll={() => { const held = press.current; if (held && !held.recording) { suppress.current = true; endPress(false); } }}
+        ref={strip} className="h5-recent-strip" onClick={click}
+        onScroll={() => {
+          motion.scrolled();
+          const held = press.current;
+          if (held && !held.recording) { suppress.current = true; endPress(false); }
+          if (busy.current.finger) busy.current.scrolled = true;
+          else if (busy.current.fling) flingOn();
+        }}
         sx={{
           position: 'relative', display: 'flex', height: sizes.height, px: `${sizes.pad - sizes.gap / 2}px`, overflowX: 'auto', overflowY: 'hidden',
-          overscrollBehaviorX: 'contain', touchAction: 'pan-x', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' },
+          overscrollBehaviorX: 'contain', overflowAnchor: 'none', touchAction: 'pan-x', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' },
         }}
       >
         {listed.map(row => <Tile key={row.key} row={row} label={labels.get(row.key)} held={voice && voice.key === row.key} handlers={handlers(row)} />)}

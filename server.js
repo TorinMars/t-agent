@@ -231,7 +231,7 @@ app.use('/api/tcli', require('./routes/tcli-notebook').createNotebookRelayRouter
 // own bodies after the gates or the token check, with their own limits: a body this parser has read would make theirs do nothing. Every other route keeps
 // these parsers. Case-insensitive, like Express routing. The chat routes
 // (routes/claude-chat.js) read their own after the login, a message with its images being larger than the limit here.
-const OWN_PARSERS = /^\/(?:api\/mindmaps|api\/prototypes|api\/remote-servers\/[^/]+\/mindmaps|v1\/mindmaps|v1\/attention|v1\/linked-services|v1\/oss\/files|v1\/exec|v1\/files|api\/(?:remote-servers\/[^/]+\/)?tasks\/[^/]+\/terminals\/[^/]+\/chat|v1\/tasks\/[^/]+\/terminals\/[^/]+\/chat)(?:\/|$)/i;
+const OWN_PARSERS = /^\/(?:api\/speech\/voice|api\/mindmaps|api\/prototypes|api\/remote-servers\/[^/]+\/mindmaps|v1\/mindmaps|v1\/attention|v1\/linked-services|v1\/oss\/files|v1\/exec|v1\/files|api\/(?:remote-servers\/[^/]+\/)?tasks\/[^/]+\/terminals\/[^/]+\/chat|v1\/tasks\/[^/]+\/terminals\/[^/]+\/chat)(?:\/|$)/i;
 const exceptOwnParsers = parser => (req, res, next) => (OWN_PARSERS.test(req.path) ? next() : parser(req, res, next));
 app.use(exceptOwnParsers(express.json({ limit: '32mb' })));
 app.use(exceptOwnParsers(express.urlencoded({ extended: true })));
@@ -413,6 +413,8 @@ app.use('/api/claude-backends', require('./routes/claude-backends').createClaude
 app.use('/api/agent-backends', require('./routes/agent-backends').createAgentBackendsRouter());
 // T-Agent's own Claude Code on this computer: status, install, and which `claude` the sessions start (docs/design/agent-homes.md).
 app.use('/api/claude-code', require('./routes/claude-code').createClaudeCodeRouter());
+// The cloud voice reading a text aloud (routes/speech-voice.js, "Reading for T-Attention" in docs/design/learn-english-voice.md); before /api/speech.
+app.use('/api/speech/voice', require('./routes/speech-voice').createSpeechVoiceRouter());
 app.use('/api/speech', require('./routes/speech').createSpeechRouter());
 // T-Attention notifiers (made above, next to the attention routes).
 app.use('/api/attention-notify', attentionNotify.createRouter());
@@ -1026,6 +1028,8 @@ server.listen(config.port, config.host, () => {
   // The shared clipboard: the Mac watcher and the sync run only while the app is on (services/shared-clipboard.js).
   require('./services/shared-clipboard').getSharedClipboard().start();
   if (require('./services/clipboard-sync').syncEnabled()) require('./services/clipboard-sync').getClipboardSync().start();
+  // The read-aloud audio of T-Attention's texts is removed after 7 days, at start and daily (services/learn-speech.js).
+  require('./services/learn-speech').getLearnSpeech().startCleanup();
   // The English learning data follows the links from here on (services/learn-sync.js).
   if (config.learnSyncEnabled) require('./services/learn-sync').getLearnSync().start();
   // The usage data follows the links from here on (services/ui-events-sync.js).

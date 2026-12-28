@@ -25,6 +25,7 @@
 //   { id, message_uid }, coach-undo { token }, coach-plan-start { message_uid, proposal_id }, coach-notes, coach-note-update { uid, text?, until? },
 //   coach-note-delete { uid }, coach-summary-reset: the English coach for a company computer's page (kept and answered on the home; the answers
 //   of /api/learn/coach, a send and a practice result as one JSON { message, messages, tools, usage }).
+// GET /v1/learn-sync/voice-status, POST /v1/learn-sync/voice-read: the general reading entry of a company computer's page (routes/speech-voice.js).
 // Only a token issued for a live service link gets in (403 LINKED_ONLY for any other Engine token), like /v1/settings-sync. Rows only ever travel
 // inside the sealed envelopes. 404 with the sync turned off; 409 LEARN_COMPANY_COMPUTER on a company computer, which takes part only through its home.
 const express = require('express');
@@ -78,6 +79,9 @@ function createEngineLearnSyncRouter(options = {}) {
   router.get('/bailian-speech', handle(req => service().engineHome(req.serviceLink, 'bailian-speech', {
     text: req.query.text, engine: 'bailian', voice: req.query.voice, region: req.query.region, speed: req.query.speed,
   })));
+  // The general reading entry (routes/speech-voice.js) of a company computer's page: the status, and { text, lang, voice?, speed? } -> { type, audio }.
+  router.get('/voice-status', handle(req => service().engineHome(req.serviceLink, 'voice-status')));
+  router.post('/voice-read', handle(req => service().engineHome(req.serviceLink, 'voice-read', req.body)));
   router.post('/bailian-key', handle(req => service().engineHome(req.serviceLink, 'bailian-key', req.body)));
   router.post('/bailian-key-remove', handle(req => service().engineHome(req.serviceLink, 'bailian-key-remove', req.body)));
   // Listen (services/learn-listen.js; "Listen" in docs/design/learn-english-listen.md).

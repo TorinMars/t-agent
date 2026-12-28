@@ -7,7 +7,8 @@
 Learn reads words and sentences aloud (a card that plays by itself, Hear it / Play, Play slowly, Dictation, the model of Say it). By default it uses
 this device's voices (`speechSynthesis`, "Speech" in [learn-english-page.md](learn-english-page.md)). The person can choose Alibaba Cloud Model
 Studio's text-to-speech (Bailian) instead, with Alibaba's own American English voices (the user chose the voice Cindy). The
-audio is made on the server with a Bailian API key saved for the Learn voice.
+audio is made on the server with a Bailian API key saved for the Learn voice. The same voice also serves T-Attention, which reads
+the steward's answers aloud, in Chinese or English ("Reading for T-Attention" below).
 
 **Removed: the DeepSeek voice** (v2.169.0). DeepSeek's voice was unusable for this, so it was taken out completely in the next version: its provider
 (`POST https://api.deepseek.com/v1/tools/tts` with the translation service's DeepSeek key), the "DeepSeek" radio, the Stella / Tide select, its
@@ -116,6 +117,39 @@ v2.169.0; a card's repeat with one request per text, Hear it, Play slowly as Bai
 **Not verified**: no real Bailian call was made (fetch is mocked everywhere), so the real audio, the American accent of Cindy, the latency and the
 real cost are unknown; whether `dashscope.aliyuncs.com` would also serve this model is not documented and not tried; autoplay and the silent unlock
 on a real iPhone are untested.
+
+## Reading for T-Attention
+
+(The owner's decision, 2026-12-28.) A second, general entry beside Learn's, for texts such as the steward's answers. Learn's own rules are unchanged: it
+still refuses Chinese, Japanese and Korean text and offers only its English voices. Same model, key (no new key or setting), provider, retry and error
+mapping (`services/learn-speech.js`).
+
+**Privacy and cost.** The text to read is sent to Alibaba Cloud (Bailian) to be spoken, and each new reading is billed by use to the person's own key.
+The text is never written to a log, a URL or a file name. What is kept: the audio of the person's task texts, on the engine that made it, in
+`<data dir>/learn-speech/read/` (folder 0700, files 0600, at most 50 MB, and nothing made more than 7 days ago: removed at start and once a day; a
+replay does not renew a file). A company computer and an engine going through the main engine keep none of it.
+
+**Voices** (docs.bailian.console.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list, read 2026-12-28; `CHINESE_VOICES`): `loongbella_v3.1` (default;
+female; the one voice the page lists for Mandarin and English), `xieshurou_v3.1`, `wenhuaizhi_v3.1`, `yeqinghe_v3.1` (female), `anmingyuan_v3.1`,
+`longshu_v3.1`, `longze_v3.1`, `longjin_v3.1` (male). The page lists all but the first as Mandarin only, so English words in a Chinese text may sound
+less natural with them. It says these Chinese voices work **in the Beijing region only**: with the Learn setting `voice_region` 'singapore' a Chinese
+reading is refused (409). `en-US` offers the American voices of Learn (default Cindy) in that region.
+
+**Service.** `read(owner, { text, lang, voice?, speed? })`: `lang` 'zh-CN' (may hold English words and digits) or 'en-US'; a voice of the language
+(400 "Unknown voice"); `speed` 'normal' (default) | 'slow'; the text whitespace-collapsed, 1 to 500 characters (the page cuts longer answers itself).
+Cache name `sha256('bailian' \n 'read' \n region \n lang \n voice \n speed \n text)`; equal requests at once are one call; one 60 s limit a call and
+at most 16 MB of audio. At most 30 new readings a minute a person (429 "Too many readings, try again in a minute"), counted on cache misses, not
+across restarts. `voiceStatus(owner)` answers `{ ready, reason: null | 'no_key', has_key, workspace, languages: { 'zh-CN': { voices, default },
+'en-US': { voices, default } } }`.
+
+**Routes** (`routes/speech-voice.js`, page login and same origin): `GET /api/speech/voice/status`; `POST /api/speech/voice/read { text, lang, voice?,
+speed? }` → `audio/wav`, `Cache-Control: no-store`. Errors `{ error, message }` (both the English sentence) with 400, 402, 409 (no key, a home that
+needs an update, a Singapore region for Chinese), 413 (a body over 16 KB), 422, 429, 502, 503, 504.
+
+**Other engines**, as for Learn: with a main engine marked and this engine not the main one, the request goes to the main engine
+(`/learn/speech/voice/...` over `personal-home`, the audio as base64 with `?as=json`); a company computer asks its home (`GET
+/v1/learn-sync/voice-status`, `POST /v1/learn-sync/voice-read`, up to 24 MB and 90 s). Away: status `reason: 'offline'`, reading 503; an engine
+without these routes: `'home_older'`, 409. Tests: `test/speech-voice.test.js`, and the company computer in `test/learn-sync.test.js`.
 
 ## The server voice for a device that cannot read (2026-12-13)
 

@@ -236,7 +236,9 @@ async function makeNetwork(t, names, { links: pairs, pageSize = 200, capabilitie
           body: opts.body === undefined ? undefined : JSON.stringify(opts.body), signal: AbortSignal.timeout(opts.timeoutMs || 15000),
         });
         const text = await response.text();
-        const body = text ? JSON.parse(text) : null;
+        let body = null;
+        // As services/remote-client.js: a refusal that is not JSON keeps its status.
+        try { body = text ? JSON.parse(text) : null; } catch (error) { if (response.ok) throw error; }
         if (!response.ok) throw Object.assign(new Error(body && /^[A-Z0-9_]+$/.test(body.error || '') ? body.error : `REMOTE_HTTP_${response.status}`), { statusCode: response.status, peerBody: body });
         return body;
       },
@@ -322,6 +324,13 @@ async function makeNetwork(t, names, { links: pairs, pageSize = 200, capabilitie
       },
       saveBailianKey: (owner, body) => { side.bailianKey = { apiKey: body.api_key, workspace: body.workspace }; return speechStatus(); },
       removeBailianKey: () => { side.bailianKey = null; return speechStatus(); },
+      // The general reading entry (routes/speech-voice.js): the same stub.
+      voiceStatus: () => ({ ready: true, reason: null, has_key: true, workspace: `llm-${name.toLowerCase()}`, languages: {} }),
+      read: async (owner, body) => {
+        side.speechCalls.push(body);
+        if (side.speechFails) throw new LearnError('Too many readings, try again in a minute', 429);
+        return tinyWav(`${name}:${body.lang}:${body.text}`);
+      },
     };
     const app = express();
     app.use(express.json({ limit: '32mb' }));
@@ -1022,6 +1031,32 @@ function tinyWav(label) {
   head.writeUInt32LE(48000, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36, 'latin1'); head.writeUInt32LE(data.length, 40);
   return Buffer.concat([head, data]);
 }
+
+test('reading aloud on a company computer is made on its home; a refusal keeps its status; an older home and a home away are said', async t => {
+  const { T, K } = await makeNetwork(t, ['T', 'K'], { links: [['T', 'K']] });
+  K.tier.setCompany(true);
+  await T.sync.syncAll();
+  await K.sync.syncAll();
+  assert.equal((await K.page('GET', '/learn/speech/voice/status')).body.workspace, 'llm-t');
+  const read = (text = 'Done.') => fetch(`${K.base}/api/learn/speech/voice/read`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, lang: 'zh-CN' }) });
+  const response = await read(' Ship  it. ');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'audio/wav');
+  assert.equal(Buffer.from(await response.arrayBuffer()).subarray(44).toString('utf8'), 'T:zh-CN:Ship it.');
+  assert.deepEqual(T.speechCalls.at(-1), { text: 'Ship it.', lang: 'zh-CN', voice: 'loongbella_v3.1', speed: 'normal' });
+  assert.ok(K.requests.includes('POST /v1/learn-sync/voice-read'), JSON.stringify(K.requests));
+  T.speechFails = true;
+  const refused = await read();
+  assert.deepEqual([refused.status, (await refused.json()).message], [429, 'Too many readings, try again in a minute']);
+  // A home without the route at all answers 404 with no JSON: an older version, not an away one.
+  await assert.rejects(K.sync.askHome('voice-nothing', { missingIs404: true }), { statusCode: 404 });
+  T.speech = null;
+  assert.equal((await K.page('GET', '/learn/speech/voice/status')).body.reason, 'home_older');
+  assert.equal((await read()).status, 409);
+  setOnline(K, 'T', false);
+  assert.equal((await K.page('GET', '/learn/speech/voice/status')).body.reason, 'offline');
+  assert.equal((await read()).status, 503);
+});
 
 test('the Bailian voice on a company computer: the key is saved on the home and never comes back, the audio is made there', async t => {
   const { T, K } = await makeNetwork(t, ['T', 'K'], { links: [['T', 'K']] });

@@ -6,13 +6,13 @@ Part of [DESIGN.md](../../DESIGN.md).
 
 The steward is one ordinary Claude chat session (`ui=chat`) with rules of its own, that T-Agent sets up, wakes and limits. The person talks to it about their tasks; it files what is given to "Auto", rewrites asks and reports into the stored format and writes a daily brief. It is not a new kind of process: it uses the session, the message service (`services/session-messages.js`), the prompt schedules and the T-Attention routes that exist.
 
-Code: `services/attention-steward.js` (state, set-up, wake-ups, commands, refusals), `routes/attention-steward.js`, `lib/steward-rules.js` (the folder's files and the header lines).
+Code: `services/attention-steward.js` (state, set-up, wake-ups, commands, refusals), `routes/attention-steward.js`, `lib/steward-rules.js` (the folder's files and the header lines), `services/steward-approvals.js` and `lib/approval-rules.js` ("Approving for the person").
 
 ## State
 
-`system_state` `attention_steward_v1`: `{ session: {instance,task,terminal}|null, enabled, tidy, brief: {enabled,time}, model, voice: {read}, permission_mode, set_up_at, at, by }`. Settings sync group `attention-steward`; one record, the later `at` wins (a tie: the greater engine id). The home of the steward is the engine that holds the tasks (the main engine when one is marked, else this engine).
+`system_state` `attention_steward_v1`: `{ session: {instance,task,terminal}|null, enabled, tidy, brief: {enabled,time}, model, voice: {read}, permission_mode, approvals: {level}, set_up_at, at, by }`. Settings sync group `attention-steward`; one record, the later `at` wins (a tie: the greater engine id). The home of the steward is the engine that holds the tasks (the main engine when one is marked, else this engine).
 
-The view the page reads is `{ set_up, session, enabled, tidy, brief, model, voice, permission_mode, bypass_blocked, state: 'idle'|'working'|'waiting'|'stopped'|'missing', home }`. `set_up` is true once a session is stored; `state` is `missing` when that session is gone or lives on another engine than the one answering.
+The view the page reads is `{ set_up, session, enabled, tidy, brief, model, voice, permission_mode, bypass_blocked, approvals: {level, always_ask}, state: 'idle'|'working'|'waiting'|'stopped'|'missing', home }`. `set_up` is true once a session is stored; `state` is `missing` when that session is gone or lives on another engine than the one answering.
 
 ## Set-up
 
@@ -22,26 +22,27 @@ The view the page reads is `{ set_up, session, enabled, tidy, brief, model, voic
 - makes the T-Agent task "T-Attention steward" whose work folder is that folder, and one Claude chat session "Steward" in it, with `permission_mode: 'default'` so that the person's default for new sessions does not apply;
 - stores the state and makes the daily brief (`brief_time: null` means none).
 
-While the session is there, calling it again changes nothing and answers the state. When the session or the task is gone, it makes what is missing and keeps the earlier switches and model. `CLAUDE.md` is rewritten at server start only when its version line differs (`RULES_VERSION`; 2 added "Spoken messages", 3 the limits of other work, "Permissions" below; and a running session reads the new file at its next start, the header line of a spoken message says enough until then); the settings file and the wrappers are written at every start of an engine that has the steward.
+While the session is there, calling it again changes nothing and answers the state. When the session or the task is gone, it makes what is missing and keeps the earlier switches and model. `CLAUDE.md` is rewritten at server start only when its version line differs (`RULES_VERSION`; 2 added "Spoken messages", 3 the limits of other work, "Permissions" below, 4 "Permission requests"; and a running session reads the new file at its next start, the header line of a spoken message says enough until then); the settings file and the wrappers are written at every start of an engine that has the steward.
 
 The wrappers exist because neither command is on the `PATH`. They run only in a T-Agent session (the token or hook variables must be set), and the `t-attention` one takes no `--token`, `--url`, `login` or `pair`. The settings allow exactly the listed commands and reading the folder; everything else asks the person in the chat view.
 
 ## Routes
 
 - `GET /api/attention/steward` (browser) `{ steward }`.
-- `PATCH /api/attention/steward { enabled?, tidy?, brief?, model?, voice?: {read}, permission_mode? }` (browser) `{ steward }`; 409 `STEWARD_NOT_SET_UP`. `enabled: false` stops every wake-up and pauses the brief; the chat stays usable. `model: null` takes effect at the next start of the session.
+- `PATCH /api/attention/steward { enabled?, tidy?, brief?, model?, voice?: {read}, permission_mode?, approvals?: {level} }` (browser) `{ steward }`; 409 `STEWARD_NOT_SET_UP`. `enabled: false` stops every wake-up and pauses the brief; the chat stays usable. `model: null` takes effect at the next start of the session.
 - `POST /api/attention/steward/setup` (browser) `{ steward }`.
 - `POST /api/attention/steward/messages { text, via?, about? }` (browser) 202 `{ run: { run_id, state, reason? } }`; the run is followed and undone with the assignee run routes. 409 `STEWARD_NOT_SET_UP` or `STEWARD_OFF`, 404 `ITEM_NOT_FOUND`, 400 `VALIDATION_FAILED`.
 - `POST /api/attention/steward/auto { text, tag?, via? }` (browser) 202 `{ run }`, the same errors.
-- `GET /api/attention/assignees/overview` (any token or the browser) `{ assignees: [{ id, name, short, tags, state, tasks: [{id,status,title}] }] }`; `state` is `idle`, `working`, `waiting`, `stopped`, `missing` or `unknown` (the engine did not answer).
+- `GET /api/attention/assignees/overview` (any token or the browser) `{ assignees: [{ id, name, short, tags, state, tasks: [{id,status,title}] }] }`; `state` is `idle`, `working`, `waiting`, `stopped`, `missing` or `unknown` (the engine did not answer). Also `approvals_today: { allowed, left }`, the decisions since local midnight, which `t-attention assignees` prints as its last line.
 - `POST /api/attention/steward/send { to, tag?, into?, text }` and `POST /api/attention/steward/handout { id, to }` (the steward's token only, else 403 `STEWARD_ONLY`) 202, the answer of the command or hand-out.
+- `POST /api/attention/steward/approvals/:ref/allow` and `.../leave { reason? }` (the steward's token only, else 403 `STEWARD_ONLY`) 200 `{ ref, decision, item }`; 404 `NOT_FOUND` for an unknown ref, 409 `REQUEST_GONE` when it was settled or timed out, 409 `NOT_ALLOWED` (with the rule's sentence) when the check at answer time says the person. See "Approving for the person".
 - `POST /api/attention/:id/note { text }` (any token or the browser) `{ item, event }`; a note of the steward carries `data.by: 'steward'`.
 
 The state routes and the note are where the tasks are, so another engine forwards them to the main one (503 `ATTENTION_MAIN_OFFLINE`, never queued). Messages and the commands leave from the engine that was asked. The change feed `event: change` sends `{ kind: 'steward' }` when the state changes.
 
 ## The commands
 
-`t-attention assignees`, `send`, `handout` and `note` ([CLI](attention-cli-and-listener.md)). `send` passes the person's own words on: the task records `context.command.by: 'steward'` and the line the session gets says "passed on by the steward".
+`t-attention assignees`, `send`, `handout`, `note`, `allow <ref>` and `leave <ref> "<why>"` ([CLI](attention-cli-and-listener.md)). `send` passes the person's own words on: the task records `context.command.by: 'steward'` and the line the session gets says "passed on by the steward".
 
 ## What the steward may not do
 
@@ -52,6 +53,8 @@ The routes refuse these to the token of the steward's terminal (403 `STEWARD_MAY
 - change a waiting or reviewed task's status, schedule or session context; snooze, restore, run or stop it;
 - delete a task, bring back a deleted one, change the copy of another engine's task;
 - join a task that waits, or schedule or run a prompt for a session.
+
+A permission request of another session is settled only by the two routes of "Approving for the person"; the chat's answer route takes the page's sign-in, not this token.
 
 The token is the session's own terminal token. The person's browser session is not limited, and neither is another agent session.
 
@@ -64,7 +67,7 @@ Every wake-up is a message into the chat through `services/session-messages.js`;
 - A question about a task is also noted on that task once the message is accepted: activity `{ kind: 'note', text, to: 'steward', via }` by the person. It changes no status and notifies nobody, and it is removed when the run is undone or ends without reaching the session (a run that is still waiting when the server restarts keeps its note).
 - **Auto** (`auto`): header `[T-Attention: the user gave this to "Auto". File it: ...]`.
 - **Rewriting** (while `tidy` is on, on the home engine): a task that comes to wait without `context.ask` (pending kind `question` or none; never a permission, error, sign-in check, restart item or failed schedule) or to review without `context.report`, and is not the steward's own. 45 s after the first one, one message names them (`#12 (ask), #15 (report)`): at most 20 tasks a message and 12 messages an hour; the rest is dropped and counted in the log. A task is named once per entry into the status.
-- **Daily brief**: an ordinary prompt schedule titled "Daily brief" (`external_ref` `steward:brief`), daily at `brief.time`, prompt `[T-Attention: write the daily brief.]`. `PATCH` moves or pauses it.
+- **Daily brief**: an ordinary prompt schedule titled "Daily brief" (`external_ref` `steward:brief`), daily at `brief.time`, prompt `[T-Attention: write the daily brief, with the day's count of permission requests.]` (the schedule of an earlier version gets the new wording at server start). `PATCH` moves or pauses it.
 
 ## Its own tasks
 
@@ -151,6 +154,47 @@ The person chooses the permission mode of the steward's session: at set-up, in i
 - **The folder's `.claude/settings.json`** keeps `defaultMode: "default"`: it is only the fallback of a session without a mode of its own; T-Agent always passes the chosen mode when it starts the process, which overrides it.
 
 A permission request of the steward is answered in the pane with the chat's request card; meanwhile the tile has the waiting look and the header says "needs you".
+
+## Approving for the person
+
+The steward may answer permission requests of other Claude chat sessions for the person (the owner's choice of 2026-12-28: the steward judges, the server guarantees the limits). Off by default. Code: `services/steward-approvals.js` (the offers), `lib/approval-rules.js` (the limits), `offerPermission` of the chat adapter (`routes/terminal.js`) and `reportOrOffer` (`services/claude-chat.js`).
+
+**Levels** (`approvals.level`, part of the steward's synced state; the row "Approve for me" in the part "Permissions" of its settings; a level other than Off is confirmed when chosen):
+
+- `off`: nothing is offered.
+- `safe` ("Reading and tests"): the reading tools (Read, Glob, Grep, LS, NotebookRead) inside the session's folder, and Bash commands where every part (split on `&&`, `||`, `;`, `|`) is a listed reading, testing or building form: `ls cat head tail wc grep rg find stat file diff pwd which echo date sort uniq cut jq` (none of their forms that write, delete or run a program), `git status|diff|log|show|branch (listing)|rev-parse|ls-files|blame|fetch`, `node --check`, `npm test`, `npm run test*|lint*|check*|build*|typecheck*`, `npx tsc --noEmit`, `pytest`, `go test|vet|build`, `cargo test|check|build`, `make test|check|build`, `./gradlew test|assemble*|lint`. No output to a file, no background, grouping, substitution, here-document, assignment or wrapping program.
+- `most` ("All but what always asks me"): everything that is not on the list below. Inline code (`python -c`, `node -e`), commands the module cannot read with confidence, MCP and unknown tools reach the steward at this level and rest on its judgement.
+
+**Always the person**, at every level, checked when the request is offered and again when the steward's answer is applied (the same list is sent to the page as `approvals.always_ask`, "What always asks me"):
+
+- questions and plans;
+- anything outside the session's folder: `blocked_path`, a path in a tool's input or a command that leads outside after `..` and links, a `cd` without a folder;
+- sessions whose folder is a home folder, a parent of it or the whole disk;
+- files that look like keys or credentials, read or written: `.env*`, `*.pem`, `*.key`, `*.p12`, `*.keystore`, `id_rsa*`, `id_ed25519*`, `*credentials*`, anything under `.ssh .aws .gnupg .kube .docker .config/gh`;
+- removing or overwriting in bulk (`rm rmdir unlink shred truncate dd mkfs`, `find -delete`, `git rm`, `git stash drop`, `rsync --delete`);
+- git `push`, `reset --hard`, `clean`, `rebase`, `commit --amend`, anything with `--force` or `-f`, `checkout`/`restore` of a whole tree, deleting branches or tags;
+- `sudo su doas chmod chown kill pkill killall`; `pm2 launchctl systemctl docker kubectl`;
+- `ssh scp sftp`, `rsync` to a remote, commands and writes on a linked engine;
+- `npm publish`, `gh release|repo|pr merge|api` with a write, release scripts;
+- a download piped into a shell or an interpreter;
+- `crontab`, system settings, global installs;
+- the session's `.claude` settings, `.mcp.json` and git hooks or config.
+
+The commands are read in every part of a line, also inside substitutions, `sh -c`, `eval`, `find -exec` and wrapping programs. **This is a list of forms, not a proof**: a test or build script, inline code at level `most`, or a search over a whole folder (which may show lines of a key file inside it) can do or show more than the line says.
+
+**The flow.** Only Claude chat sessions on the engine that holds the steward (and the tasks); terminal sessions and other engines ask the person as before. A request is offered when the level is not Off, the steward is set up, woken and its session exists, the asking session is not the steward's, the rules say so, the session has its T-Attention task (`claude:<session id>`), fewer than 5 offers are open and fewer than 60 were made in the last hour (kept in memory). The request card is in the session's chat as always, so the person may answer at any time; the first answer wins.
+
+- The offer is a message into the steward's chat: `[T-Attention: a session asks for permission. Decide with ./t-attention allow <ref> or ./t-attention leave <ref> "<why>".]`, then the ref (valid once), the task, the assignee, the folder, the tool and the command or input (cut to 2000 characters, the cut marked; every line indented).
+- While it is open the report to T-Attention (`waiting_user`, which notifies) is held. It is sent when the steward leaves the request, when 60 s pass, when the message cannot be delivered, when Approving is turned off or the steward is stopped, or when the check at answer time refuses. A request the person or the steward settles first is never reported. The session's own listener may report a permission prompt too (Claude Code's `Notification` hook): while the offer is open, and 30 s after an allow, that report changes no status.
+- `allow` answers the request in process: once, no rule or mode change. There is no refusal.
+
+**Records.** An activity `approval` on the asking session's task, written only by T-Agent: `{ kind: 'approval', by: 'steward', decision: 'allow'|'leave'|'timeout', tool, command, reason? }`. It changes no status. The desk's thread draws it as one line with the steward's glyph; an allowed request is also a line of the Updates list, already read. The chat's `request_resolved` event carries `by: 'steward'`. The daily brief says the day's counts.
+
+**Restart.** Open offers live in memory; a restart ends the request with the session's process, as before.
+
+**Not verified.** A real Claude steward deciding and a real session being allowed.
+
+Tests: `test/approval-rules.test.js`, `test/attention-steward-approvals.test.js`, both steward browser scripts.
 
 ## Who is working
 

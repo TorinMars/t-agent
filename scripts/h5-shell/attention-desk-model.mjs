@@ -235,6 +235,7 @@ const AGENT_TEXT = new Set(['question', 'permission', 'error']);
 // The lines of a task, oldest first, from its events (the route gives them newest first). `item` is the task as the list has it: the ask or report that
 // the block above already shows is left out, and its last reply follows when it is not older than the person's last line.
 // Lines: { type: 'me', id, at, text, tag, via, sentBack } | { type: 'theirs', id, at, kind, text } | { type: 'turns', id, count, until, sentences }
+// | { type: 'approval', id, at, decision, tool, command, reason } (the steward's decision on a permission request)
 // | { type: 'latest', text } | { type: 'earlier' } (the route gave its most: there is more in Edit details).
 // `asked`: the lines this page sent to the steward about the task that no event holds ([{ id, at, text, via }]); they take their place by time.
 export function deskThread(item, events, asked = []) {
@@ -263,7 +264,10 @@ export function deskThread(item, events, asked = []) {
     const kind = data.kind;
     const text = String(data.text || '');
     const note = kind === 'note' && /^Rejected(?::|$)/.test(text);
-    if (kind === 'note' && data.by === 'steward') {
+    if (kind === 'approval' && data.by === 'steward') {
+      close();
+      out.push({ type: 'approval', id: event.id, at: event.at, decision: data.decision, tool: data.tool || '', command: data.command || '', reason: data.reason || '' });
+    } else if (kind === 'note' && data.by === 'steward') {
       close();
       if (text) out.push({ type: 'steward', id: event.id, at: event.at, text });
     } else if (PERSON.has(kind) || note || data.to === 'steward') {

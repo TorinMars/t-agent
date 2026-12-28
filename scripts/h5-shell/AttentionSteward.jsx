@@ -14,14 +14,14 @@ import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useTheme } from '@mui/material/styles';
-import { api, errorText, named, t, tfill, useShared } from './common.jsx';
+import { Reveal, api, errorText, named, t, tfill, useShared } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { TOUCH } from './theme.mjs';
 import { TileState } from './SessionIndicator.jsx';
 import { SettingRow, SettingsPart, ChoiceRow, SwitchSettingRow, useRowSave } from './SettingRows.jsx';
 import { SpeakBox } from './AttentionDeskThread.jsx';
 import { modelMenu, modelName } from './chat/chat-format.mjs';
-import { BLOCKED_WORDS, BRIEF_TIME, FULL, PERMISSIONS, canAsk, chatBaseOf, isTime, personWords, stewardLook } from './attention-steward-model.mjs';
+import { APPROVAL_LEVELS, APPROVAL_WORDS, BLOCKED_WORDS, BRIEF_TIME, FULL, PERMISSIONS, canAsk, chatBaseOf, isTime, personWords, stewardLook } from './attention-steward-model.mjs';
 import { stewardOf } from './attention-steward-feed.mjs';
 import { SOURCE_KEY, VOICE_KEY, stewardVoiceOf } from './steward-voice.mjs';
 import { PROVIDER_NAMES, REASON_WORDS, chosenVoice, cloudVoice, voicesOf } from './cloud-voice.mjs';
@@ -184,11 +184,55 @@ const confirmFull = (ui, running) => ui.confirm({
   confirmLabel: t('Give full permission'), destructive: true,
 });
 
-// The row "Permissions" of the set-up and the settings. An engine whose state says no mode has no choice.
-function PermissionRow({ id, value, blocked, old = false, save }) {
+// What the steward may approve. Every level but Off is asked about once. -> false when nothing was changed. Throws the server's refusal.
+async function chooseApprovals(ui, level) {
+  const store = stewardOf(ui);
+  const { steward } = store.get();
+  if (!steward || !steward.approvals || level === steward.approvals.level) return false;
+  if (level !== 'off' && !await ui.confirm({
+    title: t('Let the steward approve for you?'),
+    body: [t('The steward then allows some permission requests of your other Claude chat sessions without asking you.'), t('An allowed command runs at once and cannot be taken back. Every decision is recorded on its task; the list \u201cWhat always asks me\u201d always asks you.')],
+    confirmLabel: t('Let it approve'), destructive: true,
+  })) return false;
+  await store.patch({ approvals: { level } });
+  return true;
+}
+
+// "What always asks me": the server's own list, opened in place.
+function AlwaysAsk({ list }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Box sx={{ mt: 0.5 }}>
+      <Button id="h5-steward-always" size="small" aria-expanded={open} aria-controls="h5-steward-always-list" onClick={() => setOpen(value => !value)} sx={{ ml: -0.5, [TOUCH]: { minHeight: 44 } }}>{t('What always asks me')}</Button>
+      <Reveal in={open} unmountOnExit>
+        <Box id="h5-steward-always-list" sx={{ pb: 0.5, typography: 'body2', color: 'text.secondary' }}>
+          <Box component="ul" sx={{ m: 0, pl: 2.25 }}>{list.map(line => <li key={line}>{t(line)}</li>)}</Box>
+          <Box sx={{ mt: 0.75 }}>{t('Only Claude chat sessions on this engine. Terminal sessions and other engines ask you as before.')}</Box>
+        </Box>
+      </Reveal>
+    </Box>
+  );
+}
+
+function ApproveRow({ ui, steward }) {
+  const approvals = steward.approvals;
+  const level = (approvals && approvals.level) || 'off';
   return (
     <ChoiceRow
-      id={id} title={t('Permissions')} value={value} options={PERMISSIONS} save={save} disabled={old}
+      id="h5-steward-approve" title={t('Approve for me')} value={level} options={APPROVAL_LEVELS} disabled={!approvals} save={next => chooseApprovals(ui, next)}
+      // Its longest choice is longer than the others of the page and its name short: on a phone the name takes only its own width.
+      sx={{ '@media (max-width: 599.95px)': { gridTemplateColumns: 'auto minmax(0, 1fr)' } }}
+      desc={approvals ? t(APPROVAL_WORDS[level]) : t('This engine needs an update for the steward')}
+      extra={approvals ? () => <AlwaysAsk list={approvals.always_ask || []} /> : null}
+    />
+  );
+}
+
+// The row "Permissions" of the set-up and the settings. An engine whose state says no mode has no choice.
+function PermissionRow({ id, title = 'Permissions', value, blocked, old = false, save }) {
+  return (
+    <ChoiceRow
+      id={id} title={t(title)} value={value} options={PERMISSIONS} save={save} disabled={old}
       desc={old ? t('This engine needs an update for the steward') : blocked ? `${t('Skip permissions')}: ${t(BLOCKED_WORDS[blocked])}` : null}
       disabledValues={blocked ? [FULL] : undefined}
     />
@@ -307,8 +351,11 @@ function Settings({ ui, steward, at }) {
         />
         <SwitchSettingRow inputId="h5-steward-tidy" title={t('Rewrite asks and reports into the fixed format')} checked={steward.tidy !== false} save={on => store.patch({ tidy: on })} />
         <ChoiceRow id="h5-steward-model" title={t('Model')} value={steward.model || ''} options={[['', 'Default'], ...models]} save={value => store.patch({ model: value || null })} />
-        <PermissionRow id="h5-steward-mode" value={steward.permission_mode || 'default'} blocked={steward.bypass_blocked} old={!steward.permission_mode} save={next => chooseMode(ui, next)} />
         <SwitchSettingRow inputId="h5-steward-stop" title={t('Stop waking it')} desc={t('No wake-ups and no daily brief. The chat still works.')} checked={steward.enabled === false} save={on => store.patch({ enabled: !on })} />
+      </SettingsPart>
+      <SettingsPart name="steward-permissions" title="Permissions">
+        <PermissionRow id="h5-steward-mode" title="Its own session" value={steward.permission_mode || 'default'} blocked={steward.bypass_blocked} old={!steward.permission_mode} save={next => chooseMode(ui, next)} />
+        <ApproveRow ui={ui} steward={steward} />
       </SettingsPart>
       <VoicePart ui={ui} steward={steward} save={on => store.patch({ voice: { read: on } })} />
       <Box>

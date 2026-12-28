@@ -517,6 +517,11 @@ export function eventSentences(event, titleOf = () => '') {
     // The notes of the row buttons are stored in English ("Handled", "Rejected: <reason>"): they read as sentences of their own, translated.
     if (data.kind === 'note' && text === 'Handled') return [{ key: 'Handled', text: '', kind: 'note' }];
     if (data.kind === 'note' && /^Rejected(?::|$)/.test(text)) return [{ key: 'Rejected', text: text.replace(/^Rejected:?\s*/, ''), kind: 'note' }];
+    if (data.kind === 'approval' && data.by === 'steward') {
+      if (data.decision === 'allow') return [{ key: 'The steward allowed', text: [data.tool, data.command].filter(Boolean).join(' '), kind: 'note' }];
+      if (data.decision === 'leave') return [{ key: 'The steward left it to you', text: String(data.reason || ''), kind: 'note' }];
+      return [{ key: 'The steward did not decide in time', text: '', kind: 'note' }];
+    }
     return [{ key: ACTIVITY_SENTENCES[data.kind] || 'Note', text, kind: data.kind || 'note' }];
   }
   if (event.type === 'status') return [{ key: STATUS_SENTENCES[event.to_status] || 'Status changed', text: '', kind: 'status', status: event.to_status }, ...fieldSentences(data, titleOf)];

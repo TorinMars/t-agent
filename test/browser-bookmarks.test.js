@@ -212,12 +212,13 @@ test('sync between engines: both sides keep everything, the newer wins per recor
   assert.equal(a.changes.length, 1, 'only the app\'s change calls the hook');
 });
 
-test('sync: old deletions are dropped, the app cannot grow the set past its cap, and what is over the cap is counted', () => {
+test('sync: old deletions are dropped, everything is kept, and only the part for older engines is capped', () => {
   const now = Date.now();
   const service = engine({ capBytes: 400 });
   const out = service.syncFromApp([record('bk_1', now), record('bk_2', now), record('bk_3', now), record('bk_old', 1, { deleted: true })]);
-  assert.equal(out.records.length, 2);
-  assert.equal(out.skipped, 1);
+  assert.equal(out.records.length, 3);
+  assert.equal(out.skipped, 0);
+  assert.equal(service.exportForSync().records.length, 2);
   assert.equal(service.syncFromApp([record('bk_1', now + 1, { title: 'x' })]).records[0].title, 'x', 'a change of a held record always fits');
 });
 

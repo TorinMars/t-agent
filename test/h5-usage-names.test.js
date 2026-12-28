@@ -58,7 +58,7 @@ function recorded() {
   }
   // Controls of the chat view that the walk cannot see: a button by its role (a spread), a button drawn as Markdown's HTML, names built from a
   // value, and the answers of a question (the recorder names them by the row around the radio button or checkbox).
-  for (const key of ['h5-chat-bubble', 'h5-chat-copy', 'h5-chat-pop-edit', 'h5-chat-pop-copy', 'h5-chat-option', 'h5-chat-effort', 'h5-chat-more']) keys.set(key, 'chat');
+  for (const key of ['h5-chat-bubble', 'h5-chat-copy', 'h5-chat-pop-edit', 'h5-chat-pop-copy', 'h5-chat-pop-translate', 'h5-chat-option', 'h5-chat-effort', 'h5-chat-more']) keys.set(key, 'chat');
   return keys;
 }
 

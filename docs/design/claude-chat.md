@@ -373,7 +373,7 @@ no process), 409 `CHAT_TASK_NOT_STOPPABLE` (the SDK refuses it). `info.stop_task
 
 **Stop of a turn and background tasks.** The SDK option `perTaskStopAffordance` is declared, so Stop of a turn ends the turn only, as Esc does in the
 terminal: background sub-agents and commands go on. With only background tasks left there is no turn and so no Stop button; the interrupt route then
-changes nothing. The chat keeps saying what runs (the footer's count and task rows; the classic status line "2 subagents working"), and the panel stops them one
+changes nothing. The chat keeps saying what runs (the footer's count and the side panel; the classic status line "2 subagents working"), and the panel stops them one
 at a time or all ("Stop all tasks"). The SDK allows this only where a `stop_task` can be delivered (it still ends the tasks of a run whose input is
 closed); the host's input is a stream that stays open as long as the process. The process is not ended for being idle while a task runs. What ends the
 process (closing or restarting the session, switching it to the terminal) still ends its tasks.

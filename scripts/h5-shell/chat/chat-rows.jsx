@@ -21,6 +21,7 @@ import { AnswerFiles, ChatFilesContext } from './ChatFiles.jsx';
 import { useBackSurface } from '../use-back-surface.mjs';
 import { DecisionBlock } from './ChatDecisions.jsx';
 import { SentPictures, imageWords } from './SentPictures.jsx';
+import { TranslateButton, Translation, useTranslation } from './ChatTranslation.jsx';
 
 const WRAP = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' };
 const HOVER = { '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } }, '&.Mui-focusVisible': { outline: 2, outlineColor: 'primary.main', outlineOffset: -2 } };
@@ -531,25 +532,32 @@ const spentWords = spent => {
 
 // The last answer of a finished turn has Copy (the turn's text); the very last one of all shows it in a row with Retry and what the turn took. An
 // older one takes no room for it: with a pointer the button shows on the answer while it is pointed at or has the focus, to touch a tap on the answer
-// opens it.
+// opens it. Translate stands wherever Copy is offered; the translation is under the answer's text.
 function AnswerRow({ row, ctx }) {
   const item = row.item;
   const older = row.foot !== undefined && !row.lastFoot;
   const [anchor, open, close] = useMessageMenu(ctx.touch);
+  const translation = useTranslation(row.foot === undefined ? null : `${row.key}\n${row.foot}`, row.foot);
   return (
     <Box className="h5-chat-answer" data-streaming={item.streaming || undefined} {...(older && ctx.touch ? { tabIndex: 0, 'aria-haspopup': 'menu', onClick: open, onKeyDown: event => { if (event.key === 'Enter' && event.target === event.currentTarget) open(event); } } : null)}
       sx={{ position: 'relative', minWidth: 0, borderRadius: 1, outline: 'none', '&:focus-visible': { outline: 2, outlineColor: 'primary.main' }, ...SHOW_ACTS }}>
       <Markdown text={item.text} />
+      <Translation translation={translation} onSetup={ctx.openTranslationSettings} Markdown={Markdown} />
       {row.changes ? <Changes row={row} ctx={ctx} /> : null}
       {older ? (
         <Box className="h5-chat-acts h5-chat-float" sx={{ ...ACTS, position: 'absolute', right: 0, bottom: -12, zIndex: 1, borderRadius: 1, bgcolor: theme => theme.chat.raised }}>
           <CopyButton className="h5-chat-copy-answer" text={row.foot} size={14} sx={SMALL} />
+          {translation.can ? <TranslateButton translation={translation} size={14} sx={SMALL} /> : null}
         </Box>
       ) : null}
-      {older && ctx.touch ? <MessageMenu anchor={anchor} onClose={close} actions={[{ name: 'copy', label: 'Copy', icon: 'copy', run: () => { void copyText(row.foot); } }]} /> : null}
+      {older && ctx.touch ? <MessageMenu anchor={anchor} onClose={close} actions={[
+        { name: 'copy', label: 'Copy', icon: 'copy', run: () => { void copyText(row.foot); } },
+        ...(translation.can ? [{ name: 'translate', label: translation.label, icon: 'translate', run: translation.toggle }] : []),
+      ]} /> : null}
       {row.lastFoot ? (
         <Box className="h5-chat-foot" sx={[{ display: 'flex', alignItems: 'center', gap: 0.5, ml: -0.75, minHeight: 32, [TOUCH]: { ml: -1, minHeight: 32, '& .MuiIconButton-root': { my: -0.5 } } }, SIDE_BY_SIDE]}>
           <CopyButton className="h5-chat-copy-answer" text={row.foot} size={16} />
+          {translation.can ? <TranslateButton translation={translation} /> : null}
           {row.retry ? <IconButton size="small" className="h5-chat-retry" {...named(t('Retry'))} onClick={() => ctx.retry(row.retry)} sx={{ color: 'text.secondary' }}><Icon name="reload" size={16} /></IconButton> : null}
           {row.spent ? <Box component="span" className="h5-chat-spent" sx={{ typography: 'caption', color: 'text.disabled', ml: 0.5, [TOUCH]: { ml: 1 }, ...ELLIPSIS }}>{spentWords(row.spent)}</Box> : null}
         </Box>

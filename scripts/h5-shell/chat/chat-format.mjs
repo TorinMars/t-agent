@@ -373,28 +373,7 @@ export function tokenCount(tokens) {
   if (tokens < 1000) return String(tokens);
   return tokens < 999950 ? `${(tokens / 1000).toFixed(1)}k` : `${(tokens / 1e6).toFixed(1)}M`;
 }
-// Agent work, sub-agents and workflows alike: what the footer lists. Shells and monitors are only counted (`taskCounts`, which asks the same `taskKind`).
-// The rows under the input box, one for each, the oldest first: at most `limit`, and how many more there are.
-export function taskRows(entries, limit) {
-  const running = entries.filter(entry => inBackground(entry) && taskKind(entry) === 'agent').sort((a, b) => (a.startedAt || 0) - (b.startedAt || 0));
-  const rows = running.slice(0, limit).map(entry => {
-    const task = entry.task;
-    return {
-      key: entry.key, type: taskType(entry, 'agent'), startedAt: entry.startedAt,
-      description: String(task.description || (entry.item && entry.item.input && entry.item.input.description) || '').replace(/\s+/g, ' ').trim(),
-      tokens: tokenCount(task.tokens),
-    };
-  });
-  return { rows, more: running.length - rows.length };
-}
-// What gives way in rows that are too narrow: first the tokens of the rows, when the description of one has no room left (of every row or of none:
-// some with and some without reads as missing data), then the type column shortens; the time always stays. `cramped({ bare, narrow })` lays the rows
-// out so and returns the indexes of those without room.
-export function giveWay(cramped) {
-  const bare = cramped({ bare: false, narrow: false }).length > 0;
-  return { bare, narrow: cramped({ bare, narrow: false }).length > 0 };
-}
-// What the words of "what goes on now" count. `apart`: the footer rows, where the background work has its one count and its rows, so what goes on
+// What the words of "what goes on now" count. `apart`: the footer rows, where the background work has its one count, so what goes on
 // speaks of the turn only and counts nothing (a second count, of what the turn itself waits for, read as a second count of the same tasks).
 export const turnWords = (entries, apart) => (apart ? [] : workingWords(entries.filter(entry => entry.state === 'running')));
 // The words for what runs: [[sentence with {1}, count]], singular and plural apart.

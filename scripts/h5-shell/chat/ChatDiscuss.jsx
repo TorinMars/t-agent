@@ -20,8 +20,8 @@ import { Better } from './CheckBlock.jsx';
 import { QUESTION_MAX, markedWord } from './learn-mode-model.mjs';
 import { discussion, threadKey, threads } from './learn-mode-store.mjs';
 
-const MINE_CHIPS = ['Why this change', 'Explain the grammar', 'Other ways to say it', 'Two more examples'];
-const REPLY_CHIPS = ['Explain this word', 'Break down the sentence', 'Explain the grammar', 'Two more examples'];
+const MINE_CHIPS = ['Why this change', 'Explain its grammar', 'Other ways to say it', 'Two more examples'];
+const REPLY_CHIPS = ['Explain this word', 'Break down the sentence', 'Explain its grammar', 'Two more examples'];
 const WRAP = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' };
 
 // The sentence the discussion is about.
@@ -175,10 +175,10 @@ function Side({ ui, target }) {
   }, [over]);
   return (
     <Portal>
-      <Box component="aside" id="h5-chat-discuss" className="h5-chat-panel" aria-label={t('Ask')} data-over={over ? '' : undefined}
+      <Box component="aside" id="h5-chat-discuss" className="h5-chat-panel" aria-label={t('Ask about it')} data-over={over ? '' : undefined}
         sx={{ position: 'fixed', top: over ? over.top : 0, right: 0, bottom: 0, width: side, zIndex: theme.zIndex.appBar - 1, display: 'flex', flexDirection: 'column', bgcolor: theme.chat.code, borderLeft: 1, borderColor: 'divider', color: 'text.primary', ...theme.typography.chat, ...(over ? { boxShadow: theme.shadows[8] } : null) }}>
         <Box data-window-drag sx={{ flex: '0 0 auto', height: 48, display: 'flex', alignItems: 'center', pl: 2, pr: 1 }}>
-          <Box component="b" sx={{ flex: '1 1 auto', fontSize: 16, fontWeight: 500 }}>{t('Ask')}</Box>
+          <Box component="b" sx={{ flex: '1 1 auto', fontSize: 16, fontWeight: 500 }}>{t('Ask about it')}</Box>
           <IconButton id="h5-chat-discuss-close" {...named(t('Close'))} onClick={close} sx={{ color: 'text.secondary', [TOUCH]: { width: 44, height: 44 } }}><Icon name="close" size={20} /></IconButton>
         </Box>
         <Body ui={ui} target={target} scroll={scroll} focus side />
@@ -191,7 +191,7 @@ function Sheet({ ui, target, open }) {
   const theme = useTheme();
   const scroll = useRef(null);
   return (
-    <BottomSheet open={open} onClose={() => discussion.close()} slotProps={{ paper: { id: 'h5-chat-discuss', className: 'h5-chat-discuss-sheet', role: 'dialog', 'aria-label': t('Ask'), sx: { height: theme.chat.learn.sheet, display: 'flex', flexDirection: 'column', ...theme.typography.chat, color: 'text.primary' } } }}>
+    <BottomSheet open={open} onClose={() => discussion.close()} slotProps={{ paper: { id: 'h5-chat-discuss', className: 'h5-chat-discuss-sheet', role: 'dialog', 'aria-label': t('Ask about it'), sx: { height: theme.chat.learn.sheet, display: 'flex', flexDirection: 'column', ...theme.typography.chat, color: 'text.primary' } } }}>
       {target ? <Body ui={ui} target={target} scroll={scroll} /> : null}
     </BottomSheet>
   );

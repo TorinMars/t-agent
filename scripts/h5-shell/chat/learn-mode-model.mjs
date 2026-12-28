@@ -9,6 +9,9 @@ export const CHECK_WORDS = 3;
 export const FIND_MAX = 50;
 export const AROUND_MAX = 1200;
 export const QUESTION_MAX = 500;
+export const SENTENCE_MAX = 600; // what POST /api/learn/sentence-ask takes
+export const WORD_MAX = 40;
+export const ASKED_MAX = 10; // the questions of a sentence the server keeps
 
 // Learn must be there: its switch on and the app not turned off (`appsOn` is null while not known).
 export const learnAvailable = state => Boolean(state) && state.learnEnabled !== false && !(Array.isArray(state.appsOn) && !state.appsOn.includes('learn'));
@@ -70,7 +73,7 @@ export function tintParts(written, better) {
   return parts;
 }
 
-export const questionCount = messages => (Array.isArray(messages) ? messages.filter(message => message && message.role === 'user').length : 0);
+export const questionCount = messages => Math.min(ASKED_MAX, Array.isArray(messages) ? messages.filter(message => message && message.role === 'user').length : 0);
 
 // The newest finished turn of the rows: its help key and its text, or null.
 export function newestFinished(rows) {

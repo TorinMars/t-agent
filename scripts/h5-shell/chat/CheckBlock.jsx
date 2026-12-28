@@ -45,7 +45,7 @@ export function CheckBlock({ text, explained, onExplain, onAsk }) {
     if (check && waited.current) { waited.current = false; arrive(node.current); }
   }, [check]);
   if (!check) return null;
-  const ask = check.asked ? tfill('Ask ({1})', check.asked) : t('Ask');
+  const ask = check.asked ? tfill('Ask about it ({1})', check.asked) : t('Ask about it');
   const askButton = <Button size="small" className="h5-chat-check-ask" onClick={() => onAsk(check, text)} sx={button(false)}>{ask}</Button>;
   const changes = check.changes || [];
   return (
@@ -57,7 +57,7 @@ export function CheckBlock({ text, explained, onExplain, onAsk }) {
         <>
           <Box className="h5-chat-check-row" sx={{ display: 'flex', alignItems: 'center', whiteSpace: 'nowrap' }}>
             <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', mr: 0.5 }}><Icon name="check" size={12} /></Box>
-            <span>{t('Correct')}</span>
+            <span>{t('Correct English')}</span>
             <Dot />
             {askButton}
           </Box>
@@ -73,7 +73,7 @@ export function CheckBlock({ text, explained, onExplain, onAsk }) {
           </Box>
           <Box className="h5-chat-check-better" sx={{ typography: 'chat', color: 'text.primary' }}><Better written={check.text || text} better={check.better} /></Box>
           <Box className="h5-chat-check-row" sx={{ display: 'flex', alignItems: 'center', whiteSpace: 'nowrap' }}>
-            <span>{changes.length === 1 ? t('1 change') : tfill('{1} changes', changes.length)}</span>
+            <span>{tfill('Changes: {1}', changes.length)}</span>
             <Dot />
             <Button size="small" className="h5-chat-check-explain" aria-expanded={explained} onClick={onExplain} sx={button(explained)}>{t('Explain')}</Button>
             <Dot />

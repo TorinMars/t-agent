@@ -172,6 +172,7 @@ The person may work on engine K01 with a session that runs on engine TM1 (the ow
 | `learn.daily-goal` | normal | shared | Daily goal |
 | `learn.starter` | normal | shared | Starter list |
 | `learn.retention` | normal | shared | Desired retention |
+| `learn.english-mode` | normal | shared | English learning mode |
 | `usage.record-buttons` | normal | shared | Record button use |
 | `usage.record-time` | normal | shared | Record time |
 | `usage.weekly-digest` | normal | shared | Write a weekly digest |

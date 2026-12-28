@@ -3,7 +3,7 @@
 // React and no page: test/claude-chat-learn-mode.test.js runs it in Node. Nothing of this is sent to the Claude session.
 import { mergeMessages, ndjsonLines } from '../learn-model.mjs';
 import { NOT_SET_UP } from './chat-translate.mjs';
-import { FIND_MAX, questionCount } from './learn-mode-model.mjs';
+import { ASKED_MAX, FIND_MAX, questionCount } from './learn-mode-model.mjs';
 
 const HEADERS = { 'X-Requested-With': 'XMLHttpRequest' };
 const STOPPED = 'The answer stopped before it was complete.';
@@ -29,14 +29,16 @@ async function json(res) {
 export function createChecks(fetcher = (...args) => fetch(...args)) {
   const entries = new Map();
   const { subscribe, emit } = emitter();
-  const set = (text, entry) => { if (entry) entries.set(text, entry); else entries.delete(text); emit(); };
+  // The server keeps one check for strings that differ only in spacing, so this page does too.
+  const keyOf = text => String(text).replace(/\s+/g, ' ').trim();
+  const set = (text, entry) => { if (entry) entries.set(keyOf(text), entry); else entries.delete(keyOf(text)); emit(); };
   const post = (url, body) => fetcher(url, { method: 'POST', headers: { ...HEADERS, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(json);
   return {
     subscribe,
-    get: text => entries.get(text) || null,
+    get: text => entries.get(keyOf(text)) || null,
     // Asks for the check of `text` once. Resolves to the error's words when it failed, else to ''.
     async check(text, lang) {
-      if (entries.has(text)) return '';
+      if (entries.has(keyOf(text))) return '';
       set(text, { status: 'busy' });
       try {
         const check = await post('/api/learn/writing-check', { text, lang });
@@ -53,13 +55,15 @@ export function createChecks(fetcher = (...args) => fetch(...args)) {
       if (!wanted.length) return;
       try {
         const data = await post('/api/learn/writing-check/find', { texts: wanted });
-        for (const check of data.checks || []) if (check && check.text) entries.set(check.text, { status: 'done', check });
+        for (const check of data.checks || []) if (check && check.text) entries.set(keyOf(check.text), { status: 'done', check });
         emit();
       } catch { /* nothing is shown */ }
     },
     // Questions were asked about the check `uid`: its count.
     asked(uid, count) {
-      for (const [text, entry] of entries) if (entry.check && entry.check.uid === uid && entry.check.asked !== count) set(text, { ...entry, check: { ...entry.check, asked: count } });
+      // The server keeps the last ten questions of a sentence, and counts those.
+      const kept = Math.min(count, ASKED_MAX);
+      for (const [text, entry] of entries) if (entry.check && entry.check.uid === uid && entry.check.asked !== kept) set(text, { ...entry, check: { ...entry.check, asked: kept } });
     },
   };
 }

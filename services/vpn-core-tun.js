@@ -26,6 +26,10 @@ const READY_POLL_MS = 500;
 const ENDED_MISSES = 6;
 // The root core's output (in ROOT_DIR, readable by the person only, replaced at each start, emptied by the watch above this size).
 const LOG_NAME = 'core.log';
+// The steps the root script reached, one fixed line each (same folder and owner as core.log, replaced at each start): the last one names what failed.
+const SCRIPT_LOG_NAME = 'script.log';
+// Data files of the core whose names may be logged; a provider file is named by the person or the profile, so it is only called that.
+const GEO_NAME = /^(geoip|geosite|geo|asn|country)[A-Za-z0-9_-]*\.(metadb|mmdb|dat)$/i;
 const LOG_MAX_BYTES = 1024 * 1024;
 const LOG_READ_BYTES = 16 * 1024;
 // The files of the normal core's folder that the root core starts from: the geo databases and the provider files. Without them it downloads them, and
@@ -52,7 +56,7 @@ function seedFiles(folders) {
       let data;
       try { data = fs.readFileSync(source); } catch { continue; }
       bytes += data.length;
-      found.set(rel, { source, rel, sha: crypto.createHash('sha256').update(data).digest('hex') });
+      found.set(rel, { source, rel, size: data.length, sha: crypto.createHash('sha256').update(data).digest('hex') });
     }
   };
   for (const folder of folders) if (folder) walk(folder, '', 0);
@@ -77,23 +81,30 @@ function cleanCoreText(value) {
   return out.join(' ').slice(0, 160);
 }
 
-// Why the core ended, from the end of its log: the last fatal or error line, else a line of the system (nohup, a panic). Cleaned; '' when there is none.
-function readCoreError(file) {
-  let text = '';
+// The end of a regular file of ours (never a link), or '' when there is none or it was not written since `since`.
+function readEnd(file, since = 0) {
   try {
     const stat = fs.lstatSync(file);
-    if (!stat.isFile()) return '';
+    if (!stat.isFile() || stat.mtimeMs < since) return '';
     const fd = fs.openSync(file, 'r');
     try {
       const data = Buffer.alloc(Math.min(stat.size, LOG_READ_BYTES));
       const read = fs.readSync(fd, data, 0, data.length, stat.size - data.length);
-      text = data.subarray(0, read).toString('utf8');
+      return data.subarray(0, read).toString('utf8');
     } finally { fs.closeSync(fd); }
   } catch { return ''; }
-  const lines = text.split('\n').filter(Boolean);
+}
+const coreLine = line => { const message = /\bmsg="((?:\\.|[^"\\])*)"/.exec(line); return cleanCoreText(message ? message[1].replace(/\\(.)/g, '$1') : line); };
+// The last lines of the core's log, each cleaned.
+const readCoreTail = file => readEnd(file).split('\n').filter(Boolean).slice(-5).map(coreLine).join(' | ');
+// The last steps the root script wrote in this attempt.
+const readMarks = (file, since) => readEnd(file, since).split('\n').filter(line => /^[a-z0-9 ]{1,60}$/.test(line)).slice(-8).join(', ');
+
+// Why the core ended, from the end of its log: the last fatal or error line, else a line of the system (nohup, a panic). Cleaned; '' when there is none.
+function readCoreError(file) {
+  const lines = readEnd(file).split('\n').filter(Boolean);
   const line = [...lines].reverse().find(item => /\blevel=(fatal|error)\b/.test(item)) || lines.find(item => /^(panic|fatal error|nohup|sh):/.test(item)) || '';
-  const message = /\bmsg="((?:\\.|[^"\\])*)"/.exec(line);
-  return cleanCoreText(message ? message[1].replace(/\\(.)/g, '$1') : line);
+  return coreLine(line);
 }
 
 const shQuote = value => `'${String(value).replace(/'/g, `'\\''`)}'`;
@@ -104,17 +115,19 @@ const asQuote = value => `"${String(value).replace(/\\/g, '\\\\').replace(/"/g, 
 // originals, are what runs. A mismatch prints TUN_CORE_VERIFY_FAILED and ends without starting anything. `owner` is `root:wheel` (a test passes its own).
 // `tools` are the commands the script uses (the macOS paths by default; a test passes portable ones).
 const MAC_TOOLS = { sha256: '/usr/bin/shasum -a 256', size: '/usr/bin/stat -f %z', chown: '/usr/sbin/chown' };
-function prepareScript({ tools = {}, source, program, rootDir, home, config, stage, binarySha, binarySize, configSha, seed = [], owner = 'root:wheel' }) {
+function prepareScript({ tools = {}, source, program, rootDir, home, config, stage, binarySha, binarySize, configSha, seed = [], owner = 'root:wheel', scriptLog = null, logOwner = '0' }) {
   const q = shQuote;
   const t = { ...MAC_TOOLS, ...tools };
   const verify = (file, size, sha) => `if [ "$(${t.size} ${q(file)})" != ${q(size)} ] || [ "$(${t.sha256} ${q(file)} | /usr/bin/cut -d' ' -f1)" != ${q(sha)} ]; then /bin/rm -f ${q(file)}; echo TUN_CORE_VERIFY_FAILED; exit 0; fi`;
+  const mark = name => (scriptLog ? [`echo ${q(name)} >>${q(scriptLog)}`] : []);
   const configTemp = `${config}.new`;
   const programTemp = `${program}.new`;
   // The geo databases and provider files of the normal core, each copied and checked like the config. `home` is root's alone (0700).
-  const seeded = seed.flatMap(({ source: from, rel, sha }) => {
+  const seeded = seed.flatMap(({ source: from, rel, sha }, index) => {
     const to = path.join(home, rel);
     const temp = `${to}.new`;
     return [
+      ...mark(`copy data file ${index + 1}`),
       ...(rel.includes('/') ? [`/bin/mkdir -p ${q(path.dirname(to))}`] : []),
       `if [ -L ${q(from)} ]; then echo TUN_CORE_VERIFY_FAILED; exit 0; fi`,
       `/bin/rm -f ${q(temp)}`,
@@ -132,22 +145,28 @@ function prepareScript({ tools = {}, source, program, rootDir, home, config, sta
     `if [ -L ${q(rootDir)} ]; then echo TUN_CORE_VERIFY_FAILED; exit 0; fi`,
     `${t.chown} ${owner} ${q(rootDir)}`,
     `/bin/chmod 755 ${q(rootDir)}`,
+    ...(scriptLog ? [`/bin/rm -f ${q(scriptLog)}`, `: >${q(scriptLog)}`, `${t.chown} ${logOwner} ${q(scriptLog)}`, `/bin/chmod 600 ${q(scriptLog)}`] : []),
+    ...mark('copy program'),
     `/bin/rm -f ${q(programTemp)}`,
     `/bin/cp ${q(source)} ${q(programTemp)}`,
     `${t.chown} ${owner} ${q(programTemp)}`,
     `/bin/chmod 755 ${q(programTemp)}`,
+    ...mark('check program'),
     verify(programTemp, binarySize, binarySha),
     `/bin/mv -f ${q(programTemp)} ${q(program)}`,
+    ...mark('make core folder'),
     `if [ -L ${q(home)} ]; then echo TUN_CORE_VERIFY_FAILED; exit 0; fi`,
     `/bin/mkdir -p ${q(home)}`,
     `${t.chown} ${owner} ${q(home)}`,
     `/bin/chmod 700 ${q(home)}`,
     ...seeded,
+    ...mark('copy config'),
     `/bin/rm -f ${q(configTemp)}`,
     `/bin/cp ${q(stage)} ${q(configTemp)}`,
     `${t.chown} ${owner} ${q(configTemp)}`,
     `/bin/chmod 600 ${q(configTemp)}`,
     `if [ "$(${t.sha256} ${q(configTemp)} | /usr/bin/cut -d' ' -f1)" != ${q(configSha)} ]; then /bin/rm -f ${q(configTemp)}; echo TUN_CORE_VERIFY_FAILED; exit 0; fi`,
+    ...mark('check config'),
     `/bin/mv -f ${q(configTemp)} ${q(config)}`,
     `/bin/rm -f ${q(stage)}`,
   ].join('; ');
@@ -155,7 +174,7 @@ function prepareScript({ tools = {}, source, program, rootDir, home, config, sta
 
 // The shell script that starts the core detached and prints its pid. A watch ends the core when `serverPid` is gone, after comparing the command line.
 // Its output goes to `logFile` (a new file owned by `logOwner` alone, in the root-owned folder), which the watch empties above LOG_MAX_BYTES.
-function launchScript({ binary, home, config, serverPid, logFile = null, logOwner = '0', tools = {} }) {
+function launchScript({ binary, home, config, serverPid, logFile = null, logOwner = '0', scriptLog = null, tools = {} }) {
   const t = { ...MAC_TOOLS, ...tools };
   const out = logFile ? `>>${shQuote(logFile)} 2>&1` : '>/dev/null 2>&1';
   const bound = logFile ? ` if [ "$(${t.size} ${shQuote(logFile)})" -gt ${LOG_MAX_BYTES} ]; then : >${shQuote(logFile)}; fi;` : '';
@@ -165,7 +184,9 @@ function launchScript({ binary, home, config, serverPid, logFile = null, logOwne
     ...(logFile ? [`/bin/rm -f ${shQuote(logFile)}`, `: >${shQuote(logFile)}`, `${t.chown} ${logOwner} ${shQuote(logFile)}`, `/bin/chmod 600 ${shQuote(logFile)}`] : []),
     // Not `nohup`: under `do shell script` it has no console to leave and ends without running the program. An ignored HUP is inherited by both.
     "trap '' HUP",
+    ...(scriptLog ? [`echo 'start core' >>${shQuote(scriptLog)}`] : []),
     `${shQuote(binary)} -d ${shQuote(home)} -f ${shQuote(config)} ${out} </dev/null & C=$!`,
+    ...(scriptLog ? [`echo "core pid $C" >>${shQuote(scriptLog)}`] : []),
     // `&` already ends a command: a `;` after it is a syntax error, and the shell then runs nothing of the line. So the watch and the `echo` are one element.
     `( while kill -0 ${Number(serverPid)} 2>/dev/null && kill -0 $C 2>/dev/null; do sleep 2;${bound} done; if [ "$(ps -o command= -p $C)" = ${shQuote(command)} ]; then kill $C; fi ) >/dev/null 2>&1 </dev/null & echo $C`,
   ].join('; ');
@@ -173,13 +194,14 @@ function launchScript({ binary, home, config, serverPid, logFile = null, logOwne
 
 // The whole start: prepare (as root, one prompt), then launch the root-owned copy.
 function startScript(options) {
-  return `${prepareScript(options)}; ${launchScript({ binary: options.program, home: options.home, config: options.config, serverPid: options.serverPid, logFile: options.logFile, logOwner: options.logOwner, tools: options.tools })}`;
+  return `${prepareScript(options)}; ${launchScript({ binary: options.program, home: options.home, config: options.config, serverPid: options.serverPid, logFile: options.logFile, logOwner: options.logOwner, scriptLog: options.scriptLog, tools: options.tools })}`;
 }
 
 // The shell script that stops the core with this pid, only when its command line is exactly ours.
-function stopScript({ pid, command }) {
+function stopScript({ pid, command, scriptLog = null }) {
   const id = Number(pid);
-  return `C=${id}; if [ "$(ps -o command= -p $C)" = ${shQuote(command)} ]; then kill $C; sleep 1; if kill -0 $C 2>/dev/null; then kill -9 $C; fi; fi; true`;
+  const mark = name => (scriptLog ? `echo ${shQuote(name)} >>${shQuote(scriptLog)}; ` : '');
+  return `C=${id}; if [ "$(ps -o command= -p $C)" = ${shQuote(command)} ]; then ${mark('stop signal')}kill $C; sleep 1; if kill -0 $C 2>/dev/null; then ${mark('stop kill')}kill -9 $C; fi; fi; true`;
 }
 
 // A message of the system as it may be logged: the first line, with quoted text, paths, addresses, host names and long digit strings taken out.
@@ -204,7 +226,8 @@ function promptFailure(error, stderr) {
   const timedOut = Boolean(error && error.killed); // our own limit ran out while the window waited
   const cancelled = timedOut || NOT_AUTHORIZED.has(number) || /user cancell?ed/i.test(text);
   const message = timedOut ? 'The password window was not answered in time' : safeMessage(found ? found[1] : (text || (error && error.code) || ''));
-  return { number, message, cancelled, timedOut };
+  const lines = String(found ? found[1] : text).split(/[\r\n]+/).map(safeMessage).filter(Boolean).slice(-6);
+  return { number, message, cancelled, timedOut, ...(lines.length > 1 ? { lines } : {}) };
 }
 
 // The macOS administrator prompt. Never given a password; the answer says whether it worked and, if not, why.
@@ -260,12 +283,26 @@ function createTunCore({
   const programPath = binary && binary.path ? path.join(rootDir, path.basename(binary.path)) : null;
   const pidPath = path.join(dir, 'tun.pid');
   const logFile = path.join(rootDir, LOG_NAME);
+  const scriptLog = path.join(rootDir, SCRIPT_LOG_NAME);
   const logOwner = String(typeof process.getuid === 'function' ? process.getuid() : 0);
-  const state = { state: 'off', error: null, failure: null, run: null, attempted: false, busy: null };
+  const state = { state: 'off', error: null, failure: null, stepAt: null, run: null, attempted: false, busy: null };
   const supported = () => platform === 'darwin' && Boolean(binary && binary.supported);
   const commandFor = program => [program, '-d', home, '-f', configPath].join(' ');
   // A program of ours: the root-owned copy `mihomo-<version>` directly in the root folder.
   const ourProgram = file => typeof file === 'string' && path.dirname(file) === path.resolve(rootDir) && /^mihomo-[0-9]{1,4}(\.[0-9]{1,4}){2}$/.test(path.basename(file));
+
+  // One event of the VPN log and one server log line. Only fixed words, numbers, hash prefixes, data file names and cleaned texts are passed in.
+  function trace(event, fields = {}) {
+    if (vpnLog) { try { vpnLog.engine('tun', { event, ...fields }); } catch { /* the log is optional */ } }
+    if (log.log) log.log(`VPN core: TUN ${event}${Object.entries(fields).map(([name, value]) => ` ${name}=${value}`).join('')}`);
+  }
+  // Records that `name` began; the answer records how long it took when it ends well (a failure is recorded by `fail`, with the same time).
+  function begin(name, info = '') {
+    const at = Date.now();
+    state.stepAt = { name, at };
+    trace('step', { step: name, result: 'begin', ...(info ? { info } : {}) });
+    return (done = '', result = 'ok') => trace('step', { step: name, result, ms: Date.now() - at, ...(done ? { info: done } : {}) });
+  }
 
   // Records why a start or a stop failed (the VPN log and the server log), then marks the state. `step`: port, excludes, config, program, stage,
   // authorization, script, verify, ready or internal. `number` is AppleScript's; `message` must already be safe (no profile text, address, name or path).
@@ -275,7 +312,7 @@ function createTunCore({
     state.error = code;
     state.failure = { step, ...(Number.isInteger(number) ? { number } : {}), ...(output ? { detail: output } : {}) };
     const event = code === 'TUN_STOP_FAILED' ? 'stop-failed' : 'start-failed';
-    if (vpnLog) { try { vpnLog.engine('tun', { event, error: code, step, ...(Number.isInteger(number) ? { number } : {}), ...(message ? { message } : {}), ...(output ? { output } : {}) }); } catch { /* the log is optional */ } }
+    if (vpnLog) { try { vpnLog.engine('tun', { event, error: code, step, ...(state.stepAt && state.stepAt.name === step ? { ms: Date.now() - state.stepAt.at } : {}), ...(Number.isInteger(number) ? { number } : {}), ...(message ? { message } : {}), ...(output ? { output } : {}) }); } catch { /* the log is optional */ } }
     log.warn(`VPN core: TUN ${event === 'stop-failed' ? 'stop' : 'start'} failed: ${code} at ${step}${Number.isInteger(number) ? `, error ${number}` : ''}${message ? `: ${message}` : ''}${output ? ` (core: ${output})` : ''}`);
   }
   const clear = next => { state.state = next; state.error = null; state.failure = null; };
@@ -287,6 +324,7 @@ function createTunCore({
   // Called by the request that turns the mode on or off: the next tick may try once.
   function request() {
     state.attempted = false;
+    if (supported()) trace('requested', { info: state.run ? 'running' : 'not running' });
     if (!state.run) clear(supported() ? 'off' : 'unsupported');
   }
 
@@ -304,6 +342,7 @@ function createTunCore({
     if (info && Number.isInteger(info.pid) && info.pid > 1 && info.pid !== process.pid && ourProgram(info.binary) && commandOf(info.pid) === commandFor(info.binary)) {
       state.run = { pid: info.pid, program: info.binary, port: Number.isInteger(info.port) ? info.port : null, secret: null, startedAt: now(), ready: true, adopted: true }; // its config is gone, so there is no controller to ask: alive with our command line is enough
       state.state = 'ready';
+      trace('adopted', { pid: info.pid });
       return true;
     }
     removePid();
@@ -314,19 +353,28 @@ function createTunCore({
   async function waitReady(run) {
     const limit = now() + READY_MS;
     let misses = 0;
+    let looks = 0;
+    let missed = 0;
+    const done = begin('ready');
+    const summary = () => `${looks} looks, ${missed} without the command line`;
     while (state.run === run && now() < limit) {
       const call = await controller(run, 'GET', '/version', { timeoutMs: 2000 });
-      if (call && call.status === 200) { run.ready = true; clear('ready'); removeConfig(); return true; }
-      misses = commandOf(run.pid) === commandFor(run.program) ? 0 : misses + 1;
-      if (misses >= ENDED_MISSES) return false;
+      looks += 1;
+      if (call && call.status === 200) { run.ready = true; clear('ready'); removeConfig(); done(summary()); trace('ready', { pid: run.pid }); return true; }
+      const seen = commandOf(run.pid) === commandFor(run.program);
+      misses = seen ? 0 : misses + 1;
+      if (!seen) missed += 1;
+      if (misses >= ENDED_MISSES) break;
       await new Promise(resolve => later(resolve, READY_POLL_MS));
     }
+    done(summary(), 'failed');
     return false;
   }
 
   // A core that did not get ready: it is stopped, and the failed start stays the answer unless the stop failed too.
   async function giveUp(run) {
     const message = commandOf(run.pid) === commandFor(run.program) ? 'The core did not answer in time' : 'The core ended';
+    if (message === 'The core ended') trace('core-ended', { output: readCoreTail(logFile) });
     fail('TUN_START_FAILED', 'ready', { message, output: readCoreError(logFile) });
     const reason = { error: state.error, failure: state.failure };
     await stopRun(run);
@@ -339,13 +387,20 @@ function createTunCore({
     let text;
     let port;
     const secret = crypto.randomBytes(32).toString('hex');
+    trace('start');
     let step = 'port';
+    let done = begin(step);
     try {
       port = await freePort();
+      done();
       step = 'excludes';
+      done = begin(step);
       const tun = await excludes();
+      done(`${((tun && tun.cidrs) || []).length} addresses, ${((tun && tun.hosts) || []).length} names`);
       step = 'config';
+      done = begin(step);
       text = twinConfig(profile.text, { port, secret, tun });
+      done(`${Buffer.byteLength(text)} bytes, sha ${crypto.createHash('sha256').update(text).digest('hex').slice(0, 8)}`);
     } catch (error) {
       // TwinConfigError has fixed texts of ours.
       fail('TUN_START_FAILED', step, error && error.name === 'TwinConfigError' ? { message: error.message } : exceptionOf(error));
@@ -353,25 +408,39 @@ function createTunCore({
     }
     const asset = binary.asset;
     if (!asset || !programPath || !binary.path) { fail('TUN_START_FAILED', 'program', { message: 'No pinned program' }); return; }
+    done = begin('stage');
     try {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       fs.writeFileSync(stagePath, '', { mode: 0o600 });
       fs.chmodSync(stagePath, 0o600);
       fs.writeFileSync(stagePath, text, { mode: 0o600 });
     } catch (error) { removeConfig(); fail('TUN_START_FAILED', 'stage', exceptionOf(error)); return; }
+    done();
+    done = begin('data');
     // The normal core's folder first (the one that runs this profile), then the other one.
     let seed;
     try { seed = seedFiles([profile.home, path.join(dir, 'home'), path.join(dir, 'home-proxy')]); } catch (error) { removeConfig(); fail('TUN_START_FAILED', 'stage', exceptionOf(error)); return; }
+    done(seed.map(item => `${GEO_NAME.test(item.rel) ? item.rel : 'provider file'} ${item.size}`).join(', ') || 'none');
+    const since = Date.now() - 2000;
+    done = begin('authorization', 'asked');
     let result;
     try {
       result = await privileged(startScript({
-        seed, logFile, logOwner,
+        seed, logFile, logOwner, scriptLog,
         source: binary.path, program: programPath, rootDir, home, config: configPath, stage: stagePath, owner, serverPid,
         binarySha: asset.binary_sha256, binarySize: asset.binary_size, configSha: crypto.createHash('sha256').update(text).digest('hex'),
       }));
     } catch (error) { removeConfig(); fail('TUN_START_FAILED', 'authorization', exceptionOf(error)); return; }
     const last = result && result.ok ? String(result.stdout).split('\n').pop().trim() : '';
     const pid = Number.parseInt(last, 10);
+    const started = Boolean(result && result.ok && Number.isInteger(pid) && pid >= 2);
+    if (!(result && result.cancelled)) {
+      done(result && Number.isInteger(result.number) && !result.ok ? `answered, error ${result.number}` : 'answered');
+      const marks = readMarks(scriptLog, since);
+      const said = last === 'TUN_CORE_VERIFY_FAILED' ? 'a check failed' : (started ? 'pid' : (last ? 'other output' : 'no output'));
+      const lines = (result && result.lines ? result.lines : [result && !result.ok ? result.message : '']).filter(Boolean).join(' | ');
+      trace('script', { result: started ? 'ok' : 'failed', ...(started ? { pid } : {}), ...(result && Number.isInteger(result.number) ? { number: result.number } : {}), info: `${said}${marks ? `; steps: ${marks}` : ''}`, ...(lines ? { output: lines } : {}) });
+    }
     if (last === 'TUN_CORE_VERIFY_FAILED') { removeConfig(); fail('TUN_CORE_VERIFY_FAILED', 'verify'); return; }
     if (!Number.isInteger(pid) || pid < 2) {
       removeConfig();
@@ -389,8 +458,15 @@ function createTunCore({
   async function stopRun(run) {
     state.attempted = true;
     const command = commandFor(run.program);
+    trace('stop', { pid: run.pid });
     if (commandOf(run.pid) === command) {
-      const result = await privileged(stopScript({ pid: run.pid, command }));
+      const done = begin('authorization', 'asked');
+      const since = Date.now() - 2000;
+      const result = await privileged(stopScript({ pid: run.pid, command, scriptLog }));
+      if (result && !result.cancelled) {
+        const marks = readMarks(scriptLog, since);
+        done(`answered${marks ? `; steps: ${marks}` : ''}`);
+      }
       if (!result || !result.ok) { fail('TUN_STOP_FAILED', promptStep(result), result || {}); return; }
       if (commandOf(run.pid) === command) { fail('TUN_STOP_FAILED', 'verify', { message: 'The core still runs' }); return; }
     }
@@ -398,6 +474,7 @@ function createTunCore({
     removePid();
     removeConfig();
     clear('off');
+    trace('stopped');
   }
 
   // One look per tick. `wanted`: the person wants the mode; `canStart`: the proxy core is ready; `profile`: { text }. Starting and stopping are slow (a prompt waits
@@ -410,6 +487,7 @@ function createTunCore({
       state.run = null;
       removePid();
       removeConfig();
+      trace('core-ended', { output: readCoreTail(logFile) });
       if (wanted) fail('TUN_START_FAILED', 'ready', { message: 'The core ended', output: readCoreError(logFile) }); else clear('off');
       return;
     }
@@ -425,7 +503,7 @@ function createTunCore({
   // A failed state also says the `step` and, from the password prompt, AppleScript's error `number`.
   const status = () => (supported() ? { state: state.state, error: state.error, ...(state.state === 'failed' ? state.failure : {}) } : { state: 'unsupported', error: null });
 
-  return { status, supported, request, check, adopt, sync, idle: () => state.busy || Promise.resolve(), get running() { return Boolean(state.run); }, get ready() { return Boolean(state.run && state.run.ready); }, paths: { home, configPath, pidPath, stagePath, programPath, rootDir, logFile } };
+  return { status, supported, request, check, adopt, sync, idle: () => state.busy || Promise.resolve(), get running() { return Boolean(state.run); }, get ready() { return Boolean(state.run && state.run.ready); }, paths: { home, configPath, pidPath, stagePath, programPath, rootDir, logFile, scriptLog } };
 }
 
-module.exports = { createTunCore, collectExcludes, startScript, prepareScript, launchScript, ROOT_DIR, stopScript, privilegedDefault, promptFailure, safeMessage, seedFiles, cleanCoreText, readCoreError, shQuote, asQuote };
+module.exports = { createTunCore, collectExcludes, startScript, prepareScript, launchScript, ROOT_DIR, stopScript, privilegedDefault, promptFailure, safeMessage, seedFiles, cleanCoreText, readCoreError, readCoreTail, readMarks, shQuote, asQuote };

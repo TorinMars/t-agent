@@ -206,7 +206,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.376.2 Under a Claude chat's input box only the sub-agents and workflows are listed; shells and monitors show as numbers in the line above (2 shells, 1 monitor, 3 agents) and in the panel, where each can be stopped.
 > v2.377.0 T-Attention steward: a permission choice including full permission, "Who is working" in its pane, cloud voice reading in Chinese (Tencent Cloud first, Alibaba Cloud Bailian as the fallback, the device's voice after that), and fixes to the voice conversation
 > v2.378.0 Mac app: screenshot tools (F1 capture with drawing, F3 pins a picture on the screen, on-device text recognition with selection, a menu bar "Screenshot" menu) and a fixed local signing certificate, so macOS can keep the Screen Recording permission across rebuilds
 > v2.378.1 Mac app screenshots: Option+A captures by default, and Shortcuts > Custom records your own keys for capture, pin and hide or show pins
@@ -226,3 +225,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.385.3 VPN (TUN): start the core without nohup, which fails under the administrator script; log every step of start and stop with its time and result
 > v2.386.0 English learning mode in Claude chats (words marked in replies, your English checked, an English coach to ask); Whole translation shows without Reading help; releases run targeted tests only. The database schema is new: older versions cannot open it afterwards.
 > v2.387.0 Long background tasks in a Claude chat show a progress bar (count, failures, time left); tests report by themselves, other commands with tcli progress.
+> v2.387.1 The progress bar finds the task of a redirected command on Linux too.

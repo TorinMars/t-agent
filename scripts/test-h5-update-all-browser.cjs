@@ -24,7 +24,7 @@ const sleep = ms => new Promise(done => setTimeout(done, ms));
 
 // The page, on a mocked server. server.status is what update-status answers; server.down makes it unreachable. navigations counts the loads of the page.
 async function openPage(browser, { status = statusOf(), pollMs = 150, servers = [] } = {}) {
-  const server = { status, down: false, reads: 0, navigations: 0, posts: [], servers, idleAsked: 0, presses: 0 };
+  const server = { status, down: false, reads: 0, navigations: 0, posts: [], servers, idleAsked: 0, presses: 0, restartAll: [], request: null };
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -73,6 +73,17 @@ async function openPage(browser, { status = statusOf(), pollMs = 150, servers = 
       server.idleAsked += 1;
       server.status = { ...server.status, update_when_idle: idleState({ requested: true, state: 'waiting', action: 'update', waiting_for: [{ code: 'terminal_running', count: 2 }] }) };
       return json({ ...server.status, requested: true });
+    }
+    // "Update all" makes one request on this machine's server; its answer is what the rows follow.
+    if (pathname === '/api/system/restart-all') {
+      if (request.method() === 'POST') {
+        const body = JSON.parse(request.postData());
+        server.restartAll.push(body);
+        server.request = { mode: body.mode, phase: 'waiting', failed: null, dependents: [] };
+      }
+      const one = (id, name, count) => ({ id, name, linked: false, version: '1.0.0', state: 'ready', idle: false, busy: [{ code: 'terminal_running', count }] });
+      const mine = server.status.status === 'available' ? one('local', 'This machine', 2) : { ...one('local', 'This machine', 0), state: 'done', idle: null };
+      return json({ target: '2.0.0', self: mine, engines: server.servers.map(item => one(item.id, item.name, 1)), multi: false, quiet_minutes: 10, request: server.request, is_update_admin: true });
     }
     if (pathname === '/api/system/auto-update') { server.posts.push(pathname); return json({ error: 'not mocked' }, 404); }
     if (pathname === '/api/service-links') return json({ supported: true, links: [] });
@@ -124,7 +135,7 @@ const SCENARIOS = {
     await openDialog(page);
     await page.locator('#h5-update-all').waitFor();
     await page.locator('#h5-update-all').click();
-    await waitFor(() => server.idleAsked === 1, 'this machine was asked once');
+    await waitFor(() => server.restartAll.length === 1, 'asked once');
     await page.waitForFunction(() => /Waiting: 2 terminals running/.test((document.querySelector('[data-engine="local"] .h5-update-linked-state') || {}).textContent || ''));
     await page.waitForFunction(() => /Waiting: 1 terminal running/.test((document.querySelector('[data-engine="7"] .h5-update-linked-state') || {}).textContent || ''));
     await stayed(server, 1, 'nothing reloads while it waits');
@@ -141,7 +152,7 @@ const SCENARIOS = {
     const { context, page, server } = await openPage(browser, { status: statusOf({ status: 'available', remote_version: '2.0.0' }), servers: [{ id: 7, name: 'K01' }] });
     await openDialog(page);
     await page.locator('#h5-update-all').click();
-    await waitFor(() => server.idleAsked === 1, 'this machine was asked once');
+    await waitFor(() => server.restartAll.length === 1, 'asked once');
     await closeDialog(page);
     await page.evaluate(() => { const modal = document.createElement('div'); modal.className = 'MuiModal-root'; modal.id = 'other-modal'; document.body.appendChild(modal); });
     server.status = statusOf({ boot_id: 'boot-b', local_version: '2.0.0' });
@@ -174,7 +185,8 @@ const SCENARIOS = {
     await page.locator('#h5-update-all').waitFor();
     await page.locator('#h5-update-all').click();
     await page.waitForFunction(() => /Waiting: 1 terminal running/.test((document.querySelector('[data-engine="7"] .h5-update-linked-state') || {}).textContent || ''));
-    assert.equal(server.idleAsked, 0, 'this machine has nothing to update, so it was not asked');
+    assert.equal(server.restartAll.length, 1);
+    assert.equal(server.restartAll[0].mode, 'idle');
     await closeDialog(page);
     server.status = statusOf({ boot_id: 'boot-b', local_version: '2.0.0' });
     await stayed(server, 1, 'this machine was not asked to update');

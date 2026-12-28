@@ -252,6 +252,9 @@ const CHAT = {
   // A referenced file of an answer ("Files in an answer" in docs/design/claude-chat-page.md): the thumbnail's height and least width, the least height
   // of a very wide picture's frame, the least width of a caption, the space between files, and a file chip's height.
   file: { thumb: 120, thumbMin: 80, thumbLow: 24, captionMin: 120, gap: 8, chip: 32, chipTouch: 44 },
+  // A picture of the person's message ("Pictures of the person's messages" there): the thumbnail's height, the most and the least width (the least
+  // is the tap area) and the space between.
+  sent: { height: 80, width: 160, least: 44, gap: 8 },
   // Decisions that wait for the person ("The page" in docs/design/claude-chat-decisions.md; the owner's request of 2026-12-28, prototype
   // pr-n7acmc58ij, the strip of its variant A). `text`: the labels (the notice colour is too dark for text on the dark ground); `dot`: the strip's dot
   // and the block's rule; `button` / `stripButton`: the drawn height of an option, whose tap area is 44px in touch input mode; `strip`: the strip's

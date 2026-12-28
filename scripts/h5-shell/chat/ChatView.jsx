@@ -14,6 +14,7 @@ import { ChatList, column } from './ChatList.jsx';
 import { ChatPanel } from './ChatPanel.jsx';
 import { ChatRequest } from './ChatRequest.jsx';
 import { ChatRow } from './chat-rows.jsx';
+import { imageWords } from './SentPictures.jsx';
 import { ChatFilesContext } from './ChatFiles.jsx';
 import { ChatFooter } from './ChatFooter.jsx';
 import { ChatStatusRow } from './ChatStatusRow.jsx';
@@ -84,7 +85,7 @@ function Queue({ items, takeBack, sendNowId, sendNow, hint }) {
       {items.map(item => (
         <Box key={item.id} className="h5-chat-queued" sx={theme => ({ display: 'flex', alignItems: 'center', gap: 1, maxWidth: '100%', minHeight: 32, pl: 1.5, borderRadius: `${theme.chat.radius.card + 4}px`, bgcolor: theme.chat.bubble, fontSize: 12, [TOUCH]: { minHeight: 44, borderRadius: '22px' } })}>
           <Box component="span" sx={{ flex: '0 0 auto', color: 'primary.main', fontWeight: 600 }}>{t('Queued')}</Box>
-          <Box component="span" translate="no" sx={ELLIPSIS}>{item.text || tfill('{1} images', item.images)}</Box>
+          <Box component="span" translate="no" sx={ELLIPSIS}>{item.text || imageWords(item.images)}</Box>
           {item.id === sendNowId ? (
             <Button size="small" variant="text" className="h5-chat-send-now" disabled={sending} {...named(t('Send now: the step that runs goes to the background'))} onClick={() => { void now(item.id); }}
               sx={{ flex: '0 0 auto', minWidth: 0, px: 1, fontSize: 12, mr: -0.5, [TOUCH]: { minHeight: 44 } }}>{t('Send now')}</Button>
@@ -178,7 +179,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
     };
   }, [controller, quote, edit, ui, open]);
   const canJump = useCallback(decision => Boolean(decision.tool_use_id) && (chat.items.some(item => item.id === decision.tool_use_id) || Boolean(chat.historyNext)), [chat.items, chat.historyNext]);
-  const ctx = useMemo(() => ({ open, more, toggle, showMore, cwd, openFile, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch, decide }), [open, more, toggle, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch, decide]);
+  const ctx = useMemo(() => ({ open, more, toggle, showMore, cwd, openFile, pictureUrl: controller.api.picture, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch, decide }), [open, more, toggle, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch, decide]);
   const files = useMemo(() => ({ source: fileSource, open: openFile, cwd }), [fileSource, openFile, cwd]);
   const stopTask = useCallback(id => { void controller.stopTask(id); }, [controller]);
   const output = useCallback(id => controller.api.output(id), [controller]);

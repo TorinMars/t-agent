@@ -18,7 +18,7 @@ import { Held } from './held-dialog.jsx';
 import { Icon } from './Icons.jsx';
 import { Hint, Section, SwitchRow } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
-import { ENGINE_CORE_URL, EXPLANATION, SUBSCRIPTIONS_MANAGE, SUBSCRIPTIONS_URL, SUBSCRIPTION_HELP, SUBSCRIPTION_LABEL, SUBSCRIPTION_NAME_MAX, normalizeSubscriptions, subscriptionChoices, subscriptionRowText, IN_USE_BODY, IN_USE_CONFIRM, IN_USE_TITLE, MODES, MODE_HELP, MODE_LABEL, MODE_TITLE, PROFILE_NOTE, SWITCH_LABEL, TUN_WARNING, UNREADABLE_TEXT, isUnavailable, modeAvailable, modeLine, normalizeProxy, otherLine, pollDelay, showModes, statusLine, switchDisabled } from './engine-proxy-model.mjs';
+import { ENGINE_CORE_URL, EXPLANATION, SUBSCRIPTIONS_MANAGE, SUBSCRIPTIONS_URL, SUBSCRIPTION_HELP, SUBSCRIPTION_LABEL, SUBSCRIPTION_NAME_MAX, normalizeSubscriptions, subscriptionChoices, subscriptionRowText, IN_USE_BODY, IN_USE_CONFIRM, IN_USE_TITLE, MODES, MODE_HELP, MODE_LABEL, MODE_TITLE, PROFILE_NOTE, SWITCH_LABEL, TUN_ERROR_NUMBER_TEXT, TUN_WARNING, UNREADABLE_TEXT, isUnavailable, modeAvailable, modeLine, normalizeProxy, otherLine, pollDelay, showModes, statusLine, switchDisabled } from './engine-proxy-model.mjs';
 import { DIALOG_SIDE } from './theme.mjs';
 
 // The switch of the Engine proxy app ("Engine proxy" in docs/design/apps-and-navigation.md): the engine the page is open on runs its mihomo core as a local proxy, and while this
@@ -107,6 +107,7 @@ function ModeChoice({ proxy, busy, change }) {
       </RadioGroup>
       {proxy.mode === 'tun' ? <Hint id="h5-engine-proxy-tun-warning">{t(TUN_WARNING)}</Hint> : null}
       {chosen.kind === 'text' ? <Typography id="h5-engine-proxy-mode-status" role="status" aria-live="polite" variant="body2" color={chosen.error ? 'error' : 'text.secondary'} sx={{ overflowWrap: 'anywhere' }}>{t(chosen.text)}</Typography> : null}
+      {chosen.step ? <Typography id="h5-engine-proxy-mode-step" variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{[t(chosen.step), chosen.number === null ? '' : tfill(TUN_ERROR_NUMBER_TEXT, String(chosen.number))].filter(Boolean).join(' \u00B7 ')}</Typography> : null}
     </Box>
   );
 }

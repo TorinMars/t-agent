@@ -53,8 +53,10 @@ class BuildError extends Error {}
 // With --install the app is signed with a self-signed certificate made on this Mac, so that macOS keeps the Screen Recording permission across
 // rebuilds: the designated requirement names the certificate, not the hash of one build ("Building and installing" in docs/design/mac-app.md). It
 // lives in a keychain of its own under <home>/Library/Application Support/T-Agent/signing/ (folder 0700, files 0600): the keychain, its random
-// password and the certificate. That keychain is never added to the user's search list and no other keychain is touched. Passwords and keys never
-// reach the output; the key and the p12 are deleted right after the import.
+// password and the certificate. macOS 26 finds no identity in a keychain that is not in the user's search list, even with --keychain, so for the
+// codesign call that signs, and only then, the keychain is put after the existing entries of that list; the previous list is written back right
+// after, also when signing fails or the build is interrupted. No other keychain is touched. Passwords and keys never reach the output; the key and
+// the p12 are deleted right after the import.
 const SIGNING_NAME = 'T-Agent local signing';
 const SIGNING_FILES = { keychain: 'signing.keychain-db', password: 'password', certificate: 'certificate.pem' };
 const signingFolder = home => path.join(home, 'Library', 'Application Support', 'T-Agent', 'signing');
@@ -81,6 +83,39 @@ async function restoreSearchList(run, security, before) {
   const after = keychainList((await signingStep(run, 'Reading the keychain list', security, ['list-keychains', '-d', 'user'])).stdout);
   if (before.length && after.join('\n') !== before.join('\n')) {
     await signingStep(run, 'Restoring the keychain list', security, ['list-keychains', '-d', 'user', '-s', ...before]);
+  }
+}
+
+// A keychain path as `security` may print it: links resolved (/var is /private/var on macOS).
+function realKeychain(file) {
+  try { return fs.realpathSync(file); } catch { return path.resolve(file); }
+}
+
+// Runs `work` with `keychain` at the end of the user's search list, then writes the previous list back. An entry of our keychain left by an
+// interrupted run is not part of the previous list, so it goes too. A list that cannot be read, or that holds nothing else, is left alone: an
+// empty list is never written. SIGINT, SIGTERM and SIGHUP write the list back before the process ends (SIGKILL cannot: the next build cleans up).
+async function withKeychainInSearchList({ run, security, env, keychain, log }, work) {
+  const listed = await run(security, ['list-keychains', '-d', 'user']);
+  const ours = realKeychain(keychain);
+  const before = listed.error ? [] : keychainList(listed.stdout).filter(file => realKeychain(file) !== ours);
+  if (!before.length) return work();
+  const restore = ['list-keychains', '-d', 'user', '-s', ...before];
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+  const unhook = () => { for (const signal of signals) process.removeListener(signal, interrupted); };
+  function interrupted(signal) {
+    unhook();
+    try { childProcess.execFileSync(security, restore, { env, stdio: 'ignore', timeout: TOOL_TIMEOUT_MS }); } catch { /* the next build cleans up */ }
+    process.kill(process.pid, signal);
+  }
+  for (const signal of signals) process.on(signal, interrupted);
+  try {
+    await signingStep(run, 'Adding the keychain to the list', security, ['list-keychains', '-d', 'user', '-s', ...before, keychain]);
+    return await work();
+  } finally {
+    // A failure here must not replace a good signature with an ad hoc one, so it is only reported.
+    const restored = await run(security, restore);
+    if (restored.error) log(`Note: could not restore the keychain list: ${firstLine(restored.stderr) || restored.error.message}`);
+    unhook();
   }
 }
 
@@ -123,7 +158,7 @@ async function createIdentity({ run, security, openssl, folder, files }) {
 }
 
 // Signs `app` with the identity of <home>, making it first when it is not there. Throws with a reason when it cannot.
-async function signWithLocalIdentity({ run, app, home, security, openssl }) {
+async function signWithLocalIdentity({ run, app, home, security, openssl, env, log }) {
   const folder = signingFolder(home);
   const files = Object.fromEntries(Object.entries(SIGNING_FILES).map(([name, file]) => [name, path.join(folder, file)]));
   if (!Object.values(files).every(file => fs.existsSync(file))) await createIdentity({ run, security, openssl, folder, files });
@@ -134,7 +169,8 @@ async function signWithLocalIdentity({ run, app, home, security, openssl }) {
   const print = await signingStep(run, 'Reading the certificate', openssl, ['x509', '-in', files.certificate, '-noout', '-fingerprint', '-sha1'], password);
   const sha1 = (print.stdout.split('=')[1] || '').replace(/[:\s]/g, '').toUpperCase();
   if (!/^[0-9A-F]{40}$/.test(sha1)) throw new BuildError('Reading the certificate failed (no fingerprint)');
-  await signingStep(run, 'Signing', 'codesign', ['--force', '--deep', '--keychain', files.keychain, '--sign', sha1, '--timestamp=none', app], password);
+  await withKeychainInSearchList({ run, security, env, keychain: files.keychain, log }, () =>
+    signingStep(run, 'Signing', 'codesign', ['--force', '--deep', '--keychain', files.keychain, '--sign', sha1, '--timestamp=none', app], password));
   await signingStep(run, 'Checking the signature', 'codesign', ['--verify', '--strict', app], password);
   for (const file of Object.values(files)) fs.chmodSync(file, 0o600);
 }
@@ -367,7 +403,7 @@ async function buildApp({
     let signed = false;
     if (signingHome) {
       try {
-        await signWithLocalIdentity({ run, app, home: signingHome, security, openssl });
+        await signWithLocalIdentity({ run, app, home: signingHome, security, openssl, env, log });
         signed = true;
       } catch (failure) {
         // A file error names paths only; the steps' own errors never carry the password.

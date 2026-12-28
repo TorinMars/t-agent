@@ -148,6 +148,7 @@ function modeState(value) {
     error: MODE_ERRORS.includes(value.error) ? value.error : null,
     ...(Object.hasOwn(TUN_STEP_TEXT, value.step) ? { step: value.step } : {}),
     ...(Number.isInteger(value.number) ? { number: value.number } : {}),
+    ...(typeof value.detail === 'string' && value.detail ? { detail: value.detail.slice(0, 200) } : {}),
   };
 }
 
@@ -163,7 +164,7 @@ export function modeLine(proxy) {
   if (!part) return none;
   if (part.state === 'failed') {
     const text = MODE_ERROR_TEXT[part.error] || (proxy.mode === 'tun' ? MODE_ERROR_TEXT.TUN_START_FAILED : MODE_ERROR_TEXT.SYSTEM_PROXY_FAILED);
-    return { kind: 'text', text, error: true, ...(part.step ? { step: TUN_STEP_TEXT[part.step], number: part.number ?? null } : {}) };
+    return { kind: 'text', text, error: true, ...(part.step ? { step: TUN_STEP_TEXT[part.step], number: part.number ?? null, ...(part.detail ? { detail: part.detail } : {}) } : {}) };
   }
   if (proxy.mode === 'system' && part.state === 'on') return { kind: 'text', text: SYSTEM_ON_TEXT, error: false };
   if (proxy.mode === 'tun' && part.state === 'starting') return { kind: 'text', text: TUN_STARTING_TEXT, error: false };

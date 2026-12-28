@@ -108,6 +108,7 @@ function ModeChoice({ proxy, busy, change }) {
       {proxy.mode === 'tun' ? <Hint id="h5-engine-proxy-tun-warning">{t(TUN_WARNING)}</Hint> : null}
       {chosen.kind === 'text' ? <Typography id="h5-engine-proxy-mode-status" role="status" aria-live="polite" variant="body2" color={chosen.error ? 'error' : 'text.secondary'} sx={{ overflowWrap: 'anywhere' }}>{t(chosen.text)}</Typography> : null}
       {chosen.step ? <Typography id="h5-engine-proxy-mode-step" variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{[t(chosen.step), chosen.number === null ? '' : tfill(TUN_ERROR_NUMBER_TEXT, String(chosen.number))].filter(Boolean).join(' \u00B7 ')}</Typography> : null}
+      {chosen.detail ? <Typography id="h5-engine-proxy-mode-detail" variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{chosen.detail}</Typography> : null}
     </Box>
   );
 }

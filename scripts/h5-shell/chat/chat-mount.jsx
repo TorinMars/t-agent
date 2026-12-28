@@ -11,6 +11,9 @@ import { PRESENCE_MS, createAhead, createChatController, createId } from './chat
 import { createChatCache } from './chat-cache.mjs';
 import { preloadMarkdown } from './chat-markdown.mjs';
 import { localGet, localSet } from '../local-keys.mjs';
+import { learnModeOn } from '../learn-mode.mjs';
+import { checkText } from './learn-mode-model.mjs';
+import { checks } from './learn-mode-store.mjs';
 
 const CLIENT = createId(); // one per page load: how the server tells this view from another
 const PANEL_KEY = 'h5-activity-panel';
@@ -93,7 +96,13 @@ export function createChatView(host, { ui, base, onStatus, openFile, fileSource,
   presence(document.visibilityState === 'visible');
   return {
     controller,
-    send: message => controller.send(message),
+    // English learning mode: what the person typed is checked after it went out, never before; English that came from "Translate and send" is not.
+    send: async message => {
+      const sent = await controller.send(message);
+      const typed = !embedded && !message.translated && learnModeOn(ui) ? checkText((ui.chatUserWords && ui.chatUserWords(message.text)?.text) || message.text) : '';
+      if (typed) void checks.check(typed, window.I18n && window.I18n.get() === 'zh' ? 'zh' : 'en');
+      return sent;
+    },
     interrupt: () => controller.interrupt(),
     settings: change => controller.settings(change),
     takeBack: id => controller.takeBack(id),

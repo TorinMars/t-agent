@@ -3459,11 +3459,11 @@
     publishChatImages();
   };
   // Sends one message to a chat with the images waiting for it. Rejects with a sentence for the person; the box and the images then stay.
-  async function chatSend(mine, text) {
+  async function chatSend(mine, text, translated = false) {
     const view = await mine.ready;
     if (!view) throw new Error('Send failed');
     const images = chatImages.get(mine.key) || [];
-    await view.send({ text, images });
+    await view.send({ text, images, translated });
     chatImages.set(mine.key, (chatImages.get(mine.key) || []).filter(image => !images.includes(image)));
     if (chat === mine) publishChatImages();
   }
@@ -5895,7 +5895,7 @@
           return;
         }
       } else if (!mine && !typedText(typed).trim()) throw new Error('Nothing to send');
-      if (mine) await chatSend(mine, typedText(withPastes(translateFirst ? pasteText(outgoing) : typed, blocks)).trim());
+      if (mine) await chatSend(mine, typedText(withPastes(translateFirst ? pasteText(outgoing) : typed, blocks)).trim(), translated || Boolean(fromReview));
       else {
         if (fieldGone()) throw new Error(gone);
         if (!(translateFirst ? sendTranslation(target, outgoing, blocks) : sendTyped(target, withPastes(typed, blocks)))) throw new Error('Terminal not connected; the text was not sent');

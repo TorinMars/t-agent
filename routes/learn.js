@@ -11,6 +11,8 @@ const express = require('express');
 //   POST  /api/learn/cards { kind, en, zh?, source, context? } -> { card, created }
 //   POST  /api/learn/reading-help { text } -> { level, level_known, words: [{ word, zh, sentence, phonetic? }], skipped }  (the words above the person's
 //         level in one piece of a reply; "Reading help: the words of a reply" in docs/design/learn-english.md; services/learn-pick.js)
+//   POST  /api/learn/writing-check { text, lang }, /writing-check/find { texts }, GET|POST /api/learn/sentence-ask: English learning mode
+//         ("English learning mode: the check of a sentence and the questions about it" in docs/design/learn-english.md).
 //   POST  /api/learn/cards/:id/answer { mode, grade, correct, answer? } -> { card }
 //   PATCH /api/learn/cards/:id { zh?, en?, suspended? }  -> { card }
 //   GET   /api/learn/cards?kind=word|sentence&source=&q=&limit=50&offset=0 -> { cards, total }  (every card has `context_zh`)
@@ -81,14 +83,16 @@ const HOME_OLDER = 'The normal computer that keeps your learning data needs an u
 const STATS_OFFLINE = 'Your progress is kept on a normal computer, which cannot be reached right now';
 const CHAT_OFFLINE = 'Your English chats are kept on a normal computer, which cannot be reached right now';
 const COACH_OFFLINE = 'Your English coach is on a normal computer, which cannot be reached right now';
+const WRITING_OFFLINE = 'English learning mode works on a normal computer, which cannot be reached right now';
 const READING_OFFLINE = 'Reading help is made on a normal computer, which cannot be reached right now';
 const BAILIAN_OFFLINE = 'The Bailian voice is on a normal computer, which cannot be reached right now';
 
 // `sync`: the learning sync of this server (services/learn-sync.js), or null for none (a test that hands in its own service gets none by default).
 // `analysis`: the mistake analysis (services/learn-analysis.js), or null for none (a test that hands in its own service gets none unless it hands one in).
+// `writing`: the check of a sentence (services/learn-writing.js), or null for none (like `analysis`).
 // `pick`: the level and the picking (services/learn-pick.js), or null for none (like `analysis`). `ask`: the questions about a card
 // (services/learn-ask.js), or null for none (like `analysis`). `chat`: the English chats (services/learn-chat.js), or null for none (like `analysis`).
-function createLearnRouter({ service = null, lookupWord = null, sync, main, analysis, pick, ask, chat, coach, speech, listen, listenCache = null, enabled = null, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin') } = {}) {
+function createLearnRouter({ service = null, lookupWord = null, sync, main, analysis, pick, ask, chat, writing, coach, speech, listen, listenCache = null, enabled = null, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin') } = {}) {
   const router = express.Router();
   router.use(clientOrigin, requireAuth);
   let syncService = sync === undefined ? (service ? null : undefined) : sync;
@@ -133,6 +137,12 @@ function createLearnRouter({ service = null, lookupWord = null, sync, main, anal
     if (askService === undefined) askService = require('../services/learn-ask').getLearnAsk();
     if (!askService) throw Object.assign(new Error('Asking about a card is not available'), { statusCode: 503 });
     return askService;
+  };
+  let writingService = writing === undefined ? (service ? null : undefined) : writing;
+  const writer = () => {
+    if (writingService === undefined) writingService = require('../services/learn-writing').getLearnWriting();
+    if (!writingService) throw Object.assign(new Error('English learning mode is not available'), { statusCode: 503 });
+    return writingService;
   };
   let chatService = chat === undefined ? (service ? null : undefined) : chat;
   const chatter = () => {
@@ -256,6 +266,42 @@ function createLearnRouter({ service = null, lookupWord = null, sync, main, anal
       throw error;
     }
   }));
+  // ---- English learning mode: the check of a sentence and the questions about a sentence. Learning data, so a company computer asks its home. ----
+  // A home without these routes is an older one (409); its own refusals keep their status and message.
+  const homeWriting = async (route, options) => {
+    try { return await learnSync().askHome(route, { offline: WRITING_OFFLINE, missingIs404: true, ...options }); } catch (error) {
+      if (error.statusCode === 404 && error.message !== 'Check not found') throw Object.assign(new Error(HOME_OLDER), { statusCode: 409 });
+      throw error;
+    }
+  };
+  const bodyOf = req => (req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {});
+  router.post('/writing-check', handle(req => {
+    const { text, lang } = bodyOf(req);
+    if (!cacheOnly()) return writer().check(owner(req), { text, lang });
+    return homeWriting('writing-check', { method: 'POST', body: { text, lang }, timeout: 100_000 });
+  }));
+  router.post('/writing-check/find', handle(req => {
+    const body = { texts: bodyOf(req).texts };
+    if (!cacheOnly()) return writer().find(owner(req), body);
+    return homeWriting('writing-check/find', { method: 'POST', body });
+  }));
+  router.get('/sentence-ask', handle(req => {
+    const query = {};
+    for (const key of ['about', 'uid', 'sentence']) if (typeof req.query[key] === 'string') query[key] = req.query[key];
+    if (!cacheOnly()) return asker().sentenceHistory(owner(req), query);
+    return homeWriting(`sentence-ask?${new URLSearchParams(query)}`);
+  }));
+  router.post('/sentence-ask', async (req, res) => {
+    const { about, uid, sentence, word, around, question } = bodyOf(req);
+    const body = { about, uid, sentence, word, around, question };
+    if (cacheOnly()) {
+      try { res.set('Cache-Control', 'no-store').json(await homeWriting('sentence-ask', { method: 'POST', body, timeout: 100_000 })); } catch (error) { fail(res, error); }
+      return;
+    }
+    let service;
+    try { service = asker(); } catch (error) { fail(res, error); return; }
+    await streamed(req, res, ({ onDelta, signal }) => service.sentenceAsk(owner(req), body, { onDelta, signal }), result => ({ done: true, messages: result.messages }));
+  });
   router.post('/cards/:id/answer', handle(req => learn().answer(owner(req), req.params.id, req.body)));
   router.patch('/cards/:id', handle(req => learn().updateCard(owner(req), req.params.id, req.body)));
   router.post('/meaning', handle(req => learn().meaning(owner(req), req.body && req.body.word)));

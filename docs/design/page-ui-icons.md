@@ -103,6 +103,7 @@
 | Passkeys (Settings → Account and security: each passkey row, 24px, decorative; "Add a passkey", 20px start icon) and "Sign in with a passkey" on the login page (22px, inline in `public/js/auth.js`) | key | not looked up | `key` in `Icons.jsx`: Ant Design KeyOutlined of the same set |
 | The tile of who is on a task (T-Attention desk: rows and the task header, 12px inside the 20px tile, decorative) | user | not looked up | `user` in `Icons.jsx`: Ant Design UserOutlined of the same set |
 | The steward's tile in T-Attention's assignee column (18px) | robot | not looked up | `robot` in `Icons.jsx`: Ant Design RobotOutlined of the same set |
+| The steward's voice conversation: the header's button and its bar while it reads (20px) | customer-service | not looked up | `headphones` in `Icons.jsx`: Ant Design CustomerServiceOutlined of the same set |
 | Collapse the sidebar (header, wide) | outdent | 4767051 | substitute: the set has no menu-fold; same lines-and-left-arrow shape |
 | Expand the sidebar (header, wide) | indent | 4767050 | substitute: the set has no menu-unfold |
 | Send | send | 9230696 | |

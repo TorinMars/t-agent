@@ -145,7 +145,7 @@ module.exports = {
   areas: [
     {
       name: 'attention',
-      sources: [H + 'Attention*.jsx', H + 'AskCard.jsx', H + 'attention-*.mjs', H + 'assignee-voice.mjs', 'lib/attention-*.mjs', H + 'bound-schedules.mjs', H + 'Calendar*.jsx', H + 'calendar-*.mjs', H + 'screen-attention.jsx', H + 'guide-model.mjs',
+      sources: [H + 'Attention*.jsx', H + 'AskCard.jsx', H + 'attention-*.mjs', H + 'assignee-voice.mjs', H + 'hold-to-speak.jsx', H + 'steward-voice*.mjs', H + 'speech-out.mjs', 'lib/steward-rules.js', 'lib/attention-*.mjs', H + 'bound-schedules.mjs', H + 'Calendar*.jsx', H + 'calendar-*.mjs', H + 'screen-attention.jsx', H + 'guide-model.mjs',
         'services/attention*.js', 'routes/attention*.js', 'lib/attention-*.js', 'lib/lunar.js', 'widgets/macos/**', H + 'map-task-links.mjs', 'lib/map-task-link.js', H + 'map-session-links.mjs', 'lib/map-session-link.js'],
       tests: ['scripts/test-h5-attention*-browser.cjs', 'scripts/test-h5-open-attention-link-browser.cjs', 'scripts/test-h5-map-task-links-browser.cjs', 'scripts/test-h5-mindmap-task-e2e-browser.cjs', 'scripts/test-h5-start-attention-browser.cjs'],
     },
@@ -167,7 +167,7 @@ module.exports = {
     },
     {
       name: 'learn-and-listen',
-      sources: [H + 'Learn*.jsx', H + 'learn-*.mjs', H + 'screen-learn*.jsx', H + 'ListenDock.jsx', H + 'listen-dock.mjs', H + 'key-feedback.mjs', H + 'key-haptics.mjs', 'routes/learn*.js', 'services/learn*.js',
+      sources: [H + 'Learn*.jsx', H + 'learn-*.mjs', H + 'screen-learn*.jsx', H + 'ListenDock.jsx', H + 'listen-dock.mjs', H + 'speech-out.mjs', H + 'key-feedback.mjs', H + 'key-haptics.mjs', 'routes/learn*.js', 'services/learn*.js',
         'services/phonetics.js', 'services/speech.js', 'services/speech-tencent.js', 'routes/speech.js', 'public/js/learn-collect.js', 'public/js/voice-*.js', 'public/js/word-translate.js'],
       tests: ['scripts/test-h5-learn*-browser.cjs', 'scripts/test-h5-key-haptics-browser.cjs', 'scripts/test-h5-voice-toggle-browser.cjs', 'scripts/test-h5-voice-bubbles-browser.cjs', 'scripts/test-h5-voice-engine-browser.cjs',
         'scripts/test-voice-keep-mic-browser.cjs', 'scripts/test-voice-start-browser.cjs', 'scripts/test-word-translate-browser.cjs', 'scripts/test-h5-link-shared-browser.cjs'],

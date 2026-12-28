@@ -1,7 +1,7 @@
 // The assignees of T-Attention ("The page" in docs/design/attention-assignees.md): the column at the left edge of the panel (one button per assignee and
 // one to add), the box a click opens (a popover, a bottom sheet in touch input mode), hold to speak, the dialog that adds or changes one, the menu "File
 // under" of a capsule, and what a row of the list says about them. The requests are attention-assignees-feed.mjs, the pure rules
-// attention-assignees-model.mjs, the recording assignee-voice.mjs.
+// attention-assignees-model.mjs, holding to speak hold-to-speak.jsx.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Autocomplete from '@mui/material/Autocomplete';
 import Badge from '@mui/material/Badge';
@@ -13,15 +13,12 @@ import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
-import Fade from '@mui/material/Fade';
 import IconButton from '@mui/material/IconButton';
 import ListItemButton from '@mui/material/ListItemButton';
 import ListItemText from '@mui/material/ListItemText';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
-import Paper from '@mui/material/Paper';
 import Popover from '@mui/material/Popover';
-import Portal from '@mui/material/Portal';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useTheme } from '@mui/material/styles';
@@ -35,7 +32,7 @@ import { TOUCH } from './theme.mjs';
 import { itemWords } from './keep.mjs';
 import { defaultShort, instanceLookup, openTasks, tileState } from './attention-assignees-model.mjs';
 import { createAssigneeStore } from './attention-assignees-feed.mjs';
-import { createRecorder } from './assignee-voice.mjs';
+import { useHoldToSpeak } from './hold-to-speak.jsx';
 import { StewardTile } from './AttentionSteward.jsx';
 
 const stores = new WeakMap();
@@ -97,102 +94,15 @@ export function AssigneeColumn({ ui, state: page, items, open, dense, steward })
   useEffect(() => { if (open) void store.load(); }, [open, rev, store]);
   const [box, setBox] = useState(null); // { id, anchor }
   const [editing, setEditing] = useState(null); // { assignee } or {} for a new one
-  const [voice, setVoice] = useState(null); // { id, name, cancel, since, rect, sending }
   const list = state.list || [];
   const instanceOf = useMemo(() => instanceLookup(page.sources, page.attention && page.attention.owner), [page.sources, page.attention && page.attention.owner]); // eslint-disable-line react-hooks/exhaustive-deps
   const column = useRef(null);
-  const press = useRef(null);
-  const suppress = useRef(false);
-  const recorder = useRef(undefined);
-  const voiceRef = useRef(null);
-  const showVoice = next => { voiceRef.current = next; setVoice(next); };
-
-  const setUp = () => ui.actions.openSettings('translation');
-  const recorderNow = () => {
-    if (recorder.current === undefined) {
-      recorder.current = createRecorder();
-      if (recorder.current) {
-        recorder.current.onFail(detail => {
-          showVoice(null);
-          press.current = null;
-          ui.notify(t(detail.message || 'Voice input failed'), 'error', detail.notConfigured ? { action: { label: 'Set up', run: setUp } } : undefined);
-        });
-      }
-    }
-    return recorder.current;
-  };
-  useEffect(() => () => { if (recorder.current) recorder.current.dispose(); }, []);
-
-  const startVoice = () => {
-    const held = press.current;
-    if (!held) return;
-    suppress.current = true;
-    const mic = recorderNow();
-    if (!mic) { ui.notify(t('Voice input is not available in this browser'), 'error'); return; }
-    if (!mic.enabled) { ui.notify(t('Voice input is turned off'), 'warning', { action: { label: 'Set up', run: setUp } }); return; }
-    held.recording = true;
-    const started = mic.start(() => { if (voiceRef.current && voiceRef.current.id === held.assignee.id) showVoice({ ...voiceRef.current, since: Date.now() }); });
-    if (!started) { held.recording = false; return; }
-    if (!mic.failure) showVoice({ id: held.assignee.id, name: held.assignee.name, cancel: false, since: 0, rect: held.rect, sending: false });
-  };
-  // Ends the press: `send` when the pointer was let go on the button, else the recording is thrown away.
-  const endPress = send => {
-    const held = press.current;
-    press.current = null;
-    if (!held) return;
-    clearTimeout(held.timer);
-    const mic = recorder.current;
-    if (!held.recording) { if (mic) mic.unprime(); return; }
-    if (!send || (voiceRef.current && voiceRef.current.cancel)) { mic.cancel(); showVoice(null); return; }
-    if (voiceRef.current) showVoice({ ...voiceRef.current, sending: true });
-    void mic.finish().then(({ text, failure }) => {
-      showVoice(null);
-      if (failure) return; // said by onFail
-      if (!text) { ui.notify(t('Nothing heard'), 'info'); return; }
-      void store.send(held.assignee, { text: text.slice(0, state.limits.text), to: 'auto', via: 'voice' }, { voice: true });
-    });
-  };
-  const away = event => {
-    const rect = press.current.rect;
-    const dx = Math.max(rect.left - event.clientX, 0, event.clientX - rect.right);
-    const dy = Math.max(rect.top - event.clientY, 0, event.clientY - rect.bottom);
-    return Math.hypot(dx, dy) > sizes.away;
-  };
-  const holdProps = assignee => ({
-    onPointerDown: event => {
-      if (event.button || press.current || voiceRef.current) return;
-      suppress.current = false;
-      const node = event.currentTarget;
-      try { node.setPointerCapture(event.pointerId); } catch { /* the pointer is gone */ }
-      const mic = recorderNow();
-      if (mic && mic.enabled) mic.prime();
-      press.current = { assignee, pointerId: event.pointerId, rect: node.getBoundingClientRect(), recording: false, timer: setTimeout(startVoice, sizes.holdMs) };
-    },
-    onPointerMove: event => {
-      const held = press.current;
-      if (!held || held.pointerId !== event.pointerId) return;
-      const gone = away(event);
-      if (!held.recording) { if (gone) { suppress.current = true; endPress(false); } return; }
-      if (voiceRef.current && voiceRef.current.cancel !== gone) showVoice({ ...voiceRef.current, cancel: gone });
-    },
-    onPointerUp: event => { if (press.current && press.current.pointerId === event.pointerId) endPress(!away(event)); },
-    onPointerCancel: event => { if (press.current && press.current.pointerId === event.pointerId) endPress(false); },
-    onLostPointerCapture: event => { if (press.current && press.current.pointerId === event.pointerId) endPress(false); },
-    onContextMenu: event => event.preventDefault(),
-    onClick: event => {
-      if (suppress.current) { suppress.current = false; return; }
-      setBox({ id: assignee.id, anchor: event.currentTarget });
-    },
+  const hold = useHoldToSpeak({
+    ui, open, id: 'h5-assignee-voice', name: 'h5-assignee',
+    onText: (assignee, text) => { void store.send(assignee, { text: text.slice(0, state.limits.text), to: 'auto', via: 'voice' }, { voice: true }); },
+    onClick: (assignee, event) => setBox({ id: assignee.id, anchor: event.currentTarget }),
   });
-  // Escape and a hidden page end a recording without sending it.
-  useEffect(() => {
-    const key = event => { if (event.key === 'Escape' && press.current && press.current.recording) { event.preventDefault(); event.stopImmediatePropagation(); endPress(false); } };
-    const hidden = () => { if (document.hidden) endPress(false); };
-    window.addEventListener('keydown', key, true);
-    document.addEventListener('visibilitychange', hidden);
-    return () => { window.removeEventListener('keydown', key, true); document.removeEventListener('visibilitychange', hidden); };
-  });
-  useEffect(() => { if (!open) { endPress(false); setBox(null); setEditing(null); store.closePicker(); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!open) { setBox(null); setEditing(null); store.closePicker(); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The digits 1 to 9 with a pointer (Attention.jsx reads the keys).
   useEffect(() => {
@@ -222,7 +132,7 @@ export function AssigneeColumn({ ui, state: page, items, open, dense, steward })
         const label = t(`${keep(assignee.name)}: ${look.word}. Click to write, hold to speak`);
         return (
           <ButtonBase
-            key={assignee.id} className="h5-assignee" data-assignee={assignee.id} data-look={look.look || undefined} data-dim={look.dim ? 'true' : undefined} {...named(label)} {...holdProps(assignee)} draggable={false}
+            key={assignee.id} className="h5-assignee" data-assignee={assignee.id} data-look={look.look || undefined} data-dim={look.dim ? 'true' : undefined} {...named(label)} {...hold.props(assignee)} draggable={false}
             sx={{ flex: '0 0 auto', width: sizes.column, height: sizes.target, touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', '&:focus-visible': { bgcolor: 'action.focus' }, '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } } }}
           >
             <Badge badgeContent={look.badge} color="error" overlap="rectangular" sx={{ '& .MuiBadge-badge': { height: 16, minWidth: 16, fontSize: 10, px: 0.5 } }}>
@@ -244,7 +154,7 @@ export function AssigneeColumn({ ui, state: page, items, open, dense, steward })
       />
       <Held value={editing}>{(shown, held) => <AssigneeDialog store={store} state={state} links={links} assignee={shown.assignee || null} held={held} onClose={() => setEditing(null)} />}</Held>
       <FilePicker store={store} state={state} items={items} instanceOf={instanceOf} touch={touch} column={column} />
-      <Listening voice={voice} touch={touch} />
+      {hold.overlay}
     </Box>
   );
 }
@@ -385,40 +295,6 @@ function FilePicker({ store, state, items, instanceOf, touch, column }) {
     <Menu id="h5-assignee-file" anchorEl={anchor} open onClose={store.closePicker} anchorOrigin={{ vertical: 'top', horizontal: 'right' }} slotProps={{ paper: { sx: { maxWidth: 360 } } }}>
       {rows.length ? rows.map(row => <MenuItem key={row.id} data-to={row.id} onClick={row.run}><Box component="span" translate="no" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.title}</Box></MenuItem>) : <MenuItem disabled>{empty}</MenuItem>}
     </Menu>
-  );
-}
-
-// ---- While a button is held ----
-function Listening({ voice, touch }) {
-  const theme = useTheme();
-  const [now, setNow] = useState(() => Date.now());
-  const since = voice ? voice.since : 0;
-  useEffect(() => {
-    if (!since) return undefined;
-    const timer = setInterval(() => setNow(Date.now()), 250);
-    return () => clearInterval(timer);
-  }, [since]);
-  if (!voice) return null;
-  const seconds = since ? Math.max(0, Math.floor((now - since) / 1000)) : 0;
-  const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-  const place = touch
-    ? { top: 'calc(env(safe-area-inset-top, 0px) + 8px)', left: 8, right: 8 }
-    : { top: Math.max(8, Math.min(voice.rect.top, window.innerHeight - 140)), left: voice.rect.right + 8, width: theme.assignees.listening };
-  return (
-    <Portal>
-      <Fade in appear>
-        <Paper
-          id="h5-assignee-listening" role="status" elevation={8} data-cancel={voice.cancel ? 'true' : undefined}
-          sx={{ position: 'fixed', zIndex: theme.zIndex.tooltip, px: 2, py: 1.5, textAlign: 'center', pointerEvents: 'none', ...place }}
-        >
-          <Typography variant="subtitle1" component="p" translate="no">{tfill('Listening to {1}\u2026', keep(voice.name))}</Typography>
-          <Typography variant="h6" component="p" className="h5-assignee-timer" sx={{ fontVariantNumeric: 'tabular-nums', color: since ? 'primary.light' : 'text.disabled' }}>{clock}</Typography>
-          <Typography variant="caption" component="p" sx={{ color: voice.cancel ? 'error.light' : 'text.secondary' }}>
-            {voice.sending ? t('Sending\u2026') : voice.cancel ? t('Release to cancel') : t('Release to send · slide away to cancel')}
-          </Typography>
-        </Paper>
-      </Fade>
-    </Portal>
   );
 }
 

@@ -159,6 +159,8 @@ The Android app's WebView has no browser voice, but the phone running it almost 
   `scripts/test-h5-learn-browser.cjs`, `scripts/test-h5-learn-voice-browser.cjs`, `scripts/test-h5-study-browser.cjs` (a fake `window.tagentSpeech`, no `speechSynthesis`, in real Chromium). The Android
   side (`SpeechBridge.kt`, `SpeechController.kt`, `SpeechMessages.kt`) and its verification on a real emulator are "The page↔app bridge" in [android-app.md](android-app.md).
 
+The voice object and the choice of a browser voice live in `speech-out.mjs` since T-Attention's steward reads through them too; a status is kept per language, and the messages with `lang: 'zh-CN'` are in "Voice conversation" in [attention-steward.md](attention-steward.md).
+
 ## One key per provider (2026-12)
 
 The Bailian key is the one key of Alibaba Cloud: the voice input (`services/speech.js`) uses it too ("One key per provider" in [settings-sync.md](settings-sync.md)). A key that was typed for the voice input first is copied into `learn-voice:<owner>` with an empty workspace id; the status then says `has_key: true`, `ready: false` until the workspace id is entered. Removing the key here also empties the voice input's old copy.

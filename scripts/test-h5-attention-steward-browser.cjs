@@ -5,6 +5,9 @@
 //   steward instead", the note in the thread, a task without a session; the daily brief row; the key 0; the steward's own task left out.
 // - switched off and unreachable; 390x844 (touch): the tile, the sub-page, back, "Auto" in the add sheet.
 // - A pass in Chinese that fails on untranslated new text.
+// - Speaking ("Voice conversation" in the doc), with stand-ins for window.VoiceInput and speechSynthesis: hold the tile and the box's microphone; the
+//   spoken turn's answer read once in its language, a typed one not; Stop and the setting; the conversation's loop, its ends and its keys; on a
+//   computer and, in Chinese, on a phone in touch input mode; without a way to read aloud.
 // H5_SHOT_DIR=<dir> saves screenshots.
 'use strict';
 const assert = require('node:assert/strict');
@@ -43,7 +46,7 @@ function freshItems() {
 function createServer({ steward, offline = false } = {}) {
   const chat = fx.createChatStub({ history: fx.historyMessages('/work/steward'), info: { ...fx.INFO, cwd: '/work/steward' } });
   const state = {
-    steward: steward || { set_up: false, session: null, enabled: true, tidy: true, brief: { enabled: true, time: '09:00' }, model: null, state: 'stopped', home: 'i1' },
+    steward: steward || { set_up: false, session: null, enabled: true, tidy: true, brief: { enabled: true, time: '09:00' }, model: null, voice: { read: true }, state: 'stopped', home: 'i1' },
     calls: [], items: freshItems(), events: {}, offline,
   };
   const app = express();
@@ -77,6 +80,18 @@ function createServer({ steward, offline = false } = {}) {
   app.post('/api/attention/steward/messages', json, (req, res) => {
     note(req);
     // The server keeps the question in the task's history.
+    // Spoken words for the steward itself arrive in its chat under the server's header, and its turn starts.
+    if (req.body.via === 'voice' && !req.body.about) {
+      // As a delivery does, it comes when the session takes it: here once the page's chat is connected.
+      const id = `spoken-${state.calls.length}`;
+      const deliver = () => {
+        if (!chat.streams.size) { setTimeout(deliver, 50); return; }
+        chat.setState('running');
+        chat.push({ type: 'user', id, text: `[T-Attention: the user said this by voice; your answer is read aloud.]\n${req.body.text}`, images: 0, source: 'page' });
+      };
+      deliver();
+      return res.status(202).json(run);
+    }
     (state.events[req.body.about] ||= []).unshift({ id: 100 + state.calls.length, at: new Date().toISOString(), type: 'activity', data: { kind: 'note', text: req.body.text, to: 'steward', via: req.body.via } });
     res.status(202).json(state.wait ? { run: { run_id: 'run-w', state: 'waiting' } } : run);
   });
@@ -109,13 +124,14 @@ const until = async (check, message) => {
   }
 };
 
-async function open(browser, engine, { phone = false, lang = 'en' } = {}) {
+async function open(browser, engine, { phone = false, lang = 'en', clock = false } = {}) {
   const server = await listen(engine.app);
   const context = await browser.newContext(phone
     ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, ...(SHOTS ? { deviceScaleFactor: 3 } : {}) }
     : { viewport: { width: 1440, height: 900 }, ...(SHOTS ? { deviceScaleFactor: 2 } : {}) });
   const page = await context.newPage();
   pages.push(page);
+  if (clock) await page.clock.install();
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(value => {
     if (value === 'zh') localStorage.setItem('ta-lang', 'zh');
@@ -154,7 +170,7 @@ async function computer(browser, lang) {
   const zh = lang === 'zh';
   // The tile is first, over a divider and the assignees; the steward's own task is not on the desk; the daily brief is planned.
   assert.deepEqual(await page.locator('#h5-attention-assignees > *').evaluateAll(nodes => nodes.slice(0, 3).map(node => node.id || node.className.match(/h5-[a-z-]+/)[0])), ['h5-steward', 'h5-steward-divider', 'h5-assignee']);
-  assert.equal(await page.locator('#h5-steward').getAttribute('aria-label'), zh ? '\u603b\u7ba1' : 'Steward');
+  assert.equal(await page.locator('#h5-steward').getAttribute('aria-label'), zh ? '\u603b\u7ba1\uff1a\u672a\u542f\u7528\u3002\u70b9\u51fb\u6253\u5f00\uff0c\u6309\u4f4f\u8bf4\u8bdd' : 'Steward: not set up. Click to open, hold to speak');
   assert.equal(await page.locator('.h5-desk-row', { hasText: 'Own listener task' }).count(), 0);
   assert.match(await page.locator('#h5-desk-to').textContent(), zh ? /\u6211/ : /Mine/, 'no steward yet, no Auto');
   // Not set up.
@@ -327,6 +343,274 @@ async function phone(browser, lang) {
   await u.close();
 }
 
+// ── Speaking ──
+// Stand-ins: the page's voice input (every microphone, the hidden ones too) and speechSynthesis, which keeps what it was asked to read.
+const fakeVoice = () => {
+  window.__voice = { live: null, starts: 0 };
+  window.VoiceInput.attach = ({ textarea, button }) => {
+    let state = 'idle';
+    let handed = false;
+    const tell = (type, detail) => !button.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, cancelable: true }));
+    const end = () => { state = 'idle'; if (window.__voice.live === api) window.__voice.live = null; tell('voice-state', { state }); };
+    const api = {
+      enabled: true, textarea, button,
+      get state() { return state; },
+      prime() {}, unprime() {},
+      start() { state = 'listening'; window.__voice.live = api; window.__voice.starts += 1; tell('voice-live', {}); return Promise.resolve(); },
+      stop() { end(); },
+      async finish() { end(); return true; },
+      cancel() { if (state === 'idle') return; textarea.value = ''; end(); },
+    };
+    button.voiceInput = api;
+    button.addEventListener('pointerdown', event => { handed = tell('voice-press', { event }); if (!handed && state === 'idle') api.start(); });
+    button.addEventListener('click', event => { if (handed && event.detail !== 0) return; if (state !== 'idle') end(); });
+    return api;
+  };
+};
+// What the person says now, into the recording that runs.
+const say = (page, text) => page.evaluate(words => { const { live } = window.__voice; live.textarea.value = words; live.textarea.dispatchEvent(new Event('input', { bubbles: true })); }, text);
+const listening = page => page.evaluate(() => Boolean(window.__voice.live));
+const fakeSpeech = () => {
+  window.__spoken = [];
+  let current = null;
+  window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; this.lang = ''; this.voice = null; } };
+  Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: {
+    speaking: false, pending: false,
+    getVoices: () => [{ name: 'Tingting', lang: 'zh-CN', localService: true }, { name: 'Samantha', lang: 'en-US', localService: true }],
+    speak(utterance) { if (!utterance.text) return; current = utterance; window.__spoken.push({ text: utterance.text, lang: utterance.lang, voice: utterance.voice && utterance.voice.name, stopped: false }); },
+    cancel() { if (!current) return; const was = current; current = null; window.__spoken[window.__spoken.length - 1].stopped = true; if (was.onerror) was.onerror({ error: 'interrupted' }); },
+    addEventListener() {}, removeEventListener() {},
+  } });
+  window.__spokenEnd = () => { const was = current; current = null; if (was && was.onend) was.onend(); };
+};
+const spoken = page => page.evaluate(() => window.__spoken);
+let answers = 0;
+function reply(engine, text) {
+  answers += 1;
+  engine.chat.push({ type: 'sdk', message: { type: 'assistant', uuid: `answer-${answers}`, message: { id: `m-${answers}`, content: [{ type: 'text', text }] } } });
+  engine.chat.setState('idle');
+}
+async function hold(page, locator, { away = false, touch = false } = {}) {
+  const box = await locator.boundingBox();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  const cdp = touch ? await page.context().newCDPSession(page) : null;
+  const send = (type, point) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: point ? [point] : [] });
+  if (cdp) await send('touchStart', { x, y });
+  else { await page.mouse.move(x, y); await page.mouse.down(); }
+  await until(() => listening(page), 'the recording starts');
+  const to = { x: x + 250, y: y - 250 };
+  if (away) { if (cdp) await send('touchMove', to); else await page.mouse.move(to.x, to.y, { steps: 5 }); }
+  return async () => { if (cdp) { await send('touchEnd'); await cdp.detach(); } else await page.mouse.up(); };
+}
+const ready = () => createServer({ steward: { set_up: true, session: SESSION, enabled: true, tidy: true, brief: { enabled: true, time: '09:00' }, model: null, voice: { read: true }, state: 'idle' } });
+const phase = (page, name) => page.locator(`#h5-steward-talk-bar[data-phase="${name}"]`).waitFor(WAIT);
+const spokenSent = engine => posted(engine, '/steward/messages').map(call => call.body);
+const zhText = { asked: '\u73b0\u5728\u6709\u54ea\u4e9b\u4efb\u52a1\u5728\u7b49\u6211\uff1f', answer: '**\u4e24\u4e2a\u4efb\u52a1**\u5728\u7b49\u4f60\uff1a#12 \u7aef\u53e3\uff0c#15 \u57df\u540d\u3002', read: '\u4e24\u4e2a\u4efb\u52a1\u5728\u7b49\u4f60\uff1a#12 \u7aef\u53e3\uff0c#15 \u57df\u540d\u3002' };
+
+async function speaking(browser, { phone = false, lang = 'en' } = {}) {
+  const engine = ready();
+  const t = await open(browser, engine, { phone, lang });
+  const { page } = t;
+  const zh = lang === 'zh';
+  const press = locator => (phone ? locator.tap() : locator.click());
+  const tag = `${lang}-${phone ? 'phone' : 'computer'}`;
+  await page.evaluate(fakeVoice);
+  await page.evaluate(fakeSpeech);
+  const tile = page.locator('#h5-steward');
+  await until(async () => (await tile.getAttribute('data-state')) === 'idle', 'the steward is read');
+  assert.equal(await tile.getAttribute('aria-label'), zh ? '\u603b\u7ba1\uff1a\u7a7a\u95f2\u3002\u70b9\u51fb\u6253\u5f00\uff0c\u6309\u4f4f\u8bf4\u8bdd' : 'Steward: idle. Click to open, hold to speak');
+
+  // Held and slid away: nothing is sent.
+  const cancel = await hold(page, tile, { away: true, touch: phone });
+  await page.locator('#h5-steward-listening[data-cancel="true"]').waitFor(WAIT);
+  await say(page, 'not this');
+  await cancel();
+  await page.locator('#h5-steward-listening').waitFor({ state: 'detached', timeout: 10000 });
+  assert.deepEqual(spokenSent(engine), []);
+  assert.equal(await page.locator('#h5-steward-pane').count(), 0, 'and nothing is opened');
+
+  // Held and let go: sent by voice, the pane opens, the answer is read once, in Chinese with a Mandarin voice.
+  const release = await hold(page, tile, { touch: phone });
+  await say(page, zh ? zhText.asked : 'What waits for me?');
+  await page.locator('#h5-steward-listening').waitFor(WAIT);
+  await shot(page, `${tag}-hold-tile.png`);
+  await release();
+  await page.locator('#h5-steward-chat .h5-chat-answer').first().waitFor(WAIT);
+  await until(() => spokenSent(engine).length === 1, 'sent');
+  assert.deepEqual(spokenSent(engine)[0], { text: zh ? zhText.asked : 'What waits for me?', via: 'voice' });
+  await page.locator('#h5-steward-chat', { hasText: zh ? zhText.asked : 'What waits for me?' }).waitFor(WAIT);
+  assert.deepEqual(await spoken(page), [], 'not before the turn is over');
+  reply(engine, zh ? zhText.answer : 'Two tasks wait for you: [the port](http://x.test) and the domain.');
+  await page.locator('#h5-steward-reading').waitFor(WAIT);
+  assert.deepEqual(await spoken(page), [{ text: zh ? zhText.read : 'Two tasks wait for you: the port and the domain.', lang: zh ? 'zh-CN' : 'en-US', voice: zh ? 'Tingting' : 'Samantha', stopped: false }]);
+  if (phone) assert.ok(await height(page.locator('#h5-steward-read-stop')) >= 43.99);
+  await shot(page, `${tag}-reading.png`);
+  await press(page.locator('#h5-steward-read-stop'));
+  await page.locator('#h5-steward-reading').waitFor({ state: 'detached', timeout: 10000 });
+  assert.equal((await spoken(page))[0].stopped, true);
+
+  // A typed message is not read.
+  await page.locator('#h5-steward-input').fill('Typed question');
+  await press(page.locator('.h5-desk-send'));
+  await until(() => chatSent(engine).length === 1, 'typed');
+  reply(engine, 'A typed answer.');
+  await page.locator('#h5-steward-chat', { hasText: 'A typed answer.' }).waitFor(WAIT);
+  await page.waitForTimeout(300);
+  assert.equal((await spoken(page)).length, 1);
+
+  // The box's microphone: a tap dictates into the draft, a hold records and sends.
+  const mic = page.locator('.h5-steward-conversation .h5-desk-mic');
+  if (phone) assert.ok(await height(mic) >= 39.99);
+  await press(mic);
+  await until(() => listening(page), 'dictating');
+  await say(page, 'a draft');
+  assert.equal(await page.locator('#h5-steward-input').inputValue(), 'a draft');
+  await press(mic);
+  await until(async () => !(await listening(page)), 'dictation ended');
+  assert.equal(spokenSent(engine).length, 1, 'a tap sends nothing');
+  const letGo = await hold(page, mic, { touch: phone });
+  await say(page, 'Held at the box');
+  await letGo();
+  await until(() => spokenSent(engine).length === 2, 'sent from the box');
+  assert.deepEqual(spokenSent(engine)[1], { text: 'Held at the box', via: 'voice' });
+  assert.equal(await page.locator('#h5-steward-input').inputValue(), 'a draft', 'the draft stays');
+  reply(engine, 'Done.');
+  await until(async () => (await spoken(page)).length === 2, 'read');
+  assert.deepEqual([(await spoken(page))[1].lang, (await spoken(page))[1].text], ['en-US', 'Done.']);
+  await page.keyboard.press('Escape');
+  await page.locator('#h5-steward-reading').waitFor({ state: 'detached', timeout: 10000 });
+  assert.equal(await page.locator('#h5-steward-pane').count(), 1, 'Escape stopped the reading only');
+
+  // The setting off: a spoken turn is not read.
+  await press(page.locator('#h5-steward-more'));
+  await page.locator('#h5-steward-menu [data-action="settings"]').click();
+  await page.locator('#h5-steward-read').waitFor(WAIT);
+  assert.equal(await page.locator('#h5-steward-read').isChecked(), true);
+  await page.locator('#h5-steward-read').click();
+  await until(() => patched(engine).length === 1, 'saved');
+  assert.deepEqual(patched(engine)[0], { voice: { read: false } });
+  await shot(page, `${tag}-settings.png`);
+  await press(page.locator('#h5-steward-back'));
+  await page.locator('#h5-steward-chat .h5-chat-answer').first().waitFor(WAIT);
+  const off = await hold(page, page.locator('.h5-steward-conversation .h5-desk-mic'), { touch: phone });
+  await say(page, 'Quietly');
+  await off();
+  await until(() => spokenSent(engine).length === 3, 'sent');
+  reply(engine, 'Not read.');
+  await page.locator('#h5-steward-chat', { hasText: 'Not read.' }).waitFor(WAIT);
+  await page.waitForTimeout(300);
+  assert.equal((await spoken(page)).length, 2);
+
+  // The voice conversation: listening, thinking, speaking, listening; it reads whatever the setting says.
+  const button = page.locator('#h5-steward-talk');
+  if (phone) assert.ok(await height(button) >= 43.99);
+  await press(button);
+  await phase(page, 'listening');
+  assert.equal(await page.locator('#h5-steward-input').count(), 0, 'the bar stands in the box\'s place');
+  if (phone) assert.ok(await height(page.locator('#h5-steward-talk-end')) >= 43.99);
+  await say(page, zh ? zhText.asked : 'And the domain');
+  assert.equal(await page.locator('.h5-steward-talk-text').textContent(), zh ? zhText.asked : 'And the domain');
+  await shot(page, `${tag}-talk-listening.png`);
+  await phase(page, 'thinking');
+  await until(() => spokenSent(engine).length === 4, 'sent after the quiet time');
+  assert.equal(spokenSent(engine)[3].via, 'voice');
+  assert.equal(await listening(page), false);
+  await shot(page, `${tag}-talk-thinking.png`);
+  reply(engine, zh ? zhText.answer : 'It renews on Friday.');
+  await phase(page, 'speaking');
+  assert.equal(await listening(page), false, 'nothing is recorded while it is read');
+  assert.equal((await spoken(page)).length, 3);
+  if (phone) assert.ok(await height(page.locator('#h5-steward-talk-now')) >= 43.99);
+  await shot(page, `${tag}-talk-speaking.png`);
+  await page.evaluate(() => window.__spokenEnd());
+  await phase(page, 'listening');
+  // Speak now, and the key, stop the reading and listen at once.
+  for (const way of ['button', 'key']) {
+    await say(page, `Again by ${way}`);
+    await phase(page, 'thinking');
+    await until(() => spokenSent(engine).length === (way === 'button' ? 5 : 6), 'sent');
+    reply(engine, 'A long answer.');
+    await phase(page, 'speaking');
+    if (way === 'button') await press(page.locator('#h5-steward-talk-now'));
+    else await page.keyboard.press('Space');
+    await phase(page, 'listening');
+    assert.equal((await spoken(page)).at(-1).stopped, true);
+  }
+  await press(page.locator('#h5-steward-talk-end'));
+  await page.locator('#h5-steward-talk-bar').waitFor({ state: 'detached', timeout: 10000 });
+  assert.equal(await listening(page), false);
+  // Escape ends it; a request of the session ends it with a notice and shows the card.
+  await press(button);
+  await phase(page, 'listening');
+  await page.keyboard.press('Escape');
+  await page.locator('#h5-steward-talk-bar').waitFor({ state: 'detached', timeout: 10000 });
+  await press(button);
+  await phase(page, 'listening');
+  engine.chat.ask(fx.PERMISSION);
+  await page.getByText(zh ? '\u8bed\u97f3\u5bf9\u8bdd\u5df2\u7ed3\u675f\uff1a\u603b\u7ba1\u9700\u8981\u4f60\u7684\u8bb8\u53ef' : 'Voice conversation ended: the steward needs your permission').waitFor(WAIT);
+  await page.locator('#h5-steward-chat .h5-chat-request').waitFor(WAIT);
+  assert.equal(await page.locator('#h5-steward-talk-bar').count(), 0);
+  engine.chat.resolve(fx.PERMISSION.id);
+  // Leaving the pane ends it.
+  await press(button);
+  await phase(page, 'listening');
+  if (phone) await page.locator('#h5-desk-back').tap();
+  else await page.locator('.h5-desk-row', { hasText: 'Renew the domain' }).locator('.h5-desk-open').click();
+  await page.locator('#h5-steward-talk-bar').waitFor({ state: 'detached', timeout: 10000 });
+  assert.equal(await listening(page), false);
+  await t.close();
+}
+
+// Silence ends a conversation after 30 s; closing T-Attention ends one.
+async function silence(browser) {
+  const engine = ready();
+  const t = await open(browser, engine, { clock: true });
+  const { page } = t;
+  await page.evaluate(fakeVoice);
+  await page.evaluate(fakeSpeech);
+  await page.locator('#h5-steward').click();
+  await page.locator('#h5-steward-chat .h5-chat-answer').first().waitFor(WAIT);
+  await page.locator('#h5-steward-talk').click();
+  await phase(page, 'listening');
+  await page.clock.fastForward(29000);
+  await phase(page, 'listening');
+  await page.clock.fastForward(1500);
+  await page.getByText('Voice conversation ended: nothing was heard').waitFor(WAIT);
+  assert.equal(await page.locator('#h5-steward-talk-bar').count(), 0);
+  assert.equal(await listening(page), false);
+  await page.locator('#h5-steward-talk').click();
+  await phase(page, 'listening');
+  await page.evaluate(() => window.H5UI.actions.closeAttention());
+  await until(async () => !(await listening(page)), 'closing T-Attention ends it');
+  // Voice input turned off: the notice with the way to set it up.
+  await page.evaluate(() => window.H5UI.actions.openAttention());
+  await page.locator('#h5-steward').click();
+  await page.locator('#h5-steward-talk').waitFor(WAIT);
+  await page.evaluate(() => window.VoiceInput.setEnabled(false));
+  await page.locator('#h5-steward-talk').click();
+  await page.getByText('Voice input is turned off').waitFor(WAIT);
+  assert.equal(await page.locator('#h5-steward-talk-bar').count(), 0);
+  await t.close();
+}
+
+// A device with no way to read aloud: the button says so, and so does the setting's row.
+async function mute(browser) {
+  const engine = ready();
+  const t = await open(browser, engine);
+  const { page } = t;
+  await page.evaluate(() => Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: undefined }));
+  await page.locator('#h5-steward').click();
+  await page.locator('#h5-steward-talk').waitFor(WAIT);
+  assert.equal(await page.locator('#h5-steward-talk').isDisabled(), true);
+  assert.equal(await page.locator('#h5-steward-talk').getAttribute('title'), 'This device cannot read aloud');
+  await page.locator('#h5-steward-more').click();
+  await page.locator('#h5-steward-menu [data-action="settings"]').click();
+  await page.getByText('This device cannot read aloud').waitFor(WAIT);
+  assert.equal(await page.locator('#h5-steward-read').isDisabled(), true);
+  await t.close();
+}
+
 (async () => {
   const browser = await chromium.launch();
   try {
@@ -335,6 +619,11 @@ async function phone(browser, lang) {
     await phone(browser, 'en');
     await computer(browser, 'zh');
     if (SHOTS) await phone(browser, 'zh');
+    await speaking(browser);
+    await speaking(browser, { phone: true, lang: 'zh' });
+    if (SHOTS) await speaking(browser, { lang: 'zh' });
+    await silence(browser);
+    await mute(browser);
     assert.deepEqual(pageErrors, []);
     console.log('h5 attention steward: ok');
   } finally { await browser.close(); }

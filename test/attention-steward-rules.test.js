@@ -53,3 +53,13 @@ test('the header lines of the wake-ups', () => {
   assert.equal(rules.tidyLine([{ id: 12, kind: 'ask' }, { id: 15, kind: 'report' }]), '[T-Attention: rewrite these tasks into the stored format if their record allows it: #12 (ask), #15 (report).]');
   assert.equal(rules.BRIEF_PROMPT, '[T-Attention: write the daily brief.]');
 });
+
+test('a spoken message: its header, the remark in a question about a task, and the part of the rules', () => {
+  assert.equal(rules.voiceHeader(), '[T-Attention: the user said this by voice; your answer is read aloud.]');
+  assert.equal(rules.aboutHeader({ id: 7, title: 'x' }, { voice: true }), '[T-Attention: the user asks about task #7 "x" by voice; your answer is read aloud. Answer with: t-attention note 7 "<your answer>", and say it here too.]');
+  const text = rules.rulesText();
+  assert.match(text, /## Spoken messages\n/);
+  assert.match(text, /at most three short sentences/);
+  assert.match(text.slice(text.indexOf('## Messages from T-Agent')), /the user said this by voice/);
+  assert.equal(rules.RULES_VERSION, 2);
+});

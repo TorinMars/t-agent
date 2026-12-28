@@ -287,7 +287,7 @@ const BOTTOM = state => ({
   idle: Boolean(state.empty && state.emptyCreate && !state.taskName), // nothing is chosen: the bar is not shown (a task without a terminal keeps it)
   softKeyboard: Boolean(state.softKeyboard), draftHeld: Boolean(state.draftHeld), draftChinese: Boolean(state.draftChinese), terminalLook: state.terminalLook, promptText: Boolean(state.terminalPromptText),
   shown: state.shownTarget ? [state.shownTarget.sourceKey, state.shownTarget.taskId, state.shownTarget.terminalId].join('/') : '',
-  wide: state.wide, viewSwitch: state.viewSwitch, viewBusy: state.viewBusy, chat: Boolean(state.chat), chatRunning: Boolean(state.chat && state.chat.running), chatImages: state.chatImages,
+  wide: state.wide, viewSwitch: state.viewSwitch, viewBusy: state.viewBusy, chat: Boolean(state.chat), chatRunning: Boolean(state.chat && state.chat.running), chatImages: state.chatImages, chatShell: Boolean(state.chat && state.chatShell),
   chatView: state.chat || null, // the composer of a chat (ChatComposer.jsx) draws the model, the mode and the folder from it
   // T-Attention's count, browser requests included (the same number as the Attention button).
   attentionNeeds: needsTotal(state.attention && state.attention.needs, state.browserRequests), attentionOpen: Boolean(state.attention && state.attention.open),
@@ -501,6 +501,12 @@ const BLOCK_SURFACE = theme => ({
   // A chat, in the page layout ("The input box and the rows under it" in docs/design/claude-chat-page.md): the input box, a card as wide as the
   // conversation's reading column (`CHAT_CARD`: the images that wait, the draft and its controls), under it the two rows of facts and, in an empty chat,
   // the suggestions. A draft of several lines makes the box grow upward, and the conversation above gets that much shorter.
+  // Shell mode: the draft starts with "!" ("Shell commands" in docs/design/claude-chat-commands.md).
+  '&[data-chat][data-shell]': {
+    '& .h5-composer, & .h5-composer:focus-within': { borderColor: theme.chat.shell.mark },
+    '& #h5-translate-input, & .h5-translate-input textarea': { fontFamily: theme.typography.chatMono.fontFamily },
+    '& #h5-translate-send::before': { backgroundColor: theme.chat.shell.mark },
+  },
   '&[data-block="chat"]': {
     position: 'relative', flex: '0 0 auto', width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'stretch', bgcolor: 'background.default',
     fontFeatureSettings: 'normal', pt: `${theme.chat.box.above}px`, [TOUCH]: { pt: `${theme.chat.box.aboveTouch}px` },
@@ -899,7 +905,7 @@ export function BottomArea({ ui }) {
       // Nothing is open to receive what is typed (no session, or a task without a terminal): the bar is not shown. It stays in the tree (h5.js and
       // voice-input.js hold its elements).
       data-idle={state.idle ? '' : undefined}
-      data-chat={state.chat ? '' : undefined} data-request={chatRow && state.chatView && state.chatView.request ? '' : undefined}
+      data-chat={state.chat ? '' : undefined} data-shell={state.chatShell ? '' : undefined} data-request={chatRow && state.chatView && state.chatView.request ? '' : undefined}
       // A chat's bar with the row switched off is its classic composer: a rounded field in the middle of the column (`CHAT_BAR`).
       sx={block ? [BAR_SURFACE, BLOCK_SURFACE, chatRow ? chatFoot(pointer, state.softKeyboard) : null] : state.chat ? [CHAT_BAR, { pt: state.chatView && state.chatView.request ? 0 : 0.5, pb: pointer || state.softKeyboard ? 0 : theme => safeFoot(theme.recentRow.below), [UNDER_RECENT]: { pb: 0 } }] : pointer ? { ...BAR_SURFACE, ...SINGLE_ROW } : { ...BAR_SURFACE, pb: state.softKeyboard ? 0 : theme => safeFoot(theme.recentRow.below), marginTop: 'calc(var(--h5-bar-extra, 0px) * -1)', ...DRAFT_ON, ...TYPING_HIDES_ROWS, [UNDER_RECENT]: { pb: 0 } }}
     >
@@ -1411,12 +1417,12 @@ export function TranslateBar({ state, pointer = false, single = false, line = fa
   // With a request open: a reply; while a turn runs: what sending does now; else the suggested next message, on one line.
   const suggestion = chat && !chat.request && !chat.running && chat.info && chat.info.suggestion ? chat.info.suggestion : '';
   // What the empty box says: the keys on a computer, the arrow's hold on the input row of a touch screen; the classic touch draft box keeps its own words (its
-  // primary Send translates).
+  // primary Send translates). An idle chat names what can be typed besides a message.
   const plain = t(pointer ? (APPLE ? 'Enter sends, Option+Enter translates' : 'Enter sends, Alt+Enter translates') : line ? 'Hold Send: new line' : 'Chinese → English, then send');
   const words = !state.chat ? plain
     : chat.request ? t(line && !pointer ? 'Reply to Claude' : 'You can also reply to Claude directly…')
       : chat.running ? t(pointer ? 'Enter to queue' : 'Add to the queue')
-        : suggestion || (line ? plain : t('Message Claude'));
+        : suggestion || t('Message Claude \u00b7 ! shell \u00b7 / commands');
   // In a chat's one-line box every placeholder is cut to what it shows.
   const own = state.chat && words !== plain;
   const fitted = useFitted(own ? words : '');

@@ -269,7 +269,7 @@ async function look(browser, base, engine, view) {
   await page.evaluate(() => document.activeElement.blur());
   await settled(page);
   const g = await geometry(page, view, name);
-  if (zh) assert.match(g.words, /[\u4e00-\u9fff]/, name); else assert.match(g.words, /^(Hold Send: new line|Enter sends, (Option|Alt)\+Enter translates)$/, name);
+  if (zh) assert.match(g.words, /[\u4e00-\u9fff]/, name); else assert.match(g.words, /^Message Claude/, name);
   // The model's line: bold, in the warm yellow of the theme, the effort lighter; the mode in Claude Code's words, dim.
   const words = await page.evaluate(() => { const of = selector => { const node = document.querySelector(selector); const s = getComputedStyle(node); return [node.textContent, s.color, s.fontWeight]; }; return { name: of('.h5-chat-model-name'), effort: of('.h5-chat-model-effort'), mode: of('#h5-chat-mode') }; });
   assert.deepEqual(words, { name: ['Sonnet 5.6', YELLOW, '700'], effort: [zh ? ' \u4e2d' : ' Medium', LIGHT, '700'], mode: [zh ? '\u2016 \u624b\u52a8\u6a21\u5f0f' : '\u2016 manual mode on', DIM, '400'] }, name);

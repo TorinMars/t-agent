@@ -564,6 +564,35 @@ test("a reply typed in the desktop window reaches the chat of its item as a mess
   events.close();
 });
 
+test('a `!` command of a chat runs on its engine, here and through a linked engine, and shows on the stream', async () => {
+  const task = newTask('Shell');
+  const chat = await newChat(task.id);
+  const id = chat.terminal_id;
+  let n = 0;
+  for (const base of [chatUrl(task.id, id), `${proxy}/api/remote-servers/${remoteId}/tasks/${task.id}/terminals/${id}/chat`]) {
+    const stream = await follow(`${base}/events?after=0`);
+    await waitFor(() => stream.list.length, 'the replay');
+    const run = `00000000-0000-4000-8000-00000000000${n += 1}`;
+    assert.equal((await call('POST', `${base}/shell`, { id: run, command: 'echo from-shell-$((1+1))' })).status, 202);
+    await waitFor(() => stream.list.some(event => event.type === 'shell' && event.shell.id === run && event.shell.status === 'done'), 'the end of the command');
+    assert.equal(stream.list.find(event => event.type === 'shell' && event.shell.id === run && event.shell.status === 'done').shell.stdout, 'from-shell-2');
+    assert.equal((await call('POST', `${base}/shell/${run}/stop`, {})).body.error, 'CHAT_SHELL_GONE');
+    assert.equal((await call('POST', `${base}/shell`, { id: 'no', command: 'ls' })).body.error, 'CHAT_SHELL_INVALID');
+    assert.equal((await call('GET', `${base}/mcp`)).body.servers[0].name, 't-agent-peers');
+    assert.equal((await call('POST', `${base}/mcp/t-agent-peers/toggle`, { enabled: true })).status, 200);
+    assert.equal((await call('POST', `${base}/mcp/t-agent-peers/remove`, {})).body.error, 'CHAT_MCP_INVALID');
+    assert.equal((await call('GET', `${base}/screen/permissions`)).body.rules[0].source, 'flagSettings');
+    assert.equal((await call('GET', `${base}/screen/other`)).body.error, 'CHAT_SCREEN_INVALID');
+    assert.equal((await call('POST', `${base}/permissions`, { action: 'add', behavior: 'allow', rule: '' })).body.error, 'CHAT_SCREEN_INVALID');
+    assert.equal((await call('POST', `${base}/config`, { key: 'env', value: true })).body.error, 'CHAT_SCREEN_INVALID');
+    assert.match((await call('POST', `${base}/login`, {})).body.url, /^https:\/\/claude\.com\//);
+    assert.equal((await call('POST', `${base}/login/code`, { code: 'x' })).body.error, 'CHAT_SCREEN_INVALID');
+    assert.equal((await call('POST', `${base}/switch`, { ui: 'terminal', command: 'rm -r x' })).body.error, 'INVALID_SESSION_UI');
+    assert.equal((await call('POST', `${base}/switch`, { ui: 'terminal', command: '/mcp' })).body.error, 'INVALID_SESSION_UI');
+    stream.close();
+  }
+});
+
 test("a link a chat's program opens: the shims and the hook token are in its environment, the relay offers it on the stream, here and through a linked engine", async () => {
   const task = newTask('Links');
   const chat = await newChat(task.id);
@@ -582,6 +611,24 @@ test("a link a chat's program opens: the shims and the hook token are in its env
   const headers = { 'X-T-Agent-Task': String(task.id), 'X-T-Agent-Terminal': id, 'X-T-Agent-Token': env.TA_HOOK_TOKEN };
   const open = url => call('POST', `${relay}/api/tcli/open-link`, { url }, headers);
   assert.deepEqual((await open('https://example.com/none')).body, { delivered: false, reason: 'no-viewer' });
+
+  // A copy by a program of the chat (no terminal) goes to the page on the stream; the token and the text are checked.
+  const copyApp = express();
+  copyApp.use('/api/tcli', require('../routes/clipboard-copy').createClipboardCopyRelayRouter({ db, verifyToken: terminal.verifyHookToken, offer: terminal.offerCopy }));
+  const copyUrl = `${await listen(copyApp)}/api/tcli/clipboard-copy`;
+  const copy = (body, more = {}) => fetch(copyUrl, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/octet-stream', ...more }, body }).then(async res => ({ status: res.status, body: await res.json() }));
+  assert.deepEqual((await copy('nobody')).body, { delivered: false });
+  for (const base of bases) {
+    const stream = await follow(`${base}/events?after=0`);
+    await waitFor(() => stream.list.length, 'the replay');
+    assert.deepEqual((await copy('to the page')).body, { delivered: true });
+    await waitFor(() => stream.list.some(event => event.type === 'copy' && event.text === 'to the page'), 'the copy');
+    stream.close();
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.equal((await copy('x', { 'X-T-Agent-Token': 'wrong' })).status, 403);
+  assert.equal((await copy(Buffer.from([0xff, 0xfe]))).body.error, 'INVALID_TEXT');
+  assert.equal((await copy('a'.repeat(70000))).status, 413);
 
   for (const base of bases) {
     const stream = await follow(`${base}/events?after=0`);

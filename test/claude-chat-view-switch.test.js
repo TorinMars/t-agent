@@ -91,6 +91,23 @@ test('chat to terminal: a running turn is typed to go on once, and the waiting m
   assert.equal(typedContinues(pty), 1, 'once');
 });
 
+test('a command chosen in the chat is typed into Claude\'s input box, without Enter, only once it is there', async () => {
+  const id = newChat();
+  const query = await say(id, 'work');
+  query.result({});
+  query.state('idle');
+  await until(() => host.snapshot(task.id, id).state === 'idle', 'idle');
+  transcript(row(id).agent_session_id);
+  assert.equal((await terminal.switchSessionUi(task.id, id, { ui: 'terminal', command: '/theme' })).changed, true);
+  const pty = fakePty.made.at(-1);
+  pty.process = 'claude';
+  await wait(700);
+  assert.ok(!pty.typed.includes('/theme'), 'nothing is typed before the input box is there');
+  pty.say(INPUT_BOX);
+  await until(() => pty.typed.includes('/theme'), 'the command', 800);
+  assert.ok(!pty.typed.includes('/theme\r'), 'never sent');
+});
+
 // A page's terminal: what it got as control messages, and keys it types.
 function page(id) {
   const controls = [];

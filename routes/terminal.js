@@ -1479,6 +1479,7 @@ function chatSwitch() {
     // A continue prompt that still waits for the old shell (after a restart or an earlier switch) is not typed any more.
     cancelContinue(taskId, id) { const pending = continues.get(sessionKey(taskId, id)); if (pending) { pending.used = 'switched'; pending.handle?.cancel(); } },
     continueTurn: continueAfterSwitch,
+    typeCommand: typeIntoInputBox,
   });
   return chatSwitchService;
 }
@@ -2333,6 +2334,12 @@ function settleLinkOffer(id, ws, shown) {
 }
 function dropLinkOffers(ws) {
   for (const offer of [...linkOffers.values()]) if (offer.ws === ws) offer.done(false, 'no-viewer');
+}
+// A copy by a program that has no terminal (routes/clipboard-copy.js): only a chat session has such programs whose pages can offer it.
+function offerCopy(taskId, requestedTerminalId, text) {
+  let id;
+  try { id = terminalId(requestedTerminalId); } catch { return { delivered: false }; }
+  return chatHost && isChatRow(taskId, id) ? chatHost.offerCopy(Number(taskId), id, text) : { delivered: false };
 }
 function offerLink(taskId, requestedTerminalId, url, { timeoutMs = LINK_OFFER_MS } = {}) {
   let id;
@@ -3454,6 +3461,23 @@ function continueAfterSwitch(taskId, id, ui, text) {
   } });
   return true;
 }
+// A command for the terminal screen, chosen in the chat: typed into Claude's empty input box once it is there, without Enter, and only there. Given up
+// after a minute.
+function typeIntoInputBox(taskId, id, text) {
+  const started = Date.now();
+  const timer = setInterval(() => {
+    const s = liveSession(taskId, id);
+    if (!s || Date.now() - started > 60000) { clearInterval(timer); return; }
+    let ready = false;
+    try { ready = claudeScreen(s).kind === 'input' && foregroundCommand(s.pty).includes('claude'); } catch { /* not readable yet */ }
+    if (!ready) return;
+    clearInterval(timer);
+    s.activity?.noteInput();
+    s.inputs += 1;
+    s.pty.write(text);
+  }, 500);
+  timer.unref?.();
+}
 // The cut turn of a switched session was not continued: its page shows this, also when it attaches later, until a turn starts.
 function setContinueSkipped(s, skipped) {
   s.continueSkipped = skipped;
@@ -3645,4 +3669,4 @@ function shutdownTerminals() {
   try { require('../services/background-script').getBackgroundRuns().killAll(); } catch {}
 }
 
-module.exports = { reportChatPresence, chatProgress, chats, setChatHost, chatAdapter, isChatRow, claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, namingSnapshot, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, backgroundSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, terminalProgram, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, awaitingAnswer, sendPrompt, takesInput, promptNotReady, setInputBoxStableMs, onTerminalDeleted, deliverySessions, terminalAgentSession, terminalSince, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchSessionUi, switchBackend, restartReportView, restartDetail, continueInterrupted };
+module.exports = { reportChatPresence, chatProgress, chats, setChatHost, chatAdapter, isChatRow, claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, namingSnapshot, isNotebookRow, offerLink, offerCopy, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, backgroundSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, terminalProgram, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, awaitingAnswer, sendPrompt, takesInput, promptNotReady, setInputBoxStableMs, onTerminalDeleted, deliverySessions, terminalAgentSession, terminalSince, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchSessionUi, switchBackend, restartReportView, restartDetail, continueInterrupted };

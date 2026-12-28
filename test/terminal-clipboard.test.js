@@ -814,3 +814,23 @@ test('Mac app: replayed history never copies, and a gesture copy is still writte
   await env.flush();
   assert.deepEqual(env.pasteboard, ['first one', 'second one']);
 });
+
+test('a copy of a program without a terminal (a chat session) asks first, is written at once in the Mac app, and goes with its source', async () => {
+  const env = setup();
+  let active = true;
+  const source = env.context.clipboard.source({ isActive: () => active });
+  source.copy('git log -1');
+  assert.equal(env.last().kind, 'ask');
+  assert.equal(env.last().text, 'git log -1');
+  assert.deepEqual(env.writes, []);
+  source.dispose();
+  assert.equal(env.last(), null);
+  const mac = setup({ macApp: true });
+  mac.context.clipboard.source({ isActive: () => active, foreground: () => true }).copy('now');
+  await mac.flush();
+  assert.deepEqual(mac.pasteboard, ['now']);
+  active = false;
+  const hidden = setup();
+  hidden.context.clipboard.source({ isActive: () => active }).copy('no');
+  assert.equal(hidden.shown.length, 0);
+});

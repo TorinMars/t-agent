@@ -54,7 +54,7 @@ I18n.add({
   "This session is a chat session, not a terminal session.": "这个会话是对话会话，不是终端会话。",
   "CHAT_LIMIT": "正在运行的 Claude 对话太多，请等其中一个结束后再试",
   "CHAT_SIGNED_OUT": "这台电脑上的 Claude 尚未登录",
-  "Claude is not signed in on this computer. Sign in from a Claude terminal, then send the message again.": "这台电脑上的 Claude 尚未登录。请先在 Claude 终端里登录，再重新发送消息。",
+  "Claude is not signed in on this computer. Type /login to sign in, then send the message again.": "这台电脑上的 Claude 尚未登录。请输入 /login 登录，再重新发送消息。",
   "CHAT_START_FAILED": "Claude 启动失败",
   "Claude could not start.": "Claude 启动失败。",
   "This session is running in a Claude terminal. Close that terminal first.": "这个会话正在一个 Claude 终端里运行，请先关闭那个终端。",

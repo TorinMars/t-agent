@@ -60,6 +60,43 @@ ta_base64() {
   fi
 }
 
+# Whether there is a controlling terminal to write to. A program that Claude Code runs (a chat session's commands, and the
+# Bash tool of a terminal session) may have none.
+ta_has_tty() {
+  ( : > /dev/tty ) 2>/dev/null
+}
+
+# Sets _origin, _task and _term from TA_HOOK_URL (the terminal's hook address); fails when it is not one.
+ta_hook_target() {
+  _origin=$(printf '%s' "$TA_HOOK_URL" | sed -n 's#^\(http://[^/?]*\).*#\1#p')
+  [ -n "$_origin" ] || return 1
+  _task=
+  _term=
+  _rest=${TA_HOOK_URL#*\?}
+  while [ -n "$_rest" ]; do
+    _pair=${_rest%%&*}
+    case $_pair in
+      task=*) _task=${_pair#task=} ;;
+      terminal=*) _term=${_pair#terminal=} ;;
+    esac
+    [ "$_rest" != "$_pair" ] || break
+    _rest=${_rest#*&}
+  done
+  case $_task in ''|*[!0-9]*) return 1 ;; esac
+  case $_term in ''|*[!A-Za-z0-9_-]*) return 1 ;; esac
+}
+
+# Without a terminal the copied text goes to the T-Agent server of this engine (routes/clipboard-copy.js), which shows it on
+# the pages of a chat session. The token goes to curl in a config read from stdin (-K -), as for the links.
+ta_copy_to_server() {
+  [ "$TA_CLIPBOARD_OSC52" = 1 ] && [ -n "$TA_HOOK_URL" ] && [ -n "$TA_HOOK_TOKEN" ] || return 1
+  command -v curl >/dev/null 2>&1 || return 1
+  ta_hook_target || return 1
+  printf 'header = "X-T-Agent-Token: %s"\n' "$TA_HOOK_TOKEN" | curl -q -s -o /dev/null -m 6 --noproxy '*' -K - -X POST \
+    -H "X-T-Agent-Task: $_task" -H "X-T-Agent-Terminal: $_term" -H 'Content-Type: application/octet-stream' \
+    --data-binary "@$1" "$_origin/api/tcli/clipboard-copy" 2>/dev/null
+}
+
 # Writes to the controlling terminal; silently does nothing when there is none.
 ta_tty_write() {
   ( printf '%s' "$1" > /dev/tty ) 2>/dev/null
@@ -67,6 +104,10 @@ ta_tty_write() {
 
 ta_emit_osc52() {
   _file=$1
+  if ! ta_has_tty; then
+    ta_copy_to_server "$_file"
+    return 0
+  fi
   _b64=$(ta_base64 "$_file") || return 1
   _esc=$(printf '\033')
   _bel=$(printf '\007')

@@ -4,6 +4,7 @@
 // may start, and nothing else starts for the row while the switch runs. routes/terminal.js gives the internals as `deps`.
 // A forced switch that cut off a running turn or a waiting request sends SWITCH_CONTINUE_TEXT into the new view, and the answer carries the texts of
 // the messages that still waited (`returned`): the page puts them into the session's draft.
+const { placeOf, commandName } = require('../lib/chat-command-places');
 const fail = (code, statusCode, detail, extra) => Object.assign(new Error(code), { code, statusCode, ...(detail ? { detail } : {}), ...(extra ? { extra } : {}) });
 const SWITCH_CONTINUE_TEXT = 'The view was switched and your last turn was cut off. Check what was already done and continue from where you stopped.';
 const BUSY_CHAT = 'Claude is working or waiting for your answer. Stop it first, or switch anyway: the turn is then stopped.';
@@ -55,7 +56,9 @@ function createClaudeChatSwitch(deps) {
   }
 
   async function run(taskId, id, body) {
-    const { ui, force = false, auto = false } = body && typeof body === 'object' ? body : {};
+    const { ui, force = false, auto = false, command } = body && typeof body === 'object' ? body : {};
+    // `command`: typed into Claude's input box once the terminal shows it (never sent): only a command that needs the terminal screen.
+    if (command !== undefined && (ui !== 'terminal' || placeOf(commandName(command)) !== 'terminal')) throw fail('INVALID_SESSION_UI', 400);
     if (!['terminal', 'chat'].includes(ui) || typeof force !== 'boolean' || typeof auto !== 'boolean' || (auto && (ui !== 'chat' || force))) throw fail('INVALID_SESSION_UI', 400);
     const row = deps.row(taskId, id);
     if (!row || row.agent !== 'claude' || !row.agent_session_id) throw fail('CHAT_SWITCH_UNSUPPORTED', 409, 'Only a Claude session can be switched between terminal and chat.');
@@ -88,6 +91,7 @@ function createClaudeChatSwitch(deps) {
     if (force && cut && deps.continueTurn) {
       try { continued = Boolean(deps.continueTurn(taskId, id, ui, SWITCH_CONTINUE_TEXT)); } catch (error) { console.warn(`[terminal] the session ${id} could not be continued after the switch: ${error.message}`); }
     }
+    if (command !== undefined && answer.changed && !continued && deps.typeCommand) deps.typeCommand(taskId, id, `/${commandName(command)}`);
     return { terminal_id: id, ...answer, ...(continued ? { continued: true } : {}) };
   }
 

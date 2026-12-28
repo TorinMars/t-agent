@@ -68,7 +68,7 @@ export function activity(chat, view, Busy = Spinner, apart = false) {
     const signedOut = chat.error.code === 'CHAT_SIGNED_OUT';
     return {
       state: 'error', error: true,
-      body: <span>{signedOut ? t('Claude is signed out. Open a Claude terminal session and run /login') : t(chat.error.message || errorSentence(chat.error))}{chat.error.detail ? <span translate="no">{` · ${chat.error.detail}`}</span> : null}</span>,
+      body: <span>{signedOut ? t('Claude is signed out. Type /login to sign in') : t(chat.error.message || errorSentence(chat.error))}{chat.error.detail ? <span translate="no">{` · ${chat.error.detail}`}</span> : null}</span>,
     };
   }
   const running = taskList(chat.items, chat.tasks).filter(entry => entry.state === 'running' && !(apart && inBackground(entry)));

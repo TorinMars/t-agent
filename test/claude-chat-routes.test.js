@@ -639,7 +639,7 @@ test('opening a chat: history and snapshot compressed here and through a linked 
     assert.equal(filled.messages.length, 12);
     assert.equal(filled.next, filled.messages[0].uuid);
     const first = (await call('GET', `${base}/history?limit=100`)).body.messages[0];
-    assert.deepEqual(first.message.content, [{ type: 'image', source: { type: 'base64', media_type: 'image/png' } }]);
+    assert.deepEqual(first.message.content, [{ type: 'image', source: { type: 'base64', media_type: 'image/png' }, size: null }]);
     const stream = await follow(`${base}/events?after=0`);
     await waitFor(() => stream.list.some(event => event.type === 'caught-up'), 'the end of the replay');
     const caughtUp = stream.list.find(event => event.type === 'caught-up');
@@ -666,4 +666,36 @@ test('opening a chat: history and snapshot compressed here and through a linked 
   assert.equal((await call('GET', bases[0])).body.seen_at, null, 'shown a moment ago');
   assert.equal((await call('POST', `${api(task.id)}/terminal/control`, { action: 'delete', terminal_id: id })).status, 200);
   assert.equal(db.prepare('SELECT 1 FROM system_state WHERE key = ?').get(`claude_chat_v1:${task.id}:${id}`), undefined);
+});
+
+test('a picture of a message: the bytes here, on the engine and through a linked server; a foreign task and an old engine are refused', async () => {
+  const { image } = require('../test-support/chat-pictures');
+  const task = newTask('Pictures');
+  const chat = await newChat(task.id);
+  const base = chatUrl(task.id, chat.terminal_id);
+  const pictures = [image(30, 20), image(20, 30, [10, 200, 10])];
+  const id = '10000000-0000-4000-8000-000000000001';
+  assert.equal((await call('POST', `${base}/messages`, { id, text: '', images: pictures })).status, 202);
+  const tail = `/tasks/${task.id}/terminals/${chat.terminal_id}/chat/pictures/${id}`;
+  for (const [url, headers] of [[`${local}/api${tail}`, {}], [`${engine}/v1${tail}`, auth], [`${proxy}/api/remote-servers/${remoteId}${tail}`, {}]]) {
+    for (const index of [0, 1]) {
+      const answer = await fetch(`${url}/${index}`, { headers });
+      assert.equal(answer.status, 200, url);
+      assert.equal(answer.headers.get('content-type'), 'image/png');
+      assert.equal(answer.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(answer.headers.get('cache-control'), 'private, max-age=31536000, immutable');
+      assert.equal(Buffer.from(await answer.arrayBuffer()).toString('base64'), pictures[index].data);
+    }
+    const missing = await fetch(`${url}/2`, { headers });
+    assert.deepEqual([missing.status, (await missing.json()).error], [404, 'CHAT_PICTURE_NOT_FOUND'], url);
+    assert.doesNotMatch(missing.headers.get('cache-control') || '', /immutable/);
+  }
+  const foreign = newTask('Foreign', 'somebody-else');
+  const other = await call('GET', `${local}/api/tasks/${foreign.id}/terminals/${chat.terminal_id}/chat/pictures/${id}/0`);
+  assert.deepEqual([other.status, other.body.error], [404, 'TASK_NOT_FOUND']);
+  assert.equal((await call('GET', `${engine}/v1${tail}/0`)).status, 401);
+  const old = await call('GET', `${proxy}/api/remote-servers/${oldRemoteId}${tail}/0`);
+  assert.deepEqual([old.status, old.body.error], [501, 'CHAT_UNSUPPORTED']);
+  assert.equal((await call('GET', `${proxy}/api/remote-servers/${remoteId}/tasks/${task.id}/terminals/${chat.terminal_id}/chat/pictures/%2E%2E/0`)).status, 404);
+  assert.ok((await call('GET', `${engine}/v1/info`, undefined, auth)).body.capabilities.includes('terminal:claude-chat-pictures'));
 });

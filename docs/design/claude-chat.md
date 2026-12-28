@@ -163,9 +163,10 @@ On `/api/tasks`, `/v1/tasks` (token scope `terminal:execute`, the token's own ta
 
 | Call | Body and answer |
 | --- | --- |
-| `GET` | `{ ui: 'chat', session_id, live, state, error?, turn_started_at?, info, pending, queue, send_now, usage, todos, tasks, first_seq, last_seq, seen_at }` ("The snapshot"); compressed |
+| `GET` | `{ ui: 'chat', pictures: true, session_id, live, state, error?, turn_started_at?, info, pending, queue, send_now, usage, todos, tasks, first_seq, last_seq, seen_at }` ("The snapshot"); compressed |
 | `GET /events?after=<seq>` | Server-Sent Events, each `data` one `{ seq, at, type, … }`; `: ping` every 20 s |
-| `GET /history?before=<uuid>&limit=<n>&fill=1` | `{ messages: [{ uuid, type, message, parent_tool_use_id, timestamp, tool_use_result? }], next }`, limit 100 (at most 500), `fill` optional ("History"); no picture data; compressed |
+| `GET /history?before=<uuid>&limit=<n>&fill=1` | `{ messages: [{ uuid, type, message, parent_tool_use_id, timestamp, tool_use_result? }], next }`, limit 100 (at most 500), `fill` optional ("History"); no picture data, the sizes of the person's pictures; compressed |
+| `GET /pictures/<message id>/<index>` | The bytes of one picture of the person's message ("Pictures of the person's messages"); 404 `CHAT_PICTURE_NOT_FOUND` |
 | `POST /messages` | `{ id, text, images?: [{ media_type, data }], files?: [{ name, media_type, data } \| { path }], priority?: 'next' \| 'later' }` -> 202 `{ id, queued }`; 200,000 characters, "Attachments", 50 queued and 64 MiB of attachments in the queue |
 | `DELETE /queue/<id>` | `{ ok: true }`, 409 `MESSAGE_NOT_QUEUED` |
 | `POST /queue/<id>/now` | `{ ok: true }`, "Send now"; 409 `MESSAGE_NOT_QUEUED` or `CHAT_NOTHING_TO_MOVE` (with `message`) |
@@ -309,6 +310,21 @@ session's working folder (relative or absolute; a link out of it is not followed
 object storage), so nothing else is read by path. Images 5 MiB, PDF (`application/pdf`) 10 MiB, text (`text/*`, JSON, XML, or a file by path that
 is UTF-8 text) 1 MiB; 10 attachments and 30 MiB per message. They reach Claude as `image` and `document` blocks. 415 `CHAT_ATTACHMENT_UNSUPPORTED`,
 413 `CHAT_MESSAGE_TOO_LARGE`, 404 `CHAT_ATTACHMENT_NOT_FOUND`.
+
+## Pictures of the person's messages
+
+Capability `terminal:claude-chat-pictures` (a linked engine without it: the proxy answers 501 `CHAT_UNSUPPORTED`, and the page shows "1 image").
+An engine that has it says `pictures: true` in the snapshot, `pictures: [{ width, height } | null]` in the live `user` event of a message with
+images, and `size: { width, height } | null` on each image block of a `user` message in history (tool results excluded). The sizes are read from the
+header bytes of PNG, JPEG (with the EXIF turn), GIF and WebP (`lib/picture-size.js`, which the page uses too).
+
+`GET .../chat/pictures/<message id>/<index>` answers one picture's bytes; `index` counts the message's image blocks from 0. The id is the
+transcript's uuid (history) or the page's own id (the `user` event). The host answers from memory while the message waits or was just sent (8
+messages, 32 MiB of base64 for all sessions); else a worker reads the transcript from its end and parses only the lines that name the id: the
+`user` entry with that uuid, or the `queued_command` attachment with that `source_uuid` (a message handed over while a turn ran). Only PNG, JPEG,
+GIF and WebP by their signature, with that `Content-Type`, `X-Content-Type-Options: nosniff` and `Cache-Control: private, max-age=31536000,
+immutable`; the access checks of history; else 404 `CHAT_PICTURE_NOT_FOUND`. The `/v1` route and the forwarding (piped, not buffered, through the
+service link too) are the same.
 
 ## Context, cost, to-do list and background tasks
 

@@ -128,7 +128,7 @@ function createFakePerson() {
     return result;
   }
 
-  async function reply(query, text) {
+  async function reply(query, text, sent = {}) {
     const me = state.get(query);
     if (text === '/compact') return emit(query, { type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual', pre_tokens: 100 } });
     if (text === '/clear') {
@@ -138,7 +138,12 @@ function createFakePerson() {
       me.last = null;
       return query.init({ session_id: next });
     }
-    record(query, 'user', text);
+    // A message with pictures is kept as Claude Code keeps it: its blocks, under the uuid the message was given.
+    const blocks = Array.isArray(sent.message?.content) ? sent.message.content : [];
+    if (blocks.some(block => block.type === 'image')) {
+      record(query, 'user', blocks, sent.uuid ? { uuid: sent.uuid } : {});
+      if (sent.uuid) me.last = sent.uuid;
+    } else record(query, 'user', text);
     let out;
     // A background command: a real process, so that its end can be seen; it is reported as Claude Code reports a background task.
     if ((out = /^Start a background command:.*`sh ([^`]+)`/.exec(text))) {
@@ -259,7 +264,7 @@ function createFakePerson() {
     query.state('running');
     await hook(query, 'start');
     await listener(query, { hook_event_name: 'UserPromptSubmit', prompt: text });
-    await reply(query, text);
+    await reply(query, text, message);
     query.result({ session_id: me.id, total_cost_usd: 0.01, duration_ms: 100, usage: { input_tokens: 5, output_tokens: 5 }, modelUsage: { fake: { inputTokens: 5 * (me.turns = (me.turns || 0) + 1), outputTokens: 5 * me.turns } } });
     // The SDK's suggested next message follows the result, only when it was asked for.
     if (query.options.promptSuggestions && /suggest|what is in the first one/i.test(text)) query.emit({ type: 'prompt_suggestion', session_id: me.id, suggestion: 'Now run the tests too' });

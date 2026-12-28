@@ -29,6 +29,7 @@ const { createUsage, createTodos, createTasks } = require('../lib/chat-progress'
 const { readMonitorEvents } = require('../lib/chat-monitor-events');
 const { describeCommands } = require('../lib/chat-commands');
 const { runInWorker } = require('../lib/chat-transcript-worker');
+const { pictureSize, pictureType } = require('../lib/picture-size');
 const { MAX_QUERY } = require('../lib/chat-search');
 const { redactLine } = require('../lib/attention-run-log');
 const claudeSdk = require('../lib/claude-sdk');
@@ -168,6 +169,10 @@ function readMessage(body, workDir = null) {
 const internal = item => item.source === 'restart' || item.source === 'switch';
 const hasAttachments = item => !internal(item) && item.images.length + (item.files?.length || 0) > 0;
 const bytesOf = item => [...item.images, ...(item.files || [])].reduce((total, part) => total + part.data.length, 0);
+// The pictures of the messages sent last stay in memory for the page that shows them before the transcript has them; base64 characters, all sessions.
+const RECENT_PICTURES = 32 * 1024 * 1024;
+const RECENT_MESSAGES = 8;
+const PICTURE_MS = 15000;
 
 function createClaudeChatHost({
   adapter, loadSdk = () => claudeSdk.loadSdk(), programVersion = claudeSdk.programVersion, now = Date.now, timers = { setTimeout, clearTimeout }, maxLive = () => MAX_LIVE, idleMs = IDLE_MS, deltaMs = DELTA_MS,
@@ -175,6 +180,20 @@ function createClaudeChatHost({
 }) {
   const entries = new Map(); // "task:terminal" -> entry
   let disposed = false;
+  const recentPictures = new Map(); // "task:terminal message" -> images, the oldest first
+  let recentSize = 0;
+  const sizeOfImages = images => images.reduce((total, image) => total + image.data.length, 0);
+  function keepPictures(entry, item) {
+    if (!item.images.length) return;
+    const key = `${entry.key} ${item.id}`;
+    recentPictures.set(key, item.images);
+    recentSize += sizeOfImages(item.images);
+    while (recentPictures.size > RECENT_MESSAGES || (recentSize > RECENT_PICTURES && recentPictures.size > 1)) {
+      const [oldest, images] = recentPictures.entries().next().value;
+      recentPictures.delete(oldest);
+      recentSize -= sizeOfImages(images);
+    }
+  }
 
   const keyOf = (taskId, terminalId) => `${Number(taskId)}:${terminalId}`;
   const later = (ms, run) => {
@@ -405,7 +424,8 @@ function createClaudeChatHost({
   // A queued message goes to Claude: now it is read and part of the conversation.
   function deliver(entry, item) {
     const content = contentOf(item);
-    emit(entry, { type: 'user', id: item.id, text: item.text, images: item.images.length, source: item.source, ...(item.files?.length ? { files: fileView(item.files) } : {}) });
+    keepPictures(entry, item);
+    emit(entry, { type: 'user', id: item.id, text: item.text, images: item.images.length, source: item.source, ...(item.images.length ? { pictures: item.images.map(image => pictureSize(image.data)) } : {}), ...(item.files?.length ? { files: fileView(item.files) } : {}) });
     entry.input.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, priority: item.priority, ...(UUID.test(item.id) ? { uuid: item.id } : {}) });
   }
   // 'idle' (no turn runs): all 'next' messages, else the first 'later' one. 'boundary' (a tool of the main thread just finished): the 'next' ones.
@@ -935,6 +955,22 @@ function createClaudeChatHost({
     const row = rowOf(taskId, terminalId);
     return { row, file: adapter.historyFile(Number(taskId), String(terminalId)) };
   };
+  // Picture `index` of the person's message `messageId`: of one that waits or was just sent from memory, else from the transcript
+  // -> { type, body }. Only the types a message may carry, by their signature.
+  async function picture(taskId, terminalId, messageId, index) {
+    const { file } = transcript(taskId, terminalId);
+    const missing = () => fail('CHAT_PICTURE_NOT_FOUND', 404);
+    if (!MESSAGE_ID.test(String(messageId)) || !/^\d{1,2}$/.test(String(index))) throw missing();
+    const at = Number(index);
+    const entry = known(taskId, terminalId);
+    const waiting = entry?.queue.find(item => item.id === messageId && !internal(item))?.images || recentPictures.get(`${keyOf(taskId, terminalId)} ${messageId}`);
+    const found = waiting ? waiting[at] : file ? await runInWorker('picture', file, { id: String(messageId), index: at }, PICTURE_MS) : null;
+    if (!found) throw missing();
+    const body = Buffer.from(found.data, 'base64');
+    const type = pictureType(body);
+    if (!type) throw missing();
+    return { type, body };
+  }
   async function search(taskId, terminalId, { q, limit, before = null } = {}) {
     const { file } = transcript(taskId, terminalId);
     if (typeof q !== 'string' || !q.trim() || q.length > MAX_QUERY) throw fail('CHAT_SEARCH_INVALID', 400);
@@ -1012,7 +1048,7 @@ function createClaudeChatHost({
     ensureInfo(entry, row);
     flushDelta(entry);
     return {
-      ui: 'chat', session_id: entry.info.session_id || row.sessionId, live: Boolean(entry.query || entry.starting), state: entry.state,
+      ui: 'chat', pictures: true, session_id: entry.info.session_id || row.sessionId, live: Boolean(entry.query || entry.starting), state: entry.state,
       ...(entry.error ? { error: entry.error } : {}), ...(entry.turnStartedAt ? { turn_started_at: entry.turnStartedAt } : {}),
       info: shownInfo(entry), pending: [...entry.pending.values()].map(item => item.request), queue: queueView(entry), send_now: entry.sendNow,
       usage: usageView(entry), todos: entry.todos.list(), tasks: entry.tasks.list(),
@@ -1473,7 +1509,7 @@ function createClaudeChatHost({
   }
 
   return {
-    answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, linkResult, commands, search, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
+    answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, linkResult, commands, search, picture, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
     get: (taskId, terminalId) => {
       const entry = known(taskId, terminalId);
       const background = entry ? [...entry.background.values()] : [];

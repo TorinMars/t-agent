@@ -27,7 +27,7 @@ export const DIVIDER_KEY = 'new-since';
 // The rows with the divider in front of the one that holds the item (itself, or a fold of steps).
 export function withDivider(rows, mark) {
   if (!mark || !mark.key) return rows;
-  const holds = row => row.key === mark.key || (row.tools && row.tools.some(tool => tool.key === mark.key));
+  const holds = row => row.key === mark.key || (row.tools && row.tools.some(tool => tool.key === mark.key)) || (row.holds && row.holds.split('\n').includes(mark.key));
   const at = rows.findIndex(holds);
   if (at < 0) return rows;
   return [...rows.slice(0, at), { type: DIVIDER_KEY, key: DIVIDER_KEY, count: mark.count, depth: 0, turn: false }, ...rows.slice(at)];

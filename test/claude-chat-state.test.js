@@ -678,10 +678,11 @@ const notice = ({ task = 'a1b2c3', status = 'completed', summary = 'Agent "Count
 const entry = (n, type, content, extra = {}) => ({ uuid: fx.uuid(900 + n), type, parent_tool_use_id: null, timestamp: new Date(fx.at(n)).toISOString(), message: type === 'assistant' ? { id: `n${n}`, role: 'assistant', content } : { role: 'user', content }, ...extra });
 const shown = h => h.rows().map(row => [row.type, row.item.text]);
 
-test('a background task notice of the history is one dim note, never the person\'s message', async () => {
+test('a background task notice of the history is one line with its reply inside, never the person\'s message', async () => {
   const h = await harness();
   h.do({ type: 'history', next: null, messages: [entry(1, 'assistant', [fx.text('Started it.')]), entry(2, 'user', notice(), { origin: 'task-notification' }), entry(3, 'assistant', [fx.text('It is done.')])] });
-  assert.deepEqual(shown(h), [['text', 'Started it.'], ['note', 'Agent "Count the files" finished'], ['text', 'It is done.']]);
+  assert.deepEqual(shown(h), [['text', 'Started it.'], ['bg', 'Agent "Count the files" finished']]);
+  assert.deepEqual(h.rows(new Set([h.rows()[1].key])).map(row => [row.type, row.item.text]).at(-1), ['text', 'It is done.']);
   const note = h.rows()[1].item;
   assert.deepEqual([note.tone, note.raw], ['dim', true]);
   assert.doesNotMatch(JSON.stringify(note), /task-notification|\.output|<result>/);
@@ -706,7 +707,7 @@ test('without an origin only a message that is as a whole the notice is one; wha
     entry(4, 'user', typed, { origin: 'human' }), entry(5, 'user', 'Text from elsewhere', { origin: 'peer' }),
     entry(6, 'user', '[Request interrupted by user]', { origin: 'auto-continuation' }),
   ] });
-  assert.deepEqual(shown(h), [['note', 'Agent "Count the files" finished'], ['user', mention], ['user', `${notice()}\nplease explain this`], ['user', typed], ['note', 'Interrupted']]);
+  assert.deepEqual(shown(h), [['bg', 'Agent "Count the files" finished'], ['user', mention], ['user', `${notice()}\nplease explain this`], ['user', typed], ['note', 'Interrupted']]);
 });
 
 test('terminal wrappers: a ! command reads as one, its output is left out, pasted text loses its tags', async () => {
@@ -726,7 +727,7 @@ test('live, a task that ends while no turn runs gives the note that history give
   h.status('idle').sdk(end({ skip_transcript: true })).sdk(end({ reason: 'worker_restart' }));
   assert.deepEqual(h.rows(), []);
   h.sdk(end());
-  assert.deepEqual(shown(h), [['note', 'Agent "Count the files" finished']]);
+  assert.deepEqual(shown(h), [['bg', 'Agent "Count the files" finished']]);
   h.do({ type: 'history', next: null, messages: [entry(h.state.lastSeq, 'user', notice(), { origin: 'task-notification' })] });
   assert.equal(h.rows().length, 1, 'history read after it adds no second note');
   // The other way round: history first, then the event.
@@ -825,4 +826,9 @@ test('a browser question that ended is a row after the call that asked, else at 
   const more = { ...state, historyNext: 'older' };
   assert.equal(toRows({ ...more, browserAnswers: [{ id: '3', at: 50 }] }).some(row => row.type === 'browser'), false, 'it waits for the older page');
   assert.deepEqual(reduce(state, { type: 'event', event: { seq: 1, type: 'browser_answers', browser_answers: [{ id: '4' }] } }).browserAnswers, [{ id: '4' }]);
+  // A call inside a shut background line: its row stands after the line, not at the end of the conversation.
+  const marker = { kind: 'note', key: 'bg1', task: 't1', at: 150, text: 'Finished' };
+  const folded = { ...state, items: [marker, tool('c', 160), text('z', 170), { kind: 'user', key: 'u', text: 'next', at: 500 }, text('w', 600)] };
+  const rows = toRows({ ...folded, browserAnswers: [{ id: '5', after: 'c', at: 999 }] });
+  assert.deepEqual(rows.slice(0, 3).map(row => row.type), ['bg', 'browser', 'user']);
 });

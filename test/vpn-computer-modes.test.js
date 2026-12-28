@@ -20,7 +20,7 @@ const { twinConfig, TUN_PRIVATE_RANGES } = require('../services/vpn-core-config'
 const { createVpnCore } = require('../services/vpn-core');
 const { memoryProxySetting, createProxySetting } = require('../services/vpn-core-proxy-setting');
 const { createSystemProxy, EXCLUSIONS } = require('../services/vpn-core-system-proxy');
-const { createTunCore, collectExcludes, startScript, prepareScript, stopScript, privilegedDefault, promptFailure, safeMessage, asQuote } = require('../services/vpn-core-tun');
+const { createTunCore, collectExcludes, startScript, prepareScript, stopScript, privilegedDefault, promptFailure, safeMessage, seedFiles, cleanCoreText, readCoreError, readMarks, asQuote } = require('../services/vpn-core-tun');
 const { createVpnLog } = require('../services/vpn-log');
 const { tunActiveMac, physicalInterfaceMac } = require('../services/vpn-core-host');
 const { createVpnPageEngineCoreRouter } = require('../routes/vpn-engine-core');
@@ -221,6 +221,9 @@ test('the system proxy: a run that ended without restoring is put back at the ne
 });
 
 // ---- The TUN core ----
+// The failure events only, without their times.
+const failures = h => h.world.notes.filter(note => note.event.endsWith('-failed')).map(({ ms, ...note }) => note);
+
 function tunHarness({ platform = 'darwin', active = false, answer, options = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(root, 'tun-'));
   const rootDir = path.join(dir, 'root-owned');
@@ -265,10 +268,11 @@ test('the TUN core: starts through the administrator prompt once, with a root co
   assert.equal(h.world.prompts.length, 1);
   const script = h.world.prompts[0];
   assert.ok(script.includes(`'${h.program}' -d '${path.join(h.rootDir, 'home')}' -f '${h.config}'`), 'the root-owned copy of the program, its folder and config');
-  assert.ok(!script.includes(`nohup '${h.binary.path}'`), 'the user-writable original is never the program that runs');
+  assert.ok(!script.includes(`; '${h.binary.path}' -d`), 'the user-writable original is never the program that runs');
+  assert.doesNotMatch(script, /nohup/, 'nohup cannot run under the administrator prompt');
   assert.ok(script.includes(`/bin/cp '${h.binary.path}' '${h.program}.new'`), 'the pinned program is copied into the root-owned folder');
   assert.ok(script.includes(`'${'a'.repeat(64)}'`) && script.includes("'1234'"), 'its SHA-256 and size are checked there');
-  assert.ok(script.indexOf('TUN_CORE_VERIFY_FAILED') < script.indexOf('nohup'), 'the check comes before the core starts');
+  assert.ok(script.indexOf('TUN_CORE_VERIFY_FAILED') < script.indexOf("trap '' HUP"), 'the check comes before the core starts');
   assert.ok(script.includes('kill -0 4242'), 'a watch ends the core when this server is gone');
   assert.ok(/echo \$C$/.test(script));
   assert.ok(!/password/i.test(script));
@@ -353,7 +357,7 @@ test('the TUN core: stopping goes through the prompt only for our own command; a
   k.tun.sync({ wanted: false, profile });
   await k.tun.idle();
   assert.deepEqual(k.tun.status(), { state: 'failed', error: 'TUN_STOP_FAILED', step: 'authorization' });
-  assert.deepEqual(k.world.notes, [{ kind: 'tun', event: 'stop-failed', error: 'TUN_STOP_FAILED', step: 'authorization' }]);
+  assert.deepEqual(failures(k), [{ kind: 'tun', event: 'stop-failed', error: 'TUN_STOP_FAILED', step: 'authorization' }]);
   assert.equal(k.tun.running, true);
 });
 
@@ -417,7 +421,13 @@ test('the whole start script is valid for /bin/sh (a syntax error would run noth
   const base = fs.mkdtempSync(path.join(root, 'start-'));
   const has = name => spawnSync('/bin/sh', ['-c', `command -v ${name}`]).status === 0;
   const tools = { sha256: has('sha256sum') ? 'sha256sum' : 'shasum -a 256', size: process.platform === 'darwin' ? 'stat -f %z' : 'stat -c %s', chown: 'true' };
-  const body = '#!/bin/sh\necho started > marker\n';
+  const body = '#!/bin/sh\necho core-said-this\necho $$ > own-pid\necho started > marker\nexec sleep 30\n';
+  const user = path.join(base, 'user home');
+  fs.mkdirSync(path.join(user, 'rules'), { recursive: true });
+  for (const name of ['geoip.metadb', 'rules/a.yaml', 'twin.yaml', 'cache.db', 'subscription']) fs.writeFileSync(path.join(user, name), `data of ${name}`);
+  fs.symlinkSync('/etc/hosts', path.join(user, 'geosite.dat'));
+  const seed = seedFiles([user, path.join(base, 'none')]);
+  assert.deepEqual(seed.map(item => item.rel), ['geoip.metadb', 'rules/a.yaml'], 'geo and provider files; never the config, the cache or a symlink');
   const text = 'mixed-port: 1\n';
   const sha = value => require('node:crypto').createHash('sha256').update(value).digest('hex');
   const source = path.join(base, 'source');
@@ -425,13 +435,38 @@ test('the whole start script is valid for /bin/sh (a syntax error would run noth
   fs.writeFileSync(source, body);
   fs.writeFileSync(stage, text);
   const rootDir = path.join(base, "root dir's");
-  const script = startScript({ tools, source, program: path.join(rootDir, 'mihomo-1.0.0'), rootDir, home: path.join(rootDir, 'home'), config: path.join(rootDir, 'home', 'tun.yaml'), stage, binarySha: sha(body), binarySize: Buffer.byteLength(body), configSha: sha(text), owner: 'me', serverPid: 999999 });
+  const script = startScript({ tools, source, program: path.join(rootDir, 'mihomo-1.0.0'), rootDir, home: path.join(rootDir, 'home'), config: path.join(rootDir, 'home', 'tun.yaml'), stage, binarySha: sha(body), binarySize: Buffer.byteLength(body), configSha: sha(text), owner: 'me', serverPid: process.pid, seed, logFile: path.join(rootDir, 'core.log'), logOwner: 'me', scriptLog: path.join(rootDir, 'script.log') });
   assert.equal(spawnSync('/bin/sh', ['-n', '-c', script]).status, 0);
   assert.equal(spawnSync('/bin/sh', ['-n', '-c', stopScript({ pid: 77001, command: 'a b' })]).status, 0);
-  assert.match(execFileSync('/bin/sh', ['-c', script], { encoding: 'utf8' }).trim(), /^\d+$/);
+  const printed = execFileSync('/bin/sh', ['-c', script], { encoding: 'utf8' }).trim();
+  assert.match(printed, /^\d+$/);
   const marker = path.join(rootDir, 'home', 'marker');
   for (let i = 0; i < 100 && !fs.existsSync(marker); i += 1) await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(fs.existsSync(marker), true, 'the program ran');
+  const pid = Number(printed);
+  try {
+    assert.equal(fs.readFileSync(path.join(rootDir, 'home', 'own-pid'), 'utf8').trim(), printed, 'the printed pid is the program');
+    process.kill(pid, 'SIGHUP');
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.doesNotThrow(() => process.kill(pid, 0), 'it outlives the shell and a HUP');
+  } finally { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
+  await new Promise(resolve => setTimeout(resolve, 2500)); // the watch ends at its next look, so nothing is left running
+  for (const { rel } of seed) {
+    assert.equal(fs.readFileSync(path.join(rootDir, 'home', rel), 'utf8'), `data of ${rel}`);
+    assert.equal(fs.statSync(path.join(rootDir, 'home', rel)).mode & 0o777, 0o600);
+  }
+  assert.equal(fs.readFileSync(path.join(rootDir, 'core.log'), 'utf8'), 'core-said-this\n');
+  assert.equal(fs.statSync(path.join(rootDir, 'core.log')).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(path.join(rootDir, 'script.log')).mode & 0o777, 0o600);
+  assert.equal(readMarks(path.join(rootDir, 'script.log'), 0), `copy program, check program, make core folder, copy data file 1, copy data file 2, copy config, check config, start core, core pid ${printed}`.split(', ').slice(-8).join(', '));
+  // a failing command: the last step names it
+  const broken = startScript({ tools, source: path.join(base, 'no-such-program'), program: path.join(rootDir, 'mihomo-1.0.0'), rootDir, home: path.join(rootDir, 'home'), config: path.join(rootDir, 'home', 'tun.yaml'), stage, binarySha: sha(body), binarySize: 1, configSha: sha(text), owner: 'me', serverPid: process.pid, scriptLog: path.join(rootDir, 'script.log'), logOwner: 'me' });
+  assert.notEqual(spawnSync('/bin/sh', ['-c', broken]).status, 0);
+  assert.equal(readMarks(path.join(rootDir, 'script.log'), 0), 'copy program');
+  // a file that changed after the server read it stops the start
+  fs.writeFileSync(stage, text);
+  fs.writeFileSync(path.join(user, 'geoip.metadb'), 'other');
+  assert.equal(execFileSync('/bin/sh', ['-c', startScript({ tools, source, program: path.join(rootDir, 'mihomo-1.0.0'), rootDir, home: path.join(rootDir, 'home'), config: path.join(rootDir, 'home', 'tun.yaml'), stage, binarySha: sha(body), binarySize: Buffer.byteLength(body), configSha: sha(text), owner: 'me', serverPid: 999999, seed })], { encoding: 'utf8' }).trim(), 'TUN_CORE_VERIFY_FAILED');
   if (process.platform === 'darwin') { // compiling runs nothing
     const file = path.join(base, 'start.applescript');
     fs.writeFileSync(file, `do shell script ${asQuote(script)} with administrator privileges\n`);
@@ -476,8 +511,8 @@ test('the TUN core: every failed step is in the status, the VPN log and the serv
     await h.tun.idle();
     assert.equal(h.tun.status().step, step);
     assert.equal(h.tun.status().error, 'TUN_START_FAILED', step);
-    assert.equal(h.world.notes.length, 1, step);
-    assert.equal(h.world.notes[0].step, step);
+    assert.equal(failures(h).length, 1, step);
+    assert.equal(failures(h)[0].step, step);
     assert.equal(h.world.warnings.length, 1, step);
     assert.doesNotMatch(JSON.stringify([h.world.notes, h.world.warnings]), /someone|203\.0|hunter2|secret-value/, step);
   }
@@ -489,7 +524,7 @@ test('the TUN core: every failed step is in the status, the VPN log and the serv
   h.tun.sync({ wanted: true, profile });
   await h.tun.idle();
   assert.deepEqual(h.tun.status(), { state: 'failed', error: 'TUN_START_FAILED', step: 'ready' });
-  assert.deepEqual(h.world.notes, [{ kind: 'tun', event: 'start-failed', error: 'TUN_START_FAILED', step: 'ready', message: 'The core did not answer in time' }]);
+  assert.deepEqual(failures(h), [{ kind: 'tun', event: 'start-failed', error: 'TUN_START_FAILED', step: 'ready', message: 'The core did not answer in time' }]);
   h.tun.request();
   assert.deepEqual(h.tun.status(), { state: 'off', error: null }, 'a new request clears the reason');
 
@@ -497,6 +532,61 @@ test('the TUN core: every failed step is in the status, the VPN log and the serv
   const log = createVpnLog({ dir: fs.mkdtempSync(path.join(root, 'vlog-')) });
   assert.equal(log.engine('tun', { event: 'start-failed', error: 'TUN_START_FAILED', step: 'script', number: 2, message: 'm' }), true);
   assert.deepEqual((({ t, ...line }) => line)(log.read({ kind: 'tun' })[0]), { src: 'engine', kind: 'tun', event: 'start-failed', error: 'TUN_START_FAILED', step: 'script', number: 2, message: 'm' });
+});
+
+test('what the core said: the last error line, only words of the list, never an address, a host, a node name or a secret', () => {
+  const dir = fs.mkdtempSync(path.join(root, 'log-'));
+  const file = path.join(dir, 'core.log');
+  assert.equal(readCoreError(file), '');
+  fs.writeFileSync(file, 'time="x" level=info msg="Can\'t find MMDB, start download"\ntime="x" level=fatal msg="Parse config error: rules[0] [GEOIP,CN,DIRECT] error: can\'t download MMDB: Get \\"http://203.0.113.5:1/geoip.metadb\\": context deadline exceeded"\n');
+  const said = readCoreError(file);
+  assert.match(said, /^Parse config error: .*can't download MMDB: Get .* context deadline exceeded$/);
+  assert.doesNotMatch(said, /203|http|GEOIP,CN/);
+  const cleaned = cleanCoreText('proxy HongKong-01 \u9999\u6e2f dial node.example.com 203.0.113.9 password=hunter2 uuid 1234-abcd user@host failed');
+  assert.equal(cleaned, 'proxy … dial … failed');
+});
+
+test('the TUN core: a core that ends says why in the status and the log; one look without its command line does not count as ended', async () => {
+  let looks = 0;
+  const h = tunHarness({ options: { controller: async () => (looks > 3 ? { status: 200 } : null), commandOf: () => { looks += 1; return looks < 4 ? 'sh -c x' : `${path.join(h.rootDir, 'mihomo-1.19.34')} -d ${path.join(h.rootDir, 'home')} -f ${h.config}`; } } });
+  h.tun.request();
+  h.tun.sync({ wanted: true, profile });
+  await h.tun.idle();
+  assert.equal(h.tun.status().state, 'ready');
+
+  const dead = tunHarness({ options: { controller: async () => null, commandOf: () => null } });
+  fs.mkdirSync(dead.rootDir, { recursive: true });
+  fs.writeFileSync(path.join(dead.rootDir, 'core.log'), 'time="x" level=fatal msg="can\'t initial GeoIP: connection refused"\n');
+  dead.tun.request();
+  dead.tun.sync({ wanted: true, profile });
+  await dead.tun.idle();
+  assert.deepEqual(dead.tun.status(), { state: 'failed', error: 'TUN_START_FAILED', step: 'ready', detail: "can't initial GeoIP: connection refused" });
+  assert.equal(failures(dead)[0].output, "can't initial GeoIP: connection refused");
+  assert.equal(dead.world.notes.find(note => note.event === 'core-ended').output, "can't initial GeoIP: connection refused");
+});
+
+test('the TUN core: every step of a start and a stop is in the VPN log and the server log, with no address, name or path', async () => {
+  const lines = [];
+  const h = tunHarness();
+  const traced = tunHarness({ options: { log: { warn: () => {}, log: line => lines.push(line) } } });
+  for (const one of [h, traced]) {
+    one.tun.request();
+    one.tun.sync({ wanted: true, profile });
+    await one.tun.idle();
+    one.tun.request();
+    one.tun.sync({ wanted: false, profile });
+    await one.tun.idle();
+  }
+  const seen = h.world.notes.map(note => [note.event, note.step, note.result].filter(Boolean).join(' '));
+  assert.deepEqual(seen, ['requested', 'start', ...['port', 'excludes', 'config', 'stage', 'data', 'authorization'].flatMap(name => [`step ${name} begin`, `step ${name} ok`]), 'script ok',
+    'step ready begin', 'step ready ok', 'ready', 'requested', 'stop', 'step authorization begin', 'step authorization ok', 'stopped']);
+  assert.ok(h.world.notes.filter(note => note.result === 'ok' && note.event === 'step').every(note => Number.isFinite(note.ms)));
+  assert.equal(h.world.notes.find(note => note.step === 'excludes' && note.result === 'ok').info, '1 addresses, 1 names');
+  assert.equal(lines.length, seen.length, 'one server line each');
+  assert.doesNotMatch(JSON.stringify([h.world.notes, lines]), /203\.0\.113|link\.example|password|secret|\/var\/|\/tmp\/|Users/);
+  const log = createVpnLog({ dir: fs.mkdtempSync(path.join(root, 'vlog-')) });
+  for (const { kind, ...fields } of h.world.notes) assert.equal(log.engine(kind, fields), true);
+  assert.deepEqual(log.read({ kind: 'tun' }).map(line => line.event), h.world.notes.map(note => note.event));
 });
 
 test('the root preparation script: copies the program and config into the root folder, keeps only a copy that matches its pin, and stops on a mismatch', () => {

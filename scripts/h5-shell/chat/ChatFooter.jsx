@@ -11,7 +11,7 @@ import CircularProgress from '@mui/material/CircularProgress';
 import { keep, t, tfill } from '../common.jsx';
 import { TOUCH } from '../theme.mjs';
 import { useStore } from '../use-store.mjs';
-import { contextPercent, folderLabel, folderName, inBackground, statusShape, taskList, taskRows, workingWords } from './chat-format.mjs';
+import { contextPercent, folderLabel, folderName, inBackground, statusShape, taskCounts, taskList, taskRows } from './chat-format.mjs';
 import { isActive } from './chat-state.mjs';
 import { ModeControl, Selector } from './ChatModelMenu.jsx';
 import { ChatTaskRows } from './ChatTaskRows.jsx';
@@ -97,6 +97,7 @@ export function ChatFooter({ ui, chat, view, phone, onPanel, onTask, selected })
   const tap = now && !now.stopped && !now.error && (phone || now.tap);
   const tasks = taskList(chat.items, chat.tasks);
   const beside = tasks.filter(inBackground);
+  const total = tfill(beside.length === 1 ? '{1} background task: {2}' : '{1} background tasks: {2}', beside.length, taskCounts(beside).join(' \u00b7 '));
   // While a keyboard is up on a touch screen only the count stays.
   const listed = touch && typing ? { rows: [], more: 0 } : taskRows(tasks, rowLimit);
   const below = listed.rows.length > 0;
@@ -123,9 +124,9 @@ export function ChatFooter({ ui, chat, view, phone, onPanel, onTask, selected })
         {beside.length ? (
           <>
             {DOT}
-            <ButtonBase id="h5-chat-tasks" className="h5-chat-tasks" aria-haspopup="dialog" title={workingWords(beside).map(([words, count]) => tfill(words, count)).join(' \u00b7 ')} data-count={beside.length} onClick={onPanel}
+            <ButtonBase id="h5-chat-tasks" className="h5-chat-tasks" aria-haspopup="dialog" aria-label={total} title={total} data-count={beside.length} onClick={onPanel}
               sx={[control(false, !below), theme => ({ flex: '0 0 auto', color: theme.inputRow.tasks, '@media (hover: hover)': { '&:hover': { color: theme.inputRow.tasks, textDecoration: 'underline', textUnderlineOffset: '2px' } } })]}>
-              <span translate="no">{tfill(beside.length === 1 ? '{1} background task' : '{1} background tasks', beside.length)}</span>
+              <span translate="no">{taskCounts(beside).map((words, index) => <span key={words}>{index ? DOT : null}{words}</span>)}</span>
             </ButtonBase>
           </>
         ) : null}

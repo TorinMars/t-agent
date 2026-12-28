@@ -165,13 +165,14 @@ function BrowserAppDefaultPart({ opened }) {
   const [value, setValue] = useState(null);
   const [computers, setComputers] = useState([]);
   useEffect(() => { if (status) setValue(defaultChoice(status.defaultKind, status.defaultComputer)); }, [status]);
+  const ready = Boolean(status);
   useEffect(() => {
-    if (!opened) return undefined;
+    // Asked only once the status answered, so a server without these routes gets one request. A server without /linked has no linked browsers.
+    if (!opened || !ready) return undefined;
     let live = true;
-    // An older server has no such route: no linked browsers.
     api('GET', `${BASE}/linked`).then(answer => { if (live) setComputers((answer && answer.computers) || []); }, () => {});
     return () => { live = false; };
-  }, [opened]);
+  }, [opened, ready]);
   if (!supported || !status) return <span id="h5-browser-app-default" hidden />;
   const { choices, older } = linkedChoices(computers, status.defaultComputer);
   if (!(status.appInstalled || choices.length || status.browsers.some(browser => browser.kind === 'app'))) return <span id="h5-browser-app-default" hidden />;

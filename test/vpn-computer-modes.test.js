@@ -20,7 +20,8 @@ const { twinConfig, TUN_PRIVATE_RANGES } = require('../services/vpn-core-config'
 const { createVpnCore } = require('../services/vpn-core');
 const { memoryProxySetting, createProxySetting } = require('../services/vpn-core-proxy-setting');
 const { createSystemProxy, EXCLUSIONS } = require('../services/vpn-core-system-proxy');
-const { createTunCore, collectExcludes, startScript, prepareScript, stopScript } = require('../services/vpn-core-tun');
+const { createTunCore, collectExcludes, startScript, prepareScript, stopScript, privilegedDefault, promptFailure, safeMessage, asQuote } = require('../services/vpn-core-tun');
+const { createVpnLog } = require('../services/vpn-log');
 const { tunActiveMac, physicalInterfaceMac } = require('../services/vpn-core-host');
 const { createVpnPageEngineCoreRouter } = require('../routes/vpn-engine-core');
 
@@ -220,12 +221,12 @@ test('the system proxy: a run that ended without restoring is put back at the ne
 });
 
 // ---- The TUN core ----
-function tunHarness({ platform = 'darwin', active = false, answer } = {}) {
+function tunHarness({ platform = 'darwin', active = false, answer, options = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(root, 'tun-'));
   const rootDir = path.join(dir, 'root-owned');
   const binary = { supported: true, path: path.join(dir, 'mihomo-1.19.34'), asset: { binary_sha256: 'a'.repeat(64), binary_size: 1234 } };
   const program = path.join(rootDir, 'mihomo-1.19.34');
-  const world = { alive: new Map(), prompts: [], result: answer || { ok: true, stdout: '77001', cancelled: false }, version: true, active };
+  const world = { alive: new Map(), notes: [], warnings: [], prompts: [], result: answer || { ok: true, stdout: '77001', cancelled: false }, version: true, active };
   const tun = createTunCore({
     dir, binary, rootDir, platform, serverPid: 4242,
     privileged: async script => {
@@ -241,7 +242,9 @@ function tunHarness({ platform = 'darwin', active = false, answer } = {}) {
     excludes: async () => ({ cidrs: ['203.0.113.7'], hosts: ['link.example.com'] }),
     tunActive: () => world.active,
     later: fn => setImmediate(fn),
-    log: { warn: () => {} },
+    log: { warn: line => world.warnings.push(line) },
+    vpnLog: { engine: (kind, fields) => world.notes.push({ kind, ...fields }) },
+    ...options,
   });
   return { tun, dir, world, binary, rootDir, program, config: path.join(rootDir, 'home', 'tun.yaml'), stage: path.join(dir, 'tun-stage.yaml') };
 }
@@ -302,7 +305,7 @@ test('the TUN core: a cancelled prompt is failed with TUN_NOT_AUTHORIZED, change
   h.tun.request();
   h.tun.sync({ wanted: true, profile });
   await h.tun.idle();
-  assert.deepEqual(h.tun.status(), { state: 'failed', error: 'TUN_NOT_AUTHORIZED' });
+  assert.deepEqual(h.tun.status(), { state: 'failed', error: 'TUN_NOT_AUTHORIZED', step: 'authorization' });
   assert.equal(h.tun.running, false);
   assert.equal(fs.existsSync(h.stage), false);
   for (let i = 0; i < 3; i += 1) { h.tun.sync({ wanted: true, profile }); await h.tun.idle(); }
@@ -311,7 +314,7 @@ test('the TUN core: a cancelled prompt is failed with TUN_NOT_AUTHORIZED, change
   h.tun.request();
   h.tun.sync({ wanted: true, profile });
   await h.tun.idle();
-  assert.deepEqual(h.tun.status(), { state: 'failed', error: 'TUN_START_FAILED' });
+  assert.deepEqual(h.tun.status(), { state: 'failed', error: 'TUN_START_FAILED', step: 'authorization' });
   assert.equal(h.world.prompts.length, 2);
 });
 
@@ -338,7 +341,7 @@ test('the TUN core: stopping goes through the prompt only for our own command; a
   g.world.alive.set(77001, '/usr/bin/other-program');
   g.tun.sync({ wanted: true, profile });
   await g.tun.idle();
-  assert.deepEqual(g.tun.status(), { state: 'failed', error: 'TUN_START_FAILED' });
+  assert.deepEqual(g.tun.status(), { state: 'failed', error: 'TUN_START_FAILED', step: 'ready' });
   assert.equal(g.world.prompts.length, 1, 'no kill of a process that is not ours');
   // a stop that is cancelled keeps the core and says so
   const k = tunHarness();
@@ -349,7 +352,8 @@ test('the TUN core: stopping goes through the prompt only for our own command; a
   k.tun.request();
   k.tun.sync({ wanted: false, profile });
   await k.tun.idle();
-  assert.deepEqual(k.tun.status(), { state: 'failed', error: 'TUN_STOP_FAILED' });
+  assert.deepEqual(k.tun.status(), { state: 'failed', error: 'TUN_STOP_FAILED', step: 'authorization' });
+  assert.deepEqual(k.world.notes, [{ kind: 'tun', event: 'stop-failed', error: 'TUN_STOP_FAILED', step: 'authorization' }]);
   assert.equal(k.tun.running, true);
 });
 
@@ -394,7 +398,7 @@ test('the TUN core: a program that fails the check as root ends with TUN_CORE_VE
   h.tun.request();
   h.tun.sync({ wanted: true, profile });
   await h.tun.idle();
-  assert.deepEqual(h.tun.status(), { state: 'failed', error: 'TUN_CORE_VERIFY_FAILED' });
+  assert.deepEqual(h.tun.status(), { state: 'failed', error: 'TUN_CORE_VERIFY_FAILED', step: 'verify' });
   assert.equal(h.tun.running, false);
   assert.equal(fs.existsSync(h.stage), false);
   assert.equal(fs.existsSync(path.join(h.dir, 'tun.pid')), false);
@@ -404,8 +408,95 @@ test('the TUN core: a program that fails the check as root ends with TUN_CORE_VE
   bare.tun.request();
   bare.tun.sync({ wanted: true, profile });
   await bare.tun.idle();
-  assert.deepEqual(bare.tun.status(), { state: 'failed', error: 'TUN_START_FAILED' });
+  assert.deepEqual(bare.tun.status(), { state: 'failed', error: 'TUN_START_FAILED', step: 'program' });
   assert.equal(bare.world.prompts.length, 0, 'no prompt without a pin to check against');
+});
+
+test('the whole start script is valid for /bin/sh (a syntax error would run nothing of it) and starts the program, prints its pid and ends it with the server', async () => {
+  const { execFileSync, spawnSync } = require('node:child_process');
+  const base = fs.mkdtempSync(path.join(root, 'start-'));
+  const has = name => spawnSync('/bin/sh', ['-c', `command -v ${name}`]).status === 0;
+  const tools = { sha256: has('sha256sum') ? 'sha256sum' : 'shasum -a 256', size: process.platform === 'darwin' ? 'stat -f %z' : 'stat -c %s', chown: 'true' };
+  const body = '#!/bin/sh\necho started > marker\n';
+  const text = 'mixed-port: 1\n';
+  const sha = value => require('node:crypto').createHash('sha256').update(value).digest('hex');
+  const source = path.join(base, 'source');
+  const stage = path.join(base, 'stage.yaml');
+  fs.writeFileSync(source, body);
+  fs.writeFileSync(stage, text);
+  const rootDir = path.join(base, "root dir's");
+  const script = startScript({ tools, source, program: path.join(rootDir, 'mihomo-1.0.0'), rootDir, home: path.join(rootDir, 'home'), config: path.join(rootDir, 'home', 'tun.yaml'), stage, binarySha: sha(body), binarySize: Buffer.byteLength(body), configSha: sha(text), owner: 'me', serverPid: 999999 });
+  assert.equal(spawnSync('/bin/sh', ['-n', '-c', script]).status, 0);
+  assert.equal(spawnSync('/bin/sh', ['-n', '-c', stopScript({ pid: 77001, command: 'a b' })]).status, 0);
+  assert.match(execFileSync('/bin/sh', ['-c', script], { encoding: 'utf8' }).trim(), /^\d+$/);
+  const marker = path.join(rootDir, 'home', 'marker');
+  for (let i = 0; i < 100 && !fs.existsSync(marker); i += 1) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(fs.existsSync(marker), true, 'the program ran');
+  if (process.platform === 'darwin') { // compiling runs nothing
+    const file = path.join(base, 'start.applescript');
+    fs.writeFileSync(file, `do shell script ${asQuote(script)} with administrator privileges\n`);
+    execFileSync('/usr/bin/osacompile', ['-o', path.join(base, 'start.scpt'), file]);
+  }
+});
+
+test('what the password prompt said: the number, whether it was not authorized, and a message with no path, address or name', async () => {
+  const failed = (stderr, error = new Error('x')) => promptFailure(error, stderr);
+  assert.deepEqual(failed('0:99: execution error: User canceled. (-128)\n'), { number: -128, message: 'User canceled.', cancelled: true, timedOut: false });
+  for (const number of [-60005, -60006, -60007, -1712]) assert.equal(failed(`execution error: Refused. (${number})`).cancelled, true, String(number));
+  const script = failed("0:5: execution error: sh: line 1: syntax error near unexpected token `;'\nsh: line 1: `set -e; /Users/someone/x' (2)\n");
+  assert.deepEqual([script.number, script.cancelled], [2, false]);
+  assert.doesNotMatch(script.message, /Users|someone/);
+  assert.equal(failed('', Object.assign(new Error('killed'), { killed: true })).cancelled, true);
+  assert.equal(failed('', Object.assign(new Error('gone'), { code: 'ENOENT' })).message, 'ENOENT');
+  const cleaned = safeMessage("cp: /Users/a b/My Folder/file: No such file 203.0.113.7 link.example.com fe80::1:2 'secret word' 0123456789abcdef0123\nsecond line");
+  assert.doesNotMatch(cleaned, /Users|Folder|203|example|fe80|secret|0123456789|second/);
+  assert.match(cleaned, /No such file/);
+  const answer = await privilegedDefault('true', (command, args, options, done) => done(new Error('x'), '', 'execution error: The administrator user name or password was incorrect. (-60007)'));
+  assert.deepEqual([answer.ok, answer.number, answer.cancelled], [false, -60007, true]);
+  assert.deepEqual(await privilegedDefault('true', (command, args, options, done) => done(null, '123\n', '')), { ok: true, stdout: '123', cancelled: false });
+});
+
+test('the TUN core: every failed step is in the status, the VPN log and the server log, without profile text or paths', async () => {
+  const thrown = code => async () => { throw Object.assign(new Error('/Users/someone/private 203.0.113.9'), { code }); };
+  const cases = [
+    ['port', { options: { freePort: thrown('EADDRNOTAVAIL') } }, profile],
+    ['excludes', { options: { excludes: thrown('EBOOM') } }, profile],
+    ['config', {}, { text: 'just: a\nsecret-value: hunter2\n' }],
+    ['stage', { options: { dir: '/dev/null/nowhere' } }, profile],
+    ['authorization', { answer: { ok: false, stdout: '', cancelled: false, number: -10004, message: 'A privilege violation occurred.' } }, profile],
+    ['script', { answer: { ok: false, stdout: '', cancelled: false, number: 2, message: 'sh: line <path>' } }, profile],
+    ['script', { answer: { ok: true, stdout: '', cancelled: false } }, profile],
+    ['internal', { options: { privileged: async () => ({ ok: true, stdout: '77001' }), controller: thrown('ECONTROL') } }, profile],
+  ];
+  for (const [step, setup, used] of cases) {
+    const h = tunHarness(setup);
+    if (step === 'internal') h.world.alive.set(77001, `${h.program} -d ${path.join(h.rootDir, 'home')} -f ${h.config}`);
+    h.tun.request();
+    h.tun.sync({ wanted: true, profile: used });
+    await h.tun.idle();
+    assert.equal(h.tun.status().step, step);
+    assert.equal(h.tun.status().error, 'TUN_START_FAILED', step);
+    assert.equal(h.world.notes.length, 1, step);
+    assert.equal(h.world.notes[0].step, step);
+    assert.equal(h.world.warnings.length, 1, step);
+    assert.doesNotMatch(JSON.stringify([h.world.notes, h.world.warnings]), /someone|203\.0|hunter2|secret-value/, step);
+  }
+  const slow = tunHarness();
+  slow.world.version = false;
+  let clock = 0;
+  const h = tunHarness({ options: { now: () => (clock += 30_000), controller: async () => null } });
+  h.tun.request();
+  h.tun.sync({ wanted: true, profile });
+  await h.tun.idle();
+  assert.deepEqual(h.tun.status(), { state: 'failed', error: 'TUN_START_FAILED', step: 'ready' });
+  assert.deepEqual(h.world.notes, [{ kind: 'tun', event: 'start-failed', error: 'TUN_START_FAILED', step: 'ready', message: 'The core did not answer in time' }]);
+  h.tun.request();
+  assert.deepEqual(h.tun.status(), { state: 'off', error: null }, 'a new request clears the reason');
+
+  // the real log keeps the fields
+  const log = createVpnLog({ dir: fs.mkdtempSync(path.join(root, 'vlog-')) });
+  assert.equal(log.engine('tun', { event: 'start-failed', error: 'TUN_START_FAILED', step: 'script', number: 2, message: 'm' }), true);
+  assert.deepEqual((({ t, ...line }) => line)(log.read({ kind: 'tun' })[0]), { src: 'engine', kind: 'tun', event: 'start-failed', error: 'TUN_START_FAILED', step: 'script', number: 2, message: 'm' });
 });
 
 test('the root preparation script: copies the program and config into the root folder, keeps only a copy that matches its pin, and stops on a mismatch', () => {
@@ -624,7 +715,7 @@ test('the TUN mode: another tunnel refuses it (TUN_IN_USE); a cancelled prompt i
   const c = lifecycle({ tunOptions: { privileged: async () => ({ ok: false, stdout: '', cancelled: true }) } });
   c.core.setProxy({ enabled: true, mode: 'tun' });
   await c.core.tick(); await c.core.tick(); await c.tun.idle();
-  assert.deepEqual(c.core.proxyStatus().tun, { state: 'failed', error: 'TUN_NOT_AUTHORIZED' });
+  assert.deepEqual(c.core.proxyStatus().tun, { state: 'failed', error: 'TUN_NOT_AUTHORIZED', step: 'authorization' });
   assert.equal(c.core.proxyStatus().state, 'ready', 'the proxy core itself is not affected');
   const stored = lifecycle({ setting: { enabled: true, mode: 'tun' } });
   stored.core.start();

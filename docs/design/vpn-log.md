@@ -20,6 +20,7 @@ Why: to see later whether the VPN works normally and where it can be better (whe
 | --- | --- |
 | `twin` | the engine's core (the engine proxy): `event` (`start`, `stop`, `exit`, `profile`, `reload`), `reason?` (why it was stopped: `profile`, `off`, `tun-mode`, `not-ready`, ...), `profile?` (key prefix), `code?`, `proxy?`, `ok?` and `fallback?` (of a `reload`: the quiet change was taken in place, or the reload failed and the core restarts) |
 | `profile` | the content of the subscription changed on a fetch: `quiet` (only servers moved under the same parent domain: no event was sent), `sections` (how many of the five changed) |
+| `tun` | a start or stop of the TUN core failed (`services/vpn-core-tun.js`): `event` (`start-failed`, `stop-failed`), `error` (the `TUN_*` code), `step`, `number?` (AppleScript's), `message?` (cleaned there: no quoted text, path, address, host name or long digit string, at most 120 characters). "Why a start or stop failed" in [vpn-engine-proxy.md](vpn-engine-proxy.md) |
 | `dropped` | `count`: lines lost to the daily cap |
 
 Until 2026-12-26 the engine also wrote `round`, `node`, `choice`, `push`, `push-held`, `in-use`, `node-failed` and `test-now` (its node tests for the phone, "What was removed and why" in [vpn-engine-core.md](vpn-engine-core.md)). Files that still hold them (14 days) are read like any other: the read route takes these words in `kind`, and `summary` leaves them out.

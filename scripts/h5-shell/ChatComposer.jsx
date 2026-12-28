@@ -117,7 +117,20 @@ export function ChatMoreItems({ ui, onClose }) {
       <ListItemIcon><Icon name={icon} size={20} /></ListItemIcon><ListItemText>{t(label)}</ListItemText>
     </MenuItem>
   );
+  // Find, rewind, fork and export (docs/design/claude-chat-history.md). A computer's rows name their keys.
+  const can = name => Boolean(ui.actions.chatCan?.(name));
+  const history = (id, icon, label, name, keys = '') => (
+    <MenuItem key={id} id={id} sx={MORE_ITEM} onClick={() => { onClose(); setTimeout(() => ui.actions.chatTool(name), 0); }}>
+      <ListItemIcon><Icon name={icon} size={20} /></ListItemIcon><ListItemText>{t(label)}</ListItemText>
+      {keys && state.wide ? <Box component="span" translate="no" sx={{ ml: 2, fontSize: 12, color: 'text.disabled' }}>{keys}</Box> : null}
+    </MenuItem>
+  );
   return [
+    history('h5-more-chat-find', 'search', 'Find in chat', 'find', /Mac|iPhone|iPad/.test(navigator.platform) ? '\u2318F' : 'Ctrl+F'),
+    can('rewind') ? history('h5-more-chat-rewind', 'undo', 'Rewind\u2026', 'pick', 'Esc Esc') : null,
+    can('fork') ? history('h5-more-chat-fork', 'fork', 'Fork chat', 'fork') : null,
+    history('h5-more-chat-export', 'download', 'Export chat\u2026', 'export'),
+    <Divider key="history-end" />,
     // A computer's header has "Terminal | Chat"; a phone's has no room for it.
     state.viewSwitch && !state.wide ? item('h5-more-chat-terminal', 'terminalKeyboard', 'Switch to terminal', () => ui.actions.viewSwitch('terminal'), { disabled: Boolean(state.viewSwitch.off || state.viewBusy) }) : null,
     item('h5-more-chat-docs', 'designDoc', 'Docs', () => ui.actions.openDesign()),

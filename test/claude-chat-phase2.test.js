@@ -412,3 +412,91 @@ test('a command that runs gives its output from Claude Code itself; a monitor ha
   await finish(query, id);
   host.stop(task.id, id);
 });
+
+// ---- rewind, fork, search places (docs/design/claude-chat-history.md) ----
+const said = (role, content) => ({ uuid: require('node:crypto').randomUUID(), type: role, message: { role, content }, cwd: work, timestamp: new Date().toISOString() });
+const chain = entries => entries.map((entry, index) => ({ ...entry, parentUuid: index ? entries[index - 1].uuid : null }));
+// A chat of two turns that ran and ended: its transcript, and its row.
+async function twoTurns() {
+  const id = newChat();
+  const query = await say(id, 'first');
+  query.init();
+  await finish(query, id);
+  host.stop(task.id, id);
+  const session = row(id).agent_session_id;
+  const entries = chain([said('user', 'first'), said('assistant', [{ type: 'text', text: 'one' }]), said('user', 'second build'), said('assistant', [{ type: 'tool_use', id: 'toolu_b', name: 'Bash', input: { command: 'npm run build' } }]), said('user', [{ type: 'tool_result', tool_use_id: 'toolu_b', content: 'built' }]), said('assistant', [{ type: 'text', text: 'two' }])]);
+  write(session, entries);
+  return { id, session, entries };
+}
+const texts = async id => (await host.history(task.id, id, {})).messages.map(message => (typeof message.message.content === 'string' ? message.message.content : message.message.content[0].text)).filter(Boolean);
+
+test('rewind: the preview, the cut until the next message, undo, and the start that goes back', async () => {
+  const { id, session, entries } = await twoTurns();
+  const second = entries[2].uuid;
+  const preview = await host.rewindPreview(task.id, id, { message_id: second });
+  assert.deepEqual([preview.conversation.ok, preview.count, preview.files.ok, preview.files.total], [true, 1, true, 1]);
+  assert.equal(sdk.last().options.enableFileCheckpointing, true);
+  assert.equal(await code(() => host.rewind(task.id, id, { message_id: second, mode: 'all' })), 'CHAT_REWIND_INVALID');
+  assert.equal(await code(() => host.rewind(task.id, id, { message_id: 'nosuch', mode: 'both' })), 'CHAT_REWIND_NOT_FOUND');
+  assert.equal(await code(() => host.undoRewind(task.id, id)), 'CHAT_REWIND_NOTHING');
+  const done = await host.rewind(task.id, id, { message_id: second, mode: 'both' });
+  assert.deepEqual([done.ok, done.files, done.count], [true, 1, 1]);
+  assert.deepEqual(await texts(id), ['first', 'one']);
+  assert.equal(host.snapshot(task.id, id).info.rewound.count, 1);
+  assert.equal((await host.search(task.id, id, { q: 'build' })).matches.length, 0, 'search stops at the cut');
+  host.undoRewind(task.id, id);
+  assert.equal(host.snapshot(task.id, id).info.rewound, null);
+  assert.ok((await texts(id)).includes('two'));
+  // Again, the conversation alone, then the next message: it resumes at the entry before the message, in the same session.
+  await host.rewind(task.id, id, { message_id: second, mode: 'conversation' });
+  const query = await say(id, 'another way');
+  assert.deepEqual([query.options.resume, query.options.resumeSessionAt], [session, entries[1].uuid]);
+  assert.equal(host.snapshot(task.id, id).info.rewound, null, 'no undo after the send');
+  query.init();
+  await finish(query, id);
+  assert.equal(await code(() => host.undoRewind(task.id, id)), 'CHAT_REWIND_NOTHING');
+  host.stop(task.id, id);
+});
+
+test('rewind: the first message starts a new conversation; a running turn refuses', async () => {
+  const { id, session, entries } = await twoTurns();
+  const running = await say(id, 'busy');
+  assert.equal(await code(() => host.rewind(task.id, id, { message_id: entries[0].uuid, mode: 'conversation' })), 'CHAT_SESSION_BUSY');
+  running.init();
+  await finish(running, id);
+  host.stop(task.id, id);
+  await host.rewind(task.id, id, { message_id: entries[0].uuid, mode: 'conversation' });
+  assert.deepEqual(await texts(id), []);
+  const query = await say(id, 'from the start');
+  assert.equal(query.options.resume, undefined);
+  assert.notEqual(query.options.sessionId, session);
+  query.init();
+  await finish(query, id);
+  assert.equal(row(id).agent_session_id, query.options.sessionId);
+  host.stop(task.id, id);
+});
+
+test('fork: a new session that reads its source until its first message', async () => {
+  const { id, session, entries } = await twoTurns();
+  const fork = await host.fork(task.id, id, { message_id: entries[2].uuid });
+  assert.match(fork.title, / \(fork\)$/);
+  assert.deepEqual(await texts(fork.terminal_id), ['first', 'one']);
+  assert.equal(host.snapshot(task.id, fork.terminal_id).info.forked_from.terminal_id, id);
+  const query = await say(fork.terminal_id, 'try it');
+  assert.deepEqual([query.options.resume, query.options.forkSession, query.options.resumeSessionAt], [session, true, entries[1].uuid]);
+  assert.equal(query.options.sessionId, row(fork.terminal_id).agent_session_id);
+  query.init();
+  await finish(query, fork.terminal_id);
+  const whole = await host.fork(task.id, id, {});
+  assert.ok((await texts(whole.terminal_id)).includes('two'));
+  host.stop(task.id, fork.terminal_id);
+});
+
+test('the switch to the terminal waits while a rewind is pending or a fork has not started', async () => {
+  const { id, entries } = await twoTurns();
+  await host.rewind(task.id, id, { message_id: entries[2].uuid, mode: 'conversation' });
+  assert.equal(await code(() => terminal.switchSessionUi(task.id, id, { ui: 'terminal', force: true })), 'CHAT_SWITCH_REWOUND');
+  host.undoRewind(task.id, id);
+  const fork = await host.fork(task.id, id, {});
+  assert.equal(await code(() => terminal.switchSessionUi(task.id, fork.terminal_id, { ui: 'terminal' })), 'CHAT_SWITCH_FORK_PENDING');
+});

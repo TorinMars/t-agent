@@ -202,6 +202,8 @@ export const DRAWN = {
   // Translate (a reply of the chat): a Chinese character (a dot, a bar and two crossing strokes) and a capital A. The library's icon for it is not in
   // this repository.
   translate: 'M3 6h10 M8 3.5V6 M10.5 6c-1 4-3.8 7-7.5 8.5 M5.5 6c.9 3.8 3.3 6.7 7 8 M12.5 20.5l4.25-9.5 4.25 9.5 M14 17.2h5.5',
+  // Fork a chat: one line that becomes two.
+  fork: 'M7 4.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z M17 4.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z M12 15.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z M7 8.5v1a3 3 0 0 0 3 3h4a3 3 0 0 0 3-3v-1 M12 12.5v3',
   chatList: 'M9 6.5h11 M9 12h11 M9 17.5h11 M4 6.5h1 M4 12h1 M4 17.5h1',
   sidePanel: 'M4 5h16v14H4z M14.5 5v14',
   slash: 'M4.5 4.5h15v15h-15z M14 8l-4 8',

@@ -3230,7 +3230,9 @@
         openLink: (event, url) => ui.actions.openChatLink(event, url),
         offerLink: (message, answer) => void takeLink(mine, message, answer),
         offerCopy: text => { if (chat === mine) mine.copies?.copy(text); },
-        // "Edit" of an earlier message: its text goes into the box again; nothing of the conversation changes.
+        // Rewind and fork need a server that has them (an older linked engine does not).
+        can: name => from.key === 'local' || (from.capabilities || []).includes(`terminal:claude-chat-${name}`),
+        // Words for the box (a question's quote where `quote` is missing).
         edit: text => { if (chat !== mine) return; setBox(text); translateInput.focus({ preventScroll: true }); },
         // "Other…" of a question that waits: the quote is put before what is typed.
         quote: build => { if (chat !== mine) return; setBox(build(translateInput.value)); translateInput.focus({ preventScroll: true }); },
@@ -3374,6 +3376,21 @@
   ui.actions.chatCopy = text => { void TerminalClipboard.writeText(text).then(ok => tell(ok ? 'Copied' : 'Could not copy', ok ? 'success' : 'error')); };
   ui.actions.chatStop = () => { if (chat && chat.view) void chat.view.interrupt(); };
   ui.actions.chatSettings = change => { if (chat && chat.view) void chat.view.settings(change); };
+  // The More menu's entries of a chat (ChatComposer.jsx): 'find', 'pick' (rewind), 'fork', 'export'.
+  ui.actions.chatTool = name => { if (chat && chat.view) chat.view.tool(name); };
+  ui.actions.chatCan = name => Boolean(chat && chat.view && chat.view.can(name));
+  // The session a fork made: listed, shown, and `draft` (the message it was forked from) put into its box.
+  ui.actions.chatForked = (row, draft = '') => {
+    if (!row || !task) return;
+    if (!terminals.some(item => item.terminal_id === row.terminal_id)) terminals.push(row);
+    switchTerminal(row);
+    if (draft) setBox(draft);
+    tell('Forked into a new session. Both use the same folder.', 'success');
+  };
+  ui.actions.chatOpenSession = id => {
+    const row = terminals.find(item => item.terminal_id === id);
+    if (row) switchTerminal(row); else tell('That session is not there any more', 'error');
+  };
   ui.actions.chatPanel = () => { if (chat && chat.view) chat.view.togglePanel(); };
   // The commands of the chat's session for the composer's slash menu; before the first turn the server knows those of the folder.
   ui.actions.chatCommands = () => (chat && chat.view ? chat.view.commands().then(answer => (answer && answer.commands) || [], () => []) : Promise.resolve([]));

@@ -2,7 +2,7 @@
 // port) with the `/chat` routes of test-support/claude-chat-fixtures.js; Claude is never started.
 // - the reading column and the message shapes; folded thinking, tool runs and a sub-agent; the to-do card; a streamed answer, the running line,
 //   Stop, a queued message; the input box, its plus menu and commands, the rows under it with their model and mode menus (the box's geometry is
-//   scripts/test-h5-chat-row-browser.cjs); with the switch "Input line over the prompt" off (`classic`) the one-line composer and its status line; permission, question and plan cards; Copy, Retry, Edit; the empty chat;
+//   scripts/test-h5-chat-row-browser.cjs); with the switch "Input line over the prompt" off (`classic`) the one-line composer and its status line; permission, question and plan cards; Copy, Retry; the empty chat;
 //   the side panel and the phone's sheet with their running and finished tasks; the running step's time, the message actions, the suggested next
 //   message and "View changes"; "Jump to latest" with its count; reset, a dropped stream, 2,000 entries of which the last 400 are drawn;
 //   1440x900 with a mouse, 390x844 and 360 wide with touch (also with the keyboard's room taken), English and Chinese;
@@ -760,17 +760,12 @@ async function parts(browser, base, engine, wide, width = 390) {
   await translation.waitFor(WAIT);
   assert.equal(engine.state.translated.length, asked, 'kept, not asked again');
   await press(translate);
-  if (wide) {
-    await page.locator('.h5-chat-bubble').first().hover();
-    await page.locator('.h5-chat-edit').first().click();
-  } else {
+  // The person's message has no Edit; to touch, its actions are a bottom sheet (rewind, fork and copy: scripts/test-h5-chat-history-browser.cjs).
+  assert.equal(await page.locator('.h5-chat-edit').count(), 0);
+  if (!wide) {
     await page.locator('.h5-chat-bubble').first().tap();
     await backCloses(page, '.h5-chat-pop', '.h5-chat-bubble');
-    await page.locator('.h5-chat-bubble').first().tap();
-    await page.locator('.h5-chat-pop-edit').tap();
   }
-  await page.waitForFunction(() => document.getElementById('h5-translate-input').value === 'One test fails. Find out why.', null, WAIT);
-  await page.locator('#h5-translate-input').fill('');
   const before = calls(engine, '/messages').length;
   await press(page.locator('.h5-chat-retry'));
   await until(() => calls(engine, '/messages').length === before + 1, 'retry');
@@ -1128,7 +1123,7 @@ async function row(browser, base, engine, { wide, width = 390, zh = false, class
     await until(async () => (await opacity(acts)) === '1', 'shown on hover');
     await shot(page, `row-${name}-message.png`);
     await page.mouse.move(2, 2);
-    await users.first().locator('.h5-chat-edit').focus();
+    await users.first().locator('.h5-chat-rewind-to').focus();
     await until(async () => (await opacity(acts)) === '1', 'shown with the focus');
     await input.focus();
     const float = older.locator('.h5-chat-float');
@@ -1148,7 +1143,7 @@ async function row(browser, base, engine, { wide, width = 390, zh = false, class
     await older.tap({ position: { x: 20, y: 8 } });
     await pop.waitFor(WAIT);
     assert.equal(await pop.locator('.h5-chat-pop-copy').count(), 1);
-    assert.equal(await pop.locator('.h5-chat-pop-edit').count(), 0);
+    assert.equal(await pop.locator('.h5-chat-pop-rewind').count(), 0);
     await older.tap({ position: { x: 20, y: 8 } });
     await pop.waitFor({ state: 'detached', ...WAIT });
   }

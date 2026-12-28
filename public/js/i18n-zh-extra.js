@@ -651,3 +651,8 @@ I18n.add({
   'Ask about it ({1})': '问一问 ({1})',
   'Changes: {1}': '{1} 处修改',
 });
+// Rewind, fork, find and export of a chat (docs/design/claude-chat-history.md)
+I18n.add({
+  '{1} more files': '还有 {1} 个文件',
+  'Rewound · {1} messages removed': '已回退 · 移除了 {1} 条消息',
+});

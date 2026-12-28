@@ -46,6 +46,7 @@ export const ERROR_TEXT = {
   CHAT_MESSAGE_TOO_LARGE: 'The message is too long',
   REQUEST_GONE: 'The request was already answered',
   CHAT_HISTORY_TIMEOUT: 'The conversation is too long to read in time',
+  CHAT_SEARCH_TIMEOUT: 'The conversation is too long to read in time',
   DECISION_NOT_OPEN: 'This question was already answered or dropped',
   DECISION_NOT_DROPPED: 'This question was already answered or closed',
   DECISION_NOT_FOUND: 'This question is not there any more',
@@ -72,7 +73,19 @@ export function createChatApi(base, fetcher = (...args) => fetch(...args)) {
   return {
     base,
     snapshot: signal => call('GET', '', undefined, { signal }),
-    history: (before, signal, fill = false) => call('GET', `/history?limit=50${before ? `&before=${encodeURIComponent(before)}` : ''}${fill ? '&fill=1' : ''}`, undefined, { signal }),
+    history: (before, signal, fill = false, around = null) => call('GET', `/history?limit=50${before ? `&before=${encodeURIComponent(before)}` : ''}${fill ? '&fill=1' : ''}${around ? `&around=${encodeURIComponent(around)}` : ''}`, undefined, { signal }),
+    rewindPreview: id => call('POST', '/rewind/preview', { message_id: id }),
+    rewind: (id, mode) => call('POST', '/rewind', { message_id: id, mode }),
+    undoRewind: () => call('DELETE', '/rewind'),
+    fork: id => call('POST', '/fork', id ? { message_id: id } : {}),
+    search: (q, kind) => call('GET', `/search?limit=100&q=${encodeURIComponent(q)}${kind ? `&kind=${kind}` : ''}`),
+    async exportFile(format, thinking) {
+      const res = await fetcher(`${base}/export?format=${format}${thinking ? '&thinking=1' : ''}`, { headers: HEADERS });
+      if (!res.ok) { const data = await res.json().catch(() => null); throw Object.assign(new Error((data && data.error) || `HTTP ${res.status}`), { status: res.status, code: data && data.error, data }); }
+      const named = /filename\*=UTF-8''([^;]+)/.exec(res.headers.get('content-disposition') || '');
+      const name = named ? decodeURIComponent(named[1]) : `conversation.${format}`;
+      return new File([await res.blob()], name, { type: format === 'md' ? 'text/markdown' : 'application/json' });
+    },
     send: body => call('POST', '/messages', body),
     // The address of a picture of the person's message, for an <img>.
     picture: (id, index) => `${base}/pictures/${encodeURIComponent(id)}/${index}`,
@@ -387,6 +400,7 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
       return false;
     }
   }
+  const said = promise => promise.catch(error => { throw new Error(errorSentence(error)); });
   const fatal = error => {
     if (error.code === 'CHAT_UNSUPPORTED' || error.status === 501) { patch({ unsupported: true, loading: false }); return true; }
     if (error.code === 'CHAT_NOT_CHAT' || error.status === 404) { onGone(); return true; }
@@ -622,6 +636,24 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
     },
     async stopTask(id) {
       try { await api.stopTask(id); } catch (error) { notify(errorSentence(error)); }
+    },
+    // Rewind, fork, find and export (ChatRewind.jsx, ChatFind.jsx, ChatExport.jsx). Each rejects with the sentence for the person.
+    rewindPreview: id => said(api.rewindPreview(id)),
+    rewind: (id, mode) => said(api.rewind(id, mode)),
+    undoRewind: () => said(api.undoRewind()),
+    fork: id => said(api.fork(id)),
+    search: (q, kind) => said(api.search(q, kind)),
+    exportFile: (format, thinking) => said(api.exportFile(format, thinking)),
+    // Older pages in one request until the message `uuid` of a search result is among them.
+    async through(uuid) {
+      if (view.older || !state.historyNext) return;
+      patch({ older: true });
+      const mine = run;
+      try {
+        const page = await api.history(state.historyNext, undefined, false, uuid);
+        if (mine === run) dispatch({ type: 'history', messages: page.messages, next: page.next });
+      } catch (error) { if (mine === run) notify(errorSentence(error)); }
+      patch({ older: false });
     },
     async respond(id, body) {
       try { await api.respond(id, body); dispatch({ type: 'resolved', id }); }

@@ -765,3 +765,18 @@ test('a message handed over while a turn ran is in history under the page id, he
     assert.deepEqual(messages.map(message => [message.uuid, message.type, message.message.content]), [['q1', 'user', 'go'], [id, 'user', 'meanwhile']], url);
   }
 });
+
+test('rewind and fork routes: here, on the engine API and through a linked engine', async () => {
+  const task = newTask('Rewind routes');
+  const id = (await newChat(task.id)).terminal_id;
+  const tail = `/tasks/${task.id}/terminals/${id}/chat`;
+  const capabilities = (await call('GET', `${engine}/v1/info`, undefined, auth)).body.capabilities;
+  assert.ok(capabilities.includes('terminal:claude-chat-rewind') && capabilities.includes('terminal:claude-chat-fork'));
+  for (const [base, headers] of [[`${local}/api${tail}`, {}], [`${engine}/v1${tail}`, auth], [`${proxy}/api/remote-servers/${remoteId}${tail}`, {}]]) {
+    assert.equal((await call('POST', `${base}/rewind/preview`, { message_id: 'nosuch' }, headers)).body.error, 'CHAT_REWIND_NOT_FOUND', base);
+    assert.equal((await call('POST', `${base}/rewind`, { message_id: 'nosuch', mode: 'sideways' }, headers)).body.error, 'CHAT_REWIND_INVALID', base);
+    assert.equal((await call('DELETE', `${base}/rewind`, undefined, headers)).body.error, 'CHAT_REWIND_NOTHING', base);
+    const fork = await call('POST', `${base}/fork`, {}, headers);
+    assert.deepEqual([fork.status, fork.body.ui, /\(fork\)$/.test(fork.body.title)], [201, 'chat', true], base);
+  }
+});

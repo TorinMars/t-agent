@@ -71,9 +71,9 @@ A slash command typed alone is answered by the page when `lib/chat-command-place
 chat chunk); everything else goes to Claude as before.
 
 - `screen`: `/mcp`, `/permissions`, `/hooks`, `/memory`, `/status`, `/config`, `/login`.
-- `box`: `/model` and `/plan` open the menu under the box. `app`: `/export` (downloads the Markdown), `/resume` (New session), `/skills` (Settings,
+- `box`: `/model` and `/plan` open the menu under the box. `app`: `/rewind`, `/fork` and `/export` (docs/design/claude-chat-history.md), `/resume` (New session), `/skills` (Settings,
   Claude), `/tasks` (the side panel).
-- `terminal`: `/rewind`, `/theme`, `/plugin`, `/logout`, `/add-dir`, `/vim`, `/doctor`, `/color`, `/focus`, `/reload-plugins`: a line in the
+- `terminal`: `/theme`, `/plugin`, `/logout`, `/add-dir`, `/vim`, `/doctor`, `/color`, `/focus`, `/reload-plugins`: a line in the
   conversation, "needs the terminal screen" with "Open in terminal view" (not stored; a reload of the history drops it).
 
 `GET /commands` gives each such command its `place` and adds those Claude Code does not report; the "/" list shows the place as a tag, and choosing

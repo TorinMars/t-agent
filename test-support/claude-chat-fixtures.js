@@ -264,6 +264,63 @@ function createChatStub({ history = historyMessages(), info = INFO, state = 'idl
       });
       app.post(`${path}/settings`, json, (req, res) => { note(req); Object.assign(chat.info, req.body); res.json({ info: chat.info }); chat.push({ type: 'info', info: chat.info }); });
       app.post(`${path}/presence`, json, (req, res) => { note(req); res.json({ ok: true }); });
+      // Rewind, fork, find and export. A rewind cuts `chat.history` before the message and remembers what it took away.
+      const textOf = entry => (typeof entry.message.content === 'string' ? entry.message.content : entry.message.content.map(part => part.text || '').join(' '));
+      let taken = [];
+      app.post(`${path}/rewind/preview`, json, (req, res) => {
+        note(req);
+        const from = chat.history.findIndex(entry => entry.uuid === req.body.message_id);
+        const files = [...new Set(chat.history.slice(from).flatMap(entry => (Array.isArray(entry.message.content) ? entry.message.content : []))
+          .filter(part => part.type === 'tool_use' && /^(Edit|Write)$/.test(part.name)).map(part => part.input.file_path))];
+        res.json({ message_id: req.body.message_id, count: chat.history.length - from, conversation: { ok: true }, files: { ok: chat.fileHistory !== false, list: files, total: files.length, insertions: 0, deletions: 0 } });
+      });
+      app.post(`${path}/rewind`, json, (req, res) => {
+        note(req);
+        const { message_id: id, mode } = req.body;
+        const from = chat.history.findIndex(entry => entry.uuid === id);
+        if (mode !== 'files') {
+          taken = chat.history.splice(from);
+          chat.info.rewound = { count: taken.length, files: mode === 'both', message_id: id };
+          chat.reset('rewind');
+          chat.push({ type: 'info', info: chat.info });
+        }
+        res.json({ ok: true, mode, files: mode === 'conversation' ? 0 : 1, count: taken.length });
+      });
+      app.delete(`${path}/rewind`, (req, res) => {
+        note(req);
+        chat.history.push(...taken);
+        taken = [];
+        chat.info.rewound = null;
+        chat.reset('rewind-undo');
+        chat.push({ type: 'info', info: chat.info });
+        res.json({ ok: true });
+      });
+      app.post(`${path}/fork`, json, (req, res) => { note(req); res.status(201).json(chat.fork(req.body.message_id || null)); });
+      app.get(`${path}/search`, (req, res) => {
+        note(req, { q: req.query.q, kind: req.query.kind || '' });
+        const q = String(req.query.q || '').toLowerCase();
+        const matches = [];
+        let anchor = null;
+        for (const entry of chat.history) {
+          const parts = typeof entry.message.content === 'string' ? [{ type: 'text', text: entry.message.content }] : entry.message.content;
+          for (const [index, part] of parts.entries()) {
+            const call = part.type === 'tool_use' || part.type === 'tool_result';
+            const value = part.type === 'text' ? part.text : part.type === 'tool_use' ? String(part.input.command || part.input.file_path || '') : part.type === 'tool_result' ? String(part.content) : '';
+            const kind = call ? 'tools' : entry.type === 'user' ? 'you' : 'claude';
+            if (part.type === 'text') anchor = entry.uuid;
+            const at = value.toLowerCase().indexOf(q);
+            if (!q || at < 0 || value.startsWith('<') || (req.query.kind && req.query.kind !== kind)) continue;
+            const start = Math.max(0, at - 30);
+            matches.unshift({ uuid: entry.uuid, anchor, id: `${entry.uuid}#${index}`, timestamp: entry.timestamp, kind: call ? part.type : entry.type, tool_use_id: part.id || part.tool_use_id, tool_name: part.name, snippet: value.slice(start, start + 120), ranges: [[at - start, at - start + q.length]] });
+          }
+        }
+        res.json({ matches, next: null });
+      });
+      app.get(`${path}/export`, (req, res) => {
+        note(req, { format: req.query.format, ...(req.query.thinking ? { thinking: req.query.thinking } : {}) });
+        res.setHeader('Content-Disposition', `attachment; filename*=UTF-8\'\'Chat%20one.${req.query.format}`);
+        res.type(req.query.format === 'json' ? 'application/json' : 'text/markdown').send(chat.history.map(textOf).join('\n'));
+      });
     },
   };
   return chat;

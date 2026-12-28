@@ -202,8 +202,8 @@ export function ChatStatusRow({ ui, chat, view, phone, onPanel }) {
         <Limit ui={ui} chat={chat} wide={wide} />
         {wide ? <ContextRing info={info} /> : null}
         <Selector ui={ui} chat={control} phone={sheet} short={shape.model === 'short'} bare={sheet} sx={{ ...REACH, height: 28, flex: '0 0 auto' }} />
-        {/* A phone says the mode only when it is not the default one, which is then in the header's More menu. */}
-        {wide || mode !== 'default' ? <ModeControl ui={ui} chat={control} phone={sheet} sx={{ ...REACH, height: 28 }} /> : null}
+        {/* A phone says the mode only when it is not the default one, which is then in the header's More menu; a view with choices of its own always does. */}
+        {wide || mode !== 'default' || ui.chatModes ? <ModeControl ui={ui} chat={control} phone={sheet} sx={{ ...REACH, height: 28 }} /> : null}
       </div>
     </Box>
   );

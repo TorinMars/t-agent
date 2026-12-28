@@ -46,7 +46,7 @@ export function assigneesOf(ui) {
   }
   return store;
 }
-const useAssignees = ui => { const store = assigneesOf(ui); return [useSyncExternalStore(store.subscribe, store.get, store.get), store]; };
+export const useAssignees = ui => { const store = assigneesOf(ui); return [useSyncExternalStore(store.subscribe, store.get, store.get), store]; };
 
 // Draws again when what the page knows of the sessions changes (map-session-links.mjs).
 function useLinks(links) {

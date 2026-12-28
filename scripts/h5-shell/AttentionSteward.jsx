@@ -21,7 +21,7 @@ import { TileState } from './SessionIndicator.jsx';
 import { SettingRow, SettingsPart, ChoiceRow, SwitchSettingRow, useRowSave } from './SettingRows.jsx';
 import { SpeakBox } from './AttentionDeskThread.jsx';
 import { modelMenu, modelName } from './chat/chat-format.mjs';
-import { BRIEF_TIME, canAsk, chatBaseOf, isTime, stewardLook } from './attention-steward-model.mjs';
+import { BLOCKED_WORDS, BRIEF_TIME, FULL, PERMISSIONS, canAsk, chatBaseOf, isTime, personWords, stewardLook } from './attention-steward-model.mjs';
 import { stewardOf } from './attention-steward-feed.mjs';
 import { stewardVoiceOf } from './steward-voice.mjs';
 import { useHoldToSpeak } from './hold-to-speak.jsx';
@@ -77,7 +77,7 @@ export function StewardTile({ ui, page, open, picked, onPick }) {
   useEffect(() => { if (open) void store.load(); }, [open, rev, store]);
   const [menu, setMenu] = useState(null); // { left, top }
   const steward = state.steward;
-  const look = stewardLook(steward, useFound(ui, steward && steward.session));
+  const look = stewardLook(steward, useFound(ui, steward && steward.session), state.asking);
   const tile = page.input !== 'pointer' ? sizes.touchTile : sizes.tile;
   const voice = stewardVoiceOf(ui);
   const hold = useHoldToSpeak({
@@ -152,8 +152,34 @@ export function StewardTalk({ ui, sources }) {
 
 export function StewardWord({ ui }) {
   const [state] = useSteward(ui);
-  const look = stewardLook(state.steward, useFound(ui, state.steward && state.steward.session));
+  const look = stewardLook(state.steward, useFound(ui, state.steward && state.steward.session), state.asking);
   return <Box component="span" className="h5-steward-state" sx={{ typography: 'caption', color: 'text.secondary', whiteSpace: 'nowrap' }}>{t(look.word)}</Box>;
+}
+
+// The person chose a permission mode; full permission is asked about once. -> false when nothing was changed. Throws the server's refusal.
+async function chooseMode(ui, mode) {
+  const store = stewardOf(ui);
+  const { steward } = store.get();
+  if (!steward || mode === steward.permission_mode) return false;
+  if (mode === FULL && !await confirmFull(ui, true)) return false;
+  await store.patch({ permission_mode: mode });
+  return true;
+}
+const confirmFull = (ui, running) => ui.confirm({
+  title: t('Give the steward full permission?'),
+  body: [t('It then runs commands and changes files without asking. T-Agent still refuses it answering asks, confirming reports and deleting tasks.'), ...(running ? [t('Its session starts again for this. The conversation is kept.')] : [])],
+  confirmLabel: t('Give full permission'), destructive: true,
+});
+
+// The row "Permissions" of the set-up and the settings. An engine whose state says no mode has no choice.
+function PermissionRow({ id, value, blocked, old = false, save }) {
+  return (
+    <ChoiceRow
+      id={id} title={t('Permissions')} value={value} options={PERMISSIONS} save={save} disabled={old}
+      desc={old ? t('This engine needs an update for the steward') : blocked ? `${t('Skip permissions')}: ${t(BLOCKED_WORDS[blocked])}` : null}
+      disabledValues={blocked ? [FULL] : undefined}
+    />
+  );
 }
 
 function TimeField({ id, value, onCommit, disabled }) {
@@ -201,12 +227,18 @@ function SetUp({ ui, steward }) {
   const [time, setTime] = useState(brief.time || BRIEF_TIME);
   const [briefOn, setBriefOn] = useState(brief.enabled !== false);
   const [tidy, setTidy] = useState(steward.tidy !== false);
+  const [mode, setMode] = useState(steward.permission_mode || 'default');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const chooseAtStart = async next => {
+    if (next === FULL && !await confirmFull(ui, false)) return false;
+    setMode(next);
+    return true;
+  };
   const start = async () => {
     setBusy(true);
     setError('');
-    try { await store.setup({ time, briefOn, tidy }); }
+    try { await store.setup({ time, briefOn, tidy, mode: steward.permission_mode ? mode : null }); }
     catch (failed) { setError(errorText(failed)); }
     finally { setBusy(false); }
   };
@@ -229,6 +261,7 @@ function SetUp({ ui, steward }) {
           )}
         />
         <SwitchSettingRow inputId="h5-steward-setup-tidy" title={t('Rewrite asks and reports into the fixed format')} checked={tidy} disabled={busy} save={setTidy} />
+        <PermissionRow id="h5-steward-setup-mode" value={mode} blocked={steward.bypass_blocked} old={!steward.permission_mode} save={chooseAtStart} />
       </SettingsPart>
       {error ? <Box id="h5-steward-error" role="alert" sx={{ color: 'error.light' }}>{error}</Box> : null}
       <Box>
@@ -261,6 +294,7 @@ function Settings({ ui, steward, at }) {
         />
         <SwitchSettingRow inputId="h5-steward-tidy" title={t('Rewrite asks and reports into the fixed format')} checked={steward.tidy !== false} save={on => store.patch({ tidy: on })} />
         <ChoiceRow id="h5-steward-model" title={t('Model')} value={steward.model || ''} options={[['', 'Default'], ...models]} save={value => store.patch({ model: value || null })} />
+        <PermissionRow id="h5-steward-mode" value={steward.permission_mode || 'default'} blocked={steward.bypass_blocked} old={!steward.permission_mode} save={next => chooseMode(ui, next)} />
         <ReadRow steward={steward} save={on => store.patch({ voice: { read: on } })} />
         <SwitchSettingRow inputId="h5-steward-stop" title={t('Stop waking it')} desc={t('No wake-ups and no daily brief. The chat still works.')} checked={steward.enabled === false} save={on => store.patch({ enabled: !on })} />
       </SettingsPart>
@@ -342,7 +376,9 @@ function useVoiceKeys(voice) {
 
 // The conversation: the page's own chat view of the session, and a box under it that sends with the view's controller.
 function Conversation({ ui, sources, session, at, touch, speakRef }) {
-  const [, store] = useSteward(ui);
+  const [state, store] = useSteward(ui);
+  const stored = (state.steward && state.steward.permission_mode) || null;
+  const seenMode = useRef(null);
   const host = useRef(null);
   const view = useRef(null);
   const own = useRef(null);
@@ -374,7 +410,17 @@ function Conversation({ ui, sources, session, at, touch, speakRef }) {
     // The view's own words about the session page go to the session itself from here.
     const inner = Object.create(ui);
     inner.actions = Object.create(ui.actions);
-    inner.actions.chatSettings = change => { if (made) void made.settings(change); };
+    inner.actions.chatSettings = change => {
+      // The permission mode is the steward's own setting (asked about, stored and applied by the server); the rest is the session's.
+      if (change.permission_mode && (store.get().steward || {}).permission_mode) void chooseMode(ui, change.permission_mode).catch(error => ui.notify(errorText(error), 'error'));
+      else if (made) void made.settings(change);
+    };
+    inner.chatModes = () => {
+      const steward = store.get().steward;
+      if (!steward || !steward.permission_mode) return null;
+      return { list: PERMISSIONS, blocked: steward.bypass_blocked ? { mode: FULL, reason: BLOCKED_WORDS[steward.bypass_blocked] } : null };
+    };
+    inner.chatUserWords = personWords;
     inner.actions.chatContinue = () => field.current && field.current.focus();
     inner.actions.openDesign = open;
     // A turn of the event loop later: the view draws into a root of its own, which React does not allow from inside this one's commit.
@@ -386,7 +432,16 @@ function Conversation({ ui, sources, session, at, touch, speakRef }) {
           base: at.base,
           embedded: true,
           notify: message => ui.notify(message, 'error'),
-          onStatus: next => { if (dead) return; setStatus(next); store.noteInfo(next.info); },
+          onStatus: next => {
+            if (dead) return;
+            setStatus(next);
+            store.noteInfo(next.info);
+            store.noteAsking(Boolean(next.request));
+            // A mode changed inside the conversation: the stored choice followed it on the server.
+            const mode = next.info && next.info.permission_mode;
+            if (mode && seenMode.current && mode !== seenMode.current) void store.load();
+            if (mode) seenMode.current = mode;
+          },
           openFile: open,
           fileSource: () => Promise.resolve({ error: 'Open the session to see this file' }),
           openChange: open,
@@ -403,6 +458,7 @@ function Conversation({ ui, sources, session, at, touch, speakRef }) {
       dead = true;
       clearTimeout(timer);
       view.current = null;
+      store.noteAsking(false);
       if (detach) detach();
       else voice.leave();
       if (made) setTimeout(() => made.destroy(), 0);
@@ -441,7 +497,7 @@ function Conversation({ ui, sources, session, at, touch, speakRef }) {
 }
 
 // The pane's body. `head`: draw the header line here (a computer); a phone has it in the bar of its sub-page. `speakRef`: the field the key R focuses.
-export function StewardPane({ ui, page, head = true, speakRef = null }) {
+export function StewardPane({ ui, page, head = true, speakRef = null, who = null }) {
   const theme = useTheme();
   const [state, store] = useSteward(ui);
   const { steward } = state;
@@ -479,6 +535,7 @@ export function StewardPane({ ui, page, head = true, speakRef = null }) {
           </Box>
         </Box>
       ) : null}
+      {setUp && !settings ? who : null}
       {state.error && setUp ? <Box role="alert" sx={{ px: 2, py: 0.5, typography: 'caption', color: 'warning.light', display: 'flex', alignItems: 'center', gap: 1 }}><span>{state.error}</span><Button size="small" onClick={() => void store.load()}>{t('Try again')}</Button></Box> : null}
       {body}
     </Box>

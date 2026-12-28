@@ -34,6 +34,8 @@ export function sessionView(entry, live) {
     // 'waiting' is a finished turn not looked at yet: the session is free, so it is not "Needs you".
     activity: asking ? 'needs' : state === 'running' ? 'working' : 'idle', asking,
     running: entry.state !== 'stopped' || state === 'running' || asking,
+    // Since when it is in this state: the list's own time, only while the list and the live state agree.
+    since: (entry.asking ? 'needs' : entry.state === 'busy' ? 'working' : 'idle') === (asking ? 'needs' : state === 'running' ? 'working' : 'idle') ? entry.last_activity || null : null,
   };
 }
 

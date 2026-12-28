@@ -10,9 +10,9 @@ Code: `services/attention-steward.js` (state, set-up, wake-ups, commands, refusa
 
 ## State
 
-`system_state` `attention_steward_v1`: `{ session: {instance,task,terminal}|null, enabled, tidy, brief: {enabled,time}, model, voice: {read}, set_up_at, at, by }`. Settings sync group `attention-steward`; one record, the later `at` wins (a tie: the greater engine id). The home of the steward is the engine that holds the tasks (the main engine when one is marked, else this engine).
+`system_state` `attention_steward_v1`: `{ session: {instance,task,terminal}|null, enabled, tidy, brief: {enabled,time}, model, voice: {read}, permission_mode, set_up_at, at, by }`. Settings sync group `attention-steward`; one record, the later `at` wins (a tie: the greater engine id). The home of the steward is the engine that holds the tasks (the main engine when one is marked, else this engine).
 
-The view the page reads is `{ set_up, session, enabled, tidy, brief, model, voice, state: 'idle'|'working'|'waiting'|'stopped'|'missing', home }`. `set_up` is true once a session is stored; `state` is `missing` when that session is gone or lives on another engine than the one answering.
+The view the page reads is `{ set_up, session, enabled, tidy, brief, model, voice, permission_mode, bypass_blocked, state: 'idle'|'working'|'waiting'|'stopped'|'missing', home }`. `set_up` is true once a session is stored; `state` is `missing` when that session is gone or lives on another engine than the one answering.
 
 ## Set-up
 
@@ -22,14 +22,14 @@ The view the page reads is `{ set_up, session, enabled, tidy, brief, model, voic
 - makes the T-Agent task "T-Attention steward" whose work folder is that folder, and one Claude chat session "Steward" in it, with `permission_mode: 'default'` so that the person's default for new sessions does not apply;
 - stores the state and makes the daily brief (`brief_time: null` means none).
 
-While the session is there, calling it again changes nothing and answers the state. When the session or the task is gone, it makes what is missing and keeps the earlier switches and model. `CLAUDE.md` is rewritten at server start only when its version line differs (`RULES_VERSION`; 2 added "Spoken messages", and a running session reads the new file at its next start, the header line of a spoken message says enough until then); the settings file and the wrappers are written at every start of an engine that has the steward.
+While the session is there, calling it again changes nothing and answers the state. When the session or the task is gone, it makes what is missing and keeps the earlier switches and model. `CLAUDE.md` is rewritten at server start only when its version line differs (`RULES_VERSION`; 2 added "Spoken messages", 3 the limits of other work, "Permissions" below; and a running session reads the new file at its next start, the header line of a spoken message says enough until then); the settings file and the wrappers are written at every start of an engine that has the steward.
 
 The wrappers exist because neither command is on the `PATH`. They run only in a T-Agent session (the token or hook variables must be set), and the `t-attention` one takes no `--token`, `--url`, `login` or `pair`. The settings allow exactly the listed commands and reading the folder; everything else asks the person in the chat view.
 
 ## Routes
 
 - `GET /api/attention/steward` (browser) `{ steward }`.
-- `PATCH /api/attention/steward { enabled?, tidy?, brief?, model?, voice?: {read} }` (browser) `{ steward }`; 409 `STEWARD_NOT_SET_UP`. `enabled: false` stops every wake-up and pauses the brief; the chat stays usable. `model: null` takes effect at the next start of the session.
+- `PATCH /api/attention/steward { enabled?, tidy?, brief?, model?, voice?: {read}, permission_mode? }` (browser) `{ steward }`; 409 `STEWARD_NOT_SET_UP`. `enabled: false` stops every wake-up and pauses the brief; the chat stays usable. `model: null` takes effect at the next start of the session.
 - `POST /api/attention/steward/setup` (browser) `{ steward }`.
 - `POST /api/attention/steward/messages { text, via?, about? }` (browser) 202 `{ run: { run_id, state, reason? } }`; the run is followed and undone with the assignee run routes. 409 `STEWARD_NOT_SET_UP` or `STEWARD_OFF`, 404 `ITEM_NOT_FOUND`, 400 `VALIDATION_FAILED`.
 - `POST /api/attention/steward/auto { text, tag?, via? }` (browser) 202 `{ run }`, the same errors.
@@ -118,3 +118,29 @@ The person speaks to the steward and hears its answer. Code: `steward-voice-mode
 **Not verified.** A real microphone and recognition service in the loop, real browser voices (also Chrome with long readings by a remote voice), a real iPhone (iOS Safari lets a page speak and record later only after a gesture: the page speaks an empty utterance and opens the audio context inside the press; the later rounds of a conversation have no gesture), and the Android app.
 
 Tests: `test/attention-steward-voice.test.js`, `test/attention-steward.test.js`, `scripts/test-h5-attention-steward-browser.cjs` (stand-ins for the voice input and the speech), one step of `scripts/test-h5-attention-steward-e2e-browser.cjs`.
+
+In the pane, the header line T-Agent put over the person's words (spoken, "asks about task", "gave this to Auto") is not drawn (`personWords`): the words alone, with the "Spoken" glyph for spoken ones. The session page shows the message as it is. While the answer is read the conversation bar shows the text being read; while the steward thinks, the person's words.
+
+## Permissions
+
+The person chooses the permission mode of the steward's session: at set-up, in its settings ("Permissions") and with the chat's own mode control under the conversation (shown on a phone too). The modes: Default, Accept edits, Auto and Skip permissions ("full permission", `bypassPermissions`). No plan mode: a wake-up could never act in it. It is the steward's own setting, `permission_mode` in its state (default `default`), accepted by `setup` and `PATCH`.
+
+- **Applied** through the chat host (`choosePermission`, `services/claude-chat.js`). Full permission needs a process started with its allowance, and leaving it takes the allowance away: the host ends the idle process (its background commands too), the next message starts one, the conversation goes on. While a turn or a request runs, choosing full permission answers `CHAT_BUSY` ("Try again when it has finished") and nothing is stored; other modes apply at once.
+- **Followed** from inside the conversation: Claude Code's own change and a request card's "allow and switch mode" reach the stored choice (`modeChanged` of the chat adapter, `sessionMode`); a mode the steward has no choice for (plan) is not stored.
+- **Applied again**: at the start of the service the session's saved settings get the stored mode, and before each message or wake-up a difference (a choice made on another engine) is applied.
+- **Full permission is asked about once**, in the page's one confirm dialog, its button in the error colour. It is allowed whether or not it is the default of new sessions. Where Claude Code itself refuses it (`bypass_blocked`: the sessions run as root, or `permissions.disableBypassPermissionsMode` is `disable` in the managed or Claude home settings) the choice is shown disabled with that reason.
+- **The limits of the steward's token** (`STEWARD_MAY_NOT`) hold in every mode. The rules say: other commands and file changes only when the person asks for them in this conversation, by the session's mode, never in a wake-up.
+- **The folder's `.claude/settings.json`** keeps `defaultMode: "default"`: it is only the fallback of a session without a mode of its own; T-Agent always passes the chosen mode when it starts the process, which overrides it.
+
+A permission request of the steward is answered in the pane with the chat's request card; meanwhile the tile has the waiting look and the header says "needs you".
+
+## Who is working
+
+A part of the steward's pane (prototypes `pr-p2wczqs1i9` and `pr-rxrdyrdo9x`, variant A, the owner's choice of 2026-12-28): `AttentionWho.jsx`, its rows `attention-who-model.mjs`, sizes `theme.whoWorks`.
+
+- **A computer**: between the header and the conversation. "Who is working · 3 at work · 1 waits for you" with a fold arrow, then a 32px row per assignee: tile with the state as its border, name, state word, `#id` and title, step, "N more task(s)", time. Those that wait for the person first (longest first), then those at work (longest first); idle and stopped ones behind "N more idle or stopped", which opens in place.
+- **A phone**: a 44px line with the counts and the tiles under the sub-page's bar; a tap opens a bottom sheet of two-line rows.
+- **A row** with a task opens it on the desk (a phone: its sub-page, back returns to the steward). Without a task it shows name and state and is not a button.
+- **Data**: what the assignee column loads (the assignees, the tasks of every engine, the sessions the page knows), followed by the same feeds; the steward is not listed, sessions and sub-agents are not counted. The task of a waiting assignee is the one that waits for the person (longest first), its question (`cardText`) in the step's place in the warning colour; of another, its task in work. The step is the task's `custom_status`, else empty.
+- **The time**: waiting, since the ask's or report's `at` (else the task's last change). At work, the session's own state time (`last_activity` of the session list, only while it agrees with the live state), else the turn's start of the task, else the task's last change. Counted in minutes, hours, days; redrawn once a minute while the page is shown.
+- The folds are the person's (`h5-attention-who`, shared page state).

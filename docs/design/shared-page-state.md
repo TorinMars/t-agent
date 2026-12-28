@@ -139,6 +139,7 @@ Every localStorage and sessionStorage key of the page and its chunks (`public/js
 | `h5-attention-desk-to` | local | cache-of-shared-state | who the capture box of the T-Attention desk hands to |
 | `h5-attention-add-on` | local | cache-of-shared-state | the engine a new T-Attention task goes to (an instance id on the server) |
 | `h5-attention-guide-open` | local | cache-of-shared-state | the T-Attention setup guide in the panel is opened in place (`1`; else one row) |
+| `h5-attention-who` | local | cache-of-shared-state | the folds of "Who is working" in the steward's pane of T-Attention |
 | `h5-attention-view` | local | cache-of-shared-state | the T-Attention view: the desk, the list, the calendar or the updates (`desk` / `all` / `calendar` / `updates`) |
 | `h5-needs-tip` | local | cache-of-shared-state | written by older pages only (the tip about the old phone bar); declared so that a value in the shared page state is still accepted |
 | `h5-chat-swipe-tip` | local | cache-of-shared-state | written by older pages only (the tip about the swipe up for recent sessions, removed 2026-12-28); declared so that a value in the shared page state is still accepted |

@@ -206,6 +206,7 @@ const LABELS = {
   'h5-workflow-save': 'Saving…',
   'h5-assignee': 'Assignee', 'h5-assignee-add': 'Add an assignee', 'h5-assignee-more': 'More', 'h5-assignee-tag': 'Tag', 'h5-assignee-to': 'File under', 'h5-assignee-send': 'Send', 'h5-assignee-save': 'Save',
   'h5-steward': 'Steward', 'h5-steward-talk': 'Voice conversation', 'h5-steward-talk-end': 'End conversation', 'h5-steward-talk-now': 'Speak now', 'h5-steward-read-stop': 'Stop', 'h5-steward-read': 'Read the answer aloud after I speak',
+  'h5-who-head': 'Who is working', 'h5-who-line': 'Who is working', 'h5-who-rest': 'Idle and stopped',
   'h5-steward-more': 'More', 'h5-steward-start': 'Start the steward', 'h5-steward-again': 'Start it again', 'h5-steward-retry': 'Try again', 'h5-steward-back': 'Back to the conversation',
   'h5-steward-setup-brief': 'Daily brief', 'h5-steward-setup-tidy': 'Rewrite asks and reports into the fixed format', 'h5-steward-brief-on': 'Daily brief', 'h5-steward-tidy': 'Rewrite asks and reports into the fixed format',
   'h5-steward-stop': 'Stop waking it', 'h5-steward-input': 'Message the steward', 'h5-steward-interrupt': 'Stop', 'h5-desk-steward-chip': 'To the steward', 'h5-desk-ask-steward': 'Ask the steward instead', 'action:settings': 'Settings',

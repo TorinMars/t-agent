@@ -3,7 +3,7 @@
 // and limits.
 //
 //   Stored   system_state `attention_steward_v1` = { session: { instance, task, terminal } | null, enabled, tidy, brief: { enabled, time }, model,
-//            voice: { read }, set_up_at, at, by } (shared; settings sync group `attention-steward`). One record: the later `at` wins (a tie: the greater `by`).
+//            voice: { read }, permission_mode, set_up_at, at, by } (shared; settings sync group `attention-steward`). One record: the later `at` wins (a tie: the greater `by`).
 //   Home     the engine that holds the tasks (the main one when one is marked, else this engine) has the session, its folder and the brief's schedule.
 //   Limits   what only the person may do is refused to the session's own token in the routes (guard), whatever its rules file says.
 const fs = require('node:fs');
@@ -25,6 +25,8 @@ const BRIEF_WAIT_MIN = 240;
 const DEFAULT_TIME = '09:00';
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const MODEL = /^[A-Za-z0-9._:/[\]-]{1,100}$/;
+// The permission modes of its session the person can choose. No plan mode: its wake-ups could never act.
+const PERMISSION_MODES = Object.freeze(['default', 'acceptEdits', 'auto', 'bypassPermissions']);
 const INSTANCE_ID = /^[A-Za-z0-9-]{1,64}$/;
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 const TEXT_MAX = 4000;
@@ -52,7 +54,7 @@ function validValue(value) {
     tidy: value.tidy !== false,
     brief: { enabled: brief.enabled !== false, time: TIME.test(brief.time) ? brief.time : DEFAULT_TIME },
     model: typeof value.model === 'string' && MODEL.test(value.model) ? value.model : null,
-    voice: { read: voice.read !== false }, // whether the answer to a spoken message is read aloud
+    voice: { read: voice.read !== false }, permission_mode: PERMISSION_MODES.includes(value.permission_mode) ? value.permission_mode : 'default', // whether the answer to a spoken message is read aloud
     set_up_at: typeof value.set_up_at === 'string' && value.set_up_at.length <= 40 ? value.set_up_at : null,
     at: value.at,
     by: typeof value.by === 'string' && INSTANCE_ID.test(value.by) ? value.by : '',
@@ -83,7 +85,7 @@ function aheadOfSync({ db }, owner, value) {
 }
 
 // ---- The sessions of this machine, as the steward needs them (routes/terminal.js) ----
-function createSessionsPort({ db, terminals = () => require('../routes/terminal') }) {
+function createSessionsPort({ db, terminals = () => require('../routes/terminal'), settingsFiles = null }) {
   const t = () => terminals();
   const taskAlive = taskId => Boolean(db.prepare('SELECT 1 FROM tasks WHERE id = ? AND archived_at IS NULL').get(Number(taskId)));
   const exists = (taskId, terminalId) => taskAlive(taskId) && t().isChatRow(Number(taskId), terminalId);
@@ -98,6 +100,20 @@ function createSessionsPort({ db, terminals = () => require('../routes/terminal'
     exists,
     create: (taskId, title) => t().createTerminal(Number(taskId), { agent: 'claude', ui: 'chat', title }).terminal_id,
     configure,
+    mode: (taskId, terminalId) => { const row = t().chatAdapter.row(Number(taskId), terminalId); return (row && row.settings && row.settings.permission_mode) || null; },
+    async setMode(taskId, terminalId, mode) { if (exists(taskId, terminalId)) await t().chats().choosePermission(Number(taskId), terminalId, mode); },
+    // Why Claude Code itself would refuse "skip permissions" here: null, 'root' or 'disabled' (its own settings turn the mode off).
+    bypassBlocked(user = null) {
+      if (user === 'root' || (!user && typeof process.getuid === 'function' && process.getuid() === 0)) return 'root';
+      let home = null;
+      try { home = t().chatAdapter.claudeHome(); } catch { home = null; }
+      const files = settingsFiles || [
+        '/Library/Application Support/ClaudeCode/managed-settings.json', '/etc/claude-code/managed-settings.json', ...(home ? [path.join(home, 'settings.json')] : []),
+      ];
+      return files.some(file => {
+        try { return JSON.parse(fs.readFileSync(file, 'utf8')).permissions.disableBypassPermissionsMode === 'disable'; } catch { return false; }
+      }) ? 'disabled' : null;
+    },
     async setModel(taskId, terminalId, model) {
       if (!exists(taskId, terminalId)) return;
       if (model) await t().chats().settings(Number(taskId), terminalId, { model });
@@ -129,6 +145,7 @@ function createAttentionSteward({
   const through = () => { const current = main(); return current && current.mode() === 'through' ? current : null; };
   const home = () => (through() ? through().status().instance_id : me());
   const here = state => Boolean(state.session) && state.session.instance === me();
+  const bypassBlocked = () => (sessions.bypassBlocked ? sessions.bypassBlocked(terminalUser()) : null);
   // The person at the page, and the steward's own sends (which count against the limits of agents).
   const person = () => ({ owner: owner(), task_id: 0, terminal_id: 'page' });
   const asSteward = () => ({ owner: owner(), task_id: 0, terminal_id: 'steward' });
@@ -202,6 +219,7 @@ function createAttentionSteward({
     const state = read();
     return {
       set_up: Boolean(state.session), session: state.session, enabled: state.enabled, tidy: state.tidy, brief: state.brief, model: state.model, voice: state.voice,
+      permission_mode: state.permission_mode, bypass_blocked: bypassBlocked(),
       state: here(state) ? sessions.state(state.session.task, state.session.terminal) : 'missing',
       home: home(),
     };
@@ -226,6 +244,11 @@ function createAttentionSteward({
     if (given.model !== undefined) {
       if (given.model !== null && given.model !== '' && (typeof given.model !== 'string' || !MODEL.test(given.model))) throw invalid('model is not a model name');
       out.model = given.model || null;
+    }
+    if (given.permission_mode !== undefined) {
+      if (!PERMISSION_MODES.includes(given.permission_mode)) throw invalid(`permission_mode is one of: ${PERMISSION_MODES.join(', ')}`);
+      if (given.permission_mode === 'bypassPermissions' && bypassBlocked()) throw fault('STEWARD_FULL_BLOCKED', 'Claude Code does not allow skipping permissions on this computer', 409);
+      out.permission_mode = given.permission_mode;
     }
     if (given.voice !== undefined) {
       if (!isPlainObject(given.voice) || typeof given.voice.read !== 'boolean') throw invalid('voice is { read: true or false }');
@@ -255,7 +278,7 @@ function createAttentionSteward({
     const terminal = sessions.create(task, SESSION_TITLE);
     const model = settings.model !== undefined ? settings.model : state.model;
     // What the folder's settings do not list is asked, whatever the person's default for new sessions is.
-    sessions.configure(task, terminal, { permission_mode: 'default', ...(model ? { model } : {}) });
+    sessions.configure(task, terminal, { permission_mode: settings.permission_mode || state.permission_mode, ...(model ? { model } : {}) });
     save({ ...settings, session: { instance: me(), task, terminal }, enabled: true, model, set_up_at: new Date(now()).toISOString() });
     ensureBrief();
     return view();
@@ -265,10 +288,29 @@ function createAttentionSteward({
     const settings = readSettings(body);
     const state = read();
     if (!state.session) throw fault('STEWARD_NOT_SET_UP', 'The steward is not set up', 409);
+    // Applied first: a session that cannot take it now keeps the stored choice as it was.
+    if (settings.permission_mode !== undefined && here(state) && sessions.setMode) await sessions.setMode(state.session.task, state.session.terminal, settings.permission_mode);
     if (settings.model !== undefined && here(state)) await sessions.setModel(state.session.task, state.session.terminal, settings.model);
     save(settings);
     ensureBrief();
     return view();
+  }
+
+  // ---- The permission mode of its session ----
+  // A change made inside the conversation (the chat's control, a request card's "allow and switch mode") is followed by the stored choice.
+  function sessionMode(taskId, terminalId, mode) {
+    const state = read();
+    if (!here(state) || String(state.session.task) !== String(taskId) || state.session.terminal !== terminalId) return;
+    if (PERMISSION_MODES.includes(mode) && mode !== state.permission_mode) save({ permission_mode: mode });
+  }
+  // Before a wake-up or a message: the choice made on another engine reaches the session here.
+  async function applyMode() {
+    const state = read();
+    if (!here(state) || !sessions.mode || !sessions.exists(state.session.task, state.session.terminal)) return;
+    const { task, terminal } = state.session;
+    if ((sessions.mode(task, terminal) || 'default') === state.permission_mode) return;
+    try { await sessions.setMode(task, terminal, state.permission_mode); }
+    catch (error) { log.warn(`T-Attention steward: its permission mode was not applied: ${error.message}`); }
   }
 
   // ---- Messages into its session ----
@@ -301,6 +343,7 @@ function createAttentionSteward({
       header = rules.aboutHeader(await commands().items.get(given.about), { voice: spoken });
       about = { item: given.about, via: spoken ? 'voice' : 'text' };
     }
+    await applyMode();
     return { run: await commands().post(person(), { target: targetOf(steward.session), header, text, about }) };
   }
   // POST /steward/auto: a text given to "Auto".
@@ -311,6 +354,7 @@ function createAttentionSteward({
     const tag = given.tag === undefined || given.tag === null || given.tag === '' ? null : given.tag;
     if (tag !== null && (typeof tag !== 'string' || tag.length > 40)) throw invalid('tag is a short text');
     const steward = await ready();
+    await applyMode();
     return { run: await commands().post(person(), { target: targetOf(steward.session), header: rules.autoHeader({ tag }), text }) };
   }
 
@@ -467,6 +511,7 @@ function createAttentionSteward({
     if (over) { dropped += over; log.warn(`T-Attention steward: ${over} task(s) not sent for rewriting, over the limit (${dropped} since the start)`); }
     if (over === entries.length) return;
     sentTimes.push(now());
+    await applyMode();
     await commands().post(asSteward(), { target: targetOf(state.session), text: rules.tidyLine(entries.slice(0, TIDY_IDS_MAX)) });
   }
 
@@ -474,7 +519,11 @@ function createAttentionSteward({
   function start() {
     if (unsubscribe) return;
     unsubscribe = service.onChange(collect);
-    if (here(read())) { try { writeFiles(); } catch (error) { log.warn(`T-Attention steward: its folder could not be written: ${error.message}`); } }
+    const state = read();
+    if (!here(state)) return;
+    try { writeFiles(); } catch (error) { log.warn(`T-Attention steward: its folder could not be written: ${error.message}`); }
+    // No process runs yet: the stored settings of the session are enough.
+    try { sessions.configure(state.session.task, state.session.terminal, { permission_mode: state.permission_mode }); } catch (error) { log.warn(`T-Attention steward: its permission mode was not applied: ${error.message}`); }
   }
   function stop() {
     if (unsubscribe) unsubscribe();
@@ -484,7 +533,7 @@ function createAttentionSteward({
     collected.clear();
   }
 
-  return { view, current, setup, patch, message, auto, send, handout, overview, isSteward, guard, start, stop, writeFiles, onChange, limits: PERSON_LIMITS };
+  return { view, current, sessionMode, setup, patch, message, auto, send, handout, overview, isSteward, guard, start, stop, writeFiles, onChange, limits: PERSON_LIMITS };
 }
 
 let shared = null;

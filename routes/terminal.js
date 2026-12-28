@@ -885,6 +885,8 @@ const chatAdapter = {
     };
   },
   release(taskId, id) { endAttentionToken(taskId, id); },
+  // A mode changed inside a conversation: the T-Attention steward keeps its own choice in step with it.
+  modeChanged(taskId, id, mode) { require('../services/attention-steward').getAttentionSteward().sessionMode(taskId, id, mode); },
   bypassAllowed(taskId, id) {
     return readChatState(taskId, id).permission_mode === 'bypassPermissions' || chatDefaults(taskId, terminalBackend(taskId, id)).permissionMode === 'bypassPermissions';
   },

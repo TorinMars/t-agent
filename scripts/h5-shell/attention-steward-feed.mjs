@@ -42,8 +42,8 @@ export function createStewardStore(ui) {
   const take = answer => { if (answer && answer.steward) { reads += 1; emit({ steward: answer.steward, loading: false, error: '' }); } else return load(); return undefined; };
 
   // Start it. `brief` { enabled, time } and `tidy` as chosen on the page. Throws the server's refusal.
-  async function setup({ time, briefOn, tidy }) {
-    await take(await api('POST', `${ROUTE}/setup`, { brief: { enabled: briefOn, time }, tidy }));
+  async function setup({ time, briefOn, tidy, mode = null }) {
+    await take(await api('POST', `${ROUTE}/setup`, { brief: { enabled: briefOn, time }, tidy, ...(mode ? { permission_mode: mode } : {}) }));
     emit({ view: 'chat' });
   }
   // A choice of the settings. Throws, and reads the state again, when the server refuses.
@@ -116,6 +116,7 @@ export function createStewardStore(ui) {
     load, setup, patch, auto, ask, say,
     show(view) { if (state.view !== view) emit({ view }); },
     noteInfo(info) { if (info && info !== state.info) emit({ info }); },
+    noteAsking(asking) { if (Boolean(state.asking) !== asking) emit({ asking }); },
     drafts: new Map(),
   };
 }

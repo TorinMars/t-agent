@@ -1121,7 +1121,7 @@ export function AttentionPanel({ state, ui }) {
   return (
     <TopLayer
       id="h5-attention-sheet" surface="attention" open={open} onClose={close} bar={false} paperClassName="h5-attention-panel" paperProps={{ 'aria-labelledby': 'h5-attention-title' }}
-      sub={view === 'desk' ? <DeskSubPage desk={desk} /> : null} onStep={view === 'desk' && (desk.row || desk.selected === STEWARD) ? () => setSelected(null) : undefined}
+      sub={view === 'desk' ? <DeskSubPage desk={desk} /> : null} onStep={view === 'desk' && (desk.row || desk.selected === STEWARD) ? () => desk.setSelected(null) : undefined}
     >
       {contents}
     </TopLayer>

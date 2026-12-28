@@ -40,6 +40,7 @@ import {
 import { deskOf } from './attention-desk-feed.mjs';
 import { STEWARD, canAsk, isBrief } from './attention-steward-model.mjs';
 import { stewardOf } from './attention-steward-feed.mjs';
+import { WhoIsWorking } from './AttentionWho.jsx';
 import { StewardMore, StewardPane, StewardTalk, StewardWord, useSteward } from './AttentionSteward.jsx';
 import { DeskTask, KindLabel, More, elsewhere, waitedText, PersonTile } from './AttentionDeskPane.jsx';
 
@@ -62,6 +63,8 @@ export function useDesk(base, { open, active, order, selected, setSelected, requ
   const keys = useRef([]); // the rows J and K walk, as DeskView last drew them
   const before = useRef({ turn: [], selected: null });
   const found = selected == null ? null : rowHolding(sections, selected);
+  const [stewardState] = useSteward(ui);
+  const stewardSession = (stewardState.steward && stewardState.steward.session) || null;
   const steward = selected === STEWARD; // the steward's pane is shown in place of a task
   useEffect(() => {
     if (!active || !open || steward) { if (steward) before.current = { turn: sections.turn, selected }; return; }
@@ -83,7 +86,21 @@ export function useDesk(base, { open, active, order, selected, setSelected, requ
       catch (error) { ui.notify(`${t('Could not update the task')}: ${errorText(error)}`, 'error'); }
     },
   };
-  return { ctx, sections, row: found, requests, selected, setSelected, store, keys };
+  // A task opened from the steward's "Who is working": on a phone, back returns to the steward.
+  const fromWho = useRef(null);
+  const select = key => {
+    const back = key === null && fromWho.current !== null && fromWho.current === selected;
+    fromWho.current = null;
+    setSelected(back ? STEWARD : key);
+  };
+  const openFromSteward = key => {
+    const holder = rowHolding(sections, key);
+    if (!holder) return;
+    fromWho.current = base.side ? null : holder.key;
+    setSelected(holder.key);
+  };
+  const who = <WhoIsWorking ui={ui} page={state} items={items} steward={stewardSession} phone={!base.side} onOpen={openFromSteward} />;
+  return { ctx, sections, row: found, requests, selected, setSelected: select, store, keys, who };
 }
 
 // ---- Rows ----
@@ -371,7 +388,7 @@ export function DeskView({ desk, open, engines, notices, speakRef }) {
           {ctx.touch ? null : <Box className="h5-desk-keys" sx={{ flex: '0 0 auto', height: 28, lineHeight: '28px', px: 1.5, borderTop: 1, borderColor: 'divider', fontSize: 12, color: 'text.disabled', ...CUT }}>{t('J K up and down \u00b7 R speak \u00b7 E main button \u00b7 S later \u00b7 N new task')}</Box>}
         </Box>
         <Box id="h5-desk-pane" sx={{ flex: '1 1 0', minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-          {desk.selected === STEWARD ? <StewardPane ui={ctx.ui} page={ctx.state} speakRef={speakRef} />
+          {desk.selected === STEWARD ? <StewardPane ui={ctx.ui} page={ctx.state} speakRef={speakRef} who={desk.who} />
             : desk.row ? <DeskTask key={desk.row.key} ctx={ctx} row={desk.row} speakRef={speakRef} /> : <Empty desk={desk} />}
         </Box>
       </Box>
@@ -511,7 +528,7 @@ export function DeskSubPage({ desk }) {
             <Typography id="h5-desk-page-title" variant="h6" component="h2" translate="no" noWrap sx={{ flex: '1 1 auto', minWidth: 0, fontSize: 17 }}>{shown === STEWARD ? t('Steward') : itemText(shown.item, shown.item.title, t)}</Typography>
             {shown === STEWARD ? <><StewardWord ui={ctx.ui} /><StewardTalk ui={ctx.ui} sources={ctx.state.sources} /><StewardMore ui={ctx.ui} sources={ctx.state.sources} /></> : <More ctx={ctx} row={shown} />}
           </Box>
-          {shown === STEWARD ? <StewardPane ui={ctx.ui} page={ctx.state} head={false} /> : <DeskTask key={shown.key} ctx={ctx} row={shown} title={false} more={false} />}
+          {shown === STEWARD ? <StewardPane ui={ctx.ui} page={ctx.state} head={false} who={desk.who} /> : <DeskTask key={shown.key} ctx={ctx} row={shown} title={false} more={false} />}
         </>
       ) : null}
     </LayerSub>

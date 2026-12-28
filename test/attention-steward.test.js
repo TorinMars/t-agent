@@ -89,7 +89,7 @@ const chatRow = (task, terminal) => db.prepare('SELECT * FROM task_terminals WHE
 
 test('set-up: the folder, the session, the state, the brief; twice changes nothing; a gone session is made again', async t => {
   const { call, service, setUp, folder } = await setup(t);
-  assert.deepEqual((await call('GET', '/steward')).body.steward, { set_up: false, session: null, enabled: false, tidy: true, brief: { enabled: true, time: '09:00' }, model: null, voice: { read: true }, state: 'missing', home: 'engine-a' });
+  assert.deepEqual((await call('GET', '/steward')).body.steward, { set_up: false, session: null, enabled: false, tidy: true, brief: { enabled: true, time: '09:00' }, model: null, voice: { read: true }, permission_mode: 'default', bypass_blocked: null, state: 'missing', home: 'engine-a' });
   assert.equal((await call('PATCH', '/steward', { tidy: false })).body.error, 'STEWARD_NOT_SET_UP');
   for (const body of [{ brief_time: '9:00' }, { model: 'a b' }, { tidy: 'yes' }]) assert.equal((await call('POST', '/steward/setup', body)).body.error, 'VALIDATION_FAILED', JSON.stringify(body));
 
@@ -119,6 +119,36 @@ test('set-up: the folder, the session, the state, the brief; twice changes nothi
   assert.equal(service.getByRef('steward:brief').then_action.terminal_id, again.session.terminal);
   db.prepare('UPDATE tasks SET archived_at = ? WHERE id = ?').run('2026-12-28T00:00:00Z', again.session.task);
   assert.notEqual((await setUp()).session.task, again.session.task);
+});
+
+test('the permission mode: chosen at set-up and later, validated, applied to the session, followed from inside it, applied again', async t => {
+  const { call, setUp, steward, stewardToken, service } = await setup(t);
+  assert.equal((await call('POST', '/steward/setup', { permission_mode: 'plan' })).body.error, 'VALIDATION_FAILED');
+  const state = await setUp({ permission_mode: 'acceptEdits' });
+  const { task, terminal } = state.session;
+  const key = `claude_chat_v1:${task}:${terminal}`;
+  const saved = () => JSON.parse(db.prepare('SELECT value FROM system_state WHERE key = ?').get(key).value).permission_mode;
+  assert.deepEqual([state.permission_mode, saved()], ['acceptEdits', 'acceptEdits']);
+  for (const mode of ['plan', 'dontAsk', '', null, 1]) assert.equal((await call('PATCH', '/steward', { permission_mode: mode })).body.error, 'VALIDATION_FAILED', String(mode));
+  assert.equal((await call('PATCH', '/steward', { permission_mode: 'bypassPermissions' })).body.steward.permission_mode, 'bypassPermissions');
+  assert.equal(saved(), 'bypassPermissions');
+  // What the token may not do stays refused in full permission.
+  const review = service.create({ title: 'Report', report: REPORT, context: { tagent: { task_id: '7', terminal_id: 't-7' } } });
+  for (const [method, route, body] of [['PATCH', `/${review.id}`, { status: 'done' }], ['DELETE', `/${review.id}`], ['POST', `/${review.id}/say`, { option: 0 }]]) {
+    const answer = await call(method, route, body, stewardToken(state));
+    assert.deepEqual([answer.status, answer.body.error], [403, 'STEWARD_MAY_NOT'], `${method} ${route}`);
+  }
+  // A change inside the conversation is followed; a mode the steward has no choice for, or another session, is not.
+  steward.sessionMode(task, terminal, 'auto');
+  assert.equal(steward.view().permission_mode, 'auto');
+  steward.sessionMode(task, terminal, 'plan');
+  steward.sessionMode(task, 't-other', 'default');
+  assert.equal(steward.view().permission_mode, 'auto');
+  // The session's settings differ (another engine chose): the start of the service applies the stored choice.
+  db.prepare('UPDATE system_state SET value = ? WHERE key = ?').run(JSON.stringify({ permission_mode: 'default' }), key);
+  steward.stop();
+  steward.start();
+  assert.equal(saved(), 'auto');
 });
 
 test('the rules file is rewritten at start only when its version line differs', async t => {

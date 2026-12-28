@@ -120,10 +120,12 @@ const items = async () => (await api('GET', '/api/attention')).items;
     await page.locator('#h5-steward-setup').waitFor();
     assert.equal((await steward()).set_up, false);
     await page.locator('#h5-steward-setup-time').fill('21:05');
+    await page.locator('#h5-steward-setup-mode').click();
+    await page.locator('[role="option"][data-value="acceptEdits"]').click();
     await shot('real-setup.png');
     await page.locator('#h5-steward-start').click();
     await page.locator('#h5-steward-input').waitFor();
-    assert.deepEqual(requests.find(one => one.path.endsWith('/setup')).body, { brief: { enabled: true, time: '21:05' }, tidy: true });
+    assert.deepEqual(requests.find(one => one.path.endsWith('/setup')).body, { brief: { enabled: true, time: '21:05' }, tidy: true, permission_mode: 'acceptEdits' });
     const state = await steward();
     assert.equal(state.set_up, true);
     assert.deepEqual(state.brief, { enabled: true, time: '21:05' });
@@ -140,6 +142,7 @@ const items = async () => (await api('GET', '/api/attention')).items;
     await page.locator('#h5-steward-chat .h5-chat-answer', { hasText: 'hello' }).first().waitFor();
     const session = (await record()).find(query => query.received.some(content => textOf(content).includes('What is waiting for me?')));
     assert.equal(fs.realpathSync(session.cwd), fs.realpathSync(dir), 'the session works in the steward folder');
+    assert.equal(session.permissionMode, 'acceptEdits', 'started in the mode chosen at set-up');
     console.log('  set-up, folder, brief and a message: ok');
 
     // A spoken message reaches the session under its header line.
@@ -148,6 +151,34 @@ const items = async () => (await api('GET', '/api/attention')).items;
     await received('the spoken words reach the steward with their header', 'the user said this by voice; your answer is read aloud', 'Say that again');
     await until(async () => (await steward()).state === 'idle', 'its turn ends');
     console.log('  a spoken message: ok');
+
+    // Full permission: the idle process ends and the next message starts one with the allowance; back to asking takes it away.
+    await api('PATCH', '/api/attention/steward', { permission_mode: 'bypassPermissions' });
+    assert.equal((await steward()).permission_mode, 'bypassPermissions');
+    await api('POST', '/api/attention/steward/messages', { text: 'With full permission', via: 'text' });
+    await received('the message reaches the new process', 'With full permission');
+    const full = (await record()).find(query => query.received.some(content => textOf(content).includes('With full permission')));
+    assert.deepEqual([full.permissionMode, full.allowBypass], ['bypassPermissions', true]);
+    await until(async () => (await steward()).state === 'idle', 'its turn ends');
+    await api('PATCH', '/api/attention/steward', { permission_mode: 'default' });
+    await api('POST', '/api/attention/steward/messages', { text: 'Ask again from now', via: 'text' });
+    await received('the message reaches a process that asks', 'Ask again from now');
+    const asks = (await record()).find(query => query.received.some(content => textOf(content).includes('Ask again from now')));
+    assert.deepEqual([asks.permissionMode, asks.allowBypass], ['default', false]);
+    await until(async () => (await steward()).state === 'idle', 'its turn ends');
+    console.log('  the permission mode reaches the session: ok');
+
+    // "Who is working" is drawn from a real assignee of that session and its task in work.
+    await api('POST', '/api/attention/assignees', { name: 'LOGIN', session: { instance: (await steward()).session.instance, task: folder, terminal: chat } });
+    await api('PATCH', `/api/attention/${login}`, { context: { assignee: (await api('GET', '/api/attention/assignees')).assignees[0].id, tagent: { task_id: String(folder), terminal_id: chat } } });
+    await page.locator('#h5-steward').click();
+    // Its session has no turn: it stands with the idle ones, behind their line.
+    await page.locator('#h5-who .h5-who-rest').click();
+    const row = page.locator('#h5-who .h5-who-row', { hasText: 'LOGIN' });
+    await row.getByText('Login page keeps spinning').waitFor();
+    assert.equal(await row.locator('.h5-who-word').textContent(), 'idle');
+    await shot('real-who.png');
+    console.log('  who is working, from a real assignee: ok');
 
     // Its own listener task (the stand-in runs the listener) is not on the desk.
     const listener = await until(async () => (await items()).find(item => item.context && item.context.steward === true), 'the listener task of the steward');

@@ -97,9 +97,10 @@ The owner approved the design on 2026-12-24 (prototypes pr-6nb1hg2ubl for a comp
 - **Opening**: a link to a page of this T-Agent opens in place ([open-links.md](open-links.md)); any other goes through `OpenLink.open`. A middle
   click and a Cmd or Ctrl click on an outside link stay the browser's.
 - **Search** (Ctrl or Cmd+K): the links of all tasks are a group of their own, found by name, host and task title (`command-index.mjs`).
-- **Freshness**: there is no push. After its own change the page takes the answer. It reads the shown task's links again when the window gets the
-  focus or becomes visible, when the Links menu or sheet opens, and when the shown session stops running (where `tcli task link add` usually ran);
-  the dialog reads them when it opens. There is no polling.
+- **Freshness**: there is no push. After its own change the page takes the answer. It reads the shown task's links again when another task comes to
+  be shown (the list it holds may be older), when the window gets the focus or becomes visible, when the Links menu or sheet opens, and when the
+  shown session stops running (where `tcli task link add` usually ran); the dialog reads them when it opens. There is no polling. A task list or a
+  links read that was asked before a change of this page and answers after it does not replace the newer links.
 - **Older engines**: for a task of an engine that does not list `tasks:links` (or after `LINKS_UNSUPPORTED`) there is no bar and no button, and the
   menu entries are off with "This engine's version does not support links yet" (an offline engine has its usual words).
 

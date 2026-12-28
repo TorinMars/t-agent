@@ -62,67 +62,125 @@ export function splitText(text, max = TRANSLATE_MAX) {
   return pieces;
 }
 
-// The reply in Chinese, as segments: the code blocks are not sent, text without a Latin letter stays, the pieces go one after another.
-export async function translateReply(source, send, max = TRANSLATE_MAX) {
-  const done = [];
-  for (const part of segmentsOf(source)) {
-    if (part.type !== 'text' || !LATIN.test(part.text)) { done.push(part); continue; }
-    let out = '';
-    for (const piece of splitText(part.text, max)) out += piece.joint + (LATIN.test(piece.text) ? await send(piece.text) : piece.text);
-    done.push({ type: 'text', text: out });
+// What one request takes, and how many run at a time: a small piece is answered soon.
+export const LINE_PIECE = 1500;
+export const LINE_PARALLEL = 3;
+// Before these a block starts: a list item or a heading (a blank line ends one too).
+const STARTS = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]|#{1,6}[ \t])/;
+
+// One text segment cut at block ends into pieces of at most `max`; a block longer than that is a piece of its own, and only a block that no request
+// takes is cut inside (splitText).
+export function blockPieces(text, max = LINE_PIECE) {
+  const blocks = [];
+  let lines = [];
+  const flush = () => { if (lines.some(line => line.trim())) blocks.push(lines.join('\n').replace(/\s+$/, '')); lines = []; };
+  for (const line of String(text).split('\n')) {
+    if (!line.trim()) { flush(); continue; }
+    if (STARTS.test(line)) flush();
+    lines.push(line);
   }
-  return done;
+  flush();
+  const pieces = [];
+  let now = '';
+  for (const block of blocks.flatMap(block => (block.length > TRANSLATE_MAX ? splitText(block).map(piece => piece.text) : [block]))) {
+    // A blank line between blocks changes nothing for a list, and keeps paragraphs apart.
+    if (now && now.length + 2 + block.length > max) { pieces.push(now); now = ''; }
+    now += now ? `\n\n${block}` : block;
+  }
+  if (now) pieces.push(now);
+  return pieces;
+}
+
+// The reply as its parts in order: { type: 'code', lang } | { type: 'piece', text, blocks }, `blocks` null until the piece is translated. A piece
+// without a Latin letter stays as it is and is not sent.
+export function partsOf(source, max = LINE_PIECE) {
+  return segmentsOf(source).flatMap(part => (part.type === 'code' ? [part] : blockPieces(part.text, max).map(text => ({
+    type: 'piece', text, blocks: LATIN.test(text) ? null : [{ kind: 'paragraph', sentences: [{ en: text, zh: text, pair: false }] }],
+  }))));
 }
 
 export const NOT_SET_UP = 'Translation service not configured yet';
 
-export async function requestChinese(text, fetcher = (...args) => fetch(...args)) {
-  const res = await fetcher('/api/translate/zh', { method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+async function postText(url, text, fetcher) {
+  const res = await fetcher(url, { method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
   const raw = await res.text();
   let data = null;
   try { data = raw ? JSON.parse(raw) : null; } catch { /* plain-text error */ }
   if (!res.ok) throw Object.assign(new Error((data && data.error) || `HTTP ${res.status}`), { status: res.status });
-  if (!data || typeof data.text !== 'string' || !data.text.trim()) throw Object.assign(new Error('Translation result is empty'), { status: res.status });
+  return { data, status: res.status };
+}
+const empty = status => Object.assign(new Error('Translation result is empty'), { status });
+
+// One sentence or a paragraph into Chinese (the popover of reading help).
+export async function requestChinese(text, fetcher = (...args) => fetch(...args)) {
+  const { data, status } = await postText('/api/translate/zh', text, fetcher);
+  if (!data || typeof data.text !== 'string' || !data.text.trim()) throw empty(status);
   return data.text;
 }
+// One piece of a reply, sentence by sentence: the blocks of services/translate-lines.js.
+export async function requestLines(text, fetcher = (...args) => fetch(...args)) {
+  const { data, status } = await postText('/api/translate/zh-lines', text, fetcher);
+  if (!data || !Array.isArray(data.blocks) || !data.blocks.length) throw empty(status);
+  return data.blocks;
+}
 
-// One entry a reply: { status: 'busy' | 'done' | 'failed' | 'setup', shown, parts, message }. A finished translation is kept, so that hiding and
-// showing it asks nothing again.
-export function createTranslations(send = requestChinese) {
+// Whether any of the Chinese is there to show.
+export const hasLines = entry => Boolean(entry && entry.parts && entry.parts.some(part => part.type === 'piece' && part.blocks));
+
+// One entry a reply: { status: 'busy' | 'done' | 'failed' | 'setup', shown, parts, message }. Up to LINE_PARALLEL pieces are asked at a time and each is
+// drawn when it is answered; a failed one does not hide the others, and asking again asks only for what is missing. What is translated is kept, so that
+// hiding and showing it asks nothing again.
+export function createTranslations(send = requestLines) {
   const entries = new Map();
   const listeners = new Set();
   const set = (key, entry) => {
     if (entry) entries.set(key, entry); else entries.delete(key);
     for (const listener of listeners) listener();
   };
+  const patch = (key, change) => { const entry = entries.get(key); if (entry) set(key, { ...entry, ...change }); };
   const run = async (key, source) => {
-    set(key, { status: 'busy' });
-    try {
-      const parts = await translateReply(source, send);
-      set(key, { status: 'done', shown: !(entries.get(key) || {}).hidden, parts });
-    }
-    catch (error) {
-      // A request that got no answer has the browser's own words: the line says only that it failed.
-      set(key, error.message === NOT_SET_UP ? { status: 'setup' } : { status: 'failed', message: error.status ? error.message : '' });
-    }
+    const before = entries.get(key);
+    const parts = before && before.parts ? before.parts.slice() : partsOf(source);
+    set(key, { status: 'busy', shown: true, parts });
+    const waiting = parts.map((part, index) => index).filter(index => parts[index].type === 'piece' && !parts[index].blocks);
+    let failure = null;
+    const worker = async () => {
+      while (waiting.length && !(failure && failure.message === NOT_SET_UP)) {
+        const index = waiting.shift();
+        try {
+          const blocks = await send(parts[index].text);
+          parts[index] = { ...parts[index], blocks };
+          patch(key, { parts: parts.slice() });
+        } catch (error) {
+          if (!failure || error.message === NOT_SET_UP) failure = error;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(LINE_PARALLEL, waiting.length) }, worker));
+    if (!failure) patch(key, { status: 'done' });
+    // A request that got no answer has the browser's own words: the line says only that it failed.
+    else if (failure.message === NOT_SET_UP) set(key, { status: 'setup' });
+    else patch(key, { status: 'failed', message: failure.status ? failure.message : '' });
   };
+  const get = key => entries.get(key) || null;
   return {
-    get: key => entries.get(key) || null,
+    get,
+    // The whole translation of this reply stands on the page.
+    showing: key => { const entry = get(key); return Boolean(entry && entry.shown && hasLines(entry)); },
     subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
     // The button: asks, hides, shows again, or asks again after a failure. Nothing while it runs.
     toggle(key, source) {
       const entry = entries.get(key);
-      if (entry && entry.status === 'busy') { if (entry.hidden) set(key, { status: 'busy' }); return Promise.resolve(); }
-      if (entry && entry.status === 'done') { set(key, { ...entry, shown: !entry.shown }); return Promise.resolve(); }
+      if (entry && entry.status === 'busy') { if (!entry.shown) patch(key, { shown: true }); return Promise.resolve(); }
+      if (entry && entry.status === 'done') { patch(key, { shown: !entry.shown }); return Promise.resolve(); }
       return run(key, source);
     },
     dismiss: key => set(key, null),
-    // Puts it away without losing it: what runs finishes unseen, a finished one is hidden, a failure line goes.
+    // Puts it away without losing it: what runs finishes unseen, what is translated is hidden, a bare failure line goes.
     hide(key) {
       const entry = entries.get(key);
       if (!entry) return;
-      if (entry.status === 'busy') set(key, { ...entry, hidden: true });
-      else if (entry.status === 'done') set(key, { ...entry, shown: false });
+      if (entry.status === 'busy' || entry.status === 'done' || hasLines(entry)) patch(key, { shown: false });
       else set(key, null);
     },
   };

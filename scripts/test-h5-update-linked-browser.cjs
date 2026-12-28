@@ -34,10 +34,27 @@ const sleep = ms => new Promise(done => setTimeout(done, ms));
 function world(over = {}) {
   return {
     local: localStatus(), servers: [], links: [], checks: {}, applies: {}, after: {}, holdCheck: {}, holdApply: {}, applied: new Set(), log: [], navigations: 0,
-    idle: {}, restarts: {}, skew: null, skewView: null, pageKeys: {}, ...over,
+    idle: {}, restarts: {}, request: null, restartAll: [], old: [], skew: null, skewView: null, pageKeys: {}, ...over,
   };
 }
 const json = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
+// What this machine's server says about its "Restart all" request: an engine is done once its status reports the new version.
+function restartView(w) {
+  const engine = (id, name, status, count) => {
+    const base = { id, name, linked: w.links.some(link => link.remote_server_id === id), version: status.local_version, restart: true, idle: false, busy: [{ code: 'terminal_running', count }] };
+    if (status.status === 'current') return { ...base, state: 'done' };
+    if (status.status === 'failed') return { ...base, state: 'failed', reason: status.error };
+    if (w.old.includes(id)) return { ...base, state: 'ready', idle: 'old', busy: [] };
+    return { ...base, state: w.request && w.request.mode === 'now' && id !== 'local' ? 'restarting' : 'ready' };
+  };
+  const add = (w.request && w.request.add) || [];
+  const skip = (w.request && w.request.skip) || [];
+  const rows = w.servers.filter(server => !skip.includes(server.id) && (add.includes(server.id) || w.links.some(link => link.remote_server_id === server.id)));
+  const mine = w.local.status === 'available' ? engine('local', 'This machine', w.local, 1) : { id: 'local', name: 'This machine', state: 'done', version: w.local.local_version, idle: null, busy: [] };
+  const request_ = w.request && { mode: w.request.mode, phase: 'waiting', failed: null, dependents: [] };
+  return { target: '2.0.0', self: mine, engines: rows.map(server => engine(server.id, server.name, w.after[server.id] || w.checks[server.id] || remote(), 2)), multi: false, quiet_minutes: 10, request: request_, is_update_admin: true };
+}
 
 async function serve(w, route) {
   const request = route.request();
@@ -49,6 +66,10 @@ async function serve(w, route) {
   if (pathname === '/api/system/update-status') return json(route, { ...w.local, version_skew: w.skew });
   if (pathname === '/api/system/version-skew') return json(route, w.skewView || { newest: null, engines: [] });
   if (pathname === '/api/system/update-when-idle') { w.local = { ...w.local, update_when_idle: { requested: true, state: 'waiting', waiting_for: [{ code: 'terminal_running', count: 1 }] } }; return json(route, { ...w.local, requested: true }); }
+  if (pathname === '/api/system/restart-all') {
+    if (method === 'POST') { w.request = JSON.parse(request.postData()); w.restartAll.push(w.request); }
+    return json(route, restartView(w));
+  }
   if (pathname === '/api/page-state') {
     if (method === 'PUT') { const body = JSON.parse(request.postData() || '{}'); Object.assign(w.pageKeys, body.keys || {}); }
     return json(route, { instance_id: 'self', version: Date.now(), recent: [], keys: w.pageKeys, peers: [] });
@@ -189,62 +210,46 @@ const SCENARIOS = {
     assert.equal(await row(page, 7).locator('.h5-update-linked-pill').textContent(), 'Update available');
     assert.equal(await row(page, 10).locator('.h5-update-linked-pill').textContent(), 'Up to date');
     // The primary action is the last button and has the focus ("Update all" while another engine has an update).
-    assert.deepEqual(await page.locator('#h5-update-dialog .MuiDialogActions-root button').allTextContents(), ['Close', 'Update now', 'Update all']);
+    assert.deepEqual(await page.locator('#h5-update-dialog .MuiDialogActions-root button').allTextContents(), ['Close', 'Update all now', 'Update all']);
     await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-update-all');
     // Touch targets: the checkbox is at least 44px.
     const box = await row(page, 8).locator('.MuiCheckbox-root').boundingBox();
     assert.ok(box.width >= 44 && box.height >= 44, `checkbox target ${box.width}x${box.height}`);
     await context.close();
   },
-  async 'Update now starts the ticked services first, waits for their answers, and one refusal stops nothing'(browser) {
+  async 'with services ticked the button restarts them all together through this machine; the rows follow'(browser) {
     const w = world({
       servers: [{ id: 7, name: 'Peer' }, { id: 8, name: 'VPS' }, { id: 12, name: 'Peer two' }],
       links: [{ id: 'l1', remote_server_id: 7, state: 'online' }, { id: 'l2', remote_server_id: 12, state: 'online' }],
       checks: { 7: remote(), 8: remote(), 12: remote() },
-      applies: { 12: ['UPDATE_IN_PROGRESS', 409] },
     });
-    w.holdApply[7] = deferred();
     const { context, page } = await open(browser, w);
     await openDialog(page);
-    await waitRow(page, 8, 'ready');
-    await waitRow(page, 7, 'ready');
-    await waitRow(page, 12, 'ready');
+    for (const id of [7, 8, 12]) await waitRow(page, id, 'ready');
     await checkbox(page, 8).tap(); // the plain remote too
-    assert.equal(await checkbox(page, 8).isChecked(), true);
+    await checkbox(page, 12).tap(); // and one linked service left out
+    assert.equal(await page.locator('#h5-update-now').textContent(), 'Update all now');
     await page.locator('#h5-update-now').tap();
-    await waitFor(() => w.log.some(entry => entry.pathname === '/api/remote-servers/7/apply-update'), 'the apply of Peer');
-    await waitRow(page, 7, 'starting');
-    assert.equal(await page.locator('#h5-update-state').textContent(), 'Starting the updates of the other services…');
-    assert.equal(await page.locator('#h5-update-dismiss').isDisabled(), true, 'the dialog cannot be closed while the services are being started');
-    await sleep(400);
-    assert.equal(w.log.some(entry => entry.pathname === '/api/system/apply-update'), false, 'this machine waits for the answer of Peer');
-    w.holdApply[7].resolve();
-    await waitFor(() => w.log.some(entry => entry.pathname === '/api/system/apply-update'), 'this machine\'s apply');
-    const at = name => w.log.findIndex(entry => entry.method === 'POST' && entry.pathname === name);
-    const local = at('/api/system/apply-update');
-    for (const id of [7, 8, 12]) assert.ok(at(`/api/remote-servers/${id}/apply-update`) >= 0 && at(`/api/remote-servers/${id}/apply-update`) < local, `service ${id} before this machine`);
-    // The refusal of Peer two is on its row; this machine and the others went on.
-    await waitRow(page, 12, 'failed');
-    assert.equal(await rowText(page, 12), 'Update did not start: The remote engine is running another update');
-    await page.waitForFunction(() => /Updating/.test(document.getElementById('h5-update-state').textContent));
-    // Each started row follows its service until it reports the new version.
+    await waitFor(() => w.restartAll.length === 1, 'one request');
+    assert.deepEqual(w.restartAll[0], { confirm: true, mode: 'now', add: [8], skip: [12] });
+    await waitRow(page, 7, 'updating');
+    await waitRow(page, 8, 'updating');
+    assert.equal(w.log.some(entry => /apply-update$/.test(entry.pathname)), false, 'the server does the updates, in order');
     w.after[7] = remote({ status: 'current', local_version: '2.0.0', remote_version: '2.0.0' });
     await waitRow(page, 7, 'done');
     assert.equal(await rowText(page, 7), 'Updated to 2.0.0');
-    assert.ok(['accepted', 'updating'].includes(await rowState(page, 8)), 'VPS is still updating');
     w.after[8] = remote({ status: 'failed', error: 'NPM_INSTALLING_FAILED' });
     await waitRow(page, 8, 'failed');
-    assert.equal(await rowText(page, 8), 'The remote engine failed to install dependencies');
-    assert.ok(w.log.some(entry => entry.pathname === '/api/remote-servers/7/update-status'), 'the rows read update-status');
+    assert.equal(await rowText(page, 8), 'Dependency install failed. Check the Node/npm environment');
     await context.close();
   },
   async 'with this machine up to date, Update all asks the other engines to update when idle and follows them'(browser) {
     const w = world({
       local: localStatus({ status: 'current', remote_version: '1.0.0' }),
       servers: [{ id: 7, name: 'Peer' }, { id: 8, name: 'VPS' }, { id: 9, name: 'Old' }],
-      links: [{ id: 'l1', remote_server_id: 7, state: 'online' }],
+      links: [{ id: 'l1', remote_server_id: 7, state: 'online' }, { id: 'l2', remote_server_id: 8, state: 'online' }, { id: 'l3', remote_server_id: 9, state: 'online' }],
       checks: { 7: remote(), 8: remote(), 9: remote() },
-      idle: { 9: ['UPDATE_WHEN_IDLE_UNSUPPORTED', 501] },
+      old: [9],
     });
     const { context, page } = await open(browser, w);
     await openDialog(page);
@@ -254,16 +259,16 @@ const SCENARIOS = {
     assert.equal(await checkbox(page, 7).count(), 0, 'no checkbox: Update now is for this machine only');
     assert.equal(await page.locator('#h5-update-now').count(), 0);
     assert.deepEqual(await page.locator('#h5-update-dialog .MuiDialogActions-root button').allTextContents(), ['Close', 'Update all']);
-    assert.match(await page.locator('#h5-update-all-hint').textContent(), /when its terminals are idle/);
+    assert.match(await page.locator('#h5-update-all-hint').textContent(), /restarts them together/);
     await page.locator('#h5-update-all').tap();
     await waitRow(page, 7, 'waiting');
     await waitRow(page, 8, 'waiting');
     assert.equal(await rowText(page, 7), 'Waiting: 2 terminals running');
-    await waitRow(page, 9, 'ready');
-    assert.equal(await rowText(page, 9), '1.0.0 → 2.0.0 · Too old to update when idle: update it in Settings → Info');
+    await waitRow(page, 9, 'failed');
+    assert.equal(await rowText(page, 9), 'Too old to tell when it is idle');
     assert.equal(await page.locator('#h5-update-all').count(), 0, 'pressed once per opening');
     assert.equal(w.log.some(entry => /apply-update$/.test(entry.pathname)), false, 'nothing is applied at once');
-    assert.equal(w.log.some(entry => entry.pathname === '/api/system/update-when-idle'), false, 'this machine is up to date');
+    assert.deepEqual(w.restartAll, [{ confirm: true, mode: 'idle', add: [], skip: [] }]);
     // Peer finishes: its row follows within one 5 s read.
     w.after[7] = remote({ status: 'current', local_version: '2.0.0', remote_version: '2.0.0' });
     await waitRow(page, 7, 'done');
@@ -282,7 +287,7 @@ const SCENARIOS = {
     assert.equal(await rowText(page, 'local'), 'Waiting: 1 terminal running');
     await waitRow(page, 7, 'waiting');
     assert.equal(w.log.some(entry => entry.pathname === '/api/system/apply-update'), false, 'not at once');
-    assert.ok(w.log.some(entry => entry.pathname === '/api/system/update-when-idle'));
+    assert.equal(w.restartAll[0].mode, 'idle');
     await context.close();
   },
   async 'a waiting row has Update now: one question, Cancel does nothing, confirmed it starts that engine once and follows it'(browser) {

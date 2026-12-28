@@ -2,9 +2,16 @@
 // background" in docs/design/update-check-and-versions.md). A chunk of its own, loaded by the updater (Update.jsx) only when the update status says
 // something is prepared, or to take the notice back. Restarting is always the person's choice; nothing here runs without a press.
 import { api, t, tfill } from './common.jsx';
-import { KEEPS_RUNNING, LATER_KEY, NOTICE_KEY, RESTART_COST, readyToTell, withLater } from './update-ready-model.mjs';
+import { KEEPS_RUNNING, LATER_KEY, NOTICE_KEY, RESTART_COST, isLater, readyToTell, withLater } from './update-ready-model.mjs';
+import { listsEngines, restartNotice } from './restart-all-model.mjs';
+
+const VIEW_MS = 4000; // the engines are read again this often while there is something to say about them
 
 let last = null; // the status read last
+let view = null; // GET /api/system/restart-all, the other engines and the request this engine keeps
+let viewTimer = 0;
+let reading = null;
+let hidden = ''; // "Hide" of a running request, on this page only: `<mode>|<phase>`
 let started = false;
 
 const store = () => (typeof globalThis.TAPageState !== 'undefined' ? globalThis.TAPageState : null);
@@ -25,7 +32,57 @@ async function whenIdle(ui) {
   await Promise.all((Array.isArray(servers) ? servers : []).map(server => api('POST', `/api/remote-servers/${server.id}/update-when-idle`, { confirm: true }).catch(() => {})));
 }
 
+const later = version => { const kept = store(); if (kept) kept.set(LATER_KEY, withLater(kept.get(LATER_KEY), version, Date.now())); };
+
+// One press of the notice that lists the engines. The answer is the new view.
+async function press(ui, id) {
+  const call = async (method, route, body) => {
+    try {
+      view = await api(method, route, body);
+    } catch (error) {
+      const why = { ALREADY_RESTARTING: 'The restarts were sent already', NOTHING_TO_RESTART: 'There is nothing left to restart' }[error.message] || error.message;
+      ui.notify(`${t('Could not restart all')}: ${t(why)}`, 'error');
+      await readView(ui);
+    }
+    sync(ui);
+  };
+  if (id === 'later') { later(view.target); sync(ui); return; }
+  if (id === 'hide') { hidden = `${view.request.mode}|${view.request.phase}`; sync(ui); return; }
+  if (id === 'only') {
+    if (view.request) await call('DELETE', '/api/system/restart-all');
+    if (ui.actions.openUpdate) ui.actions.openUpdate(null, { apply: true });
+    return;
+  }
+  if (id === 'cancel') { await call('DELETE', '/api/system/restart-all'); return; }
+  if (ui.actions.expectRestart) ui.actions.expectRestart();
+  hidden = '';
+  if (id === 'anyway') await call('POST', '/api/system/restart-all/anyway', { confirm: true });
+  else await call('POST', '/api/system/restart-all', { confirm: true, mode: id === 'idle' ? 'idle' : 'now' });
+}
+
+// The notice that lists the engines; false when the plain one is the right one.
+function syncEngines(ui) {
+  const page = store();
+  const kept = page ? page.get(LATER_KEY) : null;
+  const where = {
+    dialogOpen: Boolean(ui.get().updateDialogOpen), updatedNotice: ui.get().updatedNotice, hidden,
+    known: !page || page.answered() || page.supported() === false, later: version => isLater(kept, version),
+  };
+  const shown = live(ui);
+  if (!view || !(view.request || view.multi)) return false;
+  if (!listsEngines(view, where)) { if (shown) ui.dismissNotices(NOTICE_KEY); return true; }
+  const notice = restartNotice(view, { t, tfill });
+  const sign = JSON.stringify(notice);
+  if (shown && shown.sign === sign) return true;
+  ui.notifyEvent({
+    title: notice.title, message: notice.message, kind: 'update', key: NOTICE_KEY, sticky: true, rows: notice.rows, status: notice.status, sign,
+    actions: notice.actions.map(action => ({ ...action, raw: true, run: () => { void press(ui, action.id); } })),
+  });
+  return true;
+}
+
 function sync(ui) {
+  if (syncEngines(ui)) return;
   const page = store();
   const prepared = readyToTell(last, {
     dialogOpen: Boolean(ui.get().updateDialogOpen), updatedNotice: ui.get().updatedNotice,
@@ -34,13 +91,29 @@ function sync(ui) {
   const shown = live(ui);
   if (!prepared) { if (shown) ui.dismissNotices(NOTICE_KEY); return; }
   const title = tfill('T-Agent {1} is ready', prepared.version);
-  if (shown && shown.title === title) return;
+  if (shown && shown.title === title && !shown.rows) return;
   const restart = prepared.restart_required !== false;
   const actions = [{ label: restart ? 'Restart now' : 'Install now', tone: 'primary', run: () => ui.actions.openUpdate && ui.actions.openUpdate(null, { apply: true }) }];
   if (restart && last.update_when_idle && last.update_when_idle.supported) actions.push({ label: 'When idle', run: () => { void whenIdle(ui); } });
-  actions.push({ label: 'Later', run: () => { const kept = store(); if (kept) kept.set(LATER_KEY, withLater(kept.get(LATER_KEY), prepared.version, Date.now())); } });
+  actions.push({ label: 'Later', run: () => later(prepared.version) });
   const message = tfill(restart ? 'Restart to use it. {1}' : 'Install it to use it. {1}', t(restart ? RESTART_COST : KEEPS_RUNNING));
   ui.notifyEvent({ title, message, kind: 'update', key: NOTICE_KEY, sticky: true, actions });
+}
+
+// The engines are read while something is prepared, or a request runs, and then again every few seconds as long as the notice has something to follow.
+// A server without the feature answers 404: the plain notice.
+function readView(ui) {
+  clearTimeout(viewTimer);
+  if (!reading) {
+    reading = (async () => {
+      try { view = await api('GET', '/api/system/restart-all'); }
+      catch { if (!view || !view.request) view = null; } // the service may be restarting: what is shown stays
+      sync(ui);
+      const relevant = last && last.is_update_admin && (view ? view.request || view.multi : false);
+      if (relevant) viewTimer = setTimeout(() => { void readView(ui); }, VIEW_MS);
+    })().finally(() => { reading = null; });
+  }
+  return reading;
 }
 
 // Called by the updater with every status it reads that names something prepared, or while the notice is live.
@@ -58,5 +131,9 @@ export function syncUpdateReady(ui, status) {
     const page = store();
     if (page) page.subscribe(() => sync(ui));
   }
-  sync(ui);
+  // The plain notice waits for the first look at the engines, so it is never drawn and replaced at once.
+  const wanted = Boolean(status.is_update_admin && (status.prepared || status.restart_all));
+  if (!wanted) { view = null; clearTimeout(viewTimer); sync(ui); return; }
+  if (view) { sync(ui); if (!viewTimer && !reading) void readView(ui); return; }
+  void readView(ui);
 }

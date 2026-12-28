@@ -23,6 +23,8 @@ import { DecisionBlock } from './ChatDecisions.jsx';
 import { SentPictures, imageWords } from './SentPictures.jsx';
 import { TranslateButton, Translation, useTranslation } from './ChatTranslation.jsx';
 import { HelpIcon, HelpLine, Marks, WordPopover, useReadingHelp, useWordTap } from './ReadingHelp.jsx';
+import { SentenceLight } from './LineTranslation.jsx';
+import { pairs } from './line-pairs.mjs';
 
 const WRAP = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' };
 const HOVER = { '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } }, '&.Mui-focusVisible': { outline: 2, outlineColor: 'primary.main', outlineOffset: -2 } };
@@ -543,13 +545,14 @@ function AnswerRow({ row, ctx }) {
   const translation = useTranslation(row.foot === undefined ? null : row.help, row.foot);
   const tap = useWordTap(help, text);
   const menu = older && ctx.touch;
-  const click = event => { if (!tap.onTap(event) && menu) open(event); };
+  const click = event => { if (!tap.onTap(event) && menu && !pairs.onSentence(row.help, event)) open(event); };
   const whole = help.on && translation.can;
   return (
     <Box className="h5-chat-answer" data-streaming={item.streaming || undefined} data-help={help.on || undefined} onClick={click} onPointerDown={tap.onPointerDown}
       {...(menu ? { tabIndex: 0, 'aria-haspopup': 'menu', onKeyDown: event => { if (event.key === 'Enter' && event.target === event.currentTarget) open(event); } } : null)}
       sx={{ position: 'relative', minWidth: 0, borderRadius: 1, outline: 'none', '&:focus-visible': { outline: 2, outlineColor: 'primary.main' }, ...SHOW_ACTS }}>
       <Box sx={{ position: 'relative', minWidth: 0 }}>
+        {help.on && text ? <SentenceLight turn={row.help} root={text} /> : null}
         {help.on && text ? <Marks root={text} help={help} /> : null}
         <Box ref={setText} className="h5-chat-answer-text" sx={{ position: 'relative', minWidth: 0, ...(help.on ? { cursor: 'pointer' } : null) }}>
           <Markdown text={item.text} />
@@ -557,7 +560,7 @@ function AnswerRow({ row, ctx }) {
       </Box>
       {help.on && text ? <WordPopover root={text} /> : null}
       {older && help.on ? <HelpLine help={help} onSetup={ctx.openTranslationSettings} onLearn={ctx.openLearn} /> : null}
-      {whole ? <Translation translation={translation} onSetup={ctx.openTranslationSettings} Markdown={Markdown} /> : null}
+      {whole ? <Translation translation={translation} onSetup={ctx.openTranslationSettings} touch={ctx.touch} Markdown={Markdown} /> : null}
       {row.changes ? <Changes row={row} ctx={ctx} /> : null}
       {older ? (
         <Box className="h5-chat-acts h5-chat-float" sx={{ ...ACTS, position: 'absolute', right: 0, bottom: -12, zIndex: 1, borderRadius: 1, bgcolor: theme => theme.chat.raised }}>

@@ -263,7 +263,7 @@ async function look(browser, base, engine, view) {
   await t.press(tasks);
   await page.locator('#h5-chat-panel .h5-chat-panel-head').first().waitFor(WAIT);
   await settled(page);
-  if (touch) await page.touchscreen.tap(width / 2, 60); else await page.locator('#h5-chat-panel-close').click();
+  if (touch) await page.touchscreen.tap(20, 200); else await page.locator('#h5-chat-panel-close').click();
   await page.locator('#h5-chat-panel').waitFor({ state: 'detached', ...WAIT });
   await settled(page);
   const working = await geometryOf(page);
@@ -442,7 +442,7 @@ async function look(browser, base, engine, view) {
   await t.context.close();
 }
 
-// One line at both sides of a phone, 12px from the edge (the owner's request, 2026-12-28, prototype pr-dme1lm7ua2): the conversation, the box's border, the rows, the task rows,
+// One line at both sides of a phone, 12px from the edge (the owner's request, 2026-12-28, prototype pr-dme1lm7ua2): the conversation, the box's border, the rows,
 // what stands on the box and the Recent row's first tile; 8px free under the lowest row, none while a keyboard is up.
 const edgesOf = page => page.evaluate(() => {
   const box = node => { if (!node) return null; const b = node.getBoundingClientRect(); return b.width ? { left: b.left, right: b.right, top: b.top, bottom: b.bottom } : null; };
@@ -450,8 +450,7 @@ const edgesOf = page => page.evaluate(() => {
   const all = selector => [...document.querySelectorAll(selector)];
   return {
     answer: box(all('.h5-chat-md').at(-1)), message: box(all('.h5-chat-bubble').at(-1)), composer: one('#h5-bottom .h5-composer'), model: one('.h5-chat-model-name'),
-    context: box(all('.h5-chat-footer-info > [data-part]').at(-1)), mode: one('.h5-chat-mode-words'), mark: one('.h5-chat-taskrow > *'), time: box(document.querySelector('.h5-chat-taskrow .h5-chat-since')?.parentElement),
-    footer: one('#h5-chat-footer'), note: one('#h5-draft-note'), upload: one('#h5-upload-row'), card: one('.h5-chat-request'), strip: one('.h5-chat-strip > div:last-child'),
+    context: box(all('.h5-chat-footer-info > [data-part]').at(-1)), mode: one('.h5-chat-mode-words'), footer: one('#h5-chat-footer'), note: one('#h5-draft-note'), upload: one('#h5-upload-row'), card: one('.h5-chat-request'), strip: one('.h5-chat-strip > div:last-child'),
     queued: one('.h5-chat-queued'), recent: one('#h5-recent-row'), tiles: one('.h5-recent-strip'), circle: one('.h5-recent-circle'), height: innerHeight, width: innerWidth,
     second: one('.h5-chat-footer-mode'), words: document.querySelector('.h5-chat-context')?.textContent,
   };
@@ -478,13 +477,13 @@ async function edges(browser, base, engine, { width, height }) {
   await said(page);
   await page.locator('#h5-recent-row .h5-recent-circle').nth(1).waitFor(WAIT);
   setTasks(engine, threeTasks());
-  await page.locator('.h5-chat-taskrow').waitFor(WAIT);
+  await page.locator('#h5-chat-tasks[data-count="3"]').waitFor(WAIT);
   await settled(page);
   g = await edgesOf(page);
   line(g, ['composer']);
   at(g.answer.left, 12, 'the conversation'); at(g.message.right, width - 12, 'the message');
   at(g.model.left, 12, 'the first row'); at(g.context.right, width - 12, 'the context');
-  at(g.mode.left, 12, 'the second row'); at(g.mark.left, 12, 'the task rows'); at(g.time.right, width - 12, 'the task times');
+  at(g.mode.left, 12, 'the second row');
   assert.match(g.words, /38%/, `${name}: the context is said`);
   at(g.circle.left, 12, 'the first tile'); at(g.tiles.left, 0, 'the strip scrolls from the edge'); at(g.tiles.right, width, 'the strip scrolls to the edge');
   at(g.recent.bottom, height, 'the row ends the page'); at(g.tiles.bottom, height - 8, '8px under the Recent row');
@@ -851,111 +850,79 @@ const manyTasks = () => [
   ...[1, 2, 3, 4, 5, 6, 7].map(n => background(`a${n}`, { type: 'local_agent', agent_type: n === 1 ? 'general-purpose' : 'Explore', description: `Agent work ${n}`, tokens: 1000 * n, started_at: Date.now() - 100000 + n * 1000 })),
 ];
 const setTasks = (engine, tasks) => { engine.chat.tasks = tasks; engine.chat.push({ type: 'tasks', tasks }); };
-const taskRowsOf = page => page.locator('#h5-chat-footer .h5-chat-taskrow').evaluateAll(nodes => nodes.map(node => {
-  const box = node.getBoundingClientRect();
-  const shown = selector => { const part = node.querySelector(selector); return part && getComputedStyle(part).display !== 'none' ? part.textContent : ''; };
-  const time = node.querySelector('.h5-chat-since');
-  const middle = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-  return {
-    kind: node.dataset.kind, type: shown('.h5-chat-task-type'), words: shown('.h5-chat-task-words'), extra: shown('.h5-chat-task-extra'), time: time.textContent,
-    top: box.top, height: box.height, left: node.firstElementChild.getBoundingClientRect().left, right: time.parentElement.getBoundingClientRect().right,
-    typeLeft: node.querySelector('.h5-chat-task-type').getBoundingClientRect().left, own: Boolean(middle) && node.contains(middle), name: node.textContent,
-  };
-}));
 const listAt = page => page.evaluate(() => { const node = document.querySelector('.h5-chat-scroll'); return { top: node.scrollTop, left: node.scrollHeight - node.scrollTop - node.clientHeight }; });
 
-async function taskRows(browser, base, engine, view) {
-  const { width, touch, zh } = view;
+// The background tasks: never a row of their own under the box (the two rows keep their height), and listed in the side panel.
+async function taskPanel(browser, base, engine, view) {
+  const { width, height, touch, zh } = view;
   const name = `tasks-${touch ? 'phone' : 'computer'}-${width}${zh ? '-zh' : ''}`;
   engine.reset({ history: [...fx.historyMessages(CWD), ...Array.from({ length: 30 }, (_, i) => fx.assistant(`long${i}`, [fx.text(`Line ${i}.`)]))] });
   const t = await openPage(browser, base, view);
   const { page } = t;
   await rowOn(page);
   await said(page);
-  assert.equal(await page.locator('.h5-chat-taskrows').count(), 0, `${name}: nothing runs, no rows`);
+  const panel = page.locator('#h5-chat-panel');
   const footerHeight = () => page.locator('#h5-chat-footer').evaluate(node => node.getBoundingClientRect().height);
-  const opened = () => page.locator('#h5-chat-panel .h5-chat-panel-name[aria-expanded="true"]').evaluateAll(nodes => nodes.map(node => node.textContent));
+  const boxBottom = () => page.locator('#h5-bottom .h5-composer').evaluate(node => node.getBoundingClientRect().bottom);
   const close = async () => {
     if (touch) await page.keyboard.press('Escape'); else await page.locator('#h5-chat-panel-close').click();
-    await page.locator('#h5-chat-panel').waitFor({ state: 'detached', ...WAIT });
+    await panel.waitFor({ state: 'detached', ...WAIT });
     await settled(page);
   };
-  const countLine = () => page.locator('#h5-chat-tasks').textContent();
   await settled(page);
   const empty = await footerHeight();
+  const bottom = await boxBottom();
+  const still = async what => {
+    await settled(page);
+    near(await footerHeight(), empty, 0.5, `${name}: ${what}, two rows of one height`);
+    near(await boxBottom(), bottom, 0.5, `${name}: ${what}, the box does not move`);
+  };
+  for (const [tasks, count, what] of [[shellTasks(), 3, 'shells'], [mixedTasks(), 6, 'sub-agents'], [manyTasks(), 10, 'many']]) {
+    setTasks(engine, tasks);
+    await page.locator(`#h5-chat-tasks[data-count="${count}"]`).waitFor(WAIT);
+    await still(what);
+  }
+  // A long error is cut to the one line; the title has all of it.
+  const long = `The request failed: ${'the service did not answer in time '.repeat(6)}`;
+  engine.chat.push({ type: 'state', state: 'error', error: { code: 'CHAT_FAILED', message: long } });
+  await page.locator('.h5-chat-status[data-state="error"]').waitFor(WAIT);
+  await still('a long error');
+  assert.ok((await page.locator('.h5-chat-status').getAttribute('title')).includes('did not answer'), name);
+  await shot(page, `${name}-error`);
+  await t.press(page.locator('.h5-chat-status'));
+  await page.locator('.h5-notices', { hasText: 'did not answer in time' }).waitFor(WAIT);
+  await still('the error said in a notice');
+  engine.chat.setState('idle');
 
-  // Only shells and monitors: the count says them, there is no list and no room for one, and the panel lists each with its Stop.
-  setTasks(engine, shellTasks());
-  await page.locator('#h5-chat-tasks[data-count="3"]').waitFor(WAIT);
-  await settled(page);
-  assert.equal(await countLine(), '2 shells \u00b7 1 monitor', name);
-  assert.equal(await page.locator('.h5-chat-taskrows').count(), 0, `${name}: only shells and monitors: no list`);
-  near(await footerHeight(), empty, 0.5, `${name}: no empty space`);
-  assert.ok((await listAt(page)).left < 2, `${name}: the end stays in view`);
-  await shot(page, `${name}-shells`);
+  // The panel: two lines for a running task, shells and monitors without tokens.
+  setTasks(engine, mixedTasks());
+  await page.locator('#h5-chat-tasks[data-count="6"]').waitFor(WAIT);
+  await shot(page, `${name}-closed`);
   await t.press(page.locator('#h5-chat-tasks'));
-  await page.locator('#h5-chat-panel .h5-chat-panel-card').nth(2).waitFor(WAIT);
-  assert.equal(await page.locator('#h5-chat-panel .h5-chat-task-stop').count(), 3, `${name}: each can be stopped`);
+  await panel.locator('.h5-chat-panel-card').nth(5).waitFor(WAIT);
+  await settled(page);
+  assert.equal(await panel.locator('.h5-chat-task-stop').count(), 6, `${name}: each can be stopped`);
+  const cards = await panel.locator('.h5-chat-panel-card').evaluateAll(nodes => nodes.map(node => {
+    const part = selector => node.querySelector(selector);
+    const rect = selector => part(selector).getBoundingClientRect();
+    return { kind: part('.h5-chat-panel-kind').textContent, tokens: part('.h5-chat-panel-tokens').textContent, height: node.getBoundingClientRect().height, lines: rect('.h5-chat-panel-words').top - rect('.h5-chat-panel-kind').top, under: rect('.h5-chat-panel-words').left - rect('.h5-chat-panel-kind').left };
+  }));
+  const what = `${name}: ${JSON.stringify(cards)}`;
+  assert.ok(cards.every(card => card.lines > 10 && Math.abs(card.under) < 1 && card.height < 66), `two lines, the words under the type, ${what}`);
+  assert.ok(cards.filter(card => ['shell', 'monitor'].includes(card.kind)).every(card => !card.tokens), what);
+  assert.ok(cards.some(card => card.kind === 'general-purpose' && card.tokens === '\u2193 315.2k'), what);
   await t.press(page.locator('#h5-chat-panel .h5-chat-panel-name', { hasText: 'npm run test:quick' }));
   await page.locator('#h5-chat-panel .h5-chat-panel-done', { hasText: 'line two' }).waitFor(WAIT);
-  await close();
-
-  setTasks(engine, mixedTasks());
-  await page.locator('.h5-chat-taskrow').nth(1).waitFor(WAIT);
-  await settled(page);
-  const g = await geometryOf(page);
-  const rows = await taskRowsOf(page);
-  const what = `${name}: ${JSON.stringify(rows)}`;
-  assert.deepEqual(rows.map(row => row.type), ['general-purpose', 'Explore'], `the sub-agents only, the oldest first, ${what}`);
-  near(await footerHeight(), empty + 2 * (touch ? 20 : 18), 1, `${name}: the room of the two rows`);
-  for (const row of rows) {
-    near(row.height, touch ? 20 : 18, 0.6, what);
-    near(row.left, g.answer, 1, `the mark on the answer's text, ${what}`);
-    near(row.right, g.message, 1, `the time ends with the folder, ${what}`);
-    near(row.typeLeft, rows[0].typeLeft, 0.5, `the types in a column, ${what}`);
-    assert.ok(row.time && row.own, `the time stays and the row is pressed where it stands, ${what}`);
-  }
-  near(rows[1].top - rows[0].top, rows[0].height, 0.6, `no gap and no overlap, ${what}`);
-  near(rows[0].top, g.rows[1].bottom, 1, `under the two rows, ${what}`);
-  const tokens = width < 360 ? ['', ''] : [` \u00b7 \u2193 315.2k${touch ? '' : ' tokens'}`, ` \u00b7 \u2193 800${touch ? '' : ' tokens'}`];
-  if (width >= 390 || width < 360) assert.deepEqual(rows.map(row => row.extra), tokens, what);
-  assert.equal(await countLine(), '3 shells \u00b7 1 monitor \u00b7 2 agents', name);
-  assert.equal(await page.locator('#h5-chat-tasks').getAttribute('aria-label'), zh ? '6 \u4e2a\u540e\u53f0\u4efb\u52a1\uff1a3 shells \u00b7 1 monitor \u00b7 2 agents' : '6 background tasks: 3 shells \u00b7 1 monitor \u00b7 2 agents', name);
-  // With the longest mode and nothing else going on, both the mode and the counts are whole from 360px on.
-  setInfo(engine, { permission_mode: 'bypassPermissions', allow_bypass: true });
-  await page.locator('#h5-chat-mode[data-mode="bypassPermissions"]').waitFor(WAIT);
-  await settled(page);
-  const second = await page.locator('.h5-chat-footer-mode').evaluate(node => ({
-    over: node.scrollWidth - node.clientWidth, height: node.getBoundingClientRect().height,
-    cut: [...node.querySelectorAll('#h5-chat-mode, #h5-chat-mode .h5-chat-mode-words, #h5-chat-tasks')].filter(part => part.scrollWidth > part.clientWidth + 1).map(part => part.id || part.className),
-    right: document.getElementById('h5-chat-tasks').getBoundingClientRect().right,
-  }));
-  assert.ok(second.over <= 1 && second.height <= 20.5 && second.right <= width + 0.5, `${name}: one line ${JSON.stringify(second)}`);
-  if (width >= 360) assert.deepEqual(second.cut, [], `${name}: whole`);
-  await shot(page, `${name}-mixed`);
-  setInfo(engine, { permission_mode: 'default' });
-
-  setTasks(engine, manyTasks());
-  await page.locator('.h5-chat-taskmore').waitFor(WAIT);
-  await settled(page);
-  assert.equal((await taskRowsOf(page)).length, 5, `${name}: 7 agents and 3 shells`);
-  assert.equal(await page.locator('.h5-chat-taskmore').textContent(), zh ? '\u8fd8\u6709 2 \u6761' : '+2 more', name);
-  assert.equal(await page.locator('#h5-chat-tasks').getAttribute('data-count'), '10', name);
-  assert.ok((await listAt(page)).left < 2, `${name}: the end stays in view`);
-  await shot(page, `${name}-many`);
-
-  // A press opens the panel on that sub-agent; "+2 more" opens it with none opened.
-  await t.press(page.locator('.h5-chat-taskmore'));
-  await page.locator('#h5-chat-panel .h5-chat-panel-card').first().waitFor(WAIT);
-  assert.deepEqual(await opened(), [], `${name}: none opened`);
-  await close();
-  await t.press(page.locator('.h5-chat-taskrow[data-key="task:a1"]'));
-  await page.locator('#h5-chat-panel .h5-chat-panel-name[aria-expanded="true"]').waitFor(WAIT);
-  const open = await opened();
-  assert.ok(open.length === 1 && open[0].includes('Agent work 1'), `${name}: ${open}`);
-  await settled(page);
-  if (!touch) assert.equal(await page.locator('.h5-chat-taskrow[data-selected]').getAttribute('data-key'), 'task:a1', name);
   await shot(page, `${name}-panel`);
+  if (touch) {
+    const box = await panel.boundingBox();
+    near(box.width, Math.min(320, width - 56), 0.5, `${name}: the panel's width`);
+    near(box.x + box.width, width, 0.5, `${name}: at the right edge`);
+  } else {
+    near((await panel.boundingBox()).width, 320, 0.5, name);
+    near(await footerHeight(), empty, 0.5, `${name}: the rows keep their height beside the panel`);
+    near(await boxBottom(), bottom, 0.5, `${name}: the box does not move up or down`);
+  }
   await close();
 
   // One count everywhere: the footer, the panel's tab and its heading count the background tasks; what the turn waits for is listed below, uncounted.
@@ -963,7 +930,6 @@ async function taskRows(browser, base, engine, view) {
     background('f1', { description: 'Check the types', background: false, started_at: Date.now() - 9000 }),
     background('f2', { type: 'local_agent', agent_type: 'Explore', description: 'Reading the footer', background: false, started_at: Date.now() - 5000 }),
   ];
-  const panel = page.locator('#h5-chat-panel');
   const panelList = () => panel.locator('.h5-chat-panel-head, .h5-chat-panel-card[data-state="running"]').evaluateAll(nodes => nodes.map(node => node.dataset.group || node.querySelector('.h5-chat-panel-name').textContent));
   const tab = () => panel.getByRole('tab').nth(1).textContent();
   setTasks(engine, [...threeTasks(), ...foreground]);
@@ -986,52 +952,86 @@ async function taskRows(browser, base, engine, view) {
   assert.equal(await tab(), zh ? '\u540e\u53f0\u4efb\u52a1' : 'Background tasks', name);
   assert.equal(await panel.locator('[data-group="turn"] .h5-chat-stop-all').count(), 1, name);
   await close();
-  setTasks(engine, manyTasks());
-  await page.locator('.h5-chat-taskmore').waitFor(WAIT);
 
-  // A sub-agent that ends loses its row at once.
-  const ended = ids => manyTasks().map(task => (ids.includes(task.id) ? { ...task, status: 'completed' } : task));
-  setTasks(engine, ended(['a1', 'a2', 'a3']));
-  await page.locator('.h5-chat-taskmore').waitFor({ state: 'detached', ...WAIT });
-  assert.equal(await page.locator('.h5-chat-taskrow').count(), 4, name);
-  assert.equal(await page.locator('.h5-chat-taskrow[data-key="task:a1"]').count(), 0, name);
-  // A shell that ends or starts changes the count and nothing of the height.
-  await settled(page);
-  const held = await footerHeight();
-  setTasks(engine, ended(['a1', 'a2', 'a3', 's1']));
+  setTasks(engine, mixedTasks());
   await page.locator('#h5-chat-tasks[data-count="6"]').waitFor(WAIT);
-  await settled(page);
-  near(await footerHeight(), held, 0.5, `${name}: a shell ends`);
-
-  if (touch) {
-    // The keyboard: the field has the focus and the visible height is much smaller.
-    await page.locator('#h5-translate-input').tap();
-    await page.setViewportSize({ width, height: 420 });
-    await page.locator('.h5-chat-taskrows').waitFor({ state: 'detached', ...WAIT });
-    assert.equal(await page.locator('#h5-chat-tasks').getAttribute('data-count'), '6', `${name}: the count stays`);
-    assert.equal(await countLine(), '2 shells \u00b7 4 agents', name);
-    await shot(page, `${name}-keyboard`);
-    await page.evaluate(() => document.activeElement.blur());
-    await page.setViewportSize({ width, height: view.height });
-    await page.locator('.h5-chat-taskrow').nth(3).waitFor(WAIT);
-  }
-
-  // Read further up, the place stays when the rows come and go.
-  await page.locator('.h5-chat-scroll').evaluate(node => { node.scrollTop = Math.max(0, node.scrollTop - 400); });
-  await page.locator('.h5-chat-latest').waitFor(WAIT); // the list knows the person left the end
-  await settled(page);
-  const before = await listAt(page);
-  assert.ok(before.left > 200, `${name}: up from the end ${JSON.stringify(before)}`);
-  setTasks(engine, []);
-  await page.locator('.h5-chat-taskrows').waitFor({ state: 'detached', ...WAIT });
-  await settled(page);
-  near((await listAt(page)).top, before.top, 1, `${name}: the place as the rows go`);
-  setTasks(engine, manyTasks());
-  await page.locator('.h5-chat-taskmore').waitFor(WAIT);
-  await settled(page);
-  near((await listAt(page)).top, before.top, 1, `${name}: and as they come`);
+  if (touch) await swipes(t, { name, width, height });
+  else if (width === 1440) await kept(t, { name, width });
   assert.deepEqual(t.errors, []);
   await t.context.close();
+}
+
+// A phone's swipes, with real touch events: from just inside the right edge it pulls the panel out, a swipe back closes it; the Recent row and
+// a start at the very edge or further in do not.
+async function swipes({ page, context }, { name, width }) {
+  const cdp = await context.newCDPSession(page);
+  const swipe = async (x, y, dx) => {
+    const touch = (type, at) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: at, y }] });
+    await touch('touchStart', x);
+    for (let i = 1; i <= 8; i += 1) { await touch('touchMove', x + (dx * i) / 8); await page.waitForTimeout(30); }
+    await touch('touchEnd');
+  };
+  const panel = page.locator('#h5-chat-panel');
+  await swipe(width - 5, 300, -200);
+  await swipe(width - 100, 300, -200);
+  await page.waitForTimeout(400);
+  assert.equal(await panel.count(), 0, `${name}: only from the strip`);
+  // Over something that scrolls sideways (a code block) the swipe is the block's.
+  await page.evaluate(() => {
+    const block = document.createElement('div');
+    block.id = 'wide-block';
+    block.style.cssText = 'position:fixed;left:0;right:0;top:270px;height:60px;overflow-x:auto;z-index:5';
+    block.innerHTML = '<div style="width:2000px;height:40px"></div>';
+    document.getElementById('h5-app').appendChild(block);
+  });
+  await swipe(width - 40, 300, -200);
+  await page.waitForTimeout(400);
+  assert.equal(await panel.count(), 0, `${name}: not over a block that scrolls sideways`);
+  await page.evaluate(() => document.getElementById('wide-block').remove());
+  await swipe(width - 40, 300, -200);
+  await panel.waitFor(WAIT);
+  await settled(page);
+  await swipe(width - 200, 400, 200);
+  await panel.waitFor({ state: 'detached', ...WAIT });
+  await settled(page);
+  // The system's Back closes it too.
+  await page.locator('#h5-chat-tasks').tap();
+  await panel.waitFor(WAIT);
+  await settled(page);
+  await page.goBack();
+  await panel.waitFor({ state: 'detached', ...WAIT });
+}
+
+// A computer: the panel stays as the person left it, on this device, and lies over a conversation that would get under 640px.
+async function kept({ page }, { name, width }) {
+  const panel = page.locator('#h5-chat-panel');
+  const area = () => page.locator('.h5-app').evaluate(node => node.getBoundingClientRect().width);
+  const whole = await area();
+  await page.locator('#h5-chat-panel-button').click();
+  await panel.waitFor(WAIT);
+  await settled(page);
+  await page.reload();
+  await panel.waitFor(WAIT);
+  await rowOn(page);
+  await settled(page);
+  near(await area(), whole - 320, 1, `${name}: beside the panel after a reload`);
+  await page.setViewportSize({ width: 960, height: 720 });
+  await page.locator('#h5-chat-panel[data-over]').waitFor(WAIT);
+  await settled(page);
+  const narrow = await area();
+  assert.equal(await page.evaluate(() => document.documentElement.hasAttribute('data-chat-panel')), false, `${name}: over, not squeezing`);
+  const [box, header] = [await panel.boundingBox(), await page.locator('#h5-app .h5-header').boundingBox()];
+  near(box.y, header.y + header.height, 1, `${name}: under the header`);
+  await shot(page, `${name}-narrow`);
+  await page.locator('#h5-chat-panel-close').click();
+  await panel.waitFor({ state: 'detached', ...WAIT });
+  near(await area(), narrow, 0.5, `${name}: the conversation did not move`);
+  await page.setViewportSize({ width, height: 900 });
+  await page.reload();
+  await rowOn(page);
+  await said(page);
+  await page.waitForTimeout(300);
+  assert.equal(await panel.count(), 0, `${name}: closed stays closed`);
 }
 
 (async () => {
@@ -1055,7 +1055,7 @@ async function taskRows(browser, base, engine, view) {
     for (const view of [{ width: 390, height: 844, touch: true }, { width: 1440, height: 900 }, { width: 390, height: 844, touch: true, reduced: true }]) {
       await twoRows(browser, base, engine, view);
     }
-    for (const view of [{ width: 390, height: 844, touch: true }, { width: 1440, height: 900 }, { width: 1280, height: 800 }, { width: 320, height: 640, touch: true }, { width: 360, height: 800, touch: true }, { width: 390, height: 844, touch: true, zh: true }]) await taskRows(browser, base, engine, view);
+    for (const view of [{ width: 390, height: 844, touch: true }, { width: 1440, height: 900 }, { width: 1280, height: 800 }, { width: 320, height: 640, touch: true }, { width: 360, height: 800, touch: true }, { width: 390, height: 844, touch: true, zh: true }]) await taskPanel(browser, base, engine, view);
     for (const view of [{ width: 360, height: 800 }, { width: 390, height: 844 }, { width: 412, height: 915 }]) await edges(browser, base, engine, view);
     await fingers(browser, base, engine);
     await others(browser, base, engine, { width: 390, height: 844, touch: true });

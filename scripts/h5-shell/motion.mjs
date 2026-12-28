@@ -81,6 +81,7 @@ export const DURATION = {
   rowEnter: 200, // a list row that comes: fades in from 4px above its place
   rowExit: 150, // a list row that goes: fades out where it was
   rowMove: 200, // the rows that make room or close the gap, or take their new places
+  tileMove: 280, // the tiles of the Recent row to their new places, one of them across the row (row-motion.mjs)
   arrive: 150, // content that arrives after a placeholder was seen: a fade
   pageIn: 210, // a destination page that comes (MD2 fade through: the incoming part, from 92%)
   dim: 250, // the mouse handle that has rested for a while: it fades to a fainter disc (idle-fade.mjs)

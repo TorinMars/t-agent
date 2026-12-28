@@ -142,6 +142,13 @@ const items = async () => (await api('GET', '/api/attention')).items;
     assert.equal(fs.realpathSync(session.cwd), fs.realpathSync(dir), 'the session works in the steward folder');
     console.log('  set-up, folder, brief and a message: ok');
 
+    // A spoken message reaches the session under its header line.
+    await until(async () => (await steward()).state === 'idle', 'the turn ends');
+    await api('POST', '/api/attention/steward/messages', { text: 'Say that again', via: 'voice' });
+    await received('the spoken words reach the steward with their header', 'the user said this by voice; your answer is read aloud', 'Say that again');
+    await until(async () => (await steward()).state === 'idle', 'its turn ends');
+    console.log('  a spoken message: ok');
+
     // Its own listener task (the stand-in runs the listener) is not on the desk.
     const listener = await until(async () => (await items()).find(item => item.context && item.context.steward === true), 'the listener task of the steward');
     assert.equal(await page.locator(`.h5-desk-row[data-id="${listener.id}"]`).count(), 0);

@@ -99,10 +99,21 @@ export function createStewardStore(ui) {
     return ok;
   }
 
+  // Spoken words for the steward itself (steward-voice.mjs). `quiet`: a voice conversation, where only a failure is said. `taken`: the person took the
+  // delivery back. -> true when the server took it.
+  async function say(text, { quiet = false, taken = () => {} } = {}) {
+    let answer;
+    try { answer = await api('POST', `${ROUTE}/messages`, { text, via: 'voice' }); }
+    catch (error) { ui.notify(errorText(error), 'error'); return false; }
+    const run = answer && answer.run;
+    if (quiet && !(run && (run.state === 'failed' || run.state === 'cancelled'))) return true;
+    return follow(run, taken);
+  }
+
   return {
     get: () => state,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
-    load, setup, patch, auto, ask,
+    load, setup, patch, auto, ask, say,
     show(view) { if (state.view !== view) emit({ view }); },
     noteInfo(info) { if (info && info !== state.info) emit({ info }); },
     drafts: new Map(),

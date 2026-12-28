@@ -14,6 +14,7 @@ class SpeechControllerTest {
         var tags = mapOf("en-US" to 0, "en-GB" to 0)
         var voice = "voice-1"
         var acceptSpeak = true
+        var refused = emptySet<String>()
         var creates = 0
         var shutdowns = 0
         var stops = 0
@@ -30,8 +31,14 @@ class SpeechControllerTest {
         }
         override fun availability(tag: String) = tags[tag] ?: -2
         override fun voiceName() = voice
+        override fun voiceFor(tag: String): String? {
+            if (tag in refused) return null
+            voice = "voice-$tag"
+            return voice
+        }
         override fun speak(id: String, text: String, tag: String, rate: Double): Boolean {
             spoken.add(listOf(id, text, tag, rate))
+            voice = "voice-$tag"
             return acceptSpeak
         }
         override fun stopSpeaking() { stops += 1 }
@@ -103,6 +110,73 @@ class SpeechControllerTest {
         assertTrue(sent.single().contains("\"available\":true"))
         speak("n1")
         assertEquals("en-GB", driver.spoken.single()[2])
+    }
+
+    private val chineseTags = mapOf("en-US" to 1, "en-GB" to 1, "zh-CN" to 1)
+    private fun statusOf(lang: String) = controller.onMessage("""{"type":"status","lang":"$lang"}""")
+
+    @Test
+    fun aQuestionThatNamesChinese() {
+        driver.tags = chineseTags
+        statusOf("zh-CN")
+        assertEquals(SpeechMessages.status(SpeechStatus(true, null, "voice-zh-CN", "zh-CN")), sent.last())
+        // The question without a language is about English and names an English voice again.
+        status()
+        assertEquals(SpeechMessages.status(SpeechStatus(true, null, "voice-en-US")), sent.last())
+    }
+
+    @Test
+    fun noChineseVoiceAndNeverAnEnglishOne() {
+        statusOf("zh-CN")
+        assertEquals(SpeechMessages.status(SpeechStatus(false, "no-voice", "", "zh-CN")), sent.last())
+        speak("n1", "ni hao", ""","lang":"zh-CN"""")
+        assertEquals(event("n1", "error", "no-voice"), sent.last())
+        assertTrue(driver.spoken.isEmpty())
+        assertEquals(0, driver.focus)
+        status()
+        assertEquals(SpeechMessages.status(SpeechStatus(true, null, "voice-1")), sent.last())
+    }
+
+    @Test
+    fun aVoiceTheEngineDoesNotTakeIsNoVoice() {
+        driver.tags = chineseTags
+        driver.refused = setOf("zh-CN")
+        statusOf("zh-CN")
+        assertEquals(SpeechMessages.status(SpeechStatus(false, "no-voice", "", "zh-CN")), sent.single())
+    }
+
+    @Test
+    fun namedQuestionsWithoutAnEngineOrAStart() {
+        driver.engine = false
+        statusOf("zh-CN")
+        assertEquals(SpeechMessages.status(SpeechStatus(false, "no-engine", "", "zh-CN")), sent.last())
+        driver.engine = true
+        driver.initOk = false
+        statusOf("zh-CN")
+        assertEquals(SpeechMessages.status(SpeechStatus(false, "init-failed", "", "zh-CN")), sent.last())
+    }
+
+    @Test
+    fun englishAndChineseReadingsFollowEachOther() {
+        driver.tags = chineseTags
+        speak("n1")
+        speak("n2", "ni hao", ""","lang":"zh-CN","rate":1.2""")
+        assertEquals(event("n1", "error", "interrupted"), sent.last())
+        controller.onDone("n2")
+        speak("n3", "hello", ""","lang":"en-GB"""")
+        controller.onDone("n3")
+        assertEquals(listOf("en-US", "zh-CN", "en-GB"), driver.spoken.map { it[2] })
+        assertEquals(1.2, driver.spoken[1][3])
+        assertEquals(0, driver.focus)
+    }
+
+    @Test
+    fun anEnglishStatusAfterAChineseReading() {
+        driver.tags = chineseTags
+        speak("n1", "ni hao", ""","lang":"zh-CN"""")
+        controller.onDone("n1")
+        status()
+        assertEquals(SpeechMessages.status(SpeechStatus(true, null, "voice-en-US")), sent.last())
     }
 
     @Test

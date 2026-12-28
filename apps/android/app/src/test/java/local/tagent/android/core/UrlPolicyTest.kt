@@ -90,7 +90,7 @@ class UrlPolicyTest {
 
     @Test
     fun speechMessage() {
-        assertEquals(PageMessage.Speech(SpeechCommand.Status), message("tagentSpeech", """{"type":"status"}"""))
+        assertEquals(PageMessage.Speech(SpeechCommand.Status()), message("tagentSpeech", """{"type":"status"}"""))
         assertEquals(PageMessage.Speech(SpeechCommand.Stop), message("tagentSpeech", """{"type":"stop"}"""))
         assertEquals(PageMessage.Speech(SpeechCommand.Speak("n1", "hello", "en-US", 1.0)), message("tagentSpeech", """{"type":"speak","id":"n1","text":"hello","lang":"en-US","rate":1}"""))
         // Only the main frame of the engine's own origin may talk, and only with a well-formed command.

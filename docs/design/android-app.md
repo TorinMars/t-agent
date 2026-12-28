@@ -185,7 +185,7 @@ The app registers seven web message listeners (`WebViewCompat.addWebMessageListe
 | `tagentGesture` | `none` or `x,y,width,height` (whole CSS pixels) | keeps the page's mouse handle free of the system's edge swipe ("The mouse handle in the Android app") |
 | `tagentApp` | `edge:ready` | the page's shell takes the left edge's drawer calls. The other way, the app runs fixed scripts in the page: `window.tagentEdge={on,keyboard}`, `window.h5EdgeDrawer(step, x, y, progress)` and `window.h5PageBack()` ([android-edge-drawer.md](android-edge-drawer.md)) |
 | `tagentShot` | a 32-character hex id | the page asks for the ball's picture (Send to T-Agent; the page side comes in a later version), answered with its data address |
-| `tagentSpeech` | `{type:'status'}` / `{type:'speak', id, text, lang, rate}` / `{type:'stop'}` / `{type:'settings'}` | the phone's own text-to-speech; answers `{type:'status', ...}` and `{type:'event', id, event, code}` on the window ("The phone's own text-to-speech" below) |
+| `tagentSpeech` | `{type:'status', lang?}` / `{type:'speak', id, text, lang, rate}` / `{type:'stop'}` / `{type:'settings'}` | the phone's own text-to-speech; answers `{type:'status', ...}` and `{type:'event', id, event, code}` on the window ("The phone's own text-to-speech" below) |
 
 The app takes a message only from the main frame of the server's origin and only with these bodies (`UrlPolicy.pageMessage`; for `tagentGesture` the body must parse with `GestureRect.parse`: four whole numbers, each side 1 to 400; for `tagentSpeech` with `SpeechMessages.parse`). Only the picture of `tagentShot` and the answers of `tagentSpeech` go the other way, back to the page, over the listener's reply proxy; every other listener is one-way, page to app. The page side: `hapticKind` is `app` (checked before the Vibration API), a send that closes the keyboard posts `hide`, the client kind is `android` ("Android app") for drafts and "Last viewed on" ([continue-and-drafts.md](continue-and-drafts.md)), the access log names the device "T-Agent Android App" and the login history "Signed in by the Android app with a pairing code".
 
@@ -238,11 +238,16 @@ Android System WebView has no `window.speechSynthesis`, so the page inside the a
 text-to-speech engine, so a small bridge, `tagentSpeech` ("The page and the app" above), lets the page use it with no network and no key. The page side is "The phone's own voice" in
 [learn-english-voice.md](learn-english-voice.md); this section is the Android side.
 
-- **Pure core, thin Android.** `core/SpeechMessages.kt` (no android import, JVM-tested in `SpeechMessagesTest.kt`) parses and writes the JSON messages, picks a locale (`en-US` first, `en-GB` next) and a
-  rate (`slow` → 0.7, clamped 0.5–2.0), and decides the status (`available`, `reason`, `voice`) from plain booleans. `core/SpeechController.kt` (also pure, `SpeechControllerTest.kt`) is the state machine
+- **Pure core, thin Android.** `core/SpeechMessages.kt` (no android import, JVM-tested in `SpeechMessagesTest.kt`) parses and writes the JSON messages, picks a locale and a
+  rate (the page's Slow sends 0.7; clamped 0.5–2.0), and decides the status (`available`, `reason`, `voice`, and `lang` when the question named one) from plain booleans. `core/SpeechController.kt` (also pure, `SpeechControllerTest.kt`) is the state machine
   over a `SpeechDriver` interface: it creates the engine lazily, queues commands while it starts, answers every waiting `speak` once it is ready or once it fails, guarantees exactly one `event` per
   reading id (a new `speak` ends the old one first), and gives up a start that never answers after 8 seconds. `SpeechBridge.kt` is the only Android-dependent file: it implements `SpeechDriver` with a real
   `TextToSpeech`, `AudioFocusRequest` and the settings intent, and nothing else in the app references `TextToSpeech` directly.
+- **English and Mandarin Chinese** (2026-12-28; the steward's voice conversation in T-Attention reads answers through it). `lang` of a `speak` or a status question is `en-US`, `en-GB` or `zh-CN`
+  (anything else is `en-US`). English tries the asked one, then the other one. Chinese takes a locale the engine has for its country, `zh-CN` before `zh-TW` (an engine also answers "zh-CN is available,
+  language only" when it has Chinese of another country), else `zh-CN`, `zh`, `zh-TW` as far as the language goes; never `zh-HK` (Cantonese) and never an English voice: with none, or when the engine
+  refuses to set the language, the answer is `no-voice`. A text with Chinese and English words is read by the Chinese voice as it is. Every `speak` sets its own language first. A question that names no
+  language is answered as before (English, no `lang`, `no-english`); after a Chinese reading or question the engine is set back to the English voice to name it.
 - **Lazy, one per WebView.** `WebPage.speech()` creates the bridge only at the first `tagentSpeech` message (`status` or `speak`), not when the page loads. `pageChanged()` (the WebView's `rebuild()` and
   `Client.onPageStarted`, a new page) stops whatever was reading without closing the engine, so the next word on the new page still reads at once; `wentToBackground()` stops reading; `destroy()` shuts the
   engine down and drops the bridge, so the next page in a reused WebView creates it again.
@@ -252,6 +257,8 @@ text-to-speech engine, so a small bridge, `tagentSpeech` ("The page and the app"
   installed engines (`com.google.android.tts` and the like) without `QUERY_ALL_PACKAGES`. No new permission is declared; the engine itself asks none beyond what Android's text-to-speech API already needs.
 - **Logging never carries spoken text.** Every status, speak and event is logged under the tag `TAgentSpeech`, naming only the text's length, never its characters (`test/android-app.test.js` checks the
   log line's shape).
+- **Chinese on the same emulator** (2026-12-28, the debug build): `status` with `zh-CN` answered `available` with the voice `zh-CN-language`, a `speak` of mixed Chinese and English gave `start` and `end`, an
+  English reading after it too, and the status without `lang` named `en-US-language` again. Not verified: how it sounds, a real phone, an engine without a Chinese voice (covered by the JVM tests only).
 - **Verified on an Android 15 emulator** (`tagent-api35`, the debug build, `com.google.android.tts` present): `status` answered `available=true reason= voice=en-US-language` once an English voice was
   installed in the engine's own settings; a real `speak` from the Learn page's dictation screen (Tap to play) produced `speak id=… lang=en-US rate=1.0` then `event … start` and `event … end` in logcat
   (confirmed again at `rate=0.7` for Slowly); with the engine's package disabled (`pm disable-user com.google.android.tts`) and the app restarted, `status` answered `available=false reason=no-engine`

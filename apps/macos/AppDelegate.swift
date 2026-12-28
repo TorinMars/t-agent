@@ -17,6 +17,8 @@ protocol AppPreferences: AnyObject {
     var screenshotTools: Bool { get set }
     /// The shortcut preset of the screenshot tools (SnipPreset).
     var screenshotPreset: String? { get set }
+    /// The recorded shortcuts (snipEncodeShortcuts), used when the preset is "custom".
+    var screenshotKeys: String? { get set }
     /// The folder the last screenshot was saved in.
     var screenshotFolder: String? { get set }
 }
@@ -53,6 +55,10 @@ final class UserDefaultsPreferences: AppPreferences {
         get { defaults.string(forKey: "ScreenshotPreset") }
         set { defaults.set(newValue, forKey: "ScreenshotPreset") }
     }
+    var screenshotKeys: String? {
+        get { defaults.string(forKey: "ScreenshotKeys") }
+        set { defaults.set(newValue, forKey: "ScreenshotKeys") }
+    }
 
     var screenshotFolder: String? {
         get { defaults.string(forKey: "ScreenshotFolder") }
@@ -66,6 +72,7 @@ final class MemoryPreferences: AppPreferences {
     var dataHome: String?
     var screenshotTools = true
     var screenshotPreset: String?
+    var screenshotKeys: String?
     var screenshotFolder: String?
 }
 

@@ -65,6 +65,7 @@ final class FakeSnip {
                 self.registered = []
             },
             runningBundleIds: { [unowned self] in self.apps },
+            keyCharacter: snipPreviewCharacter,
             openSystemSettings: { [unowned self] in self.settingsOpened += 1 },
             reopen: { [unowned self] in self.reopens += 1 },
             now: { Date(timeIntervalSince1970: 1_767_225_600) },
@@ -83,6 +84,8 @@ final class FakeSnipPresenter: SnipPresenter {
     var choice = SnipPermissionChoice.cancel
     var asks = 0
     var problems: [String] = []
+    var shortcutsShown: [SnipShortcuts] = []
+    var shortcutsDone: ((SnipShortcuts?) -> Void)?
 
     func showOverlay(_ shots: [SnipShot], windows: [SnipWindowInfo]) {
         overlayShown = true
@@ -102,6 +105,16 @@ final class FakeSnipPresenter: SnipPresenter {
     func askPermission() -> SnipPermissionChoice {
         asks += 1
         return choice
+    }
+    func showShortcuts(_ keys: SnipShortcuts, character: @escaping (UInt32) -> String?, done: @escaping (SnipShortcuts?) -> Void) {
+        shortcutsShown.append(keys)
+        if shortcutsDone == nil { shortcutsDone = done }
+    }
+    func closeShortcuts() { finishShortcuts(nil) }
+    func finishShortcuts(_ keys: SnipShortcuts?) {
+        let done = shortcutsDone
+        shortcutsDone = nil
+        done?(keys)
     }
     func showProblem(_ title: String, _ text: String) { problems.append(title) }
 }
@@ -255,6 +268,10 @@ func runSnipSelfTest(check: (String, Bool) -> Void) {
           == ["Copy", "Save\u{2026}", "Select Text", "Copy All Text", "Actual Size", "Close", "Close All"] && closed == 1 && copies == 1)
 
     // Hot keys.
+    let standard = SnipPreset.standard.keys
+    check("snip hot keys: the default is Option+A, F3, Shift+F3", standard.map { $0.label } == ["Option+A", "F3", "Shift+F3"]
+          && standard[0].keyCode == UInt32(kVK_ANSI_A) && standard[0].modifiers == [.option] && SnipPreset.allCases.first == .standard)
+    check("snip hot keys: Snipaste holds only F3 and Shift+F3 of the default", snipHotKeysToRegister(preset: .standard, toolsOn: true, snipaste: true).map { $0.label } == ["Option+A"])
     let function = SnipPreset.function.keys
     check("snip hot keys: F1, F3, Shift+F3", function.map { $0.label } == ["F1", "F3", "Shift+F3"] && function[0].keyCode == UInt32(kVK_F1)
           && function[1].keyCode == UInt32(kVK_F3) && function[2].modifiers == [.shift] && snipCarbonModifiers([.shift, .command]) == UInt32(shiftKey | cmdKey))
@@ -274,10 +291,10 @@ func runSnipSelfTest(check: (String, Bool) -> Void) {
     fake.shots = [shot]
     fake.windows = list
     controller.start()
-    check("snip controller: the default shortcuts are registered at the start", fake.registered == ["F1", "F3", "Shift+F3"])
+    check("snip controller: the default shortcuts are registered at the start", fake.registered == ["Option+A", "F3", "Shift+F3"])
     fake.apps = ["com.snipaste.app"]
     controller.appsChanged()
-    check("snip controller: Snipaste starting unregisters F1 / F3", fake.registered.isEmpty && controller.menuState.snipaste)
+    check("snip controller: Snipaste starting leaves only Option+A", fake.registered == ["Option+A"] && controller.menuState.snipaste)
     let before = fake.unregisters
     fake.apps.append("com.apple.Notes")
     controller.appsChanged()
@@ -286,6 +303,7 @@ func runSnipSelfTest(check: (String, Bool) -> Void) {
     check("snip controller: another preset works beside Snipaste and is kept", fake.registered == ["Option+Cmd+1", "Option+Cmd+2", "Shift+Option+Cmd+2"]
           && preferences.screenshotPreset == "optionCommand")
     controller.perform(.preset(.function))
+    check("snip controller: the F1 / F3 preset is a saved choice, all of it left to Snipaste", preferences.screenshotPreset == "function" && fake.registered.isEmpty)
     fake.apps = []
     controller.appsChanged()
     check("snip controller: Snipaste quitting registers F1 / F3 again", fake.registered == ["F1", "F3", "Shift+F3"])
@@ -373,12 +391,14 @@ func runSnipSelfTest(check: (String, Bool) -> Void) {
     func titles(_ state: SnipMenuState) -> [String] { snipMenuEntries(state).map { $0.title } }
     func find(_ title: String, _ state: SnipMenuState) -> MenuEntry? { snipMenuEntries(state).first { $0.title == title } }
     check("snip menu: the group", titles(SnipMenuState()) == ["Screenshot", "Capture", "Pin from Clipboard", "Hide Pins", "Close All Pins", "Shortcuts", "Screenshot Tools"])
-    check("snip menu: keys beside the items, pins items off without pins", find("Capture", SnipMenuState())?.key == SnipPreset.function.keys[0].menuKey
+    check("snip menu: keys beside the items, pins items off without pins", find("Capture", SnipMenuState())?.key == "a" && find("Capture", SnipMenuState())?.modifiers == [.option]
           && find("Hide Pins", SnipMenuState())?.enabled == false && find("Hide Pins", SnipMenuState())?.modifiers == [.shift]
           && find("Close All Pins", SnipMenuState(pins: 1))?.enabled == true && find("Show Pins", SnipMenuState(pins: 1, pinsHidden: true))?.enabled == true)
-    check("snip menu: shortcuts submenu with the chosen preset", find("Shortcuts", SnipMenuState(preset: .optionCommand))?.children.map { $0.checked } == [false, false, true])
-    check("snip menu: Snipaste", titles(SnipMenuState(snipaste: true)).contains("Snipaste is running and uses F1 / F3")
-          && find("Capture", SnipMenuState(snipaste: true))?.key == "" && !titles(SnipMenuState(preset: .controlCommand, snipaste: true)).contains("Snipaste is running and uses F1 / F3"))
+    check("snip menu: shortcuts submenu with the chosen preset", find("Shortcuts", SnipMenuState(preset: .optionCommand))?.children.map { $0.checked } == [false, false, false, true, false])
+    check("snip menu: Snipaste with the default", titles(SnipMenuState(snipaste: true)).contains("Snipaste is running and uses F3")
+          && find("Capture", SnipMenuState(snipaste: true))?.key == "a" && find("Pin from Clipboard", SnipMenuState(snipaste: true))?.key == "")
+    check("snip menu: Snipaste", titles(SnipMenuState(preset: .function, snipaste: true)).contains("Snipaste is running and uses F1 / F3")
+          && find("Capture", SnipMenuState(preset: .function, snipaste: true))?.key == "" && !titles(SnipMenuState(preset: .controlCommand, snipaste: true)).contains("Snipaste is running and uses F1 / F3"))
     check("snip menu: a key that was not registered", titles(SnipMenuState(failed: ["F3"])).contains("Not registered (used by another app): F3")
           && find("Pin from Clipboard", SnipMenuState(failed: ["F3"]))?.key == "")
     check("snip menu: below macOS 14", find("Capture", SnipMenuState(captureSupported: false))?.enabled == false && titles(SnipMenuState(captureSupported: false)).contains("Capture needs macOS 14"))
@@ -388,8 +408,10 @@ func runSnipSelfTest(check: (String, Bool) -> Void) {
     state.phase = .running
     let whole = statusMenuEntries(state, config: parseAppConfig(nil), autoStart: true, screenshot: snipMenuEntries(SnipMenuState()))
     let items = buildMenuItems(whole, target: nil, action: #selector(NSObject.description))
-    check("snip menu: in the menu bar menu, with the submenu", whole.last?.command == .quit && items.first { $0.title == "Shortcuts" }?.submenu?.items.count == 3
-          && items.first { $0.title == "Capture" }?.keyEquivalent == SnipPreset.function.keys[0].menuKey)
+    check("snip menu: in the menu bar menu, with the submenu", whole.last?.command == .quit && items.first { $0.title == "Shortcuts" }?.submenu?.items.count == 5
+          && items.first { $0.title == "Capture" }?.keyEquivalent == "a")
+
+    runSnipShortcutSelfTest(check: check, shot: shot)
 
     // The overlay view, without a window.
     let view = snipPreviewOverlay()
@@ -450,4 +472,142 @@ func runSnipSelfTest(check: (String, Bool) -> Void) {
     check("snip text mode: Cmd+C copies the chosen lines", copied.last == reading.textView?.lines.first?.text)
     reading.perform(.cancel)
     check("snip text mode: Esc leaves it first", reading.textView == nil && !reading.toolbar.isHidden)
+}
+
+// MARK: - Recorded shortcuts
+
+private func runSnipShortcutSelfTest(check: (String, Bool) -> Void, shot: SnipShot) {
+    let us = snipPreviewCharacter
+    func shortcut(_ code: Int, _ flags: NSEvent.ModifierFlags = []) -> SnipShortcut { SnipShortcut(keyCode: UInt32(code), modifiers: flags) }
+    let function = snipShortcuts(.standard)
+    func step(_ code: Int, _ flags: NSEvent.ModifierFlags = [], _ action: SnipHotKeyAction = .capture) -> SnipRecordStep {
+        snipRecordStep(keyCode: UInt16(code), flags: flags, action: action, keys: function, character: us)
+    }
+
+    check("snip record: F1 to F19 alone or with modifiers", snipFunctionKeyCodes.count == 19
+          && snipFunctionKeyCodes.allSatisfy { snipShortcutProblem(shortcut($0)) == nil }
+          && step(kVK_F19, [.shift, .function]) == .accept(shortcut(kVK_F19, [.shift])))
+    check("snip record: other keys need Command, Control or Option",
+          step(kVK_ANSI_A) == .refuse("Add Command, Control or Option to this key.")
+          && step(kVK_ANSI_A, [.shift]) == .refuse("Add Command, Control or Option to this key.")
+          && step(kVK_Space) == .refuse("Add Command, Control or Option to this key.")
+          && step(kVK_ANSI_A, [.command]) == .accept(shortcut(kVK_ANSI_A, [.command]))
+          && step(kVK_Space, [.control, .capsLock]) == .accept(shortcut(kVK_Space, [.control]))
+          && step(kVK_ANSI_Q, [.option]) == .refuse("This key cannot be used."))
+    check("snip record: Esc cancels", step(kVK_Escape) == .cancel && step(kVK_Escape, [.shift]) == .cancel
+          && step(kVK_Escape, [.control]) == .accept(shortcut(kVK_Escape, [.control])))
+    check("snip record: one combination for one action", step(kVK_F3) == .refuse("Already used for Pin.")
+          && step(kVK_F3, [.shift]) == .refuse("Already used for Hide or Show Pins.") && step(kVK_F1) == .accept(shortcut(kVK_F1)))
+
+    check("snip names: the layout names letters and symbols", snipHotKey(.capture, shortcut(kVK_ANSI_A, [.command, .shift, .control, .option]), character: us).label == "Shift+Ctrl+Option+Cmd+A"
+          && snipHotKey(.pin, shortcut(kVK_ANSI_A, [.command]), character: { _ in "q" }).label == "Cmd+Q"
+          && snipHotKey(.pin, shortcut(kVK_ANSI_A, [.command]), character: { _ in "q" }).menuKey == "q"
+          && snipKeyName(UInt32(kVK_ANSI_Minus), character: { _ in "\u{DF}" })?.label == "\u{DF}"
+          && snipKeyName(UInt32(kVK_ANSI_Keypad1), character: us)?.label == "Keypad 1")
+    check("snip names: function and named keys", snipKeyName(UInt32(kVK_F19), character: us)?.label == "F19"
+          && snipKeyName(UInt32(kVK_F19), character: us)?.menuKey.unicodeScalars.first?.value == UInt32(NSF19FunctionKey)
+          && snipKeyName(UInt32(kVK_Space), character: us)?.label == "Space"
+          && snipKeyName(UInt32(kVK_UpArrow), character: us)?.label == "Up Arrow")
+    check("snip names: the presets named the same way", SnipPreset.allCases.allSatisfy { preset in
+        snipHotKeys(snipShortcuts(preset), character: us) == preset.keys
+    })
+
+    check("snip names: preset titles follow the layout", SnipPreset.allCases.allSatisfy { snipPresetTitle($0, character: us) == $0.title }
+          && snipPresetTitle(.standard, character: { _ in "q" }) == "Option+Q / F3")
+
+    let mine: SnipShortcuts = [.capture: shortcut(kVK_ANSI_A, [.option, .command]), .pin: shortcut(kVK_F13)]
+    check("snip saved: what is written is read back", snipDecodeShortcuts(snipEncodeShortcuts(mine)) == mine
+          && snipDecodeShortcuts(snipEncodeShortcuts([:])) == [:]
+          && snipDecodeShortcuts(snipEncodeShortcuts(function)) == function)
+    let bad = [nil, "", "nonsense", "[]", "{\"other\":{\"key\":1,\"modifiers\":256}}", "{\"pin\":3}",
+               "{\"pin\":{\"key\":0,\"modifiers\":0}}", "{\"pin\":{\"key\":999,\"modifiers\":256}}",
+               "{\"pin\":{\"key\":99,\"modifiers\":1}}",
+               "{\"pin\":{\"key\":99,\"modifiers\":0},\"capture\":{\"key\":99,\"modifiers\":0}}"]
+    check("snip saved: an unreadable or invalid value is refused", bad.allSatisfy { snipDecodeShortcuts($0) == nil })
+
+    check("snip hot keys: Snipaste holds a recorded F1 or F3 without modifiers, Shift too",
+          snipHotKeysToRegister(snipHotKeys([.capture: shortcut(kVK_F3, [.shift]), .pin: shortcut(kVK_F1), .togglePins: shortcut(kVK_F3, [.command])],
+                                            character: us), toolsOn: true, snipaste: true).map { $0.label } == ["Cmd+F3"]
+          && snipHotKeysToRegister(snipHotKeys([.capture: shortcut(kVK_F2)], character: us), toolsOn: true, snipaste: true).count == 1)
+
+    // Controller.
+    let fake = FakeSnip()
+    let presenter = FakeSnipPresenter()
+    let preferences = MemoryPreferences()
+    let controller = SnipController(services: fake.services, preferences: preferences)
+    controller.presenter = presenter
+    fake.shots = [shot]
+    controller.start()
+    controller.perform(.customShortcuts)
+    check("snip custom: the window starts from the keys in effect, none registered while it is open",
+          presenter.shortcutsShown == [function] && fake.registered.isEmpty && controller.editing)
+    fake.apps = ["com.snipaste.app"]
+    controller.appsChanged()
+    fake.apps = []
+    controller.appsChanged()
+    controller.perform(.customShortcuts)
+    check("snip custom: apps starting or quitting register nothing meanwhile", fake.registered.isEmpty)
+    presenter.finishShortcuts(nil)
+    check("snip custom: closing without saving registers the old keys", fake.registered == ["Option+A", "F3", "Shift+F3"]
+          && preferences.screenshotPreset == nil && !controller.editing)
+    controller.perform(.customShortcuts)
+    presenter.finishShortcuts(mine)
+    check("snip custom: saved keys are kept and registered", fake.registered == ["Option+Cmd+A", "F13"]
+          && preferences.screenshotPreset == "custom" && snipDecodeShortcuts(preferences.screenshotKeys) == mine
+          && controller.pinKey?.label == "F13")
+    let entries = snipMenuEntries(controller.menuState)
+    check("snip custom: the menu shows the recorded keys and checks Custom",
+          entries.first { $0.title == "Capture" }?.key == "a" && entries.first { $0.title == "Capture" }?.modifiers == [.option, .command]
+          && entries.first { $0.title == "Hide Pins" }?.key == ""
+          && entries.first { $0.title == "Shortcuts" }?.children.map { $0.checked } == [false, false, false, false, true]
+          && entries.first { $0.title == "Shortcuts" }?.children.last?.title == "Custom\u{2026}")
+    fake.taken = ["F13"]
+    controller.start()
+    check("snip custom: a combination another app holds is named", controller.menuState.failed == ["F13"])
+    fake.taken = []
+    controller.perform(.customShortcuts)
+    check("snip custom: the window opens with the recorded keys", presenter.shortcutsShown.last == mine)
+    controller.perform(.toggleTools)
+    check("snip custom: turning the tools off closes the window", presenter.shortcutsDone == nil && !controller.editing && fake.registered.isEmpty)
+    controller.perform(.toggleTools)
+    controller.perform(.customShortcuts)
+    presenter.finishShortcuts(snipShortcuts(.optionCommand))
+    check("snip custom: the keys of a preset select it", preferences.screenshotPreset == "optionCommand" && controller.custom == nil)
+    preferences.screenshotPreset = "custom"
+    preferences.screenshotKeys = "broken"
+    controller.start()
+    check("snip custom: an unreadable saved value falls back to the default", fake.registered == ["Option+A", "F3", "Shift+F3"]
+          && snipMenuEntries(controller.menuState).first { $0.title == "Shortcuts" }?.children.first?.checked == true)
+
+    // The window's view, without a window.
+    let view = SnipShortcutView(keys: function, character: us)
+    var results: [SnipShortcuts?] = []
+    view.onDone = { results.append($0) }
+    check("snip window: rows show the keys, keys pass without a recording", view.recorders[.togglePins]?.title == "Shift+F3"
+          && !view.press(keyCode: UInt16(kVK_F5), flags: []))
+    view.recorders[.pin]?.performClick(nil)
+    check("snip window: a click records", view.recording == .pin && view.recorders[.pin]?.title == "Press keys\u{2026}")
+    _ = view.press(keyCode: UInt16(kVK_ANSI_P), flags: [])
+    check("snip window: a refused key says why and records on", view.recording == .pin && view.messageText == "Add Command, Control or Option to this key.")
+    _ = view.press(keyCode: UInt16(kVK_ANSI_P), flags: [.control, .command])
+    check("snip window: the new keys", view.recording == nil && view.recorders[.pin]?.title == "Ctrl+Cmd+P" && view.messageText.isEmpty)
+    view.recorders[.capture]?.performClick(nil)
+    _ = view.press(keyCode: UInt16(kVK_Escape), flags: [])
+    view.clears[.capture]?.performClick(nil)
+    check("snip window: Esc keeps the keys, clear removes them", view.recorders[.capture]?.title == "None" && view.clears[.capture]?.isHidden == true)
+    view.saveButton.performClick(nil)
+    view.resetButton.performClick(nil)
+    view.saveButton.performClick(nil)
+    view.cancelButton.performClick(nil)
+    check("snip window: save, reset, cancel", results == [[.pin: shortcut(kVK_ANSI_P, [.control, .command]), .togglePins: shortcut(kVK_F3, [.shift])],
+                                                          function, nil])
+
+    // The overlay follows the pin key.
+    func key(_ code: Int, _ letter: String, _ flags: NSEvent.ModifierFlags, _ pin: SnipShortcut?) -> SnipKey? {
+        snipKey(keyCode: UInt16(code), characters: letter, flags: flags, pin: pin)
+    }
+    check("snip keys: the recorded pin key pins, F3 no longer, P still",
+          key(kVK_ANSI_S, "s", [.control, .option], shortcut(kVK_ANSI_S, [.control, .option])) == .pin
+          && key(kVK_F13, "", [.function], shortcut(kVK_F13)) == .pin && key(kVK_F3, "", [], shortcut(kVK_F13)) == nil
+          && key(kVK_F3, "", [], nil) == nil && key(kVK_ANSI_P, "p", [], nil) == .pin)
 }

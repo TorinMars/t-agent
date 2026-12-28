@@ -1,5 +1,5 @@
 // The pure rules of the Recent row, the last row of the session page in touch input mode ("Recent row" in docs/design/session-switcher.md): the two
-// characters of a tile, the order the tiles keep while the page is open, and when there is a row. RecentStrip.jsx draws it.
+// characters of a tile and when there is a row (the order is that of the Recent list, recent-rows.mjs). RecentStrip.jsx draws it.
 
 // Fewer than two recent sessions: there is nothing to switch to, so there is no row.
 export const rowShown = ({ input, count }) => input !== 'pointer' && count >= 2;
@@ -20,12 +20,14 @@ function colliding(labels) {
   return [...labels].filter(([, label]) => count.get(label) > 1).map(([key]) => key);
 }
 
-// The two characters of every tile, by key. `list`: [{ key, name, taskTitle }] in the row's order.
+// The two characters of every tile, by key. `list`: [{ key, name, taskTitle }] in any order: the order changes nothing. `given` (a Map the caller keeps
+// while the page is open, filled here) holds the numbers of step 4, so that a session keeps its number.
 //   1. the first two characters of the session's name (of its task's when the name has none, else "?");
 //   2. sessions of the row that share a name: the first two of their task's name;
 //   3. tiles that still read the same: the first and the last character of the name;
-//   4. tiles that still read the same (the same name in the same task): the first character and a number, 1, 2, ... in the row's order.
-export function tileLabels(list) {
+//   4. tiles that still read the same (the same name in the same task): the first character and a number, 1, 2, ...: the one it was given, else the
+//      lowest free one, handed out in the order of the keys.
+export function tileLabels(list, given = new Map()) {
   const rows = Array.isArray(list) ? list : [];
   const names = new Map(rows.map(row => [row.key, tileChars(row.name)]));
   const tasks = new Map(rows.map(row => [row.key, tileChars(row.taskTitle)]));
@@ -44,44 +46,22 @@ export function tileLabels(list) {
   const again = new Set(colliding(labels));
   if (again.size) {
     const taken = new Set([...labels].filter(([key]) => !again.has(key)).map(([, label]) => label));
-    const counts = new Map();
-    for (const row of rows) {
-      if (!again.has(row.key)) continue;
-      const first = names.get(row.key)[0] || tasks.get(row.key)[0] || '?';
-      let number = counts.get(first) || 0;
-      do number += 1; while (taken.has(`${first}${number}`));
-      counts.set(first, number);
-      labels.set(row.key, `${first}${number}`);
+    const numbered = rows.filter(row => again.has(row.key)).map(row => ({ key: row.key, first: names.get(row.key)[0] || tasks.get(row.key)[0] || '?' }))
+      .sort((a, b) => String(a.key).localeCompare(String(b.key), 'en', { numeric: true }));
+    const take = (key, label) => { taken.add(label); labels.set(key, label); given.set(key, label); };
+    const fresh = numbered.filter(({ key, first }) => {
+      const before = given.get(key);
+      if (!before || !before.startsWith(first) || !/^\d+$/.test(before.slice(first.length)) || taken.has(before)) return true;
+      take(key, before);
+      return false;
+    });
+    for (const { key, first } of fresh) {
+      let number = 1;
+      while (taken.has(`${first}${number}`)) number += 1;
+      take(key, `${first}${number}`);
     }
   }
   return labels;
-}
-
-// The order of the tiles (keys). `entries`: [{ key, lastUsed }] as the shared Recent list has them, most recently shown first. `before`: the keys as the
-// row has them. Until `frozen` (the shared list has not been answered yet, only this device's copy of it is there) the row follows the list; from then on
-// a tile keeps its place: a switch moves nothing, one that is gone leaves, and one that joins comes in at the left end. An entry that was last used before
-// this page opened is not a new one (the list of another engine that answered late): it goes where the list has it.
-export function stableOrder(before, entries, { openedAt = 0, frozen = true } = {}) {
-  const list = Array.isArray(entries) ? entries : [];
-  const keys = list.map(entry => entry.key);
-  if (!frozen || !before || !before.length) return keys;
-  const present = new Set(keys);
-  const order = before.filter(key => present.has(key));
-  const have = new Set(order);
-  const joined = [];
-  list.forEach((entry, index) => {
-    if (have.has(entry.key)) return;
-    if (Number(entry.lastUsed) >= openedAt) { joined.push(entry.key); have.add(entry.key); return; }
-    let at = order.length;
-    for (let i = index - 1; i >= 0; i -= 1) {
-      const found = order.indexOf(keys[i]);
-      if (found >= 0) { at = found + 1; break; }
-    }
-    if (index === 0) at = 0;
-    order.splice(at, 0, entry.key);
-    have.add(entry.key);
-  });
-  return [...joined, ...order];
 }
 
 // The session a spoken message goes to, as the message service names it (`<task>:<terminal>`, or `<engine instance>/<task>:<terminal>` for a linked

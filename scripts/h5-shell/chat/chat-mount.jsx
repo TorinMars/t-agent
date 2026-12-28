@@ -9,20 +9,23 @@ import { PartBoundary } from '../PartBoundary.jsx';
 import { ChatView } from './ChatView.jsx';
 import { PRESENCE_MS, createAhead, createChatController, createId } from './chat-api.mjs';
 import { createChatCache } from './chat-cache.mjs';
+import { preloadMarkdown } from './chat-markdown.mjs';
 
 const CLIENT = createId(); // one per page load: how the server tells this view from another
 const cache = createChatCache(); // by `base`, so never one session's conversation for another
 const ahead = createAhead();
 
 // The person is about to open this session (h5.js: the press or the hover on its row).
-export const prefetch = base => ahead.ask(base);
+export const prefetch = base => { void preloadMarkdown(); ahead.ask(base); };
 
 // `embedded`: the view stands inside another page's pane (T-Attention's steward, AttentionSteward.jsx), which has its own input box (ChatView.jsx).
 export function createChatView(host, { ui, base, onStatus, openFile, fileSource, openChange, openLink, offerLink, onGone, onSwitched, notify, edit, quote, embedded = false }) {
   const kept = cache.get(base);
   // What the view keeps for itself: the lines that are open and the place in the conversation (ChatView.jsx, ChatList.jsx).
   const memory = { ...(kept && kept.view) };
-  const controller = createChatController({ base, client: CLIENT, onGone, onSwitched, notify, onOpenLink: offerLink, cached: kept && kept.state, ahead: ahead.take(base) });
+  const controller = createChatController({ base, client: CLIENT, onGone, onSwitched, notify, onOpenLink: offerLink, cached: kept && kept.state, ahead: ahead.take(base), atEnd: () => !memory.place || memory.place.follow, prepare: preloadMarkdown });
+  // When the visit began, for the divider of an engine without `seen_at`.
+  const since = memory.left || null;
   controller.notify = notify;
   // Whether the side panel (a phone's sheet) is open: the header's button and the running line change it.
   const listeners = new Set();
@@ -53,7 +56,7 @@ export function createChatView(host, { ui, base, onStatus, openFile, fileSource,
   };
   const root = createRoot(host);
   // Drawn now, not in a later turn of the event loop: a kept conversation is there in the frame of the click.
-  flushSync(() => root.render(<PageTheme><PartBoundary ui={ui} inline><ChatView ui={ui} controller={controller} openFile={openFile} fileSource={fileSource} openChange={openChange} openLink={openLink} onStatus={onStatus} edit={edit} quote={quote} panel={panel} memory={memory} embedded={embedded} /></PartBoundary></PageTheme>));
+  flushSync(() => root.render(<PageTheme><PartBoundary ui={ui} inline><ChatView ui={ui} controller={controller} openFile={openFile} fileSource={fileSource} openChange={openChange} openLink={openLink} onStatus={onStatus} edit={edit} quote={quote} panel={panel} memory={memory} since={since} embedded={embedded} /></PartBoundary></PageTheme>));
   // Presence: the notifiers send nothing for a session a page shows. Told when the value changes and again while visible (the server forgets it
   // after 50 s); `keepalive` when the page is left.
   let shown = null;
@@ -97,6 +100,7 @@ export function createChatView(host, { ui, base, onStatus, openFile, fileSource,
       window.removeEventListener('pageshow', back);
       presence(false, true);
       const state = controller.kept();
+      memory.left = Date.now();
       if (state) cache.set(base, { state, view: memory }); else cache.delete(base);
       controller.destroy();
       if (!embedded) document.documentElement.removeAttribute('data-chat-panel'); // the session page's own view may still want it

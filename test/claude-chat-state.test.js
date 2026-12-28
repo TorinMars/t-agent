@@ -270,7 +270,7 @@ test('the controller reads snapshot, history and events, and reconnects after th
   };
   const fetcher = async url => {
     calls.push(url);
-    if (url.endsWith('/chat')) return reply({ state: 'idle', last_seq: 5, pending: [], queue: [], info: fx.INFO });
+    if (url.endsWith('/chat')) return reply({ state: streams ? 'running' : 'idle', last_seq: streams ? 6 : 5, pending: [], queue: [], info: fx.INFO });
     if (url.includes('/history')) return reply({ messages: fx.historyMessages(), next: null });
     streams += 1;
     return stream(streams === 1 ? [{ seq: 6, type: 'state', state: 'running' }] : []);
@@ -279,8 +279,8 @@ test('the controller reads snapshot, history and events, and reconnects after th
   controller.start();
   for (let i = 0; i < 200 && streams < 2; i += 1) await new Promise(resolve => setTimeout(resolve, 5));
   controller.destroy();
-  assert.deepEqual(calls.slice(0, 3), ['/b/chat', '/b/chat/history?limit=50', '/b/chat/events?after=5']);
-  assert.equal(calls[3], '/b/chat/events?after=6');
+  assert.deepEqual(calls.slice(0, 3), ['/b/chat', '/b/chat/history?limit=50&fill=1', '/b/chat/events?after=5']);
+  assert.deepEqual(calls.slice(3, 5), ['/b/chat', '/b/chat/events?after=6']); // the reconnect reads how far behind it is
   assert.equal(controller.state.state, 'running');
 });
 
@@ -637,7 +637,7 @@ test('what was asked before the view is made is used once, and only for its own 
   ahead.ask('/b/chat');
   ahead.ask('/b/chat');
   await settle();
-  assert.deepEqual(calls, ['', '/history?limit=50']);
+  assert.deepEqual(calls, ['', '/history?limit=50&fill=1']);
   assert.equal(ahead.take('/c/chat'), null);
   const asked = ahead.take('/b/chat');
   assert.equal(ahead.take('/b/chat'), null);

@@ -566,6 +566,11 @@ function RowBody({ row, ctx }) {
         {item.raw ? <Box component="span" translate="no">{item.text}</Box> : t(item.text)}{item.detail ? <Box component="span" translate="no">{` · ${item.detail}`}</Box> : null}
       </Box>
     );
+    case 'new-since': return (
+      <Box className="h5-chat-new-since" sx={theme => ({ display: 'flex', alignItems: 'center', gap: 1, py: 1, fontSize: 12, color: theme.chat.pill.text, '&::before, &::after': { content: '""', flex: 1, borderTop: 1, borderColor: theme.chat.pill.text } })}>
+        {tfill('New messages \u00b7 {1}', row.count)}
+      </Box>
+    );
     case 'divider': return (
       <Box className="h5-chat-divider" sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 1, typography: 'caption', color: 'text.disabled', '&::before, &::after': { content: '""', flex: 1, borderTop: 1, borderColor: 'divider' } }}>
         {t(item.text)}

@@ -1,12 +1,22 @@
 // The requests of one chat session and its controller: the state of the view (chat-state.mjs), the loading, the event stream with its reconnects,
 // and the actions ("Loading and the stream" in docs/design/claude-chat-page.md). `base` is `<tasksBase>/<task>/terminals/<terminal>/chat`, the same
 // for this machine and a linked engine. No React and no DOM here but `fetch`, which a test replaces.
-import { createChat, reduce } from './chat-state.mjs';
+import { createChat, reduce, toRows } from './chat-state.mjs';
 import { answerText, decisionsOf, matchQuote, openDecisions, questionLang } from './decision-model.mjs';
 
 const HEADERS = { 'X-Requested-With': 'XMLHttpRequest' };
 export const RETRY_MIN = 1000;
 export const RETRY_MAX = 30000;
+// ── Catching up ("Loading and the stream" in docs/design/claude-chat-page.md) ──
+export const CATCH_GUARD_MS = 5000; // what is there is drawn after this, caught up or not
+export const UPDATING_MS = 300; // a kept conversation says "Updating…" after this
+export const SHORT_HIDE_MS = 3000; // hidden for less than this: the stream just goes on, nothing is asked
+export const FAR_BEHIND = 300; // more missed events than this, at the end: the fresh conversation, no replay
+export const FILL_ROWS = 30; // a first screen with fewer rows and little text reads older pages before it is drawn
+export const FILL_CHARS = 3000;
+export const FILL_PAGES = 3;
+export const FILL_MS = 2500;
+export const PREPARE_MS = 2500; // the longest a first draw waits for the code that draws the answers
 export const IMAGES_MAX = 10;
 export const IMAGE_BYTES = 5 * 1024 * 1024;
 export const TEXT_MAX = 200000;
@@ -48,7 +58,7 @@ export function createChatApi(base, fetcher = (...args) => fetch(...args)) {
   return {
     base,
     snapshot: signal => call('GET', '', undefined, { signal }),
-    history: (before, signal) => call('GET', `/history?limit=50${before ? `&before=${encodeURIComponent(before)}` : ''}`, undefined, { signal }),
+    history: (before, signal, fill = false) => call('GET', `/history?limit=50${before ? `&before=${encodeURIComponent(before)}` : ''}${fill ? '&fill=1' : ''}`, undefined, { signal }),
     send: body => call('POST', '/messages', body),
     takeBack: id => call('DELETE', `/queue/${encodeURIComponent(id)}`),
     sendNow: id => call('POST', `/queue/${encodeURIComponent(id)}/now`, {}),
@@ -102,11 +112,34 @@ export function createId() {
 
 // The snapshot and then the newest history page. In this order: the history is then at least as new as the snapshot, and the events after the
 // snapshot's last one are replayed. A transcript too large to read in time does not hold the live conversation back: `olderFailed` says so.
-export async function readChat(api, signal) {
+export async function readChat(api, signal, now = () => Date.now()) {
   const snap = await api.snapshot(signal);
   let olderFailed = '';
-  const page = await api.history(null, signal).catch(error => { if (error.status !== 504) throw error; olderFailed = errorSentence(error); return null; });
+  const began = now();
+  const first = await api.history(null, signal, true).catch(error => { if (error.status !== 504) throw error; olderFailed = errorSentence(error); return null; });
+  const page = first && await fillScreen(api, snap, first, signal, began, now);
   return { snap, page, olderFailed };
+}
+
+// Whether the rows of a conversation would leave room on the screen.
+function short(state) {
+  if (toRows(state).length >= FILL_ROWS) return false;
+  return state.items.reduce((total, item) => total + (item.kind === 'text' || item.kind === 'user' ? String(item.text || '').length : 0), 0) < FILL_CHARS;
+}
+// Older pages are put in front of the first one until the screen is full: at most FILL_PAGES, and no longer than FILL_MS since the first was asked.
+// A page that fails or is too slow ends it: what is there is drawn.
+async function fillScreen(api, snap, first, signal, began, now) {
+  let page = first;
+  for (let pages = 0; pages < FILL_PAGES && page.next && short(stateOf({ snap, page })); pages += 1) {
+    const left = FILL_MS - (now() - began);
+    if (left <= 0) break;
+    let timer = 0;
+    const older = await Promise.race([api.history(page.next, signal).catch(() => null), new Promise(resolve => { timer = setTimeout(resolve, left, null); })]);
+    clearTimeout(timer);
+    if (!older) break;
+    page = { messages: [...older.messages, ...page.messages], next: older.next };
+  }
+  return page;
 }
 
 // What is asked for a session before it is opened (the press or the hover on its row). One at a time: the next one, or time, drops it unused.
@@ -145,7 +178,10 @@ const continues = (state, snap) => (!state.sessionId || !snap.session_id || stat
 const signature = item => (item.kind === 'tool' ? `tool ${item.id}` : item.kind === 'user' || item.kind === 'text' ? `${item.kind} ${String(item.text || '').trim()}` : '');
 export function covers(state, other) {
   const have = new Set([...state.items, ...state.held].map(signature));
-  return other.items.every(item => { const name = signature(item); return !name || have.has(name); });
+  const names = other.items.map(signature).filter(Boolean);
+  // What `other` read further back than `state` holds is not missing from it: the comparison starts at the first thing both have.
+  const from = names.findIndex(name => have.has(name));
+  return names.slice(Math.max(0, from)).every(name => have.has(name));
 }
 // The state worth keeping for the next visit: without the messages whose send has no answer yet (the replay brings those the server took).
 export const keptState = state => ({ ...state, held: state.held.filter(item => !item.pending) });
@@ -153,11 +189,13 @@ export const keptState = state => ({ ...state, held: state.held.filter(item => !
 // `onOpenLink(event, answer)`: a program of the session opened a web link; `answer(shown)` tells the server and resolves whether this page took it.
 // `onGone`: the row is no longer there (or is a terminal now). `onSwitched`: the server is moving it to a terminal. `notify(message)`: a notice.
 // `cached`: the state this page kept of the session: it is drawn at once and brought up to date. `ahead`: a `readChat` asked before the view was
-// made (a promise).
-export function createChatController({ base, fetcher, client, onGone = () => {}, onSwitched = () => {}, notify = () => {}, onOpenLink = () => {}, now = () => Date.now(), retryMin = RETRY_MIN, cached = null, ahead = null }) {
+// made (a promise). `atEnd()`: whether the person is at the newest message. `prepare()`: what the first draw waits for (the code of the answers).
+export function createChatController({ base, fetcher, client, onGone = () => {}, onSwitched = () => {}, notify = () => {}, onOpenLink = () => {}, now = () => Date.now(), retryMin = RETRY_MIN, cached = null, ahead = null, atEnd = () => true, prepare = null }) {
   const api = createChatApi(base, fetcher);
   let state = cached || createChat();
-  let view = { connected: true, loading: !cached, unsupported: false, failed: '', older: false, olderFailed: '', switched: false };
+  // `updating`: a kept conversation waits for what it missed. `stale`: it could not be brought up to date. `drawn`: how many times a whole
+  // conversation was put on the screen at once. `ready`: the first complete draw of this visit is done; `seenAt`: the server's `seen_at` of then.
+  let view = { connected: true, loading: !cached, unsupported: false, failed: '', older: false, olderFailed: '', switched: false, updating: false, stale: false, drawn: 0, ready: false, seenAt: null };
   let expected = null; // the server's conversation a kept one is compared with, once the replay has reached it
   const listeners = new Set();
   let snapshot = { chat: state, ...view };
@@ -168,8 +206,12 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
   let run = 0;
   let paused = false;
   let emitting = false;
+  // While it is set, the stream's events change `state` but not what is shown (`shown`), so that the screen changes once.
+  let catching = null; // { shown, target, asked, guard, slow }
+  let hidden = 0; // when the page was hidden
+  let failures = 0; // connections that failed one after the other
   const publish = () => {
-    snapshot = { chat: state, ...view };
+    snapshot = { chat: catching ? catching.shown : state, ...view };
     for (const listener of [...listeners]) listener();
   };
   // Events come in bursts: one redraw per burst.
@@ -178,11 +220,61 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
     emitting = true;
     queueMicrotask(() => { emitting = false; if (!dead) publish(); });
   };
-  const dispatch = action => { const next = reduce(state, action); if (next !== state) { state = next; emit(); compare(); } };
+  // What the person does, and what an answer of the server says to it: shown at once, also while the conversation waits for what it missed.
+  const dispatch = action => {
+    if (catching) catching.shown = reduce(catching.shown, action);
+    const next = reduce(state, action);
+    if (next !== state) { state = next; emit(); compare(); } else if (catching) emit();
+  };
+  // An event of the stream.
+  const receive = event => {
+    const next = reduce(state, { type: 'event', event });
+    if (next === state) return;
+    state = next;
+    if (!catching) emit();
+    compare();
+    check();
+  };
+  const patch = next => { view = { ...view, ...next }; emit(); };
+  // The draw waits from here on for the events that were missed, at most CATCH_GUARD_MS.
+  function hold({ guard = true } = {}) {
+    if (!catching) catching = { shown: state, target: null, asked: false, guard: 0, slow: 0 };
+    catching.target = null;
+    catching.asked = false;
+    clearTimeout(catching.guard);
+    if (guard) catching.guard = setTimeout(() => finish(), CATCH_GUARD_MS);
+    if (!catching.slow && catching.shown.loaded && catching.shown.items.length) catching.slow = setTimeout(() => patch({ updating: true }), UPDATING_MS);
+  }
+  // Everything is drawn now, in one change.
+  function finish() {
+    if (!catching) return;
+    clearTimeout(catching.guard);
+    clearTimeout(catching.slow);
+    catching = null;
+    view = { ...view, updating: false, drawn: view.drawn + 1, ready: true };
+    emit();
+  }
+  function check() {
+    if (catching && catching.target !== null && state.lastSeq >= catching.target) { compare(); finish(); }
+  }
+  // The number of the last event the server has now: what the replay has to reach. Far behind, the replay is given up for a fresh read.
+  async function measure(mine) {
+    const from = state.lastSeq;
+    catching.asked = true;
+    try {
+      const snap = await api.snapshot();
+      if (mine !== run || dead || !catching) return;
+      if (view.seenAt === null && !view.ready) view = { ...view, seenAt: snap.seen_at || null };
+      if (!continues({ ...state, lastSeq: from }, snap) || ((Number(snap.last_seq) || 0) - from > FAR_BEHIND && atEnd())) { void revalidate({ from }); return; }
+      catching.target = Number(snap.last_seq) || 0;
+      check();
+    } catch { if (catching && mine === run) catching.asked = false; /* the next connection asks again, the guard draws */ }
+  }
   // The server's conversation in place of the kept one; what the person sent from here and still waits for an answer stays.
   const replace = fresh => {
     const known = new Set([...fresh.items, ...fresh.held].map(item => item.id));
     state = { ...fresh, mine: state.mine, sends: state.sends, gone: state.gone, held: [...fresh.held, ...state.held.filter(item => item.pending && !known.has(item.id))] };
+    view = { ...view, drawn: view.drawn + 1 };
     emit();
   };
   function compare() {
@@ -197,9 +289,8 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
     const asked = ahead;
     ahead = null;
     if (asked) { try { return await asked; } catch { /* read it here */ } }
-    return readChat(api, signal);
+    return readChat(api, signal, now);
   }
-  const patch = next => { view = { ...view, ...next }; emit(); };
   const stop = () => { run += 1; clearTimeout(timer); timer = 0; if (abort) abort.abort(); abort = null; };
   // A message that could not be taken back or sent is with Claude: the queue is read again; the `user` event shows the message.
   const readQueue = async () => {
@@ -263,6 +354,7 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
       let restart = false;
       try {
         abort = new AbortController();
+        if (catching && catching.target === null && !catching.asked) void measure(mine);
         await api.events(state.lastSeq, event => {
           if (mine !== run || view.switched) return;
           // The session is a terminal from now on: this stream ends for good, and the page follows when the list says so.
@@ -272,28 +364,41 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
             onOpenLink(event, shown => api.linkResult(event.id, shown).then(answer => Boolean(answer && answer.taken), () => false));
             return;
           }
-          dispatch({ type: 'event', event });
-          if (event.type === 'reset') { restart = true; abort.abort(); }
-        }, abort.signal, () => { delay = retryMin; patch({ connected: true }); });
+          // The server has sent what it had when the stream opened (a newer engine; no `seq`).
+          if (event.type === 'caught-up') { if (catching) { compare(); finish(); } return; }
+          // The old conversation stays on the screen until the new one is read.
+          if (event.type === 'reset') { hold({ guard: false }); receive(event); restart = true; abort.abort(); return; }
+          receive(event);
+        }, abort.signal, () => { delay = retryMin; failures = 0; patch({ connected: true, stale: false }); });
       } catch (error) {
         if (mine !== run || dead || view.switched) return;
         if (!restart && fatal(error)) return;
       }
       if (mine !== run || dead || view.switched) return;
-      if (restart) { void load(); return; }
-      patch({ connected: false });
+      if (restart) { expected = null; void revalidate({ force: true }); return; }
+      failures += 1;
+      patch({ connected: false, ...(failures > 1 ? { stale: true } : {}) });
       await new Promise(resolve => later(resolve));
+      if (mine !== run || dead || paused) return;
+      hold(); // what was missed meanwhile is drawn in one change
     }
   }
   async function load() {
     stop();
+    finish();
     const mine = run;
     patch({ loading: true, failed: '', olderFailed: '', switched: false });
     try {
       abort = new AbortController();
-      const { snap, page, olderFailed } = await read(abort.signal);
+      const prepared = prepare && new Promise(resolve => {
+        const timer = setTimeout(resolve, PREPARE_MS);
+        const done = () => { clearTimeout(timer); resolve(); };
+        Promise.resolve(prepare()).then(done, done);
+      });
+      const [{ snap, page, olderFailed }] = await Promise.all([read(abort.signal), prepared]);
       if (mine !== run) return;
       if (olderFailed) patch({ olderFailed });
+      if (!view.ready) view = { ...view, seenAt: snap.seen_at || null, ready: true };
       dispatch({ type: 'snapshot', snapshot: snap });
       if (page) dispatch({ type: 'history', messages: page.messages, next: page.next });
     } catch (error) {
@@ -304,28 +409,45 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
       return;
     }
     delay = retryMin;
-    patch({ loading: false, connected: true });
+    failures = 0;
+    patch({ loading: false, connected: true, stale: false });
     void stream(mine);
   }
-  // A kept conversation: the events since then are replayed onto it, so it changes in place. It is read again beside that, for what the events
-  // cannot say (the server started again, or something else wrote into the conversation).
-  async function revalidate() {
+  // A kept conversation: the events since then are replayed onto it, without a draw until they are all there. It is read again beside that, for what
+  // the events cannot say (the server started again, or something else wrote into the conversation). `from`: the last event the screen has.
+  // `force`: the conversation was reset, so the one that is read replaces it.
+  async function revalidate({ from = null, force = false } = {}) {
     stop();
     const mine = run;
     expected = null;
+    hold({ guard: !force });
+    let failed = false;
     try {
       abort = new AbortController();
       const answer = await read(abort.signal);
       if (mine !== run) return;
-      if (continues(state, answer.snap)) { expected = stateOf(answer); compare(); }
-      else replace(stateOf(answer));
+      if (view.seenAt === null && !view.ready) view = { ...view, seenAt: answer.snap.seen_at || null };
       if (answer.olderFailed) patch({ olderFailed: answer.olderFailed });
+      const behind = (Number(answer.snap.last_seq) || 0) - (from === null ? state.lastSeq : from);
+      if (!force && continues(state, answer.snap) && !(behind > FAR_BEHIND && atEnd())) {
+        expected = stateOf(answer);
+        if (catching) { catching.target = expected.lastSeq; catching.asked = true; }
+        compare();
+        check();
+      } else {
+        const fresh = stateOf(answer);
+        replace(force ? { ...fresh, reset: state.reset } : fresh);
+        finish();
+      }
     } catch (error) {
       if (mine !== run || dead) return;
-      if (fatal(error)) return;
+      if (fatal(error)) { finish(); return; }
+      failed = true;
       // What is kept stays on the screen; the stream below tries again.
+      patch({ stale: true });
+      if (force) { later(() => { void revalidate({ force: true }); }); return; }
     }
-    delay = retryMin;
+    if (!failed) delay = retryMin;
     void stream(mine);
   }
   async function readOlder() {
@@ -337,20 +459,53 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
     } catch (error) { if (mine === run) patch({ olderFailed: errorSentence(error) }); }
     patch({ older: false });
   }
+  // Older pages until `done(state with them)`, at most `limit`, put in front in one change.
+  async function collect(done, limit) {
+    if (view.older || view.olderFailed || !state.historyNext) return;
+    patch({ older: true });
+    const mine = run;
+    let next = state.historyNext;
+    let messages = [];
+    let failed = '';
+    for (let pages = 0; pages < limit && next; pages += 1) {
+      try {
+        const page = await api.history(next);
+        messages = [...page.messages, ...messages];
+        next = page.next;
+      } catch (error) { failed = errorSentence(error); break; }
+      if (mine !== run || done(reduce(state, { type: 'history', messages, next }))) break;
+    }
+    if (mine === run && messages.length) dispatch({ type: 'history', messages, next });
+    patch({ older: false, ...(mine === run && failed ? { olderFailed: failed } : {}) });
+  }
   return {
     api,
     get state() { return state; },
     getSnapshot: () => snapshot,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     start() { void (cached ? revalidate() : load()); },
+    // "Not up to date": read it again.
+    refresh() { delay = retryMin; failures = 0; patch({ stale: false }); void revalidate(); },
     // What to keep for the next visit, or null when there is nothing to show at once then.
     kept: () => (view.loading || view.unsupported || view.failed || view.switched || !state.loaded ? null : keptState(state)),
     retry() { delay = retryMin; void load(); },
-    // While the page is hidden no stream is kept; shown again, it continues after the last event.
-    pause() { if (paused) return; paused = true; if (!view.loading) stop(); },
-    resume() { if (!paused) return; paused = false; if (dead || view.unsupported || view.loading || view.switched) return; stop(); delay = retryMin; void stream(run); },
+    // While the page is hidden no stream is kept; shown again, it continues after the last event, and what it missed is drawn in one change.
+    pause() { if (paused) return; paused = true; hidden = now(); if (!view.loading) stop(); },
+    resume() {
+      if (!paused) return;
+      paused = false;
+      if (dead || view.unsupported || view.loading || view.switched) return;
+      stop();
+      delay = retryMin;
+      if (now() - hidden >= SHORT_HIDE_MS || catching) hold();
+      void stream(run);
+    },
     // Scrolling asks for the older page; after a failure only Retry does, so a slow transcript is not read again and again.
     async older() { if (!view.older && !view.olderFailed && state.historyNext) await readOlder(); },
+    // The view is not filled: older pages, collected into one change.
+    fill: () => { const rows = toRows(state).length; return collect(next => toRows(next).length >= rows + 20, FILL_PAGES); },
+    // Older pages until `done(state)`, at most 10, in one change.
+    olderUntil: done => (done(state) ? Promise.resolve() : collect(done, 10)),
     async retryOlder() { if (!view.older) await readOlder(); },
     // Resolves when the server took the message; rejects with the sentence for the person (the box then keeps the text).
     async send({ text, images = [], priority = 'next' }) {
@@ -410,6 +565,6 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
       } catch (error) { notify(errorSentence(error)); }
     },
     presence(visible, keepalive) { return api.presence(visible, client, keepalive).catch(() => { /* an offline or older engine */ }); },
-    destroy() { dead = true; stop(); listeners.clear(); },
+    destroy() { dead = true; stop(); if (catching) { clearTimeout(catching.guard); clearTimeout(catching.slow); } listeners.clear(); },
   };
 }

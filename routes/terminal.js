@@ -19,6 +19,7 @@ const { terminalColorEnv } = require('../lib/terminal-color-env');
 const { processCwd, cwdInRoot } = require('../lib/terminal-cwd');
 const { peerFsSettings } = require('../services/peer-fs-settings');
 const { createPresence } = require('../lib/terminal-presence');
+const { createChatSeen } = require('../lib/chat-seen');
 const { reap, reapSync, hangUpSync } = require('../services/terminal-reaper');
 const { sharedClock } = require('../lib/terminal-poll');
 const { createAgentRenamer } = require('../lib/agent-rename');
@@ -797,7 +798,7 @@ function createChat(taskId, id, { backend, named, options }) {
   return { terminal_id: id, title, agent: 'claude', ui: 'chat', ...(backend ? { backend } : {}), work_dir: workDir, has_start_command: false };
 }
 
-// What is kept of one chat session: { model?, permission_mode?, effort?, resume? }.
+// What is kept of one chat session: { model?, permission_mode?, effort?, resume?, usage?, seen? }.
 const chatStateKey = (taskId, id) => `claude_chat_v1:${Number(taskId)}:${id}`;
 function readChatState(taskId, id) {
   const row = prepared('SELECT value FROM system_state WHERE key = ?').get(chatStateKey(taskId, id));
@@ -807,7 +808,15 @@ function writeChatState(taskId, id, value) {
   prepared(`INSERT INTO system_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).run(chatStateKey(taskId, id), JSON.stringify(value));
 }
-const forgetChatState = (taskId, id) => { prepared('DELETE FROM system_state WHERE key = ?').run(chatStateKey(taskId, id)); };
+const forgetChatState = (taskId, id) => {
+  prepared('DELETE FROM system_state WHERE key = ?').run(chatStateKey(taskId, id));
+  chatSeen.forget(taskId, id);
+};
+// Until when a page showed each chat session ("The snapshot" in docs/design/claude-chat.md), kept in the session's state.
+const chatSeen = createChatSeen({
+  read: (taskId, id) => readChatState(taskId, id).seen || null,
+  write: (taskId, id, seen) => writeChatState(taskId, id, { ...readChatState(taskId, id), seen }),
+});
 function chatDefaults(taskId, backend) {
   try {
     const task = db.prepare('SELECT user_id FROM tasks WHERE id = ?').get(Number(taskId));
@@ -839,7 +848,7 @@ const chatAdapter = {
   row(taskId, id) {
     const row = chatRow(taskId, id);
     if (!row || row.ui !== 'chat' || row.agent !== 'claude') return null;
-    const { resume, usage, ...settings } = readChatState(taskId, id);
+    const { resume, usage, seen, ...settings } = readChatState(taskId, id);
     return { sessionId: row.agent_session_id, title: row.title, workDir: row.work_dir, backend: agentBackends.isBackend(row.backend) ? row.backend : null, archived: Boolean(row.archived_at), settings };
   },
   // The same environment, settings and tools as a terminal session of this row starts with (terminalLaunch), taken at every start of a process.
@@ -886,11 +895,12 @@ const chatAdapter = {
   saveSettings(taskId, id, settings) {
     if (!isChatRow(taskId, id)) return;
     const kept = Object.fromEntries(Object.entries(settings).filter(([, value]) => value));
-    const { resume, usage } = readChatState(taskId, id);
-    writeChatState(taskId, id, { ...(resume ? { resume: true } : {}), ...(usage ? { usage } : {}), ...kept });
+    const { resume, usage, seen } = readChatState(taskId, id);
+    writeChatState(taskId, id, { ...(resume ? { resume: true } : {}), ...(usage ? { usage } : {}), ...(seen ? { seen } : {}), ...kept });
   },
   saveUsage(taskId, id, usage) { if (isChatRow(taskId, id)) writeChatState(taskId, id, { ...readChatState(taskId, id), usage }); },
   savedUsage: (taskId, id) => readChatState(taskId, id).usage || null,
+  seenAt: (taskId, id) => chatSeen.seenAt(Number(taskId), String(id)),
   decisions: () => decisionStore(),
   saveQueue: (taskId, id, items) => chatStore().saveQueue(taskId, id, items),
   loadQueue: (taskId, id) => chatStore().loadQueue(taskId, id),
@@ -3140,6 +3150,7 @@ function reportChatPresence(taskId, terminalId, client, visible) {
     if (chatPages.size > 200) { const oldest = chatPages.keys().next().value; chatPages.get(oldest).readyState = 3; chatPages.delete(oldest); }
   }
   presence.report(key, page, visible);
+  chatSeen.report(Number(taskId), String(terminalId), client, visible);
 }
 
 // Closes every shell of a task (legacy phone-only shells included: they are not listed any more, but one may still run). The shells are

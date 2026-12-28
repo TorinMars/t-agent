@@ -22,6 +22,7 @@ import { openDecisions, questionLang, quoted } from './decision-model.mjs';
 import { queueHint } from './queue-hint.mjs';
 import { blockEnabled, footerSlot, subscribe as subscribeBlock } from '../input-block-state.mjs';
 import { isActive, queuedMessages, toRows } from './chat-state.mjs';
+import { DIVIDER_KEY, markNew, newestTime, withDivider } from './new-since.mjs';
 import { useStore } from '../use-store.mjs';
 
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
@@ -99,7 +100,7 @@ function Queue({ items, takeBack, sendNowId, sendNow, hint }) {
 
 // `memory`: kept by chat-mount.jsx while the session is not shown (`open`, `more`, `place`). `embedded`: in another page's pane, without the page's input box
 // and its footer slot (the status line is the view's own) and with the activity panel as a sheet, which stands over that page.
-export function ChatView({ ui, controller, openFile, fileSource, openChange, openLink, onStatus, edit, quote, panel, memory = {}, embedded = false }) {
+export function ChatView({ ui, controller, openFile, fileSource, openChange, openLink, onStatus, edit, quote, panel, memory = {}, since = null, embedded = false }) {
   const touch = useStore(ui, state => state.input === 'touch');
   const view = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const panelOpen = useSyncExternalStore(panel.subscribe, panel.get);
@@ -114,7 +115,12 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
   const [more, setMore] = useState(() => memory.more || new Map());
   memory.open = open;
   memory.more = more;
-  const rows = useMemo(() => toRows(chat, open), [chat, open]);
+  // "New since you were here": what was new when this visit began stays marked until the session is left.
+  const seenAt = view.seenAt || since;
+  const until = useRef(0);
+  if (view.ready && !until.current) until.current = newestTime(chat);
+  const mark = useMemo(() => markNew(chat, seenAt, until.current), [chat, seenAt, view.ready]);
+  const rows = useMemo(() => withDivider(toRows(chat, open), mark), [chat, open, mark]);
   const queued = useMemo(() => queuedMessages(chat), [chat.queue]); // eslint-disable-line react-hooks/exhaustive-deps
   // The first `next` message has the button: it sends all of them.
   const sendNowId = chat.sendNow ? (chat.queue.find(item => item.priority !== 'later') || {}).id : undefined;
@@ -126,6 +132,8 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
     observer.observe(root.current);
     return () => observer.disconnect();
   }, []);
+  // The first visit, with nothing to show yet: the waiting bars stand where the list will be, so that nothing moves when it comes.
+  const first = view.loading && !view.failed && !view.unsupported && !rows.length;
   // What the header and the composer show of this session.
   const info = chat.info;
   const running = isActive(chat.state);
@@ -175,6 +183,14 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
   const stopTask = useCallback(id => { void controller.stopTask(id); }, [controller]);
   const output = useCallback(id => controller.api.output(id), [controller]);
   const older = useCallback(() => { void controller.older(); }, [controller]);
+  const fill = useCallback(() => { void controller.fill(); }, [controller]);
+  // The pill's tap: the older pages up to the divider, then it is brought to the top.
+  const latestMark = useRef(mark);
+  latestMark.current = mark;
+  const toNew = useCallback(async () => {
+    await controller.olderUntil(state => Boolean((markNew(state, seenAt, until.current) || {}).key));
+    setJump(was => ({ key: DIVIDER_KEY, seq: (was ? was.seq : 0) + 1 }));
+  }, [controller, seenAt]);
   const renderRow = useCallback(row => <ChatRow row={row} ctx={ctx} />, [ctx]);
   // One handler for every link drawn in the chat (the request card and the side panel included): h5.js decides, as for the terminal.
   const click = event => {
@@ -184,10 +200,11 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
   return (
     <ChatFilesContext.Provider value={files}>
       <Box ref={root} onClick={click} className="h5-chat-root" data-state={chat.state} data-empty={empty || undefined} sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, color: 'text.primary' }}>
-        <Loading view={view} retry={() => controller.retry()} />
+        {view.loading ? null : <Loading view={view} retry={() => controller.retry()} />}
         {view.olderFailed ? <Line name="h5-chat-history-failed" text={view.olderFailed} retry={() => { void controller.retryOlder(); }} /> : null}
         {view.switched ? <Line name="h5-chat-switched" text="This session is a terminal session now" retry={() => controller.retry()} /> : null}
-        {empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onReachTop={older} memory={memory} jump={jump} />}
+        {first ? <Box sx={{ flex: '1 1 0', minHeight: 48 }}><Loading view={view} retry={() => controller.retry()} /></Box> : empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onReachTop={older} onFill={fill} memory={memory} jump={jump} drawn={view.drawn} fresh={mark} onNew={toNew}
+          updating={view.updating} stale={view.stale && !view.loading && !view.failed && !view.unsupported && !view.switched} retry={() => controller.refresh()} />}
         <Queue items={queued} takeBack={id => controller.takeBack(id)} sendNowId={sendNowId} sendNow={id => controller.sendNow(id)} hint={queueHint(chat)} />
         {view.unsupported || view.failed ? null : footer ? createPortal(<ChatFooter ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} onTask={panel.show} selected={panelOpen && panelFocus ? panelFocus.key : null} />, footer)
           : inRow ? null : <ChatStatusRow ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />}

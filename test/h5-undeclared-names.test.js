@@ -20,7 +20,7 @@ const BROWSER = new Set(words(`
   String Symbol TypeError Uint32Array Uint8Array WeakMap WeakSet decodeURIComponent encodeURIComponent parseFloat parseInt
   window self document location history navigator performance crypto caches CSS alert atob btoa fetch matchMedia getComputedStyle innerWidth innerHeight
   setTimeout clearTimeout setInterval clearInterval requestAnimationFrame cancelAnimationFrame queueMicrotask createImageBitmap
-  AbortController AudioWorkletNode Blob ClipboardItem CustomEvent DOMParser Element Event EventSource File FileReader FormData HTMLIFrameElement Headers Highlight
+  AbortController AudioWorkletNode Blob ClipboardItem CustomEvent DOMMatrixReadOnly DOMParser Element Event EventSource File FileReader FormData HTMLIFrameElement Headers Highlight
   IntersectionObserver MouseEvent MutationObserver Node NodeFilter Request ResizeObserver Response TextDecoder TextEncoder URL URLSearchParams WebSocket
   WheelEvent XMLHttpRequest`));
 

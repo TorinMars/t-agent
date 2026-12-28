@@ -1,4 +1,5 @@
 const express = require('express');
+const compression = require('compression');
 const db = require('../db');
 const config = require('../config');
 const requireAuth = require('../middleware/auth');
@@ -424,10 +425,13 @@ function busyOf(error) {
   return out;
 }
 const smallBody = express.json({ limit: '1mb' });
-router.get(CHAT_ROUTE, forwardChat(chatPath));
-router.get(`${CHAT_ROUTE}/history`, forwardChat(req => {
+// The snapshot and the history are compressed towards the browser. Towards the Engine no Accept-Encoding is sent (a service link's tunnel refuses the
+// header), so it answers as it is.
+const compressed = compression();
+router.get(CHAT_ROUTE, compressed, forwardChat(chatPath));
+router.get(`${CHAT_ROUTE}/history`, compressed, forwardChat(req => {
   const query = new URLSearchParams();
-  for (const name of ['before', 'limit']) if (typeof req.query[name] === 'string' && req.query[name]) query.set(name, req.query[name]);
+  for (const name of ['before', 'limit', 'fill']) if (typeof req.query[name] === 'string' && req.query[name]) query.set(name, req.query[name]);
   return `${chatPath(req)}/history${query.size ? `?${query}` : ''}`;
 }));
 router.get(`${CHAT_ROUTE}/events`, async (req, res) => {

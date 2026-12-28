@@ -48,8 +48,9 @@ function createClaudeChatSwitch(deps) {
     if (row.fork_from && !deps.hasTranscript(taskId, id, row.agent_session_id)) throw fail('CHAT_SWITCH_FORK_PENDING', 409, 'This forked session has not started yet. Open it in the terminal first.');
     const sessionId = (live && live.sessionId) || row.agent_session_id;
     deps.cancelContinue?.(taskId, id);
+    const carried = deps.terminalSettings?.(taskId, id, sessionId); // before the terminal is gone
     await deps.endTerminal(taskId, id);
-    deps.openChat(taskId, id, sessionId);
+    deps.openChat(taskId, id, sessionId, carried);
     return { ui: 'chat', changed: true, dropped: 0, cut: Boolean(live && live.inTurn) };
   }
 

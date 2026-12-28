@@ -143,10 +143,10 @@ function assistantBlock(state, message, block, ctx, n) {
     const kind = block.type === 'text' ? 'text' : 'thinking';
     const text = String((kind === 'text' ? block.text : block.thinking) || '');
     const streaming = state.items.findIndex(item => item.streaming && item.messageId === messageId && item.kind === kind);
-    if (streaming >= 0) return replaceAt(state, streaming, { text: text || state.items[streaming].text, streaming: false, doneAt: ctx.at, uuid: ctx.uuid });
+    if (streaming >= 0) return replaceAt(state, streaming, { text: text || state.items[streaming].text, streaming: false, doneAt: ctx.at, uuid: ctx.uuid, time: ctx.at });
     if (kind === 'text' && !text.trim()) return state;
     if (state.items.some(item => item.kind === kind && item.messageId === messageId && item.text === text)) return state;
-    return append(state, { kind, key: `a:${ctx.uuid || messageId}:${n}:${kind}`, messageId, text, streaming: false, parent: ctx.parent, at: ctx.startedAt || null, doneAt: ctx.startedAt ? ctx.at : null, uuid: ctx.uuid });
+    return append(state, { kind, key: `a:${ctx.uuid || messageId}:${n}:${kind}`, messageId, text, streaming: false, parent: ctx.parent, at: ctx.startedAt || null, doneAt: ctx.startedAt ? ctx.at : null, uuid: ctx.uuid, time: ctx.at });
   }
   if (block.type === 'tool_use' || block.type === 'server_tool_use' || block.type === 'mcp_tool_use') {
     const key = `t:${block.id}`;

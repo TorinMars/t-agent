@@ -48,7 +48,7 @@ const LABELS = {
   'h5-chat-decision-option': 'Answer option', 'h5-chat-decision-other': 'Other…', 'h5-chat-decision-drop': 'Not needed', 'h5-chat-decision-jump': 'Jump to the question',
   'h5-chat-decisions-close': 'Close', 'h5-chat-strip-open': 'Show the open questions', 'h5-chat-strip-list': 'Show the open questions',
   'h5-chat-deny': 'Deny', 'h5-chat-deny-message': 'Add message', 'h5-chat-detail-toggle': 'Details', 'h5-chat-edit': 'Edit', 'h5-chat-empty': 'Empty chat', 'h5-chat-file': 'File in an answer', 'h5-chat-fold': 'Fold or unfold steps',
-  'h5-chat-folder': 'Working directory', 'h5-chat-frame': 'Picture in an answer', 'h5-chat-history-failed': 'Earlier messages', 'h5-chat-latest': 'Jump to latest', 'h5-chat-limit': 'Plan usage', 'h5-chat-mode': 'Permission mode',
+  'h5-chat-folder': 'Working directory', 'h5-chat-frame': 'Picture in an answer', 'h5-chat-history-failed': 'Earlier messages', 'h5-chat-latest': 'Jump to latest', 'h5-chat-limit': 'Plan usage', 'h5-chat-mode': 'Permission mode', 'h5-chat-new': 'New messages', 'h5-chat-refresh': 'Retry',
   'h5-chat-mode-menu': 'Permission mode', 'h5-chat-model': 'Model and effort', 'h5-chat-more': 'Show more', 'h5-chat-option': 'Answer option', 'h5-chat-panel': 'Activity panel',
   'h5-chat-panel-close': 'Close activity panel', 'h5-chat-panel-name': 'Open a task', 'h5-chat-path': 'Open file', 'h5-chat-pop-copy': 'Copy from the menu', 'h5-chat-pop-edit': 'Edit from the menu',
   'h5-chat-retry': 'Retry', 'h5-chat-selector': 'Model and effort', 'h5-chat-send-now': 'Send now', 'h5-chat-settings': 'Model and effort', 'h5-chat-stop-all': 'Stop all tasks', 'h5-chat-stop-all-dialog': 'Stop all tasks',

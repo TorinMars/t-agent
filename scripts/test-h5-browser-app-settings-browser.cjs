@@ -16,7 +16,7 @@ const PROFILE = '/Users/t/Library/Application Support/T-Agent Browser/Default';
 const CHROME = { browser_id: 'br_ext', kind: 'extension', name: 'Chrome on macOS', version: '1.0.0', online: true, active: false, browser: { name: 'Chrome' }, last_seen_at: '2026-12-20T10:00:00.000Z' };
 const APP = { browser_id: 'br_app', kind: 'app', name: 'T-Agent Browser', version: '0.1.0', online: true, active: true, last_seen_at: '2026-12-21T09:00:00.000Z' };
 
-async function openPage(browser, { supported = true, installed = true, browsers = [], defaultKind = null, zh = false, viewport = { width: 390, height: 844 }, failDefault = false } = {}) {
+async function openPage(browser, { supported = true, installed = true, browsers = [], defaultKind = null, zh = false, viewport = { width: 390, height: 844 }, failDefault = false, remoteAccess = null, computers = null, defaultComputer = null } = {}) {
   const page = await browser.newPage({ viewport, hasTouch: viewport.width < 600 });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -27,9 +27,9 @@ async function openPage(browser, { supported = true, installed = true, browsers 
     await page.evaluate(() => localStorage.setItem('ta-lang', 'zh'));
     for (const file of ['local-keys.js', 'i18n.js', 'i18n-zh-ui.js', 'i18n-zh-server.js']) await page.addScriptTag({ content: fs.readFileSync(path.join(root, 'public/js', file), 'utf8') });
   }
-  await page.evaluate(({ supported, installed, browsers, defaultKind, PROFILE, failDefault }) => {
+  await page.evaluate(({ supported, installed, browsers, defaultKind, PROFILE, failDefault, remoteAccess, computers, defaultComputer }) => {
     window.calls = [];
-    window.ext = { supported, installed, browsers, defaultKind, files: 0, codes: 0 };
+    window.ext = { supported, installed, browsers, defaultKind, files: 0, codes: 0, remoteAccess, computers, defaultComputer };
     window.fetch = async (url, options = {}) => {
       const method = options.method || 'GET';
       const body = options.body ? JSON.parse(options.body) : undefined;
@@ -38,20 +38,25 @@ async function openPage(browser, { supported = true, installed = true, browsers 
       if (url.startsWith('/api/browser-ext')) {
         if (!ext.supported) return new Response('Not found', { status: 404 });
         if (url === '/api/browser-ext' && method === 'GET') {
-          return reply({ protocol: 1, connected: ext.browsers.some(item => item.online), browsers: ext.browsers, default_kind: ext.defaultKind, extension_dir: '/x/extensions/chrome', extension_present: true, server_url: 'http://127.0.0.1:3000', app_installed: ext.installed, app_profile_dir: ext.installed ? PROFILE : '' });
+          return reply({ protocol: 1, connected: ext.browsers.some(item => item.online), browsers: ext.browsers, default_kind: ext.defaultKind, extension_dir: '/x/extensions/chrome', extension_present: true, server_url: 'http://127.0.0.1:3000', app_installed: ext.installed, app_profile_dir: ext.installed ? PROFILE : '',
+            ...(ext.remoteAccess ? { remote_access: ext.remoteAccess } : {}), ...(ext.defaultComputer ? { default_computer: ext.defaultComputer } : {}) });
         }
         if (url === '/api/browser-ext/app-pairing-file' && method === 'POST') { ext.files += 1; return reply({ written: true, expires_at: new Date(Date.now() + 300000).toISOString(), expires_in_seconds: 300 }); }
         if (url === '/api/browser-ext/pair-code' && method === 'POST') { ext.codes += 1; return reply({ code: 'WXYZ2345', expires_at: new Date(Date.now() + 300000).toISOString(), expires_in_seconds: 300 }); }
+        if (url === '/api/browser-ext/linked' && method === 'GET') return ext.computers ? reply({ computers: ext.computers }) : new Response('Not found', { status: 404 });
+        if (url === '/api/browser-ext/remote-access' && method === 'PUT') { ext.remoteAccess = { ...ext.remoteAccess, enabled: body.enabled }; return reply(ext.remoteAccess); }
         if (url === '/api/browser-ext/default' && method === 'PUT') {
           if (failDefault) return reply({ error: 'BAD_PARAMS', message: 'default must be one of extension, app or null' }, 400);
-          ext.defaultKind = body.default; return reply({ default: body.default });
+          ext.defaultKind = body.default === 'linked' ? null : body.default;
+          ext.defaultComputer = body.default === 'linked' ? { instance_id: body.computer, name: ext.computers.find(item => item.instance_id === body.computer).computer } : null;
+          return reply({ default: body.default });
         }
       }
       if (url === '/api/agent-skills/wanted') return reply({ configured: false, skills: {}, last: {}, applied_at: null });
       if (url === '/api/remote-servers') return reply([]);
       return new Response('Not found', { status: 404 });
     };
-  }, { supported, installed, browsers, defaultKind, PROFILE, failDefault });
+  }, { supported, installed, browsers, defaultKind, PROFILE, failDefault, remoteAccess, computers, defaultComputer });
   await addShell(page);
   await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
@@ -61,16 +66,16 @@ async function openPage(browser, { supported = true, installed = true, browsers 
 }
 
 async function assertFits(page, label) {
-  const outside = await page.evaluate(() => [...document.querySelectorAll('#h5-sec-browser-app *, #h5-sec-browser-app-default *, #h5-sec-browser-app-profile *')].filter(el => {
+  const outside = await page.evaluate(() => [...document.querySelectorAll('#h5-sec-browser-app *, #h5-sec-browser-app-default *, #h5-sec-browser-app-profile *, #h5-sec-browser-app-remote *')].filter(el => {
     const box = el.getBoundingClientRect();
     return box.width > 0 && (box.right > document.documentElement.clientWidth + 0.5 || box.left < -0.5);
   }).map(el => el.id || el.className));
   assert.deepEqual(outside, [], `${label}: nothing is wider than the screen`);
 }
 
-const shot = async (page, name) => {
+const shot = async (page, name, section = 'h5-sec-browser-app') => {
   if (!process.env.SHOT_DIR) return;
-  await page.evaluate(() => { const node = document.getElementById('h5-sec-browser-app'); if (node) node.scrollIntoView({ block: 'start' }); });
+  await page.evaluate(id => { const node = document.getElementById(id); if (node) node.scrollIntoView({ block: 'start' }); }, section);
   await page.waitForTimeout(250);
   await page.screenshot({ path: path.join(process.env.SHOT_DIR, name) });
 };
@@ -130,7 +135,7 @@ const shot = async (page, name) => {
       await page.locator('#h5-browser-app-default-group').waitFor();
       const checked = () => page.evaluate(() => [...document.querySelectorAll('#h5-browser-app-default-group input')].find(input => input.checked).closest('label').dataset.choice);
       assert.equal(await checked(), 'extension');
-      assert.deepEqual(await page.locator('#h5-browser-app-default-group label').allTextContents(), ['Chrome extension', 'T-Agent Browser', 'The newest one that connectedThe default: the browser that connected last.']);
+      assert.deepEqual(await page.locator('#h5-browser-app-default-group label').allTextContents(), ['Chrome extension', 'T-Agent Browser', 'The newest one that connectedThe default: the browser of this computer that connected last.']);
       await page.locator('#h5-browser-app-default-group label[data-choice="app"]').click();
       await page.waitForFunction(() => window.ext.defaultKind === 'app');
       await page.locator('#h5-browser-app-default-feedback').getByText('Saved').waitFor();
@@ -156,6 +161,61 @@ const shot = async (page, name) => {
       await page.locator('#h5-browser-app-default-group label[data-choice="extension"]').click();
       await page.locator('#h5-browser-app-default-feedback').getByText(/^Failed:/).waitFor();
       assert.equal(await page.evaluate(() => [...document.querySelectorAll('#h5-browser-app-default-group input')].find(input => input.checked).closest('label').dataset.choice), 'app');
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+    // Another computer's browser. The browser computer: the switch, saved at once, and who used it last.
+    for (const zh of [false, true]) {
+      const { page, errors, calls, open } = await openPage(browser, { browsers: [APP], zh, remoteAccess: { enabled: false, last_use: { computer: 'TM1', session: 'invoices', at: Date.now() - 3 * 60000 } } });
+      await open();
+      const toggle = page.locator('#h5-browser-remote-switch');
+      await toggle.waitFor();
+      assert.equal(await toggle.isChecked(), false);
+      assert.equal(await page.locator('#h5-browser-remote-last').count(), 0, 'no last use while off');
+      await shot(page, `remote-switch-off${zh ? '-zh' : ''}.png`, 'h5-sec-browser-app-remote');
+      await page.locator('#h5-browser-remote-row').click();
+      await page.locator('#h5-browser-remote-last').waitFor();
+      assert.equal(await toggle.isChecked(), true);
+      assert.deepEqual((await calls('PUT /api/browser-ext/remote-access')).map(call => call.body), [{ enabled: true }]);
+      assert.match(await page.locator('#h5-browser-remote-last').textContent(), zh ? /TM1.*invoices.*3 \u5206\u949f\u524d/ : /^Last used: TM1 · session “invoices” · 3 minutes ago$/);
+      await assertFits(page, 'switch');
+      await shot(page, `remote-switch-on${zh ? '-zh' : ''}.png`, 'h5-sec-browser-app-remote');
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+    // The session computer: the linked computers' browsers as further radios.
+    {
+      const computers = [
+        { instance_id: 'i-k01', computer: 'K01', state: 'online', browsers: [] },
+        { instance_id: 'i-b2', computer: 'B02', state: 'not_allowed', browsers: [] },
+        { instance_id: 'i-old', computer: 'OLD1', state: 'older', browsers: [] },
+      ];
+      const { page, errors, calls, open } = await openPage(browser, { browsers: [CHROME], installed: false, computers });
+      await open();
+      await page.locator('#h5-browser-app-default-group label[data-choice="linked:i-k01"]').waitFor();
+      const row = value => page.locator(`#h5-browser-app-default-group label[data-choice="${value}"]`);
+      assert.equal(await row('linked:i-k01').textContent(), 'T-Agent Browser on K01Online');
+      assert.equal(await row('linked:i-b2').textContent(), 'T-Agent Browser on B02Not allowed on B02');
+      assert.equal(await row('linked:i-b2').locator('input').isDisabled(), true);
+      assert.match(await page.locator('#h5-sec-browser-app-default').textContent(), /OLD1 runs an older version/);
+      assert.equal(await page.locator('#h5-browser-app-default-across').count(), 0);
+      await row('linked:i-k01').click();
+      await page.locator('#h5-browser-app-default-across').waitFor();
+      assert.deepEqual((await calls('PUT /api/browser-ext/default')).map(call => call.body), [{ default: 'linked', computer: 'i-k01' }]);
+      assert.equal(await row('linked:i-k01').locator('input').isChecked(), true);
+      await assertFits(page, 'linked');
+      await shot(page, 'remote-choose.png', 'h5-sec-browser-app-default');
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+    // The chosen computer cannot be reached.
+    {
+      const { page, errors, open } = await openPage(browser, { browsers: [CHROME], computers: [], defaultComputer: { instance_id: 'i-k01', name: 'K01' } });
+      await open();
+      await page.locator('#h5-browser-app-default-unreachable').waitFor();
+      assert.match(await page.locator('#h5-browser-app-default-unreachable').textContent(), /^K01 cannot be reached\..*no other browser is used\.$/);
+      await assertFits(page, 'unreachable');
+      await shot(page, 'remote-unreachable.png', 'h5-sec-browser-app-default');
       assert.deepEqual(errors, []);
       await page.close();
     }

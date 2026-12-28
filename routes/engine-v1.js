@@ -37,6 +37,8 @@ const router = express.Router();
 const taskVisibility = getTaskVisibility();
 router.use(createTaskVisibilityGuard({ visibility: taskVisibility, db, serviceLinks: getServiceLinks() }));
 router.use('/linked-services', require('./linked-services').createLinkedServicesRouter());
+// A linked computer's sessions using this computer's T-Agent Browser, and the way back (routes/browser-remote.js; link tokens only).
+router.use('/browser-remote', require('./browser-remote').createBrowserRemoteEngineRouter());
 // The shared task order between linked services (routes/task-order.js), link tokens only. It holds keys, not tasks, so per-task visibility leaves it alone.
 router.use('/task-order', require('./task-order').createEngineTaskOrderRouter());
 // The person's answer, given on a linked engine's page, to a request of `tcli settings` held here (routes/setting-requests.js), link tokens only; the
@@ -449,6 +451,9 @@ function infoHandler(req, res) {
       // browser:approvals: the activity snapshot carries `browser_requests`, and GET /v1/browser/approvals and POST /v1/browser/approvals/:id/answer exist
       // (services/browser-approvals.js). A page shows and answers the browser requests of an engine only when it lists this.
       require('../services/browser-approvals').CAPABILITY,
+      // browser:remote: /v1/browser-remote, a linked computer's sessions using this computer's T-Agent Browser when its switch is on, and the
+      // questions and "Interrupt the session" on the way back (docs/design/browser-app-remote.md). Without it that computer says this one is older.
+      require('../lib/browser-remote-rules').CAPABILITY,
       'engine:update', 'agent-config:manage',
     ],
   });

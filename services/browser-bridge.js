@@ -242,6 +242,7 @@ function createBrowserBridge({
   const connectionListeners = new Set(); // (change: 'connected' | 'disconnected', browserId)
   const requestHandlers = new Map(); // method -> async (params, { browserId }) => result
   const labels = new Map(); // session key -> { at, labels }
+  const remoteSessions = new Map(); // session key -> { instance_id, name, task_id, terminal_id, labels }: sessions of linked computers
   let pairCode = null; // { code, expiresAt }
   let bootstrap = null; // { code, expiresAt, timer }: the code in the pairing file of the app (never given out by an API)
   let seq = 0;
@@ -361,19 +362,30 @@ function createBrowserBridge({
   }
 
   // ── Browsers ──
-  // The default kind (browser_default_v1): when a browser of that kind is connected, the newest of them; else the newest of all.
-  function defaultKind() {
+  // The default kind (browser_default_v1): when a browser of that kind is connected, the newest of them; else the newest of all. The choice can also
+  // be the T-Agent Browser of a linked computer (`computer`: { instance_id, name }): then no browser of this computer is the default.
+  function readDefault() {
     try {
       const row = db.prepare('SELECT value FROM system_state WHERE key = ?').get(DEFAULT_KEY);
       const value = row ? JSON.parse(row.value) : null;
-      return isPlainObject(value) && KINDS.includes(value.default) ? value.default : null;
-    } catch { return null; }
+      return isPlainObject(value) ? value : {};
+    } catch { return {}; }
   }
-  function setDefaultKind(value) {
-    if (value !== null && !KINDS.includes(value)) throw ERRORS.BAD_PARAMS(`default must be one of ${KINDS.join(', ')} or null`);
+  function defaultKind() {
+    const value = readDefault();
+    return KINDS.includes(value.default) ? value.default : null;
+  }
+  function defaultComputer() {
+    const computer = readDefault().computer;
+    return isPlainObject(computer) && typeof computer.instance_id === 'string' && computer.instance_id
+      ? { instance_id: computer.instance_id, name: cleanText(computer.name, 80) || 'a linked computer' } : null;
+  }
+  function setDefaultKind(value, computer = null) {
+    if (value !== null && !KINDS.includes(value) && !(value === 'linked' && computer)) throw ERRORS.BAD_PARAMS(`default must be one of ${KINDS.join(', ')}, linked (with a computer) or null`);
+    const stored = value === 'linked' ? { default: null, computer: { instance_id: computer.instance_id, name: cleanText(computer.name, 80) } } : { default: value };
     db.prepare(`INSERT INTO system_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
-      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).run(DEFAULT_KEY, JSON.stringify({ default: value }));
-    return { default: value };
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).run(DEFAULT_KEY, JSON.stringify(stored));
+    return { default: value, ...(stored.computer ? { computer: stored.computer } : {}) };
   }
   function activeConnection() {
     const preferred = defaultKind();
@@ -400,13 +412,13 @@ function createBrowserBridge({
     };
   }
   function list() {
-    const active = activeConnection();
+    const active = defaultComputer() ? null : activeConnection();
     return readStore().map(entry => describe(entry, active));
   }
   function status() {
     const browsers = list();
     const active = browsers.find(browser => browser.active) || null;
-    return { protocol: PROTOCOL, connected: Boolean(active), active_browser_id: active ? active.browser_id : null, default_kind: defaultKind(), browsers, methods: METHODS.slice(), extension_version: extensionVersion() };
+    return { protocol: PROTOCOL, connected: Boolean(active), active_browser_id: active ? active.browser_id : null, default_kind: defaultKind(), default_computer: defaultComputer(), browsers, methods: METHODS.slice(), extension_version: extensionVersion() };
   }
   function rename(browserId, name) {
     const valid = validName(name);
@@ -574,7 +586,13 @@ function createBrowserBridge({
   // the same on every run, so the person's "Always allow" rules apply again ("Schedule session" in docs/design/browser-permissions.md). The extension
   // takes a key as an opaque string.
   function sessionKey(context) {
-    const info = engineInfo();
+    let info = engineInfo();
+    // A session of a linked computer is named by that computer's instance id, which the service link proves (routes/browser-remote.js).
+    if (info && context && context.remote) {
+      const instance = context.remote.instance_id;
+      if (typeof instance !== 'string' || !instance || instance.includes('|') || instance === info.instance_id) return null;
+      info = { ...info, instance_id: instance };
+    }
     if (info && context && context.grant_id !== undefined) return /^g_[0-9a-f]{16}$/.test(String(context.grant_id)) ? `${info.instance_id}|schedule|${context.grant_id}` : null;
     if (!info || !context || context.task_id === undefined || context.task_id === null || !context.terminal_id) return null;
     const task = String(context.task_id);
@@ -591,7 +609,8 @@ function createBrowserBridge({
     if (!entry || now() - entry.at >= SESSION_LABEL_MS) {
       let found = null;
       // A schedule's labels come with the context (the relay knows the grant): the schedule's title, and the title of the script's task.
-      if (context.grant_id !== undefined) found = isPlainObject(context.labels) ? context.labels : null;
+      if (context.remote) found = isPlainObject(context.remote.labels) ? context.remote.labels : null;
+      else if (context.grant_id !== undefined) found = isPlainObject(context.labels) ? context.labels : null;
       else { try { found = describeSession({ task_id: String(context.task_id), terminal_id: String(context.terminal_id) }); } catch { found = null; } }
       entry = { at: now(), labels: isPlainObject(found) ? found : {} };
       labels.delete(key);
@@ -604,8 +623,17 @@ function createBrowserBridge({
       name: cleanText(given.name, 60) || String(context.terminal_id).slice(0, 60),
       task_title: cleanText(given.task_title, 80),
       agent: AGENTS.has(given.agent) ? given.agent : null,
-      engine: info.name,
+      engine: context.remote ? cleanText(context.remote.name, 40) || 'T-Agent' : info.name,
     };
+  }
+  // The session of a linked computer, as the approvals service labels and checks its questions.
+  function noteRemoteSession(session, context) {
+    remoteSessions.delete(session.key);
+    remoteSessions.set(session.key, {
+      instance_id: context.remote.instance_id, name: session.engine, task_id: session.task_id, terminal_id: session.terminal_id,
+      labels: { name: session.name, task_title: session.task_title, agent: session.agent },
+    });
+    while (remoteSessions.size > SESSION_LABEL_CACHE) remoteSessions.delete(remoteSessions.keys().next().value);
   }
   function noteSessionUse(conn, key) {
     conn.lastBrowserAt.delete(key);
@@ -797,7 +825,20 @@ function createBrowserBridge({
     const { browser_id: wanted, ...firstRest } = params;
     let rest = firstRest;
     let conn;
-    if (wanted !== undefined) {
+    const remote = context && context.remote;
+    // A terminal of this computer whose choice is a linked computer's browser never falls back to one here (the relay sends it there).
+    if (!remote && wanted === undefined && context && context.terminal_id && defaultComputer()) {
+      return Promise.reject(new BridgeError('REMOTE_UNSUPPORTED', `This is not available with another computer’s browser yet (T-Agent Browser on ${defaultComputer().name}). Nothing was sent. For this, use a browser of this computer with --browser.`, 400));
+    }
+    if (remote) {
+      // Another computer only ever gets T-Agent Browser, never the Chrome extension.
+      const apps = [...connections.values()].filter(item => item.kind === 'app');
+      conn = wanted === undefined ? apps.sort((a, b) => b.connectedAt - a.connectedAt)[0] || null : apps.find(item => item.browserId === wanted) || null;
+      if (!conn) return Promise.reject(ERRORS.BROWSER_NOT_CONNECTED('T-Agent Browser is not connected on the browser computer: open it there.'));
+      if (!conn.features.has(FEATURE.SESSION_BIND) || !conn.features.has(FEATURE.APPROVAL)) {
+        return Promise.reject(new BridgeError('REMOTE_OLDER', 'T-Agent Browser on the browser computer is too old for this: update it there.', 409));
+      }
+    } else if (wanted !== undefined) {
       conn = typeof wanted === 'string' ? connections.get(wanted) : null;
       if (!conn) return Promise.reject(ERRORS.BROWSER_NOT_CONNECTED(`The browser ${String(wanted).slice(0, 40)} is not connected`));
     } else conn = activeConnection();
@@ -847,6 +888,8 @@ function createBrowserBridge({
     if (terminal) {
       try { session = buildSession(terminal); } catch (error) { log(`Browser session labels: ${error.message}`); }
       if (session) noteSessionUse(conn, session.key);
+      if (session && context.remote) noteRemoteSession(session, context);
+      if (context.remote && !session) return Promise.reject(ERRORS.BAD_PARAMS('This computer cannot name the session'));
       if (!conn.features.has(FEATURE.SESSION_BIND)) session = null;
     }
     // 1.2.0: the saved rules of that session go with the command as a top-level field (never taken from params), only for an extension that
@@ -942,7 +985,8 @@ function createBrowserBridge({
   removeBootstrapFile(); // a file of an earlier run holds a code this server no longer knows
 
   return {
-    createPairCode, createAppPairingFile, pair, defaultKind, setDefaultKind, list, status, rename, remove, command, attach, handleUpgrade, onEvent: onEventListener, closeAll,
+    createPairCode, createAppPairingFile, pair, defaultKind, defaultComputer, setDefaultKind, list,
+    remoteSession: key => remoteSessions.get(key) || null, remoteSessionKeys: () => [...remoteSessions.keys()], status, rename, remove, command, attach, handleUpgrade, onEvent: onEventListener, closeAll,
     connected: () => connections.size > 0, turnEnded, terminalEnded, tabCare: () => care.snapshot(),
     // Sessions and requests (services/browser-sessions.js registers its handlers with onRequest).
     onRequest, send: sendTo, sessionKey, engineInfo,

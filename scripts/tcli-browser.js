@@ -245,12 +245,13 @@ function createBrowserGroup(h) {
 
   // Page dialogs (alert, confirm, prompt, beforeunload) the extension answered since the tab's last command come with the next result: one
   // line each on stderr, so the text output stays as it was ("Focus and dialogs" in docs/design/browser-extension.md).
-  async function cmd(ctx, method, params = {}, { timeoutMs } = {}) {
+  // `workflow`: the step of a workflow run, which the relay does not send to another computer's browser.
+  async function cmd(ctx, method, params = {}, { timeoutMs, workflow = false } = {}) {
     const wait = timeoutMs || DEFAULT_TIMEOUT_MS;
     const inner = Number.isFinite(params.timeout_ms) ? params.timeout_ms + 5000 : 0;
     // accept_pending: a held command answers 202 with a wait instead of holding the request until the end.
     let answer = await request(ctx.relay(), 'POST', '/browser/cmd', {
-      body: { ...prune({ method, params, timeout_ms: timeoutMs }), accept_pending: true },
+      body: { ...prune({ method, params, timeout_ms: timeoutMs, workflow: workflow || undefined }), accept_pending: true },
       timeoutMs: Math.max(wait, inner) + HTTP_EXTRA_MS,
     });
     // Extension 1.2.0: the person is asked. Say so on stderr (stdout and --json unchanged) and poll the wait until the command ends.
@@ -372,6 +373,8 @@ function createBrowserGroup(h) {
     return {
       protocol: answer && answer.protocol, connected: Boolean(answer && answer.connected), active_browser_id: (answer && answer.active_browser_id) || null,
       method_count: Array.isArray(answer && answer.methods) ? answer.methods.length : null,
+      ...(answer && answer.default_computer ? { default_computer: answer.default_computer } : {}),
+      ...(answer && Array.isArray(answer.linked) && answer.linked.length ? { linked: answer.linked } : {}),
       ...(answer && answer.extension_version ? { extension_version: answer.extension_version } : {}),
       browsers: browsers.map(browser => ({
         browser_id: browser.browser_id, name: browser.name, version: browser.version || null,
@@ -399,12 +402,16 @@ function createBrowserGroup(h) {
       if (Array.isArray(active.features) && active.features.length && !active.features.includes('tab.cover')) {
         lines.push(`  This extension has no tab cover (it needs extension 1.6.0 or newer): a tab the person uses is still let go of (TAB_RELEASED). Reload the extension in chrome://extensions`);
       }
-    } else lines.push('No browser is connected.');
+    } else if (answer && answer.default_computer) lines.push(`Commands go to: T-Agent Browser on ${answer.default_computer.name}${answer.connected ? '' : ' (it cannot be used now)'}`);
+    else lines.push('No browser is connected.');
     for (const browser of browsers.filter(item => !item.active)) {
       lines.push(`  ${browser.name} (${browser.browser_id}): ${browser.online ? 'online' : `offline, last seen ${when(browser.last_seen_at)}`}`);
     }
-    if (!browsers.length) lines.push('Pair one in T-Agent: Settings > Apps and plugins > Browser extension.');
-    else if (!active) lines.push('Open Chrome with the T-Agent extension on this computer; it connects by itself.');
+    const linked = (answer && answer.linked) || [];
+    for (const computer of linked) lines.push(...linkedLines(computer, answer));
+    const chosen = Boolean(answer && answer.default_computer);
+    if (!browsers.length && !linked.length) lines.push('Pair one in T-Agent: Settings > Apps and plugins > Browser extension.');
+    else if (!active && !chosen && browsers.length) lines.push('Open Chrome with the T-Agent extension on this computer; it connects by itself.');
     if (verbose) {
       if (Array.isArray(answer && answer.methods)) lines.push(`Methods: ${answer.methods.join(', ')}`);
       for (const browser of browsers) {
@@ -415,6 +422,16 @@ function createBrowserGroup(h) {
       }
     }
     return lines.join('\n');
+  }
+
+  // The T-Agent Browsers of a linked computer (--browser <id> sends a command there).
+  function linkedLines(computer, answer) {
+    const name = computer.computer;
+    const current = answer.default_computer && answer.default_computer.instance_id === computer.instance_id ? ' · commands go here' : '';
+    if (computer.state === 'not_allowed') return [`  T-Agent Browser on ${name}: not allowed on ${name}${current}`];
+    if (computer.state === 'older') return [`  ${name}: runs an older T-Agent; update it to use its browser`];
+    if (!(computer.browsers || []).length) return [`  T-Agent Browser on ${name}: ${computer.state === 'online' ? 'online' : 'offline'}${current}`];
+    return computer.browsers.map(browser => `  T-Agent Browser on ${name} (${browser.browser_id}): ${computer.state !== 'offline' && browser.online ? 'online' : 'offline'}${current}`);
   }
 
   const olderVersion = (a, b) => {

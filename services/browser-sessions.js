@@ -12,7 +12,7 @@ const { BridgeError } = require('./browser-bridge');
 const LIST_LIMIT = 50;
 const STATE_ORDER = { running: 0, waiting: 1, done: 2, idle: 3 };
 
-function createBrowserSessions({ bridge = null, terminal = () => require('../routes/terminal') } = {}) {
+function createBrowserSessions({ bridge = null, terminal = () => require('../routes/terminal'), remote = () => require('./browser-remote-client').getBrowserRemoteClient() } = {}) {
   const live = () => { try { return terminal().liveAgentSessions() || []; } catch { return []; } };
 
   function describeSession(context) {
@@ -47,6 +47,13 @@ function createBrowserSessions({ bridge = null, terminal = () => require('../rou
     const key = params && typeof params.session_key === 'string' ? params.session_key : '';
     const [instance, taskId, terminalId, ...extra] = key.split('|');
     const info = bridge.engineInfo();
+    // A session of a linked computer: its own computer presses Escape (routes/browser-remote.js /interrupt).
+    if (info && !extra.length && instance !== info.instance_id && typeof bridge.remoteSession === 'function') {
+      const other = bridge.remoteSession(key);
+      if (other && bridge.knowsSession(browserId, key)) {
+        return remote().interrupt(other.instance_id, other.task_id, other.terminal_id).catch(() => { throw notFound(); });
+      }
+    }
     if (!info || extra.length || instance !== info.instance_id || !taskId || !terminalId) throw notFound();
     if (bridge.sessionKey({ task_id: taskId, terminal_id: terminalId }) !== key || !bridge.knowsSession(browserId, key)) throw notFound();
     if (!live().some(item => item.task_id === taskId && item.terminal_id === terminalId)) throw notFound();

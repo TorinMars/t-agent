@@ -7,7 +7,7 @@ import { BrowserSkillSwitch } from './WantedSkills.jsx';
 import { BrowserWorkflowsSection } from './BrowserWorkflows.jsx';
 import { BrowserSitesSection } from './BrowserSites.jsx';
 import { BrowserExtSection } from './BrowserExtSettings.jsx';
-import { BrowserAppDefaultSection, BrowserAppProfileSection, BrowserAppSection } from './BrowserAppSettings.jsx';
+import { BrowserAppDefaultSection, BrowserAppProfileSection, BrowserAppRemoteSection, BrowserAppSection } from './BrowserAppSettings.jsx';
 import { TaskPage } from './NotifyRules.jsx';
 import { MailSection } from './MailSettings.jsx';
 import { EngineProxySection } from './EngineProxy.jsx';
@@ -35,6 +35,7 @@ export function Part({ part, entry, ctx, onOpen }) {
     case 'browser-sites': return <InTab part={part}><BrowserSitesSection opened={opened} /></InTab>;
     case 'browser-app': return <InTab part={part}><BrowserAppSection opened={opened} /></InTab>;
     case 'browser-app-default': return <InTab part={part}><BrowserAppDefaultSection opened={opened} /></InTab>;
+    case 'browser-app-remote': return <InTab part={part}><BrowserAppRemoteSection opened={opened} /></InTab>;
     case 'browser-app-profile': return <InTab part={part}><BrowserAppProfileSection opened={opened} /></InTab>;
     case 'browser-ext': return <InTab part={part}><BrowserExtSection opened={opened} /></InTab>;
     // T-Attention's page is one component: it draws the four parts itself (NotifyRules.jsx); the other ids of it are anchors within.

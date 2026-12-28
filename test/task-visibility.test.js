@@ -244,7 +244,9 @@ const REVIEWED_ROUTES = new Set([
 // itself refuses a request of a task hidden from the link.
 // /browser-bookmarks: the bookmarks of T-Agent Browser between linked engines (routes/bookmark-sync.js): the person's own bookmarks, sealed; no
 // task or terminal ids, and link tokens only.
-const REVIEWED_MOUNTS = new Set(['/browser-bookmarks', '/update-source', '/clipboard', '/personal-home', '/linked-services', '/task-order', '/settings-sync', '/main-settings', '/learn-sync', '/usage-sync', '/usage-sync/time', '/attention-copy', '/mindmap-sync', '/page-state', '/updated-notice', '/device-settings', '/task-move', '/sign-in-handover', '/apps', '/agent-config', '/fs', '/peer-fs', '/exec', '/files', '/mindmaps', '/attention', '/attention/notify-relay', '/oss/files', '/agent-usage', '/browser/workflows', '/remote-adb', '/setting-requests']);
+// /browser-remote: names no task of this engine (a linked computer's own session ids, and interrupting one of its sessions only reaches a session that used
+// that link's browser).
+const REVIEWED_MOUNTS = new Set(['/browser-bookmarks', '/update-source', '/clipboard', '/personal-home', '/linked-services', '/browser-remote', '/task-order', '/settings-sync', '/main-settings', '/learn-sync', '/usage-sync', '/usage-sync/time', '/attention-copy', '/mindmap-sync', '/page-state', '/updated-notice', '/device-settings', '/task-move', '/sign-in-handover', '/apps', '/agent-config', '/fs', '/peer-fs', '/exec', '/files', '/mindmaps', '/attention', '/attention/notify-relay', '/oss/files', '/agent-usage', '/browser/workflows', '/remote-adb', '/setting-requests']);
 const GUARDED = /^\/(tasks|terminal-sessions)\/:id(\/|$)/;
 
 test('every /v1 route has been reviewed, and the guard runs before all of them', () => {

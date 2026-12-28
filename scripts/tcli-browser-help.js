@@ -34,6 +34,14 @@ Commands
   back | forward | reload [--no-wait]
   activate <tab>           bring a tab to the front (only when the person asked to see it)
 
+The browser of a linked computer
+  "status" also lists "T-Agent Browser on <computer>" for linked computers. --browser <id> sends a command there;
+  the person can also choose it in Settings > Apps and plugins > Browser extension > Agent sessions use. It works
+  only when the person turned on "Other computers" on that computer, on its own settings page. You use the tabs you
+  open there. A question about a risky action shows on your computer's T-Agent pages and in that browser; the first
+  answer wins. Not yet across computers: upload, download, record (and open --record), workflow run. When it cannot
+  be reached or is not allowed, commands fail and are never sent to another browser: tell the person.
+
 Which tab a command uses (--tab T)
   --tab T picks a tab by its number from "tabs". Without it a command uses the tab this terminal used last (each
   terminal has its own), else the person's active tab when it may be used (a handed one), else the only T-Agent tab

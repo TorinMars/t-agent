@@ -70,7 +70,7 @@ function Folder({ ui, cwd, touch }) {
   );
 }
 
-export function ChatFooter({ ui, chat, view, phone, onPanel }) {
+export function ChatFooter({ ui, chat, view, phone, onPanel, onScreen }) {
   const wide = useStore(ui, state => state.wide);
   const touch = useStore(ui, state => state.input !== 'pointer');
   const line = useRef(null);
@@ -104,6 +104,7 @@ export function ChatFooter({ ui, chat, view, phone, onPanel }) {
   const total = tfill(beside.length === 1 ? '{1} background task: {2}' : '{1} background tasks: {2}', beside.length, taskCounts(beside).join(' \u00b7 '));
   const chosen = { info, running: isActive(chat.state) };
   const mode = info.permission_mode || 'default';
+  const look = (info.mcp_servers || []).filter(server => server.status === 'failed' || server.status === 'needs-auth').length;
   const percent = contextPercent(info);
   const context = percent === null ? '' : tfill('{1} of the context used', `${percent}%`);
   const parts = [
@@ -131,6 +132,15 @@ export function ChatFooter({ ui, chat, view, phone, onPanel }) {
             <ButtonBase id="h5-chat-tasks" className="h5-chat-tasks" aria-haspopup="dialog" aria-label={total} title={total} data-count={beside.length} onClick={onPanel}
               sx={[control(false), theme => ({ flex: '0 0 auto', color: theme.inputRow.tasks, '@media (hover: hover)': { '&:hover': { color: theme.inputRow.tasks, textDecoration: 'underline', textUnderlineOffset: '2px' } } })]}>
               <span translate="no">{taskCounts(beside).map((words, index) => <span key={words}>{index ? DOT : null}{words}</span>)}</span>
+            </ButtonBase>
+          </>
+        ) : null}
+        {look && onScreen ? (
+          <>
+            {DOT}
+            <ButtonBase id="h5-chat-mcp-look" className="h5-chat-mcp-look" aria-haspopup="dialog" data-count={look} onClick={() => onScreen('mcp')}
+              sx={[control(false), { flex: '0 1 auto', minWidth: 0, color: 'warning.main', '@media (hover: hover)': { '&:hover': { textDecoration: 'underline', textUnderlineOffset: '2px' } } }]}>
+              <Box component="span" sx={CUT}>{tfill(look === 1 ? '{1} MCP needs a look' : '{1} MCP need a look', look)}</Box>
             </ButtonBase>
           </>
         ) : null}

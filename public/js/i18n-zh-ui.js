@@ -6823,3 +6823,36 @@ I18n.add({
 I18n.add({
   'Message Claude · ! shell · / commands': '给 Claude 发消息 · ! 命令行 · / 指令',
 });
+I18n.add({
+  'MCP server': 'MCP 服务器',
+  'MCP need a look': '有 MCP 需要查看',
+  'Server on or off': '开启或关闭服务器',
+  'Finish sign-in': '完成登录',
+  'Open the sign-in page': '打开登录页面',
+  'The address to paste': '要粘贴的地址',
+  '{1} MCP needs a look': '{1} 个 MCP 需要查看',
+  '{1} MCP need a look': '{1} 个 MCP 需要查看',
+  'In this folder': '本文件夹',
+  'Added by T-Agent': '由 T-Agent 添加',
+  'Project': '项目',
+  'User': '用户',
+  'Managed': '受管',
+  'Needs sign-in': '需要登录',
+  'Sign-in page opened on this device': '登录页面已在本设备打开',
+  'Paste the address first': '请先粘贴地址',
+  'Sign in on the page that opened. It then goes to a localhost address that cannot load on this device: copy that address and paste it here.': '在打开的页面上登录。之后它会跳到一个本设备打不开的 localhost 地址：复制该地址并粘贴到这里。',
+  'Still failing: {1}': '仍然失败：{1}',
+  'Turned off for this folder.': '已在本文件夹关闭。',
+  'No MCP server': '没有 MCP 服务器',
+  'Turning a server off applies to this folder, also in the terminal view. To add one, type !claude mcp add …': '关闭服务器对本文件夹生效，终端视图中也一样。要添加服务器，请输入 !claude mcp add …',
+  'This request is not valid': '请求无效',
+  'Claude Code could not do that': 'Claude Code 无法完成此操作',
+  'This Claude Code version cannot do that here.': '当前版本的 Claude Code 在这里无法完成此操作。',
+  'Paste the whole address, starting with http.': '请粘贴完整地址（以 http 开头）。',
+  'No sign-in page was offered.': '没有提供登录页面。',
+});
+I18n.add({
+});
+I18n.add({
+  'tool': '工具',
+});

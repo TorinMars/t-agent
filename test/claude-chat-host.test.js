@@ -1175,3 +1175,27 @@ test('a `!` command with respondToBashCommands off is only appended, and Stop en
   assert.equal(t.calls.turns.length, 0, 'and none ended');
   t.host.dispose();
 });
+
+test('MCP servers: listed without their configuration, from a process started for the request; reconnect, on or off, sign in', async () => {
+  const t = setup({ launch: { mcpServers: { peers: { type: 'http', url: 'http://x' } } } });
+  t.sdk.mcp = [
+    { name: 'peers', status: 'connected', config: { headers: { Authorization: 'secret-value' } }, tools: [{ name: 'search' }] },
+    { name: 'db', status: 'failed', scope: 'user', config: { type: 'stdio', command: 'pg', env: { PASSWORD: 'secret-value' } }, error: 'token=secret-value refused' },
+    { name: 't-agent-decisions', status: 'connected' },
+  ];
+  const listed = await t.host.mcpList(1, 'a');
+  assert.deepEqual(listed.servers.map(server => [server.name, server.from, server.transport, server.tools]), [['peers', 'tagent', '', ['search']], ['db', 'user', 'stdio', []]]);
+  assert.ok(!JSON.stringify(listed).includes('secret-value'));
+  assert.deepEqual(t.host.snapshot(1, 'a').info.mcp_servers, [{ name: 'peers', status: 'connected' }, { name: 'db', status: 'failed' }]);
+  t.sdk.mcpError = 'spawn pg ENOENT';
+  await assert.rejects(t.host.mcpDo(1, 'a', 'db', 'reconnect'), error => error.code === 'CHAT_MCP_FAILED' && /ENOENT/.test(error.detail));
+  t.sdk.mcpError = null;
+  assert.equal((await t.host.mcpDo(1, 'a', 'db', 'toggle', { enabled: false })).servers[1].status, 'disabled');
+  assert.deepEqual(await t.host.mcpDo(1, 'a', 'db', 'signin'), { url: 'https://auth.example/authorize' });
+  await assert.rejects(t.host.mcpDo(1, 'a', 'db', 'callback', { url: 'file:///x' }), /CHAT_MCP_INVALID/);
+  await assert.rejects(t.host.mcpDo(1, 'a', 'db', 'callback', { url: 'http://localhost:1/callback' }), /CHAT_MCP_FAILED/);
+  assert.equal((await t.host.mcpDo(1, 'a', 'db', 'callback', { url: 'http://localhost:1/callback?code=c' })).servers[1].status, 'connected');
+  await assert.rejects(t.host.mcpDo(1, 'a', 't-agent-decisions', 'toggle', { enabled: false }), /CHAT_MCP_INVALID/);
+  await assert.rejects(t.host.mcpDo(1, 'a', 'db', 'remove'), /CHAT_MCP_INVALID/);
+  t.host.dispose();
+});

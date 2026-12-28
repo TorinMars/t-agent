@@ -37,3 +37,30 @@ behind a rule, five lines and "Show all N lines". Values: `theme.chat.shell`.
 
 Tests: `test/chat-shell.test.js`, the shell cases of `test/claude-chat-host.test.js`, `claude-chat-state.test.js` and `claude-chat-routes.test.js`,
 and `scripts/test-h5-chat-commands-browser.cjs`.
+
+## MCP servers
+
+`/mcp`, or "N MCP need a look" under the box (only when a server failed or needs a sign-in; it stands in the second row, so the box never has a third).
+
+**The server** (capability `terminal:claude-chat-mcp`). The requests need no message: the session's process is started when there is none.
+
+| Call | Body and answer |
+| --- | --- |
+| `GET /mcp` | `{ servers: [{ name, status, from, transport, tools: [names], error? }] }`; never a server's configuration |
+| `POST /mcp/<name>/reconnect` | the list; 502 `CHAT_MCP_FAILED` with the reason |
+| `POST /mcp/<name>/toggle` | `{ enabled }` -> the list; Claude Code keeps it for the folder |
+| `POST /mcp/<name>/signin` | `{ url }`, the sign-in page, or `{ done: true, servers }` |
+| `POST /mcp/<name>/callback` | `{ url }`, the whole address the sign-in ended on -> the list; 400 `CHAT_MCP_INVALID` |
+
+`status` is the SDK's (`connected`, `failed`, `needs-auth`, `pending`, `disabled`); `from` is `tagent` for a server T-Agent adds, else the SDK's scope.
+T-Agent's own decision tools are left out. `mcpAuthenticate` and `mcpSubmitOAuthCallbackUrl` are not in the SDK's type file: a version without them
+answers 501 `CHAT_MCP_UNSUPPORTED`. `info.mcp_servers` (name and status) comes from `init`, after each turn and with every list. Adding and removing
+servers is not offered (`!claude mcp add` does it).
+
+**Sign-in from another device.** The sign-in page ends on a `localhost` address of the computer that runs Claude, which cannot load elsewhere. The
+person copies that address and pastes it into the screen. Checked with a stand-in authorisation server up to the token request; a finished sign-in
+with a real server is not verified.
+
+**The page** (`ChatScreen.jsx`, `ChatMcp.jsx`): a panel at the right in the side panel's place on a computer, a bottom sheet on a phone. A row a
+server: state dot, name and origin, state, switch; a press opens its reason or tools with Reconnect, or Sign in. The classic composer (the input row
+switched off) has `/mcp` but not the count under the box.

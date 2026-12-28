@@ -1,6 +1,8 @@
 // What the Claude chat view does beyond messages ("Shell commands" in docs/design/claude-chat-commands.md), in real headless Chromium against a
 // stand-in engine (express on a free port) with the `/chat` routes of test-support/claude-chat-fixtures.js; Claude is never started.
 // - `!` commands: the box in shell mode, the running row with Stop, the output, "Show all", Copy;
+// - MCP servers: the count under the box, the screen (a panel on a computer, a sheet on a phone), reconnect, on or off, the sign-in with the
+//   pasted address;
 // - 1440x900 with a mouse and 390x844 with touch.
 // SCREENSHOTS=<dir> saves the pictures.
 const assert = require('node:assert/strict');
@@ -99,6 +101,41 @@ async function shellCommands(engine, t, size) {
   assert.match(await row.locator('.h5-chat-shell-output').textContent(), /seven/);
 }
 
+async function mcpScreen(engine, t, size) {
+  const { page, wide } = t;
+  const press = locator => (wide ? locator.click() : locator.tap());
+  engine.chat.info.mcp_servers = engine.chat.mcp.map(server => ({ name: server.name, status: server.status }));
+  engine.chat.push({ type: 'info', info: engine.chat.info });
+  const look = page.locator('#h5-chat-mcp-look');
+  await look.waitFor(WAIT);
+  assert.equal(await look.textContent(), '2 MCP need a look');
+  const rows = await page.locator('.h5-chat-footer > *').count();
+  assert.equal(rows, 2, 'never a third row');
+  await press(look);
+  const screen = page.locator('#h5-chat-screen');
+  const server = name => screen.locator('.h5-chat-mcp-server', { hasText: name });
+  await server('postgres').waitFor(WAIT);
+  await shot(page, `commands-mcp-${size}.png`);
+  await press(server('postgres').locator('.h5-chat-mcp-row'));
+  await press(server('postgres').locator('.h5-chat-mcp-reconnect'));
+  await page.getByText('Still failing: spawn pg-mcp ENOENT').first().waitFor(WAIT);
+  await press(server('playwright').locator('.h5-chat-mcp-switch'));
+  await until(async () => (await server('playwright').getAttribute('data-status')) === 'connected', 'turned on');
+  assert.deepEqual(calls(engine, '/mcp/playwright/toggle')[0].body, { enabled: true });
+  await press(server('github').locator('.h5-chat-mcp-row'));
+  await page.evaluate(() => { window.open = () => null; });
+  await press(server('github').locator('.h5-chat-mcp-signin'));
+  await server('github').locator('.h5-chat-mcp-address input').fill('http://localhost:5000/callback?code=abc');
+  await shot(page, `commands-mcp-signin-${size}.png`);
+  await press(server('github').locator('.h5-chat-mcp-finish'));
+  await until(async () => (await server('github').getAttribute('data-status')) === 'connected', 'signed in');
+  await press(page.locator('#h5-chat-screen-close'));
+  await screen.waitFor({ state: 'detached', ...WAIT });
+  await send(page, '/mcp');
+  await screen.waitFor(WAIT);
+  assert.equal(calls(engine, '/messages').length, 0, '/mcp is not sent to Claude');
+}
+
 (async () => {
   const browser = await chromium.launch();
   const servers = [];
@@ -110,6 +147,7 @@ async function shellCommands(engine, t, size) {
       await new Promise(resolve => server.once('listening', resolve));
       const t = await openChat(browser, `http://127.0.0.1:${server.address().port}`, wide);
       await shellCommands(engine, t, wide ? 'computer' : 'phone');
+      await mcpScreen(engine, t, wide ? 'computer' : 'phone');
       assert.deepEqual(t.errors, []);
       await t.context.close();
     }

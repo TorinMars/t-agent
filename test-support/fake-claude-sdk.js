@@ -46,6 +46,20 @@ function createQuery({ prompt, options }, sdk) {
     async supportedModels() {
       return [{ value: 'opus', displayName: 'Opus 9', description: '', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high'] }, { value: 'haiku', displayName: 'Haiku 9', description: '  Fastest for quick answers ', resolvedModel: 'claude-haiku-9' }];
     },
+    // MCP servers: the SDK object's `mcp` list, changed by the calls as the real one changes its own; `mcpError` makes a reconnect fail.
+    async mcpServerStatus() { return (sdk.mcp || [{ name: 't-agent-peers', status: 'connected', tools: [{ name: 'list_engines' }] }]).map(server => ({ ...server })); },
+    async reconnectMcpServer(name) {
+      query.calls.push(['reconnectMcpServer', name]);
+      if (sdk.mcpError) throw new Error(sdk.mcpError);
+      for (const server of sdk.mcp || []) if (server.name === name) server.status = 'connected';
+    },
+    async toggleMcpServer(name, enabled) { query.calls.push(['toggleMcpServer', name, enabled]); for (const server of sdk.mcp || []) if (server.name === name) server.status = enabled ? 'connected' : 'disabled'; },
+    async mcpAuthenticate(name) { query.calls.push(['mcpAuthenticate', name]); return { authUrl: 'https://auth.example/authorize', requiresUserAction: true }; },
+    async mcpSubmitOAuthCallbackUrl(name, url) {
+      query.calls.push(['mcpSubmitOAuthCallbackUrl', name, url]);
+      if (!url.includes('code=')) throw new Error('Invalid callback URL: missing authorization code.');
+      for (const server of sdk.mcp || []) if (server.name === name) server.status = 'connected';
+    },
     async getContextUsage() { return { totalTokens: 1200, maxTokens: 200000 }; },
     close() { closed = true; poke(); },
 

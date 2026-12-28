@@ -578,6 +578,9 @@ test('a `!` command of a chat runs on its engine, here and through a linked engi
     assert.equal(stream.list.find(event => event.type === 'shell' && event.shell.id === run && event.shell.status === 'done').shell.stdout, 'from-shell-2');
     assert.equal((await call('POST', `${base}/shell/${run}/stop`, {})).body.error, 'CHAT_SHELL_GONE');
     assert.equal((await call('POST', `${base}/shell`, { id: 'no', command: 'ls' })).body.error, 'CHAT_SHELL_INVALID');
+    assert.equal((await call('GET', `${base}/mcp`)).body.servers[0].name, 't-agent-peers');
+    assert.equal((await call('POST', `${base}/mcp/t-agent-peers/toggle`, { enabled: true })).status, 200);
+    assert.equal((await call('POST', `${base}/mcp/t-agent-peers/remove`, {})).body.error, 'CHAT_MCP_INVALID');
     stream.close();
   }
 });

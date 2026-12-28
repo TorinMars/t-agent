@@ -404,6 +404,7 @@ function createClaudeChatHost({
     adapter.turnEnded(entry.taskId, entry.terminalId);
     const read = withBranch(entry.info);
     if (read.branch !== entry.info.branch) { entry.info = read; emit(entry, { type: 'info', info: shownInfo(entry) }); }
+    ask(entry, gen, 'mcpServerStatus', list => setMcpStatus(entry, list));
     ask(entry, gen, 'getContextUsage', usage => {
       if (usage && Number.isFinite(usage.totalTokens) && Number.isFinite(usage.maxTokens)) { setInfo(entry, { context: { used: usage.totalTokens, total: usage.maxTokens } }); emitUsage(entry); }
     });
@@ -1113,6 +1114,68 @@ function createClaudeChatHost({
     };
   }
 
+  // ---- control requests without a message ("MCP servers" in docs/design/claude-chat-commands.md) ----
+  // The session's process, for a request that needs no message: started when there is none.
+  async function running(taskId, terminalId) {
+    const row = rowOf(taskId, terminalId);
+    if (disposed) throw fail('CHAT_START_FAILED', 503);
+    if (row.archived) throw fail('TASK_ARCHIVED', 409);
+    if (adapter.switching?.(Number(taskId), String(terminalId))) throw fail('CHAT_SWITCHING', 409, 'This session is being switched.');
+    const entry = entryFor(taskId, terminalId);
+    ensureInfo(entry, row);
+    if (entry.query && !busy(entry) && (stale(entry) || adapter.busyElsewhere(entry.taskId, entry.terminalId, row.sessionId))) closeProcess(entry, 'idle');
+    if (!entry.query && !entry.starting) begin(entry, prepareStart(entry, row));
+    await entry.ready;
+    if (!entry.query) throw fail('CHAT_START_FAILED', 503);
+    entry.lastActive = now();
+    armRecycle(entry);
+    return entry;
+  }
+  // Never the server's configuration (it may hold secrets), only its name, state, origin and tool names.
+  const shownError = error => redactLine(cleanMessage(error)).slice(0, 300);
+  async function mcpCall(entry, method, ...args) {
+    const query = entry.query;
+    if (!query || typeof query[method] !== 'function') throw fail('CHAT_MCP_UNSUPPORTED', 501, 'This Claude Code version cannot do that here.');
+    try { return await query[method](...args); } catch (error) { throw fail('CHAT_MCP_FAILED', 502, shownError(error)); }
+  }
+  const listedMcp = list => (Array.isArray(list) ? list : []).filter(server => server && server.name && server.name !== chatDecisions.SERVER);
+  function setMcpStatus(entry, list) {
+    const servers = listedMcp(list).map(server => ({ name: server.name, status: server.status }));
+    if (JSON.stringify(servers) !== JSON.stringify(entry.info.mcp_servers)) setInfo(entry, { mcp_servers: servers });
+  }
+  async function mcpView(entry) {
+    const list = await mcpCall(entry, 'mcpServerStatus');
+    setMcpStatus(entry, list);
+    return {
+      servers: listedMcp(list).map(server => ({
+        name: String(server.name), status: String(server.status || ''),
+        from: entry.launch?.mcpServers?.[server.name] ? 'tagent' : String(server.scope || server.source || ''),
+        transport: String(server.transport || server.config?.type || (server.config?.command ? 'stdio' : '')),
+        tools: (Array.isArray(server.tools) ? server.tools : []).map(tool => String(tool.name || tool)).slice(0, 100),
+        ...(server.error ? { error: shownError(server.error) } : {}),
+      })),
+    };
+  }
+  async function mcpList(taskId, terminalId) { return mcpView(await running(taskId, terminalId)); }
+  // `action`: reconnect, toggle { enabled }, signin -> { url } or { done }, callback { url }.
+  async function mcpDo(taskId, terminalId, name, action, body = {}) {
+    if (typeof name !== 'string' || !name || name.length > 200 || name === chatDecisions.SERVER) throw fail('CHAT_MCP_INVALID', 400);
+    if (action === 'toggle' && typeof body.enabled !== 'boolean') throw fail('CHAT_MCP_INVALID', 400);
+    if (action === 'callback' && (typeof body.url !== 'string' || body.url.length > 4000 || !/^https?:\/\//i.test(body.url.trim()))) throw fail('CHAT_MCP_INVALID', 400, 'Paste the whole address, starting with http.');
+    const entry = await running(taskId, terminalId);
+    adapter.input(entry.taskId, entry.terminalId);
+    if (action === 'reconnect') await mcpCall(entry, 'reconnectMcpServer', name);
+    else if (action === 'toggle') await mcpCall(entry, 'toggleMcpServer', name, body.enabled);
+    else if (action === 'signin') {
+      const answer = await mcpCall(entry, 'mcpAuthenticate', name);
+      if (answer && answer.requiresUserAction === false) return { done: true, ...(await mcpView(entry)) };
+      if (!answer || !/^https?:\/\//i.test(answer.authUrl || '')) throw fail('CHAT_MCP_FAILED', 502, 'No sign-in page was offered.');
+      return { url: answer.authUrl };
+    } else if (action === 'callback') await mcpCall(entry, 'mcpSubmitOAuthCallbackUrl', name, body.url.trim());
+    else throw fail('CHAT_MCP_INVALID', 400);
+    return mcpView(entry);
+  }
+
   // ---- `!` commands ("Shell commands" in docs/design/claude-chat-commands.md) ----
   // Starts the command at once, also while a turn runs, with the folder, environment and user of the session's process (which is started when there is
   // none). Its result waits for the conversation like a message.
@@ -1288,7 +1351,7 @@ function createClaudeChatHost({
     const read = withBranch(entry.info);
     if (read.branch !== entry.info.branch) { entry.info = read; emit(entry, { type: 'info', info: shownInfo(entry) }); }
     setState(entry);
-    start(entry, entry.launch, entry.gen).catch(error => startFailed(entry, error));
+    entry.ready = start(entry, entry.launch, entry.gen).catch(error => startFailed(entry, error));
   }
 
   // After a restart: the messages that still waited are sent, which starts the session. -> whether there were any.
@@ -1659,7 +1722,7 @@ function createClaudeChatHost({
   }
 
   return {
-    answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, offerCopy, linkResult, runCommand, stopCommand, commands, search, picture, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, choosePermission, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
+    answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, offerCopy, linkResult, runCommand, stopCommand, mcpList, mcpDo, commands, search, picture, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, choosePermission, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
     get: (taskId, terminalId) => {
       const entry = known(taskId, terminalId);
       const background = entry ? [...entry.background.values()] : [];

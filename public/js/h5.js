@@ -3477,6 +3477,8 @@
       await view.runShell(command);
       return;
     }
+    // A command that has a screen of its own here ("Command screens" in docs/design/claude-chat-commands.md).
+    if (!translated && !images.length && /^\/mcp\s*$/.test(text)) { view.openScreen('mcp'); return; }
     await view.send({ text, images, translated });
     chatImages.set(mine.key, (chatImages.get(mine.key) || []).filter(image => !images.includes(image)));
     if (chat === mine) publishChatImages();

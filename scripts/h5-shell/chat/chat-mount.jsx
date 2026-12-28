@@ -68,9 +68,14 @@ export function createChatView(host, { ui, base, onStatus, openFile, fileSource,
     get: () => shownPanel, focus: () => focused, subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
     toggle: () => setPanel(!shownPanel), open: () => setPanel(true), close: () => setPanel(false), show: key => { seq += 1; focused = { key, seq }; setPanel(true); },
   };
+  // The screen of a command that is shown ("Command screens" in docs/design/claude-chat-commands.md): its name, or null.
+  let screen = null;
+  const screenListeners = new Set();
+  const setScreen = next => { screen = next; for (const listener of [...screenListeners]) listener(); };
+  const screens = { get: () => screen, subscribe: listener => { screenListeners.add(listener); return () => screenListeners.delete(listener); }, open: name => setScreen(name), close: () => setScreen(null) };
   const root = createRoot(host);
   // Drawn now, not in a later turn of the event loop: a kept conversation is there in the frame of the click.
-  flushSync(() => root.render(<PageTheme><PartBoundary ui={ui} inline><ChatView ui={ui} controller={controller} openFile={openFile} fileSource={fileSource} openChange={openChange} openLink={openLink} onStatus={onStatus} edit={edit} quote={quote} panel={panel} memory={memory} since={since} embedded={embedded} /></PartBoundary></PageTheme>));
+  flushSync(() => root.render(<PageTheme><PartBoundary ui={ui} inline><ChatView ui={ui} controller={controller} openFile={openFile} fileSource={fileSource} openChange={openChange} openLink={openLink} onStatus={onStatus} edit={edit} quote={quote} panel={panel} screens={screens} memory={memory} since={since} embedded={embedded} /></PartBoundary></PageTheme>));
   // Presence: the notifiers send nothing for a session a page shows. Told when the value changes and again while visible (the server forgets it
   // after 50 s); `keepalive` when the page is left.
   let shown = null;
@@ -105,6 +110,7 @@ export function createChatView(host, { ui, base, onStatus, openFile, fileSource,
     },
     interrupt: () => controller.interrupt(),
     runShell: command => controller.runShell(command),
+    openScreen: screens.open,
     settings: change => controller.settings(change),
     takeBack: id => controller.takeBack(id),
     togglePanel: panel.toggle,

@@ -60,6 +60,9 @@ function createClaudeChatRouter({ service = null, terminal = null, authenticate 
   // `!` commands ("Shell commands" in docs/design/claude-chat-commands.md).
   router.post('/shell', small, handle((taskId, id, req) => host().runCommand(taskId, id, req.body || {}), 202));
   router.post('/shell/:runId/stop', small, handle((taskId, id, req) => host().stopCommand(taskId, id, req.params.runId)));
+  // MCP servers ("MCP servers" in docs/design/claude-chat-commands.md).
+  router.get('/mcp', handle((taskId, id) => host().mcpList(taskId, id)));
+  router.post('/mcp/:name/:action', small, handle((taskId, id, req) => host().mcpDo(taskId, id, req.params.name, req.params.action, req.body || {})));
   // Decisions that wait for the person (docs/design/claude-chat-decisions.md).
   router.post('/decisions/:decisionId/answer', small, handle((taskId, id, req) => host().answerDecision(taskId, id, req.params.decisionId, req.body || {}), 202));
   router.post('/decisions/:decisionId/drop', small, handle((taskId, id, req) => host().dropDecision(taskId, id, req.params.decisionId)));

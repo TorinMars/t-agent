@@ -95,7 +95,13 @@ function createChatStub({ history = historyMessages(), info = INFO, state = 'idl
     // missed events in pieces), `caughtUp` (the stream says when the replay is done), `seenAt` (the snapshot's `seen_at`), `fillSize` (what
     // `history?fill=1` returns; 0: the parameter is ignored, as an older engine does), `replay` (the snapshot says the server's log holds every event).
     delay: 0, chunk: null, caughtUp: false, seenAt: null, fillSize: 0, replay: false,
-    todos: [], tasks: [], usage: null, decisions: null, commands: [{ name: 'review', description: 'Review the change', argument_hint: '' }, { name: 'test', description: 'Run the tests', argument_hint: '' }],
+    todos: [], tasks: [], usage: null, decisions: null,
+    mcp: [
+      { name: 't-agent-peers', status: 'connected', from: 'tagent', transport: 'http', tools: ['list_engines', 'read_file'] },
+      { name: 'github', status: 'needs-auth', from: 'project', transport: 'http', tools: [] },
+      { name: 'postgres', status: 'failed', from: 'user', transport: 'stdio', tools: [], error: 'spawn pg-mcp ENOENT' },
+      { name: 'playwright', status: 'disabled', from: 'user', transport: 'stdio', tools: [] },
+    ], commands: [{ name: 'review', description: 'Review the change', argument_hint: '' }, { name: 'test', description: 'Run the tests', argument_hint: '' }],
     push(event) {
       const full = { seq: (chat.seq += 1), at: event.at || Date.now(), ...event };
       chat.events.push(full);
@@ -211,6 +217,18 @@ function createChatStub({ history = historyMessages(), info = INFO, state = 'idl
         chat.push({ type: 'shell', shell: { id: req.body.id, command: req.body.command, status: 'running', at: Date.now(), cwd: chat.info.cwd } });
       });
       app.post(`${path}/shell/:run/stop`, json, (req, res) => { note(req); res.json({ ok: true }); });
+      // MCP servers: `chat.mcp`, changed by the calls as the server's list would be.
+      app.get(`${path}/mcp`, (req, res) => { note(req); res.json({ servers: chat.mcp }); });
+      app.post(`${path}/mcp/:name/:action`, json, (req, res) => {
+        note(req);
+        const server = chat.mcp.find(entry => entry.name === req.params.name);
+        const { action } = req.params;
+        if (action === 'signin') return res.json({ url: 'https://auth.example/authorize' });
+        if (action === 'reconnect' && server.status === 'failed') return res.status(502).json({ error: 'CHAT_MCP_FAILED', message: server.error });
+        if (action === 'toggle') server.status = req.body.enabled ? 'connected' : 'disabled';
+        if (action === 'callback') server.status = 'connected';
+        res.json({ servers: chat.mcp });
+      });
       app.post(`${path}/interrupt`, json, (req, res) => { note(req); res.json({ ok: true }); });
       app.post(`${path}/requests/:id`, json, (req, res) => {
         note(req);

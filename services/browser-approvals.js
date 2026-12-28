@@ -18,6 +18,11 @@ const { BridgeError } = require('./browser-bridge');
 
 const CAPABILITY = 'browser:approvals';
 const STATE_KEY = 'browser_permissions_v1';
+// How questions ended: what the page shows as "answered elsewhere" or "timed out", and the step rows of a chat ("The answers" below).
+const LOG_KEY = 'browser_answers_v1';
+const MAX_LOG = 300;
+const LOG_KEEP_MS = 30 * 24 * 60 * 60_000;
+const LOG_RECENT_MS = 10 * 60_000;
 const MAX_OPEN = 200;
 const MAX_RESOLVED = 100;
 const RESOLVED_TTL_MS = 10 * 60_000;
@@ -38,6 +43,23 @@ const TERMINAL = /^[a-zA-Z0-9_-]{1,64}$/;
 const cleanText = (value, max) => (typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : '');
 const isPlainObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const finiteOr = (value, fallback) => (Number.isFinite(value) ? value : fallback);
+
+// The kind of control the action is about, from the gate's description of the element: a word only, never its text, address or value.
+const ELEMENT_ROLES = { button: 'button', link: 'link', checkbox: 'checkbox', radio: 'radio', switch: 'switch', menuitem: 'menu_item', option: 'option', tab: 'tab', textbox: 'field', combobox: 'list' };
+function elementOf(target) {
+  if (!isPlainObject(target)) return null;
+  const tag = String(target.tag || '').toLowerCase();
+  const type = String(target.type || '').toLowerCase();
+  if (tag === 'input' && ['submit', 'button', 'reset', 'image'].includes(type)) return 'button';
+  if (tag === 'input' && (type === 'checkbox' || type === 'radio')) return type;
+  const role = String(target.role || '').toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(ELEMENT_ROLES, role)) return ELEMENT_ROLES[role];
+  if (tag === 'button') return 'button';
+  if (tag === 'a') return 'link';
+  if (tag === 'select') return 'list';
+  if (tag === 'input' || tag === 'textarea') return 'field';
+  return null;
+}
 
 // The grant behind a schedule session key (`<engine>|schedule|<grant id>`), with the labels the page shows: { name: the schedule's title, task_id, task_title }.
 function scheduleOf(db, id) {
@@ -75,6 +97,8 @@ function createBrowserApprovals({
   schedule = id => scheduleOf(db, id),
   scheduleIds = () => scheduleIdsOf(db),
   notify = () => require('../routes/terminal').notifyActivity(),
+  // What the session is doing with the browser right now: { after: tool_use_id, intent } of a chat's running command; null otherwise.
+  callOf = (taskId, terminalId) => require('../routes/terminal').browserCallOf(taskId, terminalId),
   confirmMs = DEFAULT_CONFIRM_MS,
   setTimer = setTimeout,
   clearTimer = clearTimeout,
@@ -118,6 +142,47 @@ function createBrowserApprovals({
       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`)
       .run(STATE_KEY, JSON.stringify(value));
   }
+
+  // ── How questions ended (system_state browser_answers_v1) ──
+  function readLog() {
+    try {
+      const row = db.prepare('SELECT value FROM system_state WHERE key = ?').get(LOG_KEY);
+      const value = row ? JSON.parse(row.value) : null;
+      return Array.isArray(value) ? value.filter(item => isPlainObject(item) && typeof item.id === 'string') : [];
+    } catch { return []; }
+  }
+  function logAnswer(request, end) {
+    if (request.task_id === null || request.task_id === undefined) return; // a question for another computer's session: that computer keeps it
+    const at = finiteOr(end.resolved_at, now());
+    const item = {
+      id: request.id, task_id: Number(request.task_id), terminal_id: String(request.terminal_id), kind: request.kind, outcome: end.outcome, scope: end.scope || null, by: end.by || 'system',
+      verb: request.action ? request.action.verb : null, name: request.action ? request.action.name : null, n: request.action ? request.action.n : null,
+      http_method: request.action ? request.action.http_method : null, site: request.kind === 'site' ? request.to_site : request.site,
+      after: request.after || null, created_at: request.created_at, at,
+    };
+    const list = readLog().filter(old => old.id !== item.id && at - finiteOr(old.at, 0) < LOG_KEEP_MS);
+    list.push(item);
+    db.prepare(`INSERT INTO system_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`)
+      .run(LOG_KEY, JSON.stringify(list.slice(-MAX_LOG)));
+  }
+  // The ends of the last minutes on the given tasks (the activity snapshot), and all the kept ones of one session (its chat).
+  function recentAnswers(taskIds) {
+    const wanted = new Set((Array.isArray(taskIds) ? taskIds : []).map(Number));
+    const since = now() - LOG_RECENT_MS;
+    return readLog().filter(item => wanted.has(item.task_id) && item.at >= since);
+  }
+  function sessionAnswers(taskId, terminalId) {
+    return readLog().filter(item => item.task_id === Number(taskId) && item.terminal_id === String(terminalId));
+  }
+  const callContext = (taskId, terminalId) => {
+    let call = null;
+    try { call = callOf(taskId, terminalId); } catch { call = null; }
+    return { after: call && typeof call.after === 'string' ? call.after : null, intent: cleanText(call && call.intent, 160) || null };
+  };
+  const browserKind = browserId => {
+    try { const found = (bridge.status().browsers || []).find(item => item.browser_id === browserId); return found ? found.kind : null; } catch { return null; }
+  };
 
   // ── Sessions, live and labels ──
   // The live sessions of this engine as a Set of session keys; a terminal module that throws means none.
@@ -248,6 +313,9 @@ function createBrowserApprovals({
       site: record.site,
       to_site: record.to_site,
       cause: record.cause,
+      browser: record.browser_kind || null,
+      intent: record.intent || null,
+      after: record.after || null,
       created_at: record.created_at,
       expires_at: record.expires_at,
       answers: record.answers.slice(),
@@ -314,6 +382,7 @@ function createBrowserApprovals({
         n: Number.isInteger(action.n) ? action.n : null,
         http_method: cleanText(action.http_method, 10) || null,
         why: cleanText(action.why, 20) || null,
+        element: elementOf(data.target),
       },
       site: cleanText(site.label, 100),
       site_key: cleanText(site.key, 200),
@@ -378,6 +447,7 @@ function createBrowserApprovals({
       try { answer.resolve({ id: record.id, outcome, scope, by }); } catch { /* the waiter is gone */ }
     }
     if (record.kind === 'action' && outcome === 'allowed' && scope === 'always' && record.can_always) addRule(record);
+    logAnswer(pageShape(record), entry);
     if (!silent) changed();
   }
   // The answers of an extension that vanished without saying so: an action request past its expiry plus a minute is dropped by list.
@@ -389,7 +459,9 @@ function createBrowserApprovals({
       }
     }
     for (const [id, { request }] of linked) {
-      if (request.kind === 'action' && Number.isFinite(request.expires_at) && request.expires_at + EXPIRY_GRACE_MS < at) linked.delete(id);
+      if (request.kind !== 'action' || !Number.isFinite(request.expires_at) || request.expires_at + EXPIRY_GRACE_MS >= at) continue;
+      linked.delete(id);
+      logAnswer(request, { outcome: 'expired', scope: null, by: 'system', resolved_at: at });
     }
   }
 
@@ -402,6 +474,8 @@ function createBrowserApprovals({
     const record = common.kind === 'action' ? actionRecord(data, common) : siteRecord(data, common);
     if (!record) return;
     if (existing) record.created_at = existing.created_at; // an update keeps the moment the question first opened
+    record.browser_kind = browserKind(browserId);
+    Object.assign(record, existing ? { after: existing.after, intent: existing.intent } : callContext(record.task_id, record.terminal_id));
     open.set(record.id, record);
     if (!existing) trimOpen();
     changed();
@@ -462,6 +536,7 @@ function createBrowserApprovals({
         linked.delete(id);
         resolved.set(id, { id, linked: other.request, outcome: reply.outcome, scope: reply.scope, by: reply.by, resolved_at: now() });
         trimResolved();
+        logAnswer(other.request, { outcome: reply.outcome, scope: reply.scope, by: reply.by });
         changed();
       }
       return { id, outcome: reply.outcome, scope: reply.scope, by: reply.by, won: reply.won === true };
@@ -508,7 +583,9 @@ function createBrowserApprovals({
   function putRemote(request, forward) {
     if (!isPlainObject(request) || typeof request.id !== 'string' || !ID.test(request.id) || !Array.isArray(request.answers) || open.has(request.id) || resolved.has(request.id)) return;
     if (!linked.has(request.id) && linked.size >= MAX_OPEN) return;
-    linked.set(request.id, { request: { ...request }, forward });
+    const existing = linked.get(request.id);
+    const context = existing ? { after: existing.request.after, intent: existing.request.intent } : callContext(request.task_id, request.terminal_id);
+    linked.set(request.id, { request: { ...request, ...context }, forward });
     changed();
   }
   // The question closed there (answered in the browser, expired) or its command ended.
@@ -519,6 +596,7 @@ function createBrowserApprovals({
     if (result && OUTCOMES.has(result.outcome)) {
       resolved.set(id, { id, linked: other.request, outcome: result.outcome, scope: result.scope || null, by: result.by || 'system', resolved_at: now() });
       trimResolved();
+      logAnswer(other.request, { outcome: result.outcome, scope: result.scope || null, by: result.by || 'system' });
     }
     changed();
   }
@@ -594,6 +672,8 @@ function createBrowserApprovals({
     answer,
     rulesFor,
     onChange,
+    recentAnswers,
+    sessionAnswers,
     putRemote,
     dropRemote,
     remoteOwner,

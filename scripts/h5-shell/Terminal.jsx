@@ -23,7 +23,8 @@ import { Icon } from './Icons.jsx';
 import LinearProgress from '@mui/material/LinearProgress';
 import Typography from '@mui/material/Typography';
 import { overlay } from './overlay.mjs';
-import { needsTotal, requestKey, requestsOfSession, sendAnswer } from './attention-browser-requests.mjs';
+import { asksOfSession, needsTotal, requestKey, requestsOfSession, sendAnswer } from './attention-browser-requests.mjs';
+import { BrowserAsk } from './BrowserAsk.jsx';
 import { BrowserRequestCard } from './AttentionBrowserRequests.jsx';
 import { rowLabel, sizeText } from './upload-model.mjs';
 import { ChatSuggestionsScreen, ChatToolsScreen } from './lazy-screens.jsx';
@@ -45,7 +46,7 @@ import { useBackSurface } from './use-back-surface.mjs';
 
 // The terminal area. h5.js puts the xterm element in after these; React draws only the note and the copy bars (the mouse handle, which also
 // scrolls, is drawn by the mouse ball's chunk, MouseBall.jsx).
-const TERMINAL_KEYS = ['empty', 'emptyCreate', 'clipboard', 'openLink', 'link', 'shownTarget', 'browserRequests', 'viewSwitch', 'viewBusy'];
+const TERMINAL_KEYS = ['empty', 'emptyCreate', 'clipboard', 'openLink', 'link', 'shownTarget', 'browserRequests', 'viewSwitch', 'viewBusy', 'chat'];
 export function TerminalArea({ ui }) {
   const state = useStoreKeys(ui, TERMINAL_KEYS);
   countRender('TerminalArea');
@@ -103,14 +104,14 @@ function LostBanner({ link, ui }) {
   );
 }
 
-// The browser request of the session shown ("Browser requests" in docs/design/page-attention.md): a risky action of this session's browser work waits
-// for the person, so it is answered where the person is looking, without opening T-Attention or the extension. The same card as in "Needs you"
-// (AttentionBrowserRequests.jsx), at the bottom of the terminal, over the agent's output and under the copy and link bars at the top; the oldest
-// request first, with how many more wait after it. The page reads `browserRequests`. The answer is the person's click, through the page's own answer route.
+// The requests of the session shown ("Browser requests" in docs/design/page-attention.md): a risky action of this session's browser work waits for
+// the person, so it is answered where the person is looking. A browser question is the chat's request card (BrowserAsk.jsx): in a chat the chat view
+// draws it on its input box; in a terminal it floats here, at the bottom, over the agent's output and under the copy and link bars at the top. A request
+// about T-Agent's own settings keeps the blue card of "Needs you" (AttentionBrowserRequests.jsx), in either view.
 // With the input row (`#h5-bottom[data-block]`, "The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md) the bar floats over
 // the terminal and reserves nothing, so the card keeps clear of it by itself: 32px from the left edge (the handle is 20px wide, the terminal's gutter 24px; h5.css), and
 // above (or under) the open box (`useRequestPlace`, `requestPlace` in input-block.mjs), never behind it.
-const REQUEST_SPOT = { position: 'absolute', left: 8, right: 8, bottom: 8, mx: 'auto', maxWidth: 560, zIndex: LAYER.overHandle, display: 'flex', flexDirection: 'column', gap: 0.5 };
+const REQUEST_SPOT = { position: 'absolute', left: 8, right: 8, bottom: 8, mx: 'auto', maxWidth: 560, maxHeight: 'calc(100% - 16px)', zIndex: LAYER.overHandle, display: 'flex', flexDirection: 'column', gap: 0.5 };
 // Writes the card's bottom (and its layer, when the window leaves no room beside the box) straight to the element: it follows a dragged or growing box and a card that
 // changes height without drawing React again. Only an open input row has any effect; otherwise `bottom` stays 8px as in the style above.
 function useRequestPlace(spot, on) {
@@ -133,9 +134,19 @@ function useRequestPlace(spot, on) {
 function SessionRequest({ state, ui }) {
   const [busy, setBusy] = useState(null);
   const spot = useRef(null);
-  const mine = requestsOfSession(state.browserRequests || [], state.shownTarget);
-  useRequestPlace(spot, mine.length > 0);
-  if (!mine.length) return null;
+  const [asking, setAsking] = useState(false); // the card, or the line that follows it, is drawn
+  const target = state.shownTarget;
+  const askKey = !target || state.chat ? '' : JSON.stringify([target.sourceKey, String(target.taskId), String(target.terminalId)]);
+  const mine = requestsOfSession(state.browserRequests || [], target).filter(request => request.kind === 'setting');
+  useRequestPlace(spot, mine.length > 0 || asking);
+  return (
+    <Box ref={spot} className="h5-session-request" id={mine.length || asking ? 'h5-session-request' : undefined} sx={REQUEST_SPOT} onMouseDown={event => event.preventDefault()}>
+      {askKey ? <BrowserAsk key={askKey} ui={ui} floating onShown={setAsking} /> : null}
+      {mine.length ? <SettingRequest mine={mine} ui={ui} busy={busy} setBusy={setBusy} /> : null}
+    </Box>
+  );
+}
+function SettingRequest({ mine, ui, busy, setBusy }) {
   const request = mine[0];
   const key = requestKey(request);
   const answer = async value => {
@@ -144,14 +155,14 @@ function SessionRequest({ state, ui }) {
     try { await sendAnswer(ui, request, value, { api, t }); } finally { setBusy(null); }
   };
   return (
-    <Box ref={spot} className="h5-session-request" id="h5-session-request" sx={REQUEST_SPOT} onMouseDown={event => event.preventDefault()}>
+    <>
       <BrowserRequestCard key={key} request={request} busy={busy === key} onAnswer={value => { void answer(value); }} />
       {mine.length > 1 ? (
         <Typography className="h5-session-request-more" variant="caption" component="div" sx={{ alignSelf: 'center', px: 1, borderRadius: 1, bgcolor: 'background.paper', color: 'text.secondary' }}>
           {t('{1} more after this one').replace('{1}', String(mine.length - 1))}
         </Typography>
       ) : null}
-    </Box>
+    </>
   );
 }
 
@@ -293,7 +304,8 @@ const BOTTOM = state => ({
   attentionNeeds: needsTotal(state.attention && state.attention.needs, state.browserRequests), attentionOpen: Boolean(state.attention && state.attention.open),
   designOpen: Boolean(state.design && state.design.open), switcherOpen: Boolean(state.switcher),
   // The question the shown terminal waits at ('select' or 'accept', else ''): the input row is not drawn for it (see `BottomArea` below).
-  question: columnStatus({ target: state.shownTarget }, { activity: state.terminalActivity }).kind || '',
+  // A wait for a browser question is not the program's own: the row stays.
+  question: asksOfSession(state.browserRequests, state.shownTarget).length ? '' : columnStatus({ target: state.shownTarget }, { activity: state.terminalActivity }).kind || '',
 });
 // The upload row (the page is not locked while a file goes up: "Upload without locking the page" in docs/design/upload-oss.md): a slim row above the draft
 // box with a file icon, the name (cut in the middle), a progress bar, "3.1 of 7.4 MB" and Cancel, which aborts the request (h5.js `ui.actions.cancelUpload`).

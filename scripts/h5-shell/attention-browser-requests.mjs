@@ -195,6 +195,57 @@ export function requestsOfSession(requests, target) {
   return requests.filter(request => request && request.source === target.sourceKey && String(request.task_id) === task && String(request.terminal_id) === terminal);
 }
 
+// ── The question in its session ("In the session" in docs/design/page-attention.md): the chat's request card and, after the answer, its lines ──
+
+// The browser questions of the session shown, without the requests about T-Agent's own settings (those keep the blue card).
+export const asksOfSession = (requests, target) => requestsOfSession(requests, target).filter(request => request.kind !== 'setting');
+
+export function askTitle(request, { tf = identityTf } = {}) {
+  const agent = agentName(request);
+  if (request.kind === 'site') return tf('{1} wants to go to {2}', agent, keep(String(request.to_site || '')));
+  return tf('{1} wants to {2} in the browser', agent, phraseOf(request, { tf }));
+}
+
+const ELEMENTS = { button: 'Button', link: 'Link', field: 'Field', checkbox: 'Checkbox', radio: 'Radio button', switch: 'Toggle switch', menu_item: 'Menu item', option: 'Option', tab: 'Tab', list: 'Drop-down list' };
+export const elementWord = request => ELEMENTS[actionOf(request).element] || '';
+export const BROWSER_NAMES = { app: 'T-Agent Browser', extension: 'Chrome' };
+export const RULE_NOTE = '“Always allow” covers only this session, this site and this kind of action.';
+
+// The answers this page gave itself: their ends are not news here.
+const answeredHere = new Set();
+export const answeredOnThisPage = id => answeredHere.has(id);
+
+const phraseOfEnd = (entry, { tf }) => (entry.kind === 'site'
+  ? tf('go to {1}', keep(String(entry.site || '')))
+  : phraseOf({ action: { verb: entry.verb, name: entry.name, n: entry.n, http_method: entry.http_method } }, { tf }));
+const inBrowser = entry => entry.by === 'panel' || entry.by === 'pill';
+
+// The step row a chat keeps of a question that ended: { ok, text }. The same on every device.
+export function stepOf(entry, { t = identity, tf = identityTf } = {}) {
+  const phrase = phraseOfEnd(entry, { tf });
+  const where = entry.kind === 'site' ? [] : [keep(String(entry.site || ''))];
+  let head;
+  let ok = false;
+  if (entry.outcome === 'allowed') { ok = true; head = t(entry.scope === 'always' ? 'Allowed, and from now on' : 'Allowed'); } else if (entry.outcome === 'denied') head = t('Denied');
+  else if (entry.outcome === 'expired') head = t('No answer in time, not done');
+  else head = t('Question withdrawn, not done');
+  if (inBrowser(entry)) head = tf('{1} (in the browser)', head);
+  return { ok, text: [head, phrase, ...where].filter(Boolean).join(' \u00b7 ') };
+}
+
+// The line that takes the place of a card that was closed by someone or something else: { text, sticky } (sticky: it stays until "Got it"), or null
+// for an answer this page gave.
+export function endOf(entry, { t = identity } = {}) {
+  if (entry.outcome === 'expired') return { text: t('The browser’s question timed out (5 minutes) and counts as refused'), sticky: true };
+  if (answeredHere.has(entry.id)) return null;
+  if (entry.outcome !== 'allowed' && entry.outcome !== 'denied') return { text: t('The browser withdrew its question'), sticky: false };
+  const allowed = entry.outcome === 'allowed';
+  const text = inBrowser(entry)
+    ? (allowed ? (entry.scope === 'always' ? 'Always allowed in the browser · nothing to answer here' : 'Allowed once in the browser · nothing to answer here') : 'Denied in the browser · nothing to answer here')
+    : (allowed ? (entry.scope === 'always' ? 'Always allowed on another device · nothing to answer here' : 'Allowed once on another device · nothing to answer here') : 'Denied on another device · nothing to answer here');
+  return { text: t(text), sticky: false };
+}
+
 // The count on every "needs you" reader: the T-Attention tasks that need the person plus every browser request.
 export const needsTotal = (attentionNeeds, requests) => (Number(attentionNeeds) || 0) + (Array.isArray(requests) ? requests.length : 0);
 
@@ -228,10 +279,13 @@ export const answerRequest = (request, answer, { api }) => api('POST', `${reques
 // Answers a request and says what happened: the feedback capsule on success (the notice of the request goes at once), an error notice otherwise.
 export async function sendAnswer(ui, request, answer, { api, t = identity } = {}) {
   let result = null;
+  answeredHere.add(request.id); // before the request: the snapshot with the end may come first
   try { result = await answerRequest(request, answer, { api }); } catch (error) {
+    answeredHere.delete(request.id);
     ui.notify(t(errorOf(error && error.data && error.data.error)), 'error');
     return null;
   }
+  if (result && result.won === false) answeredHere.delete(request.id);
   ui.notify(t(feedbackOf(answer, result)), 'success');
   ui.dismissNotices(requestKey(request));
   return result;

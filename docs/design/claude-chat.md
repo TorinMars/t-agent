@@ -210,7 +210,11 @@ header and passes no `Content-Encoding` back, so the answer crosses the link as 
 `parent_tool_use_id`; merged to one per 50 ms and block, main thread only), `user` (`id`, `text`, `images` count, `files?` `[{ name, kind }]`,
 `source` page, session, schedule, widget or restart), `request`, `request_resolved` (`id`, `outcome`), `state` (`state`, `error?`, `turn_started_at?`), `queue` (`items`, `send_now`), `info` (`info`), `reset`
 (`reason`, `session_id`: drop everything, read the snapshot and the history again), `usage` (`usage`), `todos` (`todos`), `tasks` (`tasks`),
-`switched` (`ui`), `decisions` (`decisions`, [claude-chat-decisions.md](claude-chat-decisions.md)). Queue items have `files?` too.
+`switched` (`ui`), `decisions` (`decisions`, [claude-chat-decisions.md](claude-chat-decisions.md)), `browser_answers` (`browser_answers`). Queue items have `files?` too.
+
+### Browser requests
+
+The host keeps, for a `Bash` call that runs `tcli browser`, its `tool_use_id` and the description Claude gave it (`browserCommand`): a browser question raised meanwhile says it (`intent`) and remembers the call (`after`). The snapshot has `browser_answers`, how the session's browser questions ended ("Approvals on the server" in [browser-permissions.md](browser-permissions.md)), sent again as an event when it changes. The card and the rows: "Browser requests" in [claude-chat-page.md](claude-chat-page.md).
 
 When the kept events have been written on connect, the stream writes `{ "type": "caught-up", "last_seq": <n> }`: no `seq`, not part of the log, not
 kept; `last_seq` is the newest event of the replay. An older Engine does not send it.

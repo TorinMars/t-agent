@@ -401,7 +401,7 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       assert.ok(three.card.bottom <= three.bar.top + 0.5, 'three lines: the card is above the grown row');
       // A card that is already shown follows a row that grows under it.
       await card.push([card.request()]);
-      await page.locator('#h5-session-request .h5-browser-request').waitFor({ timeout: 8000 });
+      await page.locator('#h5-session-request .h5-ask-card').waitFor({ timeout: 8000 });
       await page.locator('#h5-translate-input').click();
       await page.keyboard.press('Shift+Enter');
       await page.keyboard.type('line four');

@@ -97,6 +97,8 @@ function chats() {
     const { createClaudeChatHost } = require('../services/claude-chat');
     const settings = require('../services/claude-chat-settings').createClaudeChatSettings({ db });
     chatHost = createClaudeChatHost({ adapter: chatAdapter, maxLive: () => settings.get().max_live });
+    // A browser question that opens or ends reaches the open chats (their step rows).
+    try { require('../services/browser-approvals').getBrowserApprovals().onChange(() => { try { chatHost?.browserAnswersChanged?.(); } catch { /* a chat's own problem */ } }); } catch { /* no approvals service */ }
   }
   return chatHost;
 }
@@ -918,6 +920,7 @@ const chatAdapter = {
   savedUsage: (taskId, id) => readChatState(taskId, id).usage || null,
   seenAt: (taskId, id) => chatSeen.seenAt(Number(taskId), String(id)),
   decisions: () => decisionStore(),
+  browserAnswers: (taskId, id) => require('../services/browser-approvals').getBrowserApprovals().sessionAnswers(taskId, id),
   saveQueue: (taskId, id, items) => chatStore().saveQueue(taskId, id, items),
   loadQueue: (taskId, id) => chatStore().loadQueue(taskId, id),
   // The models Claude Code last listed here, per backend: what a chat offers before its process runs (they follow the login at its next start).
@@ -2591,6 +2594,8 @@ function clockSnapshot() {
   }
   return out;
 }
+// What a session is doing with the browser now ({ after, intent }), for its browser question; only a chat says (services/claude-chat.js).
+function browserCallOf(taskId, terminalId) { return chatHost?.browserCall?.(taskId, terminalId) || null; }
 // What rides on the activity snapshot besides the terminals: the browser requests of the given tasks ("Approvals on the server: requests, rules,
 // the page API" in docs/design/browser-permissions.md). The field is left out when there is none, so an older page reads the same snapshot as
 // before. The service notifies this stream itself (notifyActivity), so a request that opens or closes reaches every stream at once.
@@ -2603,6 +2608,9 @@ function activityExtra(taskIds) {
   try {
     const requests = require('../services/browser-approvals').getBrowserApprovals().list(taskIds);
     if (requests.length) extra.browser_requests = requests;
+    // How the questions of the last minutes ended, for the line that replaces a card answered elsewhere or left to expire.
+    const answers = require('../services/browser-approvals').getBrowserApprovals().recentAnswers(taskIds);
+    if (answers.length) extra.browser_answers = answers;
   } catch { /* none */ }
   // The requests of agent sessions that wait for the person before a setting or a thing of T-Agent changes ("tcli settings" in
   // docs/design/agent-settings.md). A page of another engine shows them without buttons: only this engine's own page answers.
@@ -3669,4 +3677,4 @@ function shutdownTerminals() {
   try { require('../services/background-script').getBackgroundRuns().killAll(); } catch {}
 }
 
-module.exports = { reportChatPresence, chatProgress, chats, setChatHost, chatAdapter, isChatRow, claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, namingSnapshot, isNotebookRow, offerLink, offerCopy, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, backgroundSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, terminalProgram, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, awaitingAnswer, sendPrompt, takesInput, promptNotReady, setInputBoxStableMs, onTerminalDeleted, deliverySessions, terminalAgentSession, terminalSince, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchSessionUi, switchBackend, restartReportView, restartDetail, continueInterrupted };
+module.exports = { reportChatPresence, chatProgress, chats, setChatHost, chatAdapter, isChatRow, claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, browserCallOf, namingSnapshot, isNotebookRow, offerLink, offerCopy, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, backgroundSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, terminalProgram, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, awaitingAnswer, sendPrompt, takesInput, promptNotReady, setInputBoxStableMs, onTerminalDeleted, deliverySessions, terminalAgentSession, terminalSince, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchSessionUi, switchBackend, restartReportView, restartDetail, continueInterrupted };

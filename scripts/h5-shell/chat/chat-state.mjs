@@ -10,6 +10,7 @@ export function createChat() {
     state: 'none', error: null, turnStartedAt: null, info: null, sessionId: null,
     lastSeq: 0, historyNext: null, loaded: false, reset: 0, woke: false,
     todos: [], tasks: [], usage: null, // the session's to-do list, background tasks and last turn (the server's `todos`, `tasks`, `usage`)
+    browserAnswers: [], // how the browser questions of this session ended (`browser_answers`): its step rows
     decisions: null, mine: {}, // the server's `decisions` (null: an engine without them) and what this page did and has no answer for yet
   };
 }
@@ -378,6 +379,7 @@ function applyEvent(state, event) {
     }
     case 'shell': return shellEvent(state, event.shell);
     case 'usage': return { ...state, usage: event.usage || null };
+    case 'browser_answers': return { ...state, browserAnswers: Array.isArray(event.browser_answers) ? event.browser_answers : [] };
     case 'decisions': return { ...state, decisions: Array.isArray(event.decisions) ? event.decisions : null };
     case 'info': return { ...state, info: { ...state.info, ...event.info }, sessionId: (event.info && event.info.session_id) || state.sessionId };
     default: return state;
@@ -414,7 +416,7 @@ export function reduce(state, action) {
       const snap = action.snapshot || {};
       const tasks = Array.isArray(snap.tasks) ? snap.tasks : [];
       let next = setState({ ...state, tasks }, snap.state && typeof snap.state === 'object' ? snap.state : { state: snap.state, error: snap.error, turn_started_at: snap.turn_started_at });
-      next = { ...next, pictures: Boolean(snap.pictures), info: snap.info || next.info, sessionId: snap.session_id || next.sessionId, lastSeq: Number(snap.last_seq) || 0, pending: Array.isArray(snap.pending) ? snap.pending : [], todos: Array.isArray(snap.todos) ? snap.todos : [], usage: snap.usage || null, decisions: Array.isArray(snap.decisions) ? snap.decisions : null, woke: false };
+      next = { ...next, pictures: Boolean(snap.pictures), info: snap.info || next.info, sessionId: snap.session_id || next.sessionId, lastSeq: Number(snap.last_seq) || 0, pending: Array.isArray(snap.pending) ? snap.pending : [], todos: Array.isArray(snap.todos) ? snap.todos : [], usage: snap.usage || null, decisions: Array.isArray(snap.decisions) ? snap.decisions : null, browserAnswers: Array.isArray(snap.browser_answers) ? snap.browser_answers : [], woke: false };
       const queue = Array.isArray(snap.queue) ? snap.queue : [];
       return (Array.isArray(snap.shells) ? snap.shells : []).reduce(shellEvent, { ...next, queue, sendNow: Boolean(snap.send_now), held: queue.map(heldItem) });
     }
@@ -583,6 +585,29 @@ function decisionBlocks(state) {
   return { items, blocks };
 }
 
+// A row for each browser question of the session that ended: after the call that asked, else at its time. One older than the loaded conversation waits
+// for the page that holds it.
+function browserRows(rows, state) {
+  const timeOf = row => (row.item && (row.item.at || row.item.startedAt)) || (row.tools && row.tools[0] && row.tools[0].startedAt) || null;
+  // A call inside a shut background line counts as that line's.
+  const keyOf = id => (state.items.find(item => item.kind === 'tool' && item.id === id) || {}).key;
+  const holds = (row, id) => (row.item && row.item.id === id) || Boolean(row.tools && row.tools.some(tool => tool.id === id)) || Boolean(row.holds && row.holds.split('\n').includes(keyOf(id)));
+  for (const entry of [...(state.browserAnswers || [])].sort((a, b) => a.at - b.at)) {
+    let at = entry.after ? rows.findIndex(row => holds(row, entry.after)) : -1;
+    if (at < 0) {
+      const first = rows.map(timeOf).find(Boolean);
+      if (state.historyNext && first && entry.at < first) continue;
+      at = -1;
+      for (let i = 0; i < rows.length; i += 1) { const time = timeOf(rows[i]); if (time && time <= entry.at) at = i; }
+      if (at < 0) at = rows.length - 1;
+    }
+    while (rows[at + 1] && rows[at + 1].type === 'browser') at += 1;
+    const before = rows[at];
+    const inside = before && (before.bg || before.quiet) ? { bg: before.bg, quiet: before.quiet } : null; // a row of a background turn stays one
+    rows.splice(at + 1, 0, { type: 'browser', key: `browser:${entry.id}`, depth: 0, entry: JSON.stringify(entry), ...inside });
+  }
+}
+
 // The rows that are drawn: items in order, sub-agent items indented under their call, runs of finished calls folded into one row.
 // `open`: a Set of the keys of opened folds, calls, thoughts and to-do cards.
 export function toRows(state, open = new Set()) {
@@ -655,6 +680,7 @@ export function toRows(state, open = new Set()) {
     walk(part.items, 0, tail);
     for (let i = from + 1; i < rows.length; i += 1) rows[i].bg = marker.key;
   });
+  browserRows(rows, state);
   // What waits in the server's queue is drawn above the composer (ChatView.jsx); what was just sent and is on its way is a message already.
   const queued = new Set(state.queue.map(entry => entry.id));
   for (const item of state.held) if (!queued.has(item.id)) rows.push({ type: 'user', key: item.key, item, depth: 0 });

@@ -205,7 +205,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.371.0 The plus of a Claude chat opens the file picker at once, on a phone and on a computer, with no menu in between. What its menu held is elsewhere: typing "/" lists the session's commands and the saved ones, More in the header has Docs, the context's numbers and on a phone "Switch to terminal", and a right click on a computer's input box still opens the whole menu.
 > v2.371.1 The side panel of a Claude chat counts the background tasks as the row under the input box does; what the turn itself waits for is listed below them under "In this turn", with the same Stop buttons.
 > v2.372.0 On a phone and a tablet the recent sessions are the last row of the session page, one round tile each with the first letters of its name and its state as a ring: a tap shows that session and brings up its keyboard, and a hold records what you say and sends it to that session without switching to it. The sheet pulled up from the bottom, its gesture and the Recent button of the handle's fan are gone there; a computer is unchanged.
 > v2.372.1 Room around the bottom of a phone's page: the chat's input box and what stands on it are on the conversation's line, 12px from the screen's edge (4px before), 8px between the box and the status rows, and 8px free under the Recent row (or the lowest row) on top of the safe area, none while a keyboard is up.
@@ -225,3 +224,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.381.0 Claude sessions open in chat by default: new ones, and existing idle ones the first time they are opened; a session you switch back stays in the terminal
 > v2.382.0 Claude chat: Reading help replaces Translate under a reply: the words above your Learn level are marked, a tap on a word shows its meaning and saves it to Learn, one more tap shows that sentence in Chinese, and the whole translation is the last step
 > v2.382.1 Claude chat: Reading help and Whole translation under a reply are icon buttons
+> v2.383.0 Update now, Restart now and Install now on a linked engine's row in the Update dialog: a waiting engine can be updated or restarted from another engine after a confirmation (POST /v1/update/restart, POST /api/remote-servers/:id/restart-update)

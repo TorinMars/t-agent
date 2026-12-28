@@ -67,6 +67,7 @@
     ['h5-mindmap-views', 'local', 'hardware', "each map's zoom and position (`{ <map id>: { s, x, y, at } }`, the 60 newest): they depend on the size of this screen", false],
     ['h5-mindmap-list-folded', 'local', 'cache-of-shared-state', 'the folded list of the removed Mind maps tab: no longer written, declared so that an older browser can forget it', false],
     ['word-translate', 'local', 'cache-of-shared-state', 'tap to translate on or off', false],
+    ['h5-learn-mode', 'local', 'cache-of-shared-state', 'English learning mode of the chat on ("1") or off', false],
     ['ta-lang', 'local', 'cache-of-shared-state', 'the language, read before the first paint (its cookie tells the server)', false],
     ['ta-page-state', 'local', 'cache-of-shared-state', 'the copy of the shared page state and the changes not sent yet', false],
     ['ta-page-state-imported', 'local', 'cache-of-shared-state', 'which values this browser kept before the shared page state were already sent', false],

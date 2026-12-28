@@ -15,6 +15,7 @@ import { MeshSection } from './MeshApp.jsx';
 import { ClipboardDevices } from './ClipboardApp.jsx';
 import { EditorSettings } from './EditorSettings.jsx';
 import { LearnEnabledSection } from './LearnEnabledSettings.jsx';
+import { LearnModeRow } from './LearnModeRow.jsx';
 import { WidgetSettings } from './AttentionWidgetSettings.jsx';
 import { NotifierSettings, VscodeBlock, ListenerPage } from './PluginSettings.jsx';
 
@@ -73,6 +74,7 @@ export function Part({ part, entry, ctx, onOpen }) {
       return (
         <InTab part={part}>
           <Section id="learn-settings" title="Learn settings">
+            <LearnModeRow ui={ui} inputId="h5-learn-mode-app" />
             <Hint>{t('Your level, the review plan, the coach and the voice are set on the Learn page.')}</Hint>
             <Actions>
               <Button id="h5-learn-settings-open" disabled={ui.get().learnEnabled === false} onClick={() => { ui.actions.closeSettings(); ui.actions.openLearn('settings'); }}>{t('Open')}</Button>

@@ -92,6 +92,7 @@ if (argv[0] === 'list-keychains') { if (argv.includes('-s')) fs.writeFileSync(li
 if (argv[0] === 'create-keychain') { const file = argv[argv.length - 1]; fs.writeFileSync(file, 'keychain'); fs.writeFileSync(list, JSON.stringify([...read(), file])); }`,
   openssl: `${RECORD} if (argv[0] === 'x509') console.log('SHA1 Fingerprint=' + Array(20).fill('AB').join(':'));
 else { if (argv.includes('-keyout')) fs.writeFileSync(after('-keyout'), 'PRIVATE KEY'); fs.writeFileSync(after('-out'), argv[0] === 'req' ? 'CERTIFICATE' : 'p12'); }`,
+  lsregister: `${RECORD} console.error('lsregister: failed to unregister: -10814'); process.exit(1);`,
   xattr: `${RECORD} console.error('xattr: ' + argv[argv.length - 1] + ': No such xattr: com.apple.quarantine'); process.exit(1);`,
 };
 
@@ -343,13 +344,18 @@ test('--install copies into <home>/Applications, replaces only this app, and cle
     // Through the command line entry: build one architecture, then install into the injected home.
     const code = await main(['--arch', 'x86_64', '--install', '--icon-preview', path.join(fx.dir, 'preview.png')], {
       env: { ...fx.env, TA_MAC_APP_HOME: home }, log: line => printed.push(line), error: line => printed.push(`ERROR ${line}`),
-      buildOptions: fx.options(),
+      buildOptions: fx.options(), lsregister: path.join(fx.fakes, 'lsregister'),
     });
     assert.equal(code, 0, printed.join('\n'));
+    // The built bundle is unregistered and removed; only the installed copy is left.
+    assert.ok(!fs.existsSync(fx.app));
+    assert.deepEqual(fs.readdirSync(path.join(fx.root, 'dist')), []);
+    assert.deepEqual(fx.calls().filter(call => call.tool === 'lsregister').map(call => call.argv), [['-u', fx.app]]);
+    assert.ok(printed.includes(`Removed ${fx.app}, so that only the installed app is found`), printed.join('\n'));
     const dest = path.join(home, 'Applications', 'T-Agent.app');
     assert.deepEqual(fs.readdirSync(path.join(home, 'Applications')), ['T-Agent.app'], 'the folder is created; no temporary copy is left');
     for (const file of ['Contents/Info.plist', 'Contents/PkgInfo', 'Contents/MacOS/T-Agent', 'Contents/Resources/AppIcon.icns', 'Contents/_CodeSignature/CodeResources']) {
-      assert.deepEqual(fs.readFileSync(path.join(dest, file)), fs.readFileSync(path.join(fx.app, file)), file);
+      assert.ok(fs.existsSync(path.join(dest, file)), file);
     }
     assert.ok(fs.statSync(path.join(dest, 'Contents', 'MacOS', 'T-Agent')).mode & 0o111);
     assert.deepEqual(fx.calls().filter(call => call.tool === 'xattr').map(call => call.argv), [['-dr', 'com.apple.quarantine', dest]]);
@@ -357,6 +363,17 @@ test('--install copies into <home>/Applications, replaces only this app, and cle
     assert.ok(printed.includes('The T-Agent web service keeps running when the app quits, and browsers can still use it.'));
     assert.ok(!printed.some(line => line.startsWith('Note:') || line.startsWith('ERROR')), '"No such xattr" is not an error');
     assert.equal(fs.readFileSync(path.join(fx.dir, 'preview.png'), 'utf8'), 'png', 'the 1024 px icon is copied to --icon-preview');
+
+    // Without --install the built bundle stays.
+    assert.equal(await main(['--arch', 'x86_64'], { env: fx.env, log: () => {}, error: line => printed.push(`ERROR ${line}`), buildOptions: fx.options(), lsregister: path.join(fx.fakes, 'lsregister') }), 0, printed.join('\n'));
+    assert.ok(fs.existsSync(fx.app));
+    assert.equal(fx.calls().filter(call => call.tool === 'lsregister').length, 1);
+
+    // installApp copies the bundle as it is and leaves the source where it is.
+    await installApp({ app: fx.app, home, env: fx.env, log: () => {} });
+    for (const file of ['Contents/Info.plist', 'Contents/MacOS/T-Agent', 'Contents/_CodeSignature/CodeResources']) {
+      assert.deepEqual(fs.readFileSync(path.join(dest, file)), fs.readFileSync(path.join(fx.app, file)), file);
+    }
 
     // An older copy of this app is replaced.
     fs.writeFileSync(path.join(dest, 'Contents', 'stale'), 'x');
@@ -375,6 +392,10 @@ test('--install copies into <home>/Applications, replaces only this app, and cle
     await assert.rejects(installApp({ app: fx.app, home, env: fx.env, log: () => {} }),
       { message: `${dest} exists but is not this app (bundle id "com.example.other", expected "local.t-agent.app"). Move it away, then install again.` });
     assert.match(fs.readFileSync(plist, 'utf8'), /com\.example\.other/, 'the other app is untouched');
+    // A failed install keeps the built bundle.
+    assert.equal(await main(['--arch', 'x86_64', '--install'], { env: { ...fx.env, TA_MAC_APP_HOME: home }, log: () => {}, error: () => {}, buildOptions: fx.options(), lsregister: path.join(fx.fakes, 'lsregister') }), 1);
+    assert.ok(fs.existsSync(fx.app));
+    assert.equal(fx.calls().filter(call => call.tool === 'lsregister').length, 1);
     fs.rmSync(dest, { recursive: true });
     fs.writeFileSync(dest, 'a file');
     await assert.rejects(installApp({ app: fx.app, home, env: fx.env, log: () => {} }), /bundle id unknown/);
@@ -395,7 +416,7 @@ test('--install signs with a certificate of its own, made once: exact commands, 
     const printed = [];
     const install = () => main(['--arch', 'x86_64', '--install'], {
       env: { ...fx.env, TA_MAC_APP_HOME: home }, log: line => printed.push(line), error: line => printed.push(`ERROR ${line}`),
-      buildOptions: fx.options({ log: line => printed.push(line) }),
+      buildOptions: fx.options({ log: line => printed.push(line) }), lsregister: path.join(fx.fakes, 'lsregister'),
     });
     assert.equal(await install(), 0, printed.join('\n'));
     const folder = signingFolder(home);

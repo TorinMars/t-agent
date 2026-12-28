@@ -204,7 +204,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
         {view.olderFailed ? <Line name="h5-chat-history-failed" text={view.olderFailed} retry={() => { void controller.retryOlder(); }} /> : null}
         {view.switched ? <Line name="h5-chat-switched" text="This session is a terminal session now" retry={() => controller.retry()} /> : null}
         {first ? <Box sx={{ flex: '1 1 0', minHeight: 48 }}><Loading view={view} retry={() => controller.retry()} /></Box> : empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onReachTop={older} onFill={fill} memory={memory} jump={jump} drawn={view.drawn} fresh={mark} onNew={toNew}
-          updating={view.updating} stale={view.stale && !view.loading && !view.failed && !view.unsupported && !view.switched} retry={() => controller.refresh()} />}
+          updating={view.updating} stale={view.stale && view.away && !view.loading && !view.failed && !view.unsupported && !view.switched} retry={() => controller.refresh()} />}
         <Queue items={queued} takeBack={id => controller.takeBack(id)} sendNowId={sendNowId} sendNow={id => controller.sendNow(id)} hint={queueHint(chat)} />
         {view.unsupported || view.failed ? null : footer ? createPortal(<ChatFooter ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} onTask={panel.show} selected={panelOpen && panelFocus ? panelFocus.key : null} />, footer)
           : inRow ? null : <ChatStatusRow ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />}

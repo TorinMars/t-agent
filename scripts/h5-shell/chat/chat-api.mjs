@@ -7,6 +7,7 @@ import { answerText, decisionsOf, matchQuote, openDecisions, questionLang } from
 const HEADERS = { 'X-Requested-With': 'XMLHttpRequest' };
 export const RETRY_MIN = 1000;
 export const RETRY_MAX = 30000;
+export const AWAY_MS = 3000; // a connection lost for less than this is not said
 // ── Catching up ("Loading and the stream" in docs/design/claude-chat-page.md) ──
 export const CATCH_GUARD_MS = 5000; // what is there is drawn after this, caught up or not
 export const UPDATING_MS = 300; // a kept conversation says "Updating…" after this
@@ -190,12 +191,12 @@ export const keptState = state => ({ ...state, held: state.held.filter(item => !
 // `onGone`: the row is no longer there (or is a terminal now). `onSwitched`: the server is moving it to a terminal. `notify(message)`: a notice.
 // `cached`: the state this page kept of the session: it is drawn at once and brought up to date. `ahead`: a `readChat` asked before the view was
 // made (a promise). `atEnd()`: whether the person is at the newest message. `prepare()`: what the first draw waits for (the code of the answers).
-export function createChatController({ base, fetcher, client, onGone = () => {}, onSwitched = () => {}, notify = () => {}, onOpenLink = () => {}, now = () => Date.now(), retryMin = RETRY_MIN, cached = null, ahead = null, atEnd = () => true, prepare = null }) {
+export function createChatController({ base, fetcher, client, onGone = () => {}, onSwitched = () => {}, notify = () => {}, onOpenLink = () => {}, now = () => Date.now(), retryMin = RETRY_MIN, awayMs = AWAY_MS, cached = null, ahead = null, atEnd = () => true, prepare = null }) {
   const api = createChatApi(base, fetcher);
   let state = cached || createChat();
   // `updating`: a kept conversation waits for what it missed. `stale`: it could not be brought up to date. `drawn`: how many times a whole
   // conversation was put on the screen at once. `ready`: the first complete draw of this visit is done; `seenAt`: the server's `seen_at` of then.
-  let view = { connected: true, loading: !cached, unsupported: false, failed: '', older: false, olderFailed: '', switched: false, updating: false, stale: false, drawn: 0, ready: false, seenAt: null };
+  let view = { connected: true, loading: !cached, unsupported: false, failed: '', older: false, olderFailed: '', switched: false, updating: false, stale: false, drawn: 0, ready: false, seenAt: null, away: false };
   let expected = null; // the server's conversation a kept one is compared with, once the replay has reached it
   const listeners = new Set();
   let snapshot = { chat: state, ...view };
@@ -235,7 +236,17 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
     compare();
     check();
   };
-  const patch = next => { view = { ...view, ...next }; emit(); };
+  const patch = next => { view = { ...view, ...next }; if ('connected' in next || 'stale' in next) watchAway(); emit(); };
+  // `away`: the connection has been lost (or the conversation not up to date) for `awayMs`, which is when the page says so. It counts from the loss,
+  // whatever the attempts do meanwhile; while the page is hidden it does not count, and it starts again when the page is shown.
+  let awayTimer = 0;
+  function watchAway() {
+    if (paused || (view.connected && !view.stale)) {
+      clearTimeout(awayTimer);
+      awayTimer = 0;
+      if (view.away) { view = { ...view, away: false }; emit(); }
+    } else if (!awayTimer && !view.away) awayTimer = setTimeout(() => { awayTimer = 0; patch({ away: true }); }, awayMs);
+  }
   // The draw waits from here on for the events that were missed, at most CATCH_GUARD_MS.
   function hold({ guard = true } = {}) {
     if (!catching) catching = { shown: state, target: null, asked: false, guard: 0, slow: 0 };
@@ -490,10 +501,11 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
     kept: () => (view.loading || view.unsupported || view.failed || view.switched || !state.loaded ? null : keptState(state)),
     retry() { delay = retryMin; void load(); },
     // While the page is hidden no stream is kept; shown again, it continues after the last event, and what it missed is drawn in one change.
-    pause() { if (paused) return; paused = true; hidden = now(); if (!view.loading) stop(); },
+    pause() { if (paused) return; paused = true; hidden = now(); watchAway(); if (!view.loading) stop(); },
     resume() {
       if (!paused) return;
       paused = false;
+      watchAway();
       if (dead || view.unsupported || view.loading || view.switched) return;
       stop();
       delay = retryMin;
@@ -565,6 +577,6 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
       } catch (error) { notify(errorSentence(error)); }
     },
     presence(visible, keepalive) { return api.presence(visible, client, keepalive).catch(() => { /* an offline or older engine */ }); },
-    destroy() { dead = true; stop(); if (catching) { clearTimeout(catching.guard); clearTimeout(catching.slow); } listeners.clear(); },
+    destroy() { dead = true; stop(); clearTimeout(awayTimer); if (catching) { clearTimeout(catching.guard); clearTimeout(catching.slow); } listeners.clear(); },
   };
 }

@@ -74,7 +74,7 @@ export function activity(chat, view, Busy = Spinner, apart = false) {
   const running = taskList(chat.items, chat.tasks).filter(entry => entry.state === 'running' && !(apart && inBackground(entry)));
   const working = turnWords(running, apart).map(([words, count]) => tfill(words, count)).join(' · ');
   const tap = running.length > 0;
-  if (!view.loading && !view.connected) return { state: chat.state, tap, body: <span>{t('Reconnecting…')}</span> };
+  if (!view.loading && view.away && !view.connected) return { state: chat.state, tap, body: <span>{t('Reconnecting…')}</span> };
   if (chat.state === 'starting') return { state: chat.state, tap, body: <><Busy /><span>{t('Starting…')}</span></> };
   if (chat.state === 'running') {
     // A sub-agent is said by the count of the ones at work; the call that runs is a row of the conversation.

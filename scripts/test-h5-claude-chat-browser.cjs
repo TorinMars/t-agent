@@ -503,6 +503,18 @@ async function computer(browser, base, engine) {
   assert.ok(engine.chat.opened > opened);
   assert.ok(calls(engine, '/events', 'GET').at(-1).after >= last);
 
+  // A short break says nothing; "Reconnecting" is said after 3 s away, and goes when the stream is back.
+  const reconnecting = page.locator('.h5-chat-status', { hasText: 'Reconnecting' });
+  const lost = Date.now();
+  engine.chat.refuse = true;
+  engine.chat.drop();
+  await page.waitForTimeout(2000);
+  assert.equal(await reconnecting.count(), 0, 'nothing of a short break');
+  await reconnecting.waitFor(WAIT);
+  assert.ok(Date.now() - lost >= 3000, 'after 3 s');
+  engine.chat.refuse = false;
+  await reconnecting.waitFor({ state: 'detached', ...WAIT });
+
   // A reset loads everything again.
   engine.chat.setState('idle');
   engine.chat.history = fx.historyMessages(CWD).slice(0, 2);

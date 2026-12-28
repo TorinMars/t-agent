@@ -286,6 +286,65 @@ test('a read that fails says it is not up to date and keeps the text', async () 
   t.controller.destroy();
 });
 
+// What the page says of a lost connection: `away` (and "Not up to date" with it) only after `awayMs`.
+async function connected(e, awayMs) {
+  const t = await run(e, { cached: await kept(e), awayMs });
+  const aways = [];
+  t.controller.subscribe(() => aways.push(t.controller.getSnapshot().away));
+  t.controller.start();
+  await until(() => e.streams.length === 1, 'stream');
+  const lose = () => { e.fail = true; e.stream().end(); };
+  return { ...t, lose, aways, view: () => t.controller.getSnapshot() };
+}
+
+test('a short break is not said', async () => {
+  const e = engine({ messages: 5 });
+  const t = await connected(e, 300);
+  t.lose();
+  await until(() => !t.view().connected, 'lost');
+  await tick(100);
+  e.fail = false;
+  await until(() => t.view().connected, 'back');
+  await tick(350);
+  assert.ok(!t.aways.includes(true), 'never said');
+  t.controller.destroy();
+});
+
+test('a long break is said after its time, which failed attempts do not start again; a connection that is back ends it', async () => {
+  const e = engine({ messages: 5 });
+  const t = await connected(e, 300);
+  const began = Date.now();
+  t.lose();
+  await until(() => t.view().stale, 'two attempts failed');
+  assert.equal(t.view().away, false, 'not yet, and "Not up to date" waits with it');
+  await until(() => t.view().away, 'away');
+  const took = Date.now() - began;
+  assert.ok(took >= 290 && took < 600, `from the loss: ${took}`);
+  assert.ok(e.calls.filter(call => call.includes('/events')).length >= 4, 'attempts meanwhile');
+  e.fail = false;
+  await until(() => t.view().connected && !t.view().away && !t.view().stale, 'back');
+  t.controller.destroy();
+});
+
+test('the time of a break starts when a hidden page is shown again', async () => {
+  const e = engine({ messages: 5 });
+  const t = await connected(e, 300);
+  t.lose();
+  await until(() => !t.view().connected, 'lost');
+  await tick(100);
+  t.controller.pause();
+  await tick(350);
+  assert.equal(t.view().away, false, 'hidden: it does not count');
+  const shown = Date.now();
+  t.controller.resume();
+  await until(() => t.view().away, 'away');
+  assert.ok(Date.now() - shown >= 290, 'from the showing');
+  t.controller.pause();
+  await tick();
+  assert.equal(t.view().away, false);
+  t.controller.destroy();
+});
+
 test('a short first page reads older pages before the first draw, at most three', async () => {
   const e = engine({ messages: 100 });
   e.pageSize = 4;

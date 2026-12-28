@@ -327,7 +327,8 @@ async function testPhone(browser) {
   await shot(page, 'views-search-390.png');
   await page.locator('.h5-search-result[data-key="local:4"]').tap();
   await page.locator('#h5-attention-edit').waitFor();
-  assert.equal(await page.locator('#h5-attention-search-view').count(), 0);
+  // The search leaves with its transition while the edit view is already there.
+  await page.locator('#h5-attention-search-view').waitFor({ state: 'detached' });
   assert.equal(await page.locator('#h5-attention-edit-name').inputValue(), "Mom's birthday");
   await page.locator('#h5-attention-edit-close').tap();
   assert.deepEqual(world.errors, []);

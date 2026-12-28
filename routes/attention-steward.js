@@ -29,6 +29,9 @@ function addStewardRoutes(router, { steward, sessionOnly }) {
   router.post('/steward/auto', sessionOnly, route(202, req => steward().auto(req.body)));
   router.post('/steward/send', route(202, req => steward().send(req.attentionAuth, req.body)));
   router.post('/steward/handout', route(202, req => steward().handout(req.attentionAuth, req.body)));
+  // A permission request of another session on this engine, by the ref of its offer.
+  router.post('/steward/approvals/:ref/allow', route(200, req => steward().allow(req.attentionAuth, req.params.ref)));
+  router.post('/steward/approvals/:ref/leave', route(200, req => steward().leave(req.attentionAuth, req.params.ref, req.body)));
 }
 
 // service: the attention service of this engine.

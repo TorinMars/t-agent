@@ -3,6 +3,7 @@
 const { encryptToken, decryptToken } = require('../lib/token-crypto');
 const syncStore = require('./settings-sync-store');
 const { createProviderKeys } = require('./provider-keys');
+const { translateLines } = require('./translate-lines');
 
 // The whole text of one request may be long (a pasted log or document); one provider call gets at most CHUNK_CHARS of it.
 // Longer text is split at line breaks (a very long line at a sentence end) and translated piece by piece, in order.
@@ -469,6 +470,16 @@ function createTranslator({ db, sessionSecret, fetchImpl = (...args) => fetch(..
         output += (index ? part.joint : '') + (hasLatin(part.text) ? await complete(owner, TO_CHINESE_PROMPT, part.text) : part.text);
       }
       return { text: output, translated: true };
+    },
+    // One piece of a reply into Chinese, sentence by sentence: { blocks, translated } (services/translate-lines.js). The same input checks as above.
+    async translateLines(owner, input) {
+      const source = typeof input === 'string' ? input.trim() : '';
+      if (!source) throw new TranslatorError('Enter the text to translate');
+      if (source.length > MAX_TO_CHINESE_CHARS) throw new TranslatorError(`The text cannot exceed ${MAX_TO_CHINESE_CHARS} characters`, 413);
+      return translateLines(source, {
+        chat: (system, user, options) => complete(owner, system, user, options),
+        block: async part => (await this.translateToChinese(owner, part)).text,
+      });
     },
     // One English word, explained in Chinese for a developer: { word, base, phonetic, pos, meaning }. The sentence it stands in (optional) picks the meaning.
     // The answers are kept in memory (per person, provider, model, word and sentence), so tapping the same word again costs nothing.

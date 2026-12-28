@@ -56,6 +56,7 @@ function createLinkedServicesRouter(options = {}) {
 
   post('/translate', '1mb', translateErrors, (id, body) => translator.translate(id, body && body.text, body && body.context));
   post('/translate/zh', '1mb', translateErrors, (id, body) => translator.translateToChinese(id, body && body.text));
+  post('/translate/zh-lines', '1mb', translateErrors, (id, body) => translator.translateLines(id, body && body.text));
   post('/translate/word', '1mb', translateErrors, (id, body) => translator.translateWord(id, body));
   // Reading help of an engine without a translator of its own: the model's raw answer, checked by the engine that asked. The prompt is made here.
   post('/reading-words', '64kb', translateErrors, async (id, body) => {

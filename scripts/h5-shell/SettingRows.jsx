@@ -327,7 +327,7 @@ export const selectSx = theme => ({
 
 // A row with a select that saves when a value is chosen. `options`: [[value, English text]] (the text is translated); `save(value)` as useRowSave.
 // `extra(shown)` draws what goes under the row for the value shown; `errorValue` is the value drawn in the error colour (and its option).
-export function ChoiceRow({ id, sec = null, title, desc = null, descId, side = null, value, options, save, disabled = false, disabledValues = undefined, errorValue, extra = null, errorId, savedId }) {
+export function ChoiceRow({ id, sec = null, title, desc = null, descId, side = null, value, options, save, disabled = false, disabledValues = undefined, errorValue, extra = null, errorId, savedId, after = null, keepWords = false }) {
   const row = useRowSave();
   const [pending, setPending] = useState(null);
   const shown = pending === null ? value : pending;
@@ -348,12 +348,14 @@ export function ChoiceRow({ id, sec = null, title, desc = null, descId, side = n
           <Select
             size="small" displayEmpty value={shown} disabled={disabled || row.busy} onChange={event => choose(event.target.value)}
             error={errorValue !== undefined && shown === errorValue} labelId={titleId} SelectDisplayProps={{ id, 'aria-describedby': describedBy }}
-            sx={[selectSx, errorValue !== undefined && shown === errorValue ? { color: 'error.main' } : false]}
+            // `keepWords`: a long value wraps at its spaces only, also in Chinese.
+            sx={[selectSx, keepWords ? { '& .MuiSelect-select': { wordBreak: 'keep-all' } } : false, errorValue !== undefined && shown === errorValue ? { color: 'error.main' } : false]}
           >
             {options.map(([option, text]) => (
               <MenuItem key={option || 'none'} value={option} data-value={option} disabled={disabledValues && disabledValues.includes(option)} sx={errorValue !== undefined && option === errorValue ? { color: 'error.main' } : undefined}>{t(text)}</MenuItem>
             ))}
           </Select>
+          {after}
         </>
       )}
     />

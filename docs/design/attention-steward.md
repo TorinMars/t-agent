@@ -89,7 +89,7 @@ Tests: `scripts/test-h5-attention-steward-browser.cjs` (every steward route mock
 
 ## Voice conversation
 
-The person speaks to the steward and hears its answer. Code: `steward-voice-model.mjs` (pure: the loop, the speech text, finding the answer; `test/attention-steward-voice.test.js`), `steward-voice.mjs` (joins it to the page), `hold-to-speak.jsx` (the held button, shared with the assignee tiles), `speech-out.mjs` (reading aloud, shared with Learn), `assignee-voice.mjs` (the recorder on the page's voice input).
+The person speaks to the steward and hears its answer. Code: `steward-voice-model.mjs` (pure: the loop, the speech text, finding the answer; `test/attention-steward-voice.test.js`), `steward-voice.mjs` (joins it to the page), `hold-to-speak.jsx` (the held button, shared with the assignee tiles), `cloud-voice.mjs` (the server's cloud voice), `speech-out.mjs` (this device's voice, shared with Learn; the fallback), `assignee-voice.mjs` (the recorder on the page's voice input).
 
 **Gestures.**
 
@@ -103,9 +103,21 @@ The person speaks to the steward and hears its answer. Code: `steward-voice-mode
 
 **What is read** (`speechText`): no markdown marks, no code blocks, links by their text, bare addresses left out, list items, headings and table rows as sentences, at most 500 characters cut at a sentence end, then "The rest is on the screen." in the page's language.
 
-**Languages and voices.** Chinese characters in the answer: `zh-CN`, else `en-US` (never another Chinese tag). In a browser the voice is picked by name where known (Apple's Tingting, Lili, Yu-shu, Li-mu, Google's Mandarin, Microsoft's Xiaoxiao and others; for English the list of Learn), else the browser's default of the language. One reading at a time: a new one stops the one before, Learn's included.
+**The cloud voice.** The owner's decision, 2026-12-28: the answer is read by the server's cloud voice, Tencent Cloud first ("Reading for T-Attention" in [learn-english-voice.md](learn-english-voice.md)). The page asks `GET /api/speech/voice/status` (kept 60 s; asked again in the gesture, when the settings open) and `POST /api/speech/voice/read` with the speech text, and plays the WAV on one audio element. The text never exceeds the route's 500 characters: when the sentence after the cut would take it over, it is cut earlier at a sentence end. While the audio is fetched the bar says "Now thinking"; "Now speaking" (or "Reading aloud") starts with the sound. A text in English is read by the cloud too, with the server's default voice, when the provider that reads has English voices; else by this device. With the default Chinese voice the request names neither provider nor voice, so the server hands over to Bailian when Tencent refuses because of the account. A chosen voice is sent with its provider, and then there is no hand-over.
 
-**Stopping a reading.** The person starts to speak, presses Escape, taps "Stop" on the line "Reading aloud" over the input box, leaves the conversation, or the page is hidden.
+**The fallback to this device's voice** (everything under "Languages and voices"):
+
+- the status says the cloud voice is not ready, or cannot be asked;
+- the request fails with any status, a network error, or no answer within 8 s (`ANSWER_MS`; the audio of an answer that came has 30 s, `BODY_MS`);
+- the audio cannot be played (a refused `play()` or a media error).
+
+400, 413 and 422 fall back too (in doubt this device reads). After 402 or 409, which do not go away by themselves, the cloud is not asked for 5 minutes (`BACKOFF_MS`), and the page says once, as a notice with the server's message, why it reads with this device's voice. "Try the voice" in the settings asks anyway, and a success ends the pause. The pause is this page's, in memory.
+
+**Playing it.** One `Audio` element for the page. In the press or click that leads to a reading (the tile, the microphone, the Voice conversation button, "Try the voice") it plays a short silence, so that iOS Safari lets the same element play seconds later without a gesture. The Android app's WebView needs none: `WebPage.kt` sets `mediaPlaybackRequiresUserGesture = false`.
+
+**Languages and voices of this device.** Chinese characters in the answer: `zh-CN`, else `en-US` (never another Chinese tag). In a browser the voice is picked by name where known (Apple's Tingting, Lili, Yu-shu, Li-mu, Google's Mandarin, Microsoft's Xiaoxiao and others; for English the list of Learn), else the browser's default of the language. One reading at a time: a new one stops the one before, Learn's included (`claimReading` in `speech-out.mjs`, both ways, for the two audio elements).
+
+**Stopping a reading.** The person starts to speak, presses Escape, taps "Stop" on the line over the input box, taps "Speak now", leaves the conversation, or the page is hidden. A request still on its way is cancelled.
 
 **The Android app** (no `speechSynthesis` in its WebView) reads through `window.tagentSpeech`, one native voice object for Learn and the steward (the bridge has one `onmessage`):
 
@@ -113,11 +125,17 @@ The person speaks to the steward and hears its answer. Code: `steward-voice-mode
 - app to page: the answer of a question that names a language carries the same `lang`: `{"type":"status","lang":"zh-CN","available","reason":null|"no-engine"|"no-voice"|"init-failed","voice"}`; a reading that fails for lack of the voice sends the event `error` with code `no-voice`. A question without `lang` is answered as before (English, no `lang`, `no-english` kept).
 - An older app answers a `lang` question without `lang`: Chinese is then not available there ("Update the app to hear answers in Chinese"). Chinese text is sent only to an app that answered a `zh-CN` status with `lang: "zh-CN"` and `available: true`.
 
-**The setting** "Read the answer aloud after I speak" (steward's settings, default on) is the person's: `voice.read` in the steward's state, synced with it. It covers the tile and the microphone; a voice conversation always reads. A device with no way to read (no `speechSynthesis`, no bridge) says "This device cannot read aloud" in the row and on the disabled Voice conversation button. An engine whose state has no `voice` shows the row disabled, asking for an update. Voice input turned off or not set up shows the notices of the assignee tiles.
+**The settings** are a part "Voice" in the steward's settings.
 
-**Not verified.** A real microphone and recognition service in the loop, real browser voices (also Chrome with long readings by a remote voice), a real iPhone (iOS Safari lets a page speak and record later only after a gesture: the page speaks an empty utterance and opens the audio context inside the press; the later rounds of a conversation have no gesture), and the Android app.
+- "Voice": "Cloud voice" (default) or "This device's voice". With the cloud voice its dim line says which service reads (Tencent Cloud or Alibaba Cloud Bailian), or why it cannot ("No key saved" and the like, or the server's message of a 402 or 409), and that the answer's text is sent to that service and billed to the person's own key. The text goes from the page to this engine (or through it to the main engine or a company computer's home) and from there to the provider.
+- "Chinese voice": the `zh-CN` voices of the provider that reads, by name, gender and "Large model" for the costlier kind; shown only with the cloud voice and a ready status. "Try the voice" reads one fixed sentence in the page's language with the chosen voice.
+- Both are kept in the shared page state (`steward-voice-source`: `device`, absent for the cloud; `steward-voice-zh`: `<provider>:<voice id>`, absent for the default, ignored when the provider that reads has no such voice; [shared-page-state.md](shared-page-state.md)).
 
-Tests: `test/attention-steward-voice.test.js`, `test/attention-steward.test.js`, `scripts/test-h5-attention-steward-browser.cjs` (stand-ins for the voice input and the speech), one step of `scripts/test-h5-attention-steward-e2e-browser.cjs`.
+"Read the answer aloud after I speak" (default on) is the person's too: `voice.read` in the steward's state, synced with it. It covers the tile and the microphone; a voice conversation always reads. A device with no way to read (no usable cloud voice, no `speechSynthesis`, no bridge) says "This device cannot read aloud" in the row and on the disabled Voice conversation button. An engine whose state has no `voice` shows the row disabled, asking for an update. Voice input turned off or not set up shows the notices of the assignee tiles.
+
+**Not verified.** A real microphone and recognition service in the loop, real browser voices (also Chrome with long readings by a remote voice), a real iPhone (iOS Safari lets a page speak and record later only after a gesture: the page speaks an empty utterance and opens the audio context inside the press; the later rounds of a conversation have no gesture), the Android app, a real cloud voice call, and playing the fetched audio on real devices (iOS Safari after the silent play, also with the microphone just used and the silent switch on; the Android WebView).
+
+Tests: `test/attention-steward-voice.test.js`, `test/attention-steward.test.js`, `scripts/test-h5-attention-steward-browser.cjs` (stand-ins for the voice input, the speech, the two cloud voice routes and the audio element), one step of `scripts/test-h5-attention-steward-e2e-browser.cjs`.
 
 In the pane, the header line T-Agent put over the person's words (spoken, "asks about task", "gave this to Auto") is not drawn (`personWords`): the words alone, with the "Spoken" glyph for spoken ones. The session page shows the message as it is. While the answer is read the conversation bar shows the text being read; while the steward thinks, the person's words.
 

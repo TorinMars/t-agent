@@ -3,7 +3,7 @@
 // for "Say it": the page's own voice input (public/js/voice-input.js, `window.VoiceInput`, when it is turned on) or else the browser's
 // SpeechRecognition in en-US. See "Speech" in docs/design/learn-english-page.md and "The phone's own voice" in docs/design/learn-english-voice.md.
 
-import { createNativeVoice, nativeVoice as native, pickVoice, synth, NATIVE_ASK_MS, NATIVE_RATE_SLOW, NATIVE_REASONS } from './speech-out.mjs';
+import { claimReading, createNativeVoice, nativeVoice as native, pickVoice, synth, NATIVE_ASK_MS, NATIVE_RATE_SLOW, NATIVE_REASONS } from './speech-out.mjs';
 
 // The voice choice and the phone's own voice are shared with the steward's answers (speech-out.mjs).
 export { createNativeVoice, pickVoice, NATIVE_ASK_MS, NATIVE_RATE_SLOW, NATIVE_REASONS };
@@ -19,6 +19,7 @@ export function canSpeak() {
 
 // Reads `text` aloud; `slow` reads it at about two thirds of the normal rate (Dictation's "Slow"). Stops what was being read first.
 export function speak(text, { slow = false } = {}) {
+  claimReading('learn');
   const speech = synth();
   if (!speech) return native().speakOnce(text, { slow });
   if (!text) return false;
@@ -38,6 +39,7 @@ export function speak(text, { slow = false } = {}) {
 // Reads `text` once and reports it (the player of learn-audio.mjs repeats with this): `onStart`, `onEnd`, `onError(name)` ('not-allowed' when the
 // browser refuses sound before a tap; 'interrupted' / 'canceled' when it was stopped). Returns false when the browser cannot read.
 export function speakOnce(text, { slow = false, onStart = () => {}, onEnd = () => {}, onError = () => {} } = {}) {
+  claimReading('learn');
   const speech = synth();
   if (!speech) return native().speakOnce(text, { slow, onStart, onEnd, onError });
   if (!text) return false;

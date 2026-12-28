@@ -391,6 +391,9 @@ function infoHandler(req, res) {
       ...(require('../services/learn-sync').syncEnabled() ? [require('../services/learn-sync').PICK_CAPABILITY] : []),
       // learn:coach: the English coach (/api/learn/coach, and /v1/learn-sync/coach* for a company computer's page; docs/design/learn-english-coach.md).
       // A page whose engine lacks it shows the old English chat.
+      // learn:reading-help: POST /api/learn/reading-help, the words of a reply above the person's level (services/learn-pick.js). A page whose engine
+      // lacks it offers no reading help.
+      require('../services/learn-pick').READING_CAPABILITY,
       require('../services/learn-coach').CAPABILITY,
       require('../services/learn-coach').SERIES_CAPABILITY,
       // learn:speech: a server voice of Learn (GET /api/learn/speech and /speech/status, and /v1/learn-sync/speech-status for a company computer's

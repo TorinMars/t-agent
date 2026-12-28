@@ -1,4 +1,4 @@
-// The translation under a reply and the button that asks for it ("Translating a reply" in docs/design/claude-chat-page.md). `Markdown` is the chat's
+// The whole translation under a reply and its button, the last step of reading help ("Reading help" in docs/design/claude-chat-page.md). `Markdown` is the chat's
 // own (chat-rows.jsx), handed in so that the two files do not import each other.
 import { useMemo, useSyncExternalStore } from 'react';
 import Box from '@mui/material/Box';
@@ -10,6 +10,7 @@ import { named, t, tfill } from '../common.jsx';
 import { Icon } from '../Icons.jsx';
 import { TOUCH } from '../theme.mjs';
 import { translatable, translations } from './chat-translate.mjs';
+import { PRESSED } from './ReadingHelp.jsx';
 
 // The translation of one reply as the row needs it. `key` is null for an answer that has no actions.
 export function useTranslation(key, source) {
@@ -19,18 +20,11 @@ export function useTranslation(key, source) {
   const shown = Boolean(entry && entry.status === 'done' && entry.shown);
   return {
     can, entry, busy, shown,
-    label: busy ? 'Translating\u2026' : shown ? 'Hide translation' : 'Translate',
+    label: busy ? 'Translating\u2026' : shown ? 'Hide translation' : 'Whole translation',
     toggle: () => { void translations.toggle(key, source); },
     dismiss: () => translations.dismiss(key),
   };
 }
-
-// Pressed while the translation is on the screen: the primary colour on a tint inside the button's box.
-const PRESSED = theme => ({
-  position: 'relative', color: 'primary.main',
-  '&::after': { content: '""', position: 'absolute', inset: 2, borderRadius: '6px', backgroundColor: alpha(theme.palette.primary.main, 0.16), pointerEvents: 'none' },
-  [TOUCH]: { '&::after': { inset: '10px 4px' } },
-});
 
 export function TranslateButton({ translation, size = 16, sx }) {
   return (

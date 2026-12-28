@@ -643,4 +643,8 @@ I18n.add({
   // ---- A report that waits for the person (lib/attention-ask.mjs) ----
   'Check 1 step and confirm.': '检查 1 步后确认。',
   'Check {1} steps and confirm.': '检查 {1} 步后确认。',
+  // ---- Reading help (chat/ReadingHelp.jsx) ----
+  '{1} words saved to Learn': '已存 {1} 个单词到 Learn',
+  'Tap a word you do not know \u00b7 {1} \u00b7 {2} marked': '点不认识的单词 · {1} · 已标 {2} 个',
+  'No words above your level ({1}) \u00b7 tap any word': '没有超过你水平（{1}）的生词 · 可点任意单词',
 });

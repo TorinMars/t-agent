@@ -70,6 +70,7 @@ function createEngineLearnSyncRouter(options = {}) {
   router.post('/analyze', handle(req => service().engineHome(req.serviceLink, 'analyze', req.body)));
   router.get('/level', handle(req => service().engineHome(req.serviceLink, 'level')));
   router.post('/level-check', handle(req => service().engineHome(req.serviceLink, 'level-check')));
+  router.post('/reading-help', handle(req => service().engineHome(req.serviceLink, 'reading-help', req.body)));
   router.get('/ask', handle(req => service().engineHome(req.serviceLink, 'ask-history', { kind: req.query.kind, norm: req.query.norm })));
   router.post('/ask', handle(req => service().engineHome(req.serviceLink, 'ask', req.body)));
   router.get('/stats', handle(req => service().engineHome(req.serviceLink, 'stats')));

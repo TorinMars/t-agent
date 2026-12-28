@@ -6658,4 +6658,17 @@ I18n.add({
   'Voice goes to agent sessions only': '语音只能发给 Agent 会话',
   'Also the Recent button': '也可以用“最近”按钮',
   'Computer only: a phone has the Recent row': '仅电脑可用：手机上用“最近会话”那一行',
+  // Reading help of a reply in a Claude chat (chat/ReadingHelp.jsx).
+  'Reading help': '阅读辅助',
+  'Hide reading help': '收起阅读辅助',
+  'Whole translation': '全文翻译',
+  'Marking words…': '正在标记生词…',
+  'Could not mark the words': '没能标记生词',
+  'Could not look it up': '没查到这个词',
+  'Sentence in Chinese': '本句中文',
+  'Base form:': '原形：',
+  'Saved to Learn': '已存到 Learn',
+  'Open Learn': '打开 Learn',
+  'Retry marking words': '重试标记生词',
+  '1 word saved to Learn': '已存 1 个单词到 Learn',
 });

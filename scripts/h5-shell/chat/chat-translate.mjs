@@ -1,4 +1,4 @@
-// "Translate" of a reply into Chinese ("Translating a reply" in docs/design/claude-chat-page.md): what is sent, and the state of each translated reply
+// The whole translation of a reply into Chinese ("Reading help" in docs/design/claude-chat-page.md): what is sent, and the state of each translated reply
 // for as long as the page is open. No React and no page: test/claude-chat-translate.test.js runs it in Node.
 
 // What POST /api/translate/zh takes in one request (MAX_TO_CHINESE_CHARS of services/translator.js; the test keeps them equal).
@@ -97,7 +97,10 @@ export function createTranslations(send = requestChinese) {
   };
   const run = async (key, source) => {
     set(key, { status: 'busy' });
-    try { set(key, { status: 'done', shown: true, parts: await translateReply(source, send) }); }
+    try {
+      const parts = await translateReply(source, send);
+      set(key, { status: 'done', shown: !(entries.get(key) || {}).hidden, parts });
+    }
     catch (error) {
       // A request that got no answer has the browser's own words: the line says only that it failed.
       set(key, error.message === NOT_SET_UP ? { status: 'setup' } : { status: 'failed', message: error.status ? error.message : '' });
@@ -109,11 +112,19 @@ export function createTranslations(send = requestChinese) {
     // The button: asks, hides, shows again, or asks again after a failure. Nothing while it runs.
     toggle(key, source) {
       const entry = entries.get(key);
-      if (entry && entry.status === 'busy') return Promise.resolve();
+      if (entry && entry.status === 'busy') { if (entry.hidden) set(key, { status: 'busy' }); return Promise.resolve(); }
       if (entry && entry.status === 'done') { set(key, { ...entry, shown: !entry.shown }); return Promise.resolve(); }
       return run(key, source);
     },
     dismiss: key => set(key, null),
+    // Puts it away without losing it: what runs finishes unseen, a finished one is hidden, a failure line goes.
+    hide(key) {
+      const entry = entries.get(key);
+      if (!entry) return;
+      if (entry.status === 'busy') set(key, { ...entry, hidden: true });
+      else if (entry.status === 'done') set(key, { ...entry, shown: false });
+      else set(key, null);
+    },
   };
 }
 

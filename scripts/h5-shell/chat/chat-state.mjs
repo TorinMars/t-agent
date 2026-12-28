@@ -472,9 +472,13 @@ function feet(rows, state, live) {
   let prompt = '';
   let texts = [];
   let at = -1;
+  let answers = [];
   const close = last => {
     if (at >= 0 && !(last && live)) {
       rows[at].foot = texts.join('\n\n');
+      // Every answer row of the turn knows the turn: reading help marks them all.
+      const help = `${rows[at].key}\n${rows[at].foot}`;
+      for (const row of answers) row.help = help;
       if (last) {
         rows[at].lastFoot = true;
         if (prompt) rows[at].retry = prompt;
@@ -483,11 +487,12 @@ function feet(rows, state, live) {
       }
     }
     texts = [];
+    answers = [];
     at = -1;
   };
   rows.forEach((row, index) => {
     if (row.type === 'user') { close(false); prompt = row.item.text; }
-    else if (row.type === 'text' && !row.depth) { texts.push(row.item.text); at = index; }
+    else if (row.type === 'text' && !row.depth) { texts.push(row.item.text); answers.push(row); at = index; }
   });
   close(true);
 }

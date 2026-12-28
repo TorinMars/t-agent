@@ -15,6 +15,7 @@ import { ChatPanel } from './ChatPanel.jsx';
 import { usePanelSwipe } from './panel-swipe.mjs';
 import { ChatRequest } from './ChatRequest.jsx';
 import { ChatRow } from './chat-rows.jsx';
+import { openApp } from '../app-open.mjs';
 import { imageWords } from './SentPictures.jsx';
 import { ChatFilesContext } from './ChatFiles.jsx';
 import { ChatFooter } from './ChatFooter.jsx';
@@ -184,7 +185,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
     };
   }, [controller, quote, edit, ui, open]);
   const canJump = useCallback(decision => Boolean(decision.tool_use_id) && (chat.items.some(item => item.id === decision.tool_use_id) || Boolean(chat.historyNext)), [chat.items, chat.historyNext]);
-  const ctx = useMemo(() => ({ open, more, toggle, showMore, cwd, openFile, pictureUrl: controller.api.picture, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch, decide, words: ui.chatUserWords, openTranslationSettings: () => ui.actions.openSettings('translation') }), [open, more, toggle, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch, decide, ui]);
+  const ctx = useMemo(() => ({ open, more, toggle, showMore, cwd, openFile, pictureUrl: controller.api.picture, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch, decide, words: ui.chatUserWords, openTranslationSettings: () => ui.actions.openSettings('translation'), openLearn: ui.actions.openLearn && ui.get().learnEnabled !== false ? () => openApp(ui, { id: 'learn', opens: 'page' }) : null }), [open, more, toggle, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch, decide, ui]);
   const files = useMemo(() => ({ source: fileSource, open: openFile, cwd }), [fileSource, openFile, cwd]);
   const stopTask = useCallback(id => { void controller.stopTask(id); }, [controller]);
   const output = useCallback(id => controller.api.output(id), [controller]);

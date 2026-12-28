@@ -260,10 +260,15 @@ function checkMeaning(value) {
   return text;
 }
 // Where a card came from (a task title): one line, cut to MAX_CONTEXT characters.
-function checkContext(value) {
+function checkContext(value, max = MAX_CONTEXT) {
   if (value === undefined || value === null) return '';
   if (typeof value !== 'string') throw bad('Invalid context');
-  return collapse(value).slice(0, MAX_CONTEXT);
+  return collapse(value).slice(0, max);
+}
+// Whether a looked-up word's context is an English sentence that holds it (else it stays a plain context).
+function sentenceFor(context, word) {
+  try { checkEnglish('sentence', context); } catch { return false; }
+  return context.toLowerCase().replace(/\u2019/g, "'").includes(word.toLowerCase());
 }
 const checkId = value => {
   const id = Number(value);
@@ -344,6 +349,8 @@ const settingsVersionKey = owner => `learn_v1_sync:${owner}`;
 function createLearn({
   db = require('../db'), now = Date.now, timeZone, lookupWord = null, cacheOnly = () => false, lookupPhonetic = phonetics.lookupPhonetic,
   onNewWords = owner => require('./learn-prefill').afterNewWords(owner), chat = null,
+  // `translateSentence(owner, text)` -> { text } in Chinese: the sentence a looked-up word keeps (translatorSentence()); null: none is translated.
+  translateSentence = null,
 } = {}) {
   const meanings = new Map(); // `${owner}|${word}` -> zh, least recently used first
   const askedPhonetic = new Set(); // `${owner}|${norm}` the translator was asked for a transcription (once per word while the server runs)
@@ -354,6 +361,21 @@ function createLearn({
   const askedSpelling = new Set(); // `${owner}|${norm}` the model was asked for parts and a tip (once per word while the server runs)
   const askingSpelling = new Map(); // `${owner}|${norm}` -> the ask in progress, so the queue's first cards and the background ask once
   let spellingPausedUntil = 0; // after a failure of the model: no asks until then
+  const translating = new Set(); // sentence card ids whose Chinese is being asked for
+  // The Chinese of the sentences looked-up words are asked inside (a few at a time, oldest failure retried by the next call). Never on a company computer.
+  async function fillSentences(owner) {
+    if (!translateSentence || cacheOnly()) return;
+    const rows = db.prepare("SELECT id, en FROM learn_cards WHERE owner = ? AND kind = 'sentence' AND source = 'lookup' AND zh = '' ORDER BY id DESC LIMIT 4").all(owner);
+    for (const row of rows) {
+      if (translating.has(row.id)) continue;
+      translating.add(row.id);
+      try {
+        const zh = collapse((await translateSentence(owner, row.en))?.text || '').slice(0, MAX_ZH);
+        // Filled like a meaning: the content clock stays, and an empty one never wins in the merge.
+        if (CJK.test(zh) && db.prepare("UPDATE learn_cards SET zh = ?, sync_seq = ? WHERE id = ? AND zh = ''").run(zh, seq(), row.id).changes) changed();
+      } catch { return; /* no translator now: asked again by a later queue */ } finally { translating.delete(row.id); }
+    }
+  }
   const newWords = owner => { try { onNewWords(owner); } catch { /* the hourly run translates them */ } };
   const stamp = () => syncStore.stamp(db, now());
   const seq = () => syncStore.nextSeq(db);
@@ -452,15 +474,25 @@ function createLearn({
     if (!SOURCES.includes(source)) throw bad('Unknown card source');
     const en = checkEnglish(body.kind, body.en);
     const zh = checkMeaning(body.zh);
-    const context = checkContext(body.context);
+    // A looked-up word keeps the whole sentence it was read in; other contexts are a task title, cut shorter.
+    const looked = body.kind === 'word' && source === 'lookup';
+    let context = checkContext(body.context, looked ? MAX_PICK_CONTEXT : MAX_CONTEXT);
     if (body.phonetic !== undefined && body.phonetic !== null && typeof body.phonetic !== 'string') throw bad('Invalid card');
     // A word's transcription: the dictionary's first, else the one the page got with the meaning (tap to translate asks the translator for it).
     const phonetic = body.kind === 'word' ? (lookupPhonetic(en) || phonetics.cleanPhonetic(body.phonetic)) : '';
     // Collected material (a translation, a looked-up word) is not kept while the person turned collecting off, also when a page still thinks it is on.
     if (COLLECTED.includes(source) && !settings(owner).collect) return { card: null, created: false, collecting: false };
+    // The sentence is kept as a sentence card too (material, never reviewed): its Chinese is what makes Spell ask the word inside it, as for a picked word.
+    if (looked && context && sentenceFor(context, en)) context = addCard(owner, { kind: 'sentence', en: context, source }).card.en;
     const norm = normalize(en);
     const existing = db.prepare('SELECT * FROM learn_cards WHERE owner = ? AND kind = ? AND norm = ?').get(owner, body.kind, norm);
     if (existing) {
+      // A word without a sentence takes the one it was looked up in (a content change, so it syncs).
+      if (looked && context && !existing.context && !existing.context_source) {
+        existing.context = context;
+        db.prepare("UPDATE learn_cards SET context = ?, content_at = ?, content_by = '', sync_seq = ? WHERE id = ?").run(context, stamp(), seq(), existing.id);
+        changed();
+      }
       if ((!existing.zh && zh) || (!existing.phonetic && phonetic)) {
         // A filled-in meaning or transcription keeps the content clock: an empty one never wins over a filled one in the merge, so it reaches every
         // device anyway.
@@ -471,6 +503,7 @@ function createLearn({
       }
       return { card: oneCard(owner, existing), created: false };
     }
+    if (body.kind === 'sentence' && source === 'lookup') background = background.then(() => fillSentences(owner)).catch(() => {});
     const at = now();
     const { lastInsertRowid } = db.transaction(() => {
       // The text comes back after a move away from it: the card lives here again.
@@ -890,6 +923,7 @@ function createLearn({
     const rows = choose(true);
     await fillPhonetics(owner, rows.slice(0, QUEUE_HEAD), { ask: true });
     await fillPhonetics(owner, rows); // the dictionary only: no waiting
+    background = background.then(() => fillSentences(owner)).catch(() => {});
     const rest = rows.slice(QUEUE_HEAD).filter(row => row.kind === 'word' && (!row.zh || !row.phonetic));
     if (rest.length && !translatorDown) {
       background = background.then(async () => { await fillMeanings(owner, rest); await fillPhonetics(owner, rest, { ask: true }); }).catch(() => {});
@@ -1089,6 +1123,7 @@ function createLearn({
     // The identity of a card on every engine (its id is local): { id, kind, norm }, or 404 (services/learn-ask.js asks a company computer's home by it).
     cardRef: (owner, id) => { const row = mustCard(owner, id); return { id: row.id, kind: row.kind, norm: row.norm }; },
     level: owner => levelJson(storedLevel(owner)),
+    fillSentences,
     settle: () => background, // the queue's background fill has ended (tests)
     mistakes, sinceReport, mistakesSince, reports, report, hasReport, saveReport, findCards, newReport, lastReport, lastAutoReport,
     prefill, missingMeanings,
@@ -1124,6 +1159,18 @@ function translatorLookup() {
     route: '/translate/word', body: { word, context: '' }, timeoutMs: TIMEOUT_MS + TIMEOUT_MARGIN_MS,
   });
 }
+// The Chinese of one sentence, by the same path as POST /api/translate/zh.
+function translatorSentence() {
+  const { createTranslator, toChineseTimeoutMs } = require('./translator');
+  const { getLinkedCapabilities, TIMEOUT_MARGIN_MS } = require('./linked-capabilities');
+  const translator = createTranslator({ db: require('../db'), sessionSecret: require('../config').sessionSecret });
+  const linked = getLinkedCapabilities();
+  return (owner, text) => linked.run('translate', {
+    configured: () => translator.isConfigured(owner),
+    local: () => translator.translateToChinese(owner, text),
+    route: '/translate/zh', body: { text }, timeoutMs: toChineseTimeoutMs(text) + TIMEOUT_MARGIN_MS,
+  });
+}
 // The learning service of this server's database with the translator, shared by the routes (routes/learn.js) and the translation ahead of time
 // (services/learn-prefill.js), so a word both want is asked of the translator once and the meanings they found are one cache.
 let shared = null;
@@ -1135,13 +1182,13 @@ function sharedLearn() {
       if (!translator.isConfigured(owner)) return Promise.reject(new LearnError('Translation service not configured yet', 503));
       return translator.chat(owner, ...args);
     };
-    shared = createLearn({ lookupWord: translatorLookup(), chat, cacheOnly: () => Boolean(require('./learn-sync').getLearnSync().cacheOnly()) });
+    shared = createLearn({ lookupWord: translatorLookup(), translateSentence: translatorSentence(), chat, cacheOnly: () => Boolean(require('./learn-sync').getLearnSync().cacheOnly()) });
   }
   return shared;
 }
 
 module.exports = {
-  createLearn, sharedLearn, translatorLookup, LearnError, checkEnglish, codeLike, wordForm, normalize, settingsKey, settingsVersionKey, levelKey, levelJson, FROM_TRANSLATION,
+  createLearn, sharedLearn, translatorLookup, translatorSentence, LearnError, checkEnglish, codeLike, wordForm, normalize, settingsKey, settingsVersionKey, levelKey, levelJson, FROM_TRANSLATION,
   retiredVoice, MODES, SENTENCE_MODES, KINDS, SOURCES, DEFAULT_SETTINGS, AUDIO_SETTINGS, REPORT_SETTINGS, PICK_SETTINGS, SCHEDULE_SETTINGS, PACE_SETTINGS, COACH_SETTINGS, VOICE_SETTINGS, LISTEN_SETTINGS, STUDY_SETTINGS, CHECKED_SETTINGS, KEPT_SETTINGS,
   MISTAKE_TAGS, MAX_EXPECTED, NEW_PER_DAY, MAX_NEW_WORDS, cleanExtraNew, mergeExtraNew, studyMinutes, checkParts, storedParts, checkTip, parseSpelling, SPELLING_SYSTEM,
   LEECH_MISSED, PARTS_JOIN,

@@ -39,6 +39,8 @@ function createEngine({ instanceId = '', linkedChat = false } = {}) {
   const protos = express.Router();
   app.use('/api/prototypes', protos);
   app.get('/api/system/own-addresses', (req, res) => { state.addressesAsked += 1; res.json({ port: 3000, urls: ['http://10.8.8.10:3000'], linked: [{ instance_id: 'vps-id', urls: ['http://10.8.8.7:3000'] }] }); });
+  // Reading help ("Reading help" in docs/design/claude-chat-page.md; its own flow is scripts/test-h5-chat-reading-help-browser.cjs): no words here.
+  app.post('/api/learn/reading-help', (req, res) => res.json({ level: 'B1', level_known: false, words: [], skipped: 0 }));
   app.post('/api/translate/zh', express.json({ limit: '1mb' }), (req, res) => {
     state.translated.push(req.body.text);
     if (state.translate === 'fail') return res.status(504).json({ error: 'Translation timed out; please retry' });
@@ -702,23 +704,26 @@ async function parts(browser, base, engine, wide, width = 390) {
   assert.equal(await page.locator('.h5-chat-spent').textContent(), 'Took 34s \u00b7 12.4k tokens \u00b7 $0.09');
   assert.equal(await page.locator('.h5-chat-foot').count(), 1, 'only the very last answer keeps a row');
   assert.equal(await page.locator('.h5-chat-foot .h5-chat-copy-answer').isVisible(), true, 'the last answer shows its actions');
-  // To touch Copy and Retry are 32 x 44px side by side, the Copy icon on the text's edge; with a pointer they are the small icon buttons.
+  // To touch Copy and Retry are 32 x 44px, the Copy icon on the text's edge, with "Reading help" between them; with a pointer they are the small icon buttons.
   const foot = await page.locator('.h5-chat-foot').evaluate(node => {
     const box = element => element.getBoundingClientRect();
-    const [copy, retry] = ['.h5-chat-copy-answer', '.h5-chat-retry'].map(name => node.querySelector(name));
-    const [first, second] = [copy, retry].map(button => box(button.querySelector('svg')));
+    const [copy, help, retry] = ['.h5-chat-copy-answer', '.h5-chat-help', '.h5-chat-retry'].map(name => node.querySelector(name));
     const text = box([...document.querySelectorAll('.h5-chat-answer')].pop().firstElementChild);
-    return { sizes: [copy, retry].map(button => [box(button).width, box(button).height]), centres: second.x + second.width / 2 - first.x - first.width / 2, edge: first.x - text.x, words: box(node.querySelector('.h5-chat-spent')).x - box(retry).right, height: box(node).height };
+    return { sizes: [copy, retry].map(button => [box(button).width, box(button).height]), order: box(copy).x < box(help).x && box(help).x < box(retry).x, edge: box(copy.querySelector('svg')).x - text.x, height: box(node).height };
   });
   const { edge, ...measured } = foot;
   assert.ok(Math.abs(edge) <= 2, `the Copy icon is on the text's edge: ${edge}`);
-  assert.deepEqual(measured, wide ? { sizes: [[26, 26], [26, 26]], centres: 60, words: 8, height: 32 } : { sizes: [[32, 44], [32, 44]], centres: 64, words: 8, height: 36 });
+  assert.deepEqual(measured, wide ? { sizes: [[26, 26], [26, 26]], order: true, height: 32 } : { sizes: [[32, 44], [32, 44]], order: true, height: 36 });
   if (wide) {
     await page.locator('.h5-chat-answer').last().hover();
     await page.locator('.h5-chat-foot .h5-chat-copy-answer').click();
     await until(async () => (await page.evaluate(() => navigator.clipboard.readText())).includes('Two sessions'), 'copied');
   }
-  // Translate: under the last answer, hidden and shown again without a second request; a failure with Retry; no translator set up.
+  // The whole translation, the last step of reading help: under the last answer, hidden and shown again without a second request; a failure with Retry;
+  // no translator set up.
+  assert.equal(await page.locator('.h5-chat-foot .h5-chat-translate').count(), 0);
+  await press(page.locator('.h5-chat-foot .h5-chat-help'));
+  await page.locator('.h5-chat-help-line', { hasText: 'No words above your level' }).waitFor(WAIT);
   const translate = page.locator('.h5-chat-foot .h5-chat-translate');
   const translation = page.locator('.h5-chat-translation');
   engine.state.translated = [];
@@ -813,10 +818,15 @@ async function parts(browser, base, engine, wide, width = 390) {
   assert.ok(Math.abs((pill.x + pill.width / 2) - (view.x + view.width / 2)) < 2, 'centred');
   await press(page.locator('.h5-chat-latest'));
   await page.locator('.h5-chat-latest').waitFor({ state: 'detached', ...WAIT });
-  // An older answer offers Translate where it offers Copy: over it (a pointer) or in its menu (touch).
+  // An older answer offers Reading help where it offers Copy, and then the whole translation: over it (a pointer) or in its menu (touch).
   const earlier = page.locator('.h5-chat-answer', { hasText: 'The build passes now' }).or(page.locator('.h5-chat-answer').first()).first();
-  if (wide) { await earlier.hover(); await earlier.locator('.h5-chat-float .h5-chat-translate').click(); }
-  else { await earlier.tap(); await page.locator('.h5-chat-pop-translate').tap(); }
+  if (wide) {
+    await earlier.hover(); await earlier.locator('.h5-chat-float .h5-chat-help').click();
+    await earlier.hover(); await earlier.locator('.h5-chat-float .h5-chat-translate').click();
+  } else {
+    await earlier.tap({ position: { x: 4, y: 4 } }); await page.locator('.h5-chat-pop-help').tap();
+    await earlier.locator('.h5-chat-help-line').tap(); await page.locator('.h5-chat-pop-translate').tap();
+  }
   await earlier.locator('.h5-chat-translation').waitFor(WAIT);
   await shot(page, `translate-older-${wide ? 'computer' : 'phone'}.png`);
 

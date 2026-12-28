@@ -491,6 +491,14 @@ router.post('/update/when-idle', requireEngineAuth('engine:admin'), async (req, 
   catch (error) { res.status(error.statusCode || 409).json({ error: error.message, ...(error.reason ? { reason: error.reason } : {}) }); }
 });
 
+// "Restart now" of the Update dialog on a linked engine: only the restart for code already on disk, at once (the same permission as apply).
+router.post('/update/restart', requireEngineAuth('engine:admin'), (req, res) => {
+  if (!req.body || req.body.confirm !== true) return res.status(400).json({ error: 'UPDATE_CONFIRMATION_REQUIRED' });
+  try { updates.restartNow(); }
+  catch (error) { return res.status(error.statusCode || 409).json({ error: error.message }); }
+  res.status(202).json({ accepted: true, status: updates.publicState() });
+});
+
 router.post('/update/apply', requireEngineAuth('engine:admin'), (req, res) => {
   if (!req.body || req.body.confirm !== true) {
     return res.status(400).json({ error: 'UPDATE_CONFIRMATION_REQUIRED' });

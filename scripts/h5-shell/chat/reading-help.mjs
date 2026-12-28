@@ -3,14 +3,28 @@
 import { NOT_SET_UP, requestChinese, segmentsOf, splitText } from './chat-translate.mjs';
 
 export const MARK_MAX = 8000; // what POST /api/learn/reading-help takes in one request
+export const MARK_PIECE = 1500; // what the page sends at once: a small piece is answered soon
+export const MARK_PARALLEL = 3; // pieces asked at a time
+export const REPLY_MARKS = 40; // marks of a whole reply, shared by its pieces
 export const CONTEXT_MAX = 300; // the sentence a word card keeps
 const LATIN = /[A-Za-z]/;
 export const WORD = /[A-Za-z]+(?:['\u2019-][A-Za-z]+)*/g;
 
 // What is sent: the text outside the fenced code blocks, in pieces of at most `max`, cut as the translation is.
-export function markPieces(source, max = MARK_MAX) {
+export function markPieces(source, max = MARK_PIECE) {
   const text = segmentsOf(source).filter(part => part.type === 'text').map(part => part.text).join('\n\n');
   return splitText(text, max).map(piece => piece.text).filter(piece => LATIN.test(piece));
+}
+
+// The marks of the pieces answered so far (null: not yet): each word once, at its first piece, and each piece at most its share of the reply's marks,
+// so that what is drawn stays when another piece arrives.
+export function mergeMarks(parts, limit = REPLY_MARKS) {
+  const share = Math.max(1, Math.floor(limit / (parts.length || 1)));
+  const seen = new Set();
+  return parts.flatMap(part => (part || []).filter(word => {
+    const name = word.word.toLowerCase();
+    return !seen.has(name) && seen.add(name);
+  }).slice(0, share));
 }
 
 // Letters and digits only, lower case, with the place of each in the text: the drawn text and the Markdown it came from meet here.
@@ -137,6 +151,7 @@ export function createReadingHelp(api = requests(), { onOff = () => {} } = {}) {
   const chinese = new Map(); // turn, sentence -> { status, text, message }
   const cards = new Map(); // word -> promise of 'saved' | 'none'
   const kept = new Map(); // turn -> Set of saved words
+  const answered = new Map(); // turn -> { source, parts }: the words of each piece, null while it has none
   const listeners = new Set();
   let pop = null;
   let ids = 0;
@@ -146,20 +161,29 @@ export function createReadingHelp(api = requests(), { onOff = () => {} } = {}) {
   const setPop = next => { pop = next; emit(); };
   const update = (id, patch) => { if (pop && pop.id === id) setPop({ ...pop, ...patch }); };
 
+  // Up to MARK_PARALLEL pieces at a time, each drawn as it is answered; after a failure only the pieces without an answer are asked again.
   async function run(key, source) {
-    set(key, { status: 'busy', message: '', dismissed: false });
-    try {
-      const words = [];
-      let level = '';
-      for (const piece of markPieces(source)) {
-        const data = await api.mark(piece);
-        level = data.level || level;
-        words.push(...data.words.filter(word => word && word.word && word.sentence));
+    const pieces = markPieces(source);
+    let done = answered.get(key);
+    if (!done || done.source !== source) { done = { source, parts: pieces.map(() => null) }; answered.set(key, done); }
+    set(key, { status: 'busy', message: '', dismissed: false, words: mergeMarks(done.parts) });
+    const waiting = pieces.map((piece, index) => index).filter(index => !done.parts[index]);
+    let failure = null;
+    const worker = async () => {
+      while (waiting.length && !(failure && failure.message === NOT_SET_UP)) {
+        const index = waiting.shift();
+        try {
+          const data = await api.mark(pieces[index]);
+          done.parts[index] = data.words.filter(word => word && word.word && word.sentence);
+          set(key, { words: mergeMarks(done.parts), level: data.level || turn(key).level });
+        } catch (error) {
+          if (!failure || error.message === NOT_SET_UP) failure = error;
+        }
       }
-      set(key, { status: 'done', words, level });
-    } catch (error) {
-      set(key, error.message === NOT_SET_UP ? { status: 'setup' } : { status: 'failed', message: said(error) });
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(MARK_PARALLEL, waiting.length) }, worker));
+    if (!failure) set(key, { status: 'done' });
+    else set(key, failure.message === NOT_SET_UP ? { status: 'setup' } : { status: 'failed', message: said(failure) });
   }
 
   // A meaning is on the screen: the word stays underlined, and its card is posted once a page load.

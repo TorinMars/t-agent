@@ -9,6 +9,8 @@ import { errorLabel as engineErrorLabel } from './engine-errors.mjs';
 import { readLinks } from './service-links-read.mjs';
 import { checkFailureKind, checkFailureText, lastCheckedText, withinLimit } from './update-check-failure.mjs';
 import { blockedText, mainErrorText } from './update-source-text.mjs';
+import { KEEPS_RUNNING, RESTART_COST } from './update-ready-model.mjs';
+import { HIT_44, TOUCH } from './theme.mjs';
 
 // "Also update" in the Update dialog (Update.jsx): the connected services (the rows of /api/remote-servers) updated together with this machine.
 // Each is checked when the dialog opens (`POST /api/remote-servers/:id/check-update`, all at once, apart from this machine's check). A service with an
@@ -23,6 +25,8 @@ import { blockedText, mainErrorText } from './update-source-text.mjs';
 // A check that fails ends the row's "Checking…" with a line that says whether GitHub could be reached from that engine, and a "Try again" button that checks that
 // engine alone (`retry`); the versions and "Update available" of its last good result stay ("A check that fails" in docs/design/update-check-and-versions.md).
 // The page also stops waiting for the answer of a check after CHECK_WAIT_MS, so no row can stay on "Checking…" for ever.
+// "Update now" / "Restart now" of one row (`now`): a row that waits for idle sessions, a restart that is left, or (while this machine has no update of its own) an
+// update that is available. It asks once, then starts that engine at once (`apply-update`, or `restart-update` for code already on disk).
 
 const WAIT_MS = 12 * 60_000;
 const CHECK_WAIT_MS = 160_000; // a little more than the 150 s the server waits for an engine's check
@@ -32,6 +36,12 @@ const LOCAL = 'local';
 // Why an engine cannot update by itself: the codes of POST .../update-when-idle.
 const UNSUPPORTED_WHY = { NO_PROCESS_MANAGER: 'Needs a process manager such as PM2 to restart the service', CHECKS_DISABLED: 'Version checks are turned off on this service' };
 const TOO_OLD = 'Too old to update when idle: update it in Settings → Info';
+// The words of the row's button and of its question, by what a press does.
+const NOW = {
+  update: { button: 'Update now', title: 'Update {1} now?' },
+  install: { button: 'Install now', title: 'Install the update on {1} now?' },
+  restart: { button: 'Restart now', title: 'Restart {1} now?' },
+};
 // The codes of a service that does not answer (remote-client.js, the service-link tunnel): "Offline" says it better than the technical text.
 const OFFLINE = /^(REMOTE_CONNECTION_FAILED|REMOTE_TIMEOUT|TUNNEL_(CLOSED|CONNECT_FAILED|DROPPED|STOPPED|REPLACED))$/;
 const failedReason = error => {
@@ -42,6 +52,9 @@ const failedReason = error => {
 const statusError = status => mainErrorText(status.error, status.source_engine, tfill)
   || `${t(engineErrorLabel(status.error))}${status.error_details ? `: ${status.error_details}` : ''}`;
 const versionOf = status => (status && (status.local_version || (status.local_manifest && status.local_manifest.app_version))) || '';
+
+// How many terminals the engine says are running (the idle reasons of `blocked_by` / `waiting_for`); 0 when it does not say.
+const runningTerminals = reasons => Number(((Array.isArray(reasons) ? reasons : []).find(reason => reason && reason.code === 'terminal_running') || {}).count) || 0;
 
 // The row for the answer of check-update.
 export function classify(status) {
@@ -54,7 +67,8 @@ export function classify(status) {
     const blocked = status.update_when_idle && status.update_when_idle.blocked_by;
     // Downloaded ahead: what is left for it to do, a restart or (a frontend-only version) only the install.
     const downloaded = status.prepared && status.prepared.version === target ? (status.prepared.restart_required === false ? 'install' : 'restart') : null;
-    return { ...base, phase: 'ready', ...(downloaded ? { downloaded } : {}), ...(blocked && blocked.length ? { blocked } : {}) };
+    const keeps = status.restart_required === false;
+    return { ...base, phase: 'ready', ...(downloaded ? { downloaded } : {}), ...(blocked && blocked.length ? { blocked } : {}), keeps, busyCount: runningTerminals(blocked) };
   }
   if (status.status === 'current') return { ...base, phase: 'unavailable', reason: 'Up to date' };
   if (status.status === 'local_newer') return { ...base, phase: 'unavailable', reason: 'Current version is newer' };
@@ -89,13 +103,14 @@ function failedCheckRow(error) {
 export function idleProgress(status, target, describe) {
   if (!status) return null;
   if (status.status === 'blocked' || status.status === 'failed') return { phase: 'failed', reason: status.error ? statusError(status) : 'Remote engine update failed' };
-  if (target && versionOf(status) === target && status.status !== 'updating') return { phase: 'done', current: target };
+  // Code that waits for a restart is on disk already, so its version is the target before the restart: not done yet.
+  if (target && versionOf(status) === target && status.status !== 'updating' && status.status !== 'restart_pending') return { phase: 'done', current: target };
   // `update_when_idle` of this version; an engine on the previous version still reports the same answer as `auto_update` (its switch is ignored here).
   const auto = status.update_when_idle || status.auto_update || {};
   if (status.status === 'updating' || auto.state === 'applying') return { phase: 'updating', message: 'Engine updating…' };
   if (!auto.requested) return null;
   if (auto.state === 'gave_up') return { phase: 'failed', line: describe(auto) || t('Update stopped for this version') };
-  return { phase: 'waiting', line: describe(auto) || t('Waiting for the service to be idle') };
+  return { phase: 'waiting', line: describe(auto) || t('Waiting for the service to be idle'), restart: auto.action === 'restart', busyCount: runningTerminals(auto.waiting_for) };
 }
 // The row of an engine that refused "Update all".
 function refusedIdle(error) {
@@ -117,6 +132,10 @@ export function useLinkedUpdates(open = true, describe = () => '') {
   const generation = useRef(0); // a new reading of the list ends everything the previous one started
   const timers = useRef(new Set());
   const alive = useRef(true);
+  const taken = useRef(new Set()); // engines a row button took over: their wait for idle sessions is not followed any more
+  const asking = useRef(new Set()); // one question and one start at a time for each engine
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
   useEffect(() => () => { alive.current = false; for (const timer of timers.current) clearTimeout(timer); }, []);
   const later = (run, ms) => { const timer = setTimeout(() => { timers.current.delete(timer); run(); }, ms); timers.current.add(timer); };
   const setRow = (gen, id, change) => {
@@ -129,6 +148,7 @@ export function useLinkedUpdates(open = true, describe = () => '') {
     const gen = generation.current;
     for (const timer of timers.current) clearTimeout(timer);
     timers.current.clear();
+    taken.current.clear();
     setRows(null);
     setLocal(null);
     const [servers, links] = await Promise.all([api('GET', '/api/remote-servers').catch(() => null), readLinks().catch(() => null)]);
@@ -145,9 +165,13 @@ export function useLinkedUpdates(open = true, describe = () => '') {
       const status = await withinLimit(api('POST', `/api/remote-servers/${id}/check-update`, {}), CHECK_WAIT_MS);
       const row = classify(status);
       // Asked to update when idle before (here or on another device): the row shows how far it is, from the engine's own state.
-      const asked = row.phase === 'ready' ? idleProgress(status, row.target, describeRef.current) : null;
-      setRow(gen, id, previous => ({ ...row, ...(asked || {}), checked: row.phase === 'ready' && !asked && previous.linked }));
-      if (asked && asked.phase === 'waiting') followIdle(gen, id, row.target);
+      // Only a restart is left: the code is on disk. `restart_now`: the engine can be asked to restart for it at once.
+      const restartOnly = Boolean(status && status.status === 'restart_pending');
+      const target = restartOnly ? row.current : row.target;
+      const asked = row.phase === 'ready' || restartOnly ? idleProgress(status, target, describeRef.current) : null;
+      const extra = restartOnly ? { target, restartNow: Boolean(status.restart_now), ...(status.restart_now ? { phase: 'restart' } : {}) } : { restartNow: Boolean(status && status.restart_now) };
+      setRow(gen, id, previous => ({ ...row, ...extra, ...(asked || {}), checked: row.phase === 'ready' && !asked && previous.linked }));
+      if (asked && asked.phase === 'waiting') followIdle(gen, id, target);
     } catch (error) {
       setRow(gen, id, failedCheckRow(error));
     }
@@ -163,14 +187,16 @@ export function useLinkedUpdates(open = true, describe = () => '') {
   const toggle = (id, checked) => setRows(all => all.map(row => (row.id === id && row.phase === 'ready' ? { ...row, checked } : row)));
 
   // Follows one service after its update was accepted, like the remote update of Engines.jsx.
-  const follow = (gen, row) => {
+  const follow = (gen, row, restart = false) => {
     const deadline = Date.now() + WAIT_MS;
     const poll = async () => {
       if (!alive.current || gen !== generation.current) return;
       try {
         const status = await api('GET', `/api/remote-servers/${row.id}/update-status`);
         if (status.status === 'blocked' || status.status === 'failed') { setRow(gen, row.id, { phase: 'failed', reason: status.error ? statusError(status) : 'Remote engine update failed' }); return; }
-        if (versionOf(status) === row.target && status.status !== 'updating') { setRow(gen, row.id, { phase: 'done', current: row.target }); return; }
+        // A restart that could not run leaves the engine waiting for it, with the reason.
+        if (restart && status.status === 'restart_pending' && status.error) { setRow(gen, row.id, { phase: 'failed', reason: statusError(status) }); return; }
+        if (versionOf(status) === row.target && status.status !== 'updating' && status.status !== 'restart_pending') { setRow(gen, row.id, { phase: 'done', current: row.target }); return; }
         setRow(gen, row.id, { phase: 'updating', message: status.stage === 'restarting' ? 'Engine restarting…' : 'Engine updating…' });
       } catch {
         setRow(gen, row.id, { phase: 'updating', message: 'Engine is offline for now, waiting for it to restart…' });
@@ -184,18 +210,20 @@ export function useLinkedUpdates(open = true, describe = () => '') {
   // "Update all": follows an engine that updates when idle, every 5 s while the dialog is open, until it reports the new version or fails.
   const followIdle = (gen, id, target) => {
     const poll = async () => {
-      if (!alive.current || gen !== generation.current) return;
+      if (!alive.current || gen !== generation.current || taken.current.has(id)) return;
       if (shown.current) {
         let next;
         try {
           const status = await api('GET', id === LOCAL ? '/api/system/update-status' : `/api/remote-servers/${id}/update-status`);
-          next = idleProgress(status, target, describeRef.current) || { phase: 'done', current: versionOf(status) || target };
+          // The request is gone and a restart is still left: not "Updated to".
+          next = idleProgress(status, target, describeRef.current)
+            || (status.status === 'restart_pending' ? { phase: 'unavailable', reason: 'Service restart needed' } : { phase: 'done', current: versionOf(status) || target });
         } catch {
           next = { phase: 'updating', message: 'Engine is offline for now, waiting for it to restart…' };
         }
-        if (!alive.current || gen !== generation.current) return;
+        if (!alive.current || gen !== generation.current || taken.current.has(id)) return;
         if (id === LOCAL) setLocal(previous => ({ ...previous, ...next })); else setRow(gen, id, next);
-        if (next.phase === 'done' || next.phase === 'failed') return;
+        if (next.phase === 'done' || next.phase === 'failed' || next.phase === 'unavailable') return;
       }
       later(poll, IDLE_POLL_MS);
     };
@@ -244,10 +272,62 @@ export function useLinkedUpdates(open = true, describe = () => '') {
     }));
   };
 
+  // "Update now" / "Restart now" of one row, after the question `confirm(row, kind)`. `choose`: see nowKind. It never throws.
+  const now = async (id, choose, confirm) => {
+    if (asking.current.has(id)) return;
+    const gen = generation.current;
+    const find = () => (rowsRef.current || []).find(row => row.id === id);
+    const first = find();
+    const kind = first && nowKind(first, choose);
+    if (!kind) return;
+    asking.current.add(id);
+    try {
+      if (!await confirm(first, kind)) return;
+      // The row may have moved on while the question was open (the engine updated by itself).
+      const row = find();
+      if (!alive.current || gen !== generation.current || !row || !nowKind(row, choose)) return;
+      const restart = row.phase === 'restart' || Boolean(row.restart);
+      taken.current.add(id); // an idle request that is still open ends with this update or restart
+      setRow(gen, id, { phase: 'starting', checked: false, line: null, note: null }); // the line of the wait goes with it
+      try {
+        await api('POST', `/api/remote-servers/${id}/${restart ? 'restart-update' : 'apply-update'}`, {});
+        setRow(gen, id, { phase: 'accepted' });
+        follow(gen, row, restart);
+      } catch (error) {
+        const why = UNSUPPORTED_WHY[error && error.message] || failedReason(error);
+        setRow(gen, id, { phase: 'failed', reason: `${t(restart ? 'Restart did not start' : 'Update did not start')}: ${t(why)}` });
+      }
+    } finally {
+      asking.current.delete(id);
+    }
+  };
+
   const selected = (rows || []).filter(row => row.phase === 'ready' && row.checked).length;
   // Engines "Update all" would ask: the other ones here (this machine is the dialog's to count).
   const updatable = (rows || []).filter(row => row.phase === 'ready' && !row.note).length;
-  return { rows, local, load, retry, toggle, start, startAll, selected, updatable };
+  return { rows, local, load, retry, toggle, start, startAll, now, selected, updatable };
+}
+
+// What the row's own button does: 'update', 'install', 'restart', or null for no button. `choose`: this machine has an update, so a row with an update available
+// has the checkbox of the dialog's "Update now" instead.
+export function nowKind(row, choose) {
+  const downloaded = row.downloaded === 'restart' ? 'restart' : row.downloaded === 'install' ? 'install' : 'update';
+  if (row.phase === 'restart') return 'restart';
+  if (row.phase === 'waiting') return row.restart ? (row.restartNow ? 'restart' : null) : downloaded;
+  if (row.phase === 'ready' && !choose) return downloaded;
+  return null;
+}
+
+// The question before a row's button starts: what it costs, and how many terminals run there when the engine said so.
+export function nowQuestion(row, kind) {
+  const keeps = !row.restart && row.phase !== 'restart' && row.keeps;
+  const count = keeps ? 0 : row.busyCount || 0;
+  return {
+    title: tfill(NOW[kind].title, keep(row.name)),
+    body: [t(keeps ? KEEPS_RUNNING : RESTART_COST), count === 1 ? t('1 terminal is running there now.') : count > 1 ? tfill('{1} terminals are running there now.', count) : ''],
+    confirmLabel: t(NOW[kind].button),
+    destructive: !keeps,
+  };
 }
 
 // The text of a row after "Update now".
@@ -260,6 +340,7 @@ function progressText(row) {
   if (row.phase === 'done') return t(`Updated to ${row.current || row.target}`);
   if (row.phase === 'held') return [`${row.current} → ${row.target}`, tfill('Waits for {1} to update first', keep(row.after))].join(' · ');
   if (row.line) return row.line;
+  if (row.phase === 'restart') return [t(row.reason), row.current].filter(Boolean).join(' · ');
   return t(row.reason || 'Remote engine update failed');
 }
 const BOX = 44; // the checkbox and the spinner take the same room, so every name lines up
@@ -275,11 +356,12 @@ function pillOf(row) {
 }
 
 // `choose`: the checkbox of "Update now" (only while this machine has an update of its own to take the others along).
-function LinkedRow({ row, locked, choose, onToggle, onRetry }) {
+function LinkedRow({ row, locked, choose, onToggle, onRetry, onNow }) {
   const inputId = `h5-update-linked-${row.id}`;
   const greyed = row.phase === 'unavailable';
   const versions = row.current && row.target && row.current !== row.target ? `${row.current} → ${row.target}` : row.current || '';
-  const pill = pillOf(row);
+  const action = onNow ? nowKind(row, choose) : null;
+  const pill = action && row.phase === 'ready' ? null : pillOf(row); // the button says it, and a phone has no room for both
   const failed = row.phase === 'check_failed';
   // The last good result of an engine whose check failed: its versions and the time of that check.
   const last = failed ? [versions, lastCheckedText(row.checkedAt, tfill)].filter(Boolean).join(' · ') : '';
@@ -310,6 +392,7 @@ function LinkedRow({ row, locked, choose, onToggle, onRetry }) {
         {last ? <Typography className="h5-update-linked-last" variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{last}</Typography> : null}
       </Box>
       {failed && onRetry ? <Button className="h5-update-linked-retry" size="small" onClick={() => onRetry(row.id)} sx={{ flexShrink: 0 }}>{t('Try again')}</Button> : null}
+      {action ? <Button className="h5-update-linked-now" size="small" disabled={locked} onClick={() => onNow(row.id)} sx={{ flexShrink: 0, [TOUCH]: HIT_44 }}>{t(NOW[action].button)}</Button> : null}
       {pill ? <Pill className="h5-update-linked-pill" tone={pill.tone} label={t(pill.label)} sx={{ flexShrink: 0, ml: 1 }} /> : null}
     </Box>
   );
@@ -333,16 +416,17 @@ function localRow(here, local) {
 }
 
 // The list in the dialog; nothing when there is no other service. `here`: { name, status, updating, describe, waiting, pending } of this machine, drawn in name order.
-// `choose`: the rows of services with an update have the checkbox of "Update now".
-export function LinkedList({ linked, locked, here = null, choose = true }) {
-  const { rows, toggle, retry } = linked;
+// `choose`: the rows of services with an update have the checkbox of "Update now". `ui`: asks the question of a row's own button.
+export function LinkedList({ linked, locked, here = null, choose = true, ui }) {
+  const { rows, toggle, retry, now } = linked;
   if (!rows || !rows.length) return null;
   const all = here ? [...rows, localRow(here, linked.local)].sort((a, b) => String(a.name).localeCompare(String(b.name))) : rows;
+  const onNow = id => void now(id, choose, (row, kind) => ui.confirm(nowQuestion(row, kind)));
   return (
     <Box id="h5-update-linked" component="section" aria-labelledby="h5-update-linked-title" sx={{ mt: 1.5, pt: 1, borderTop: 1, borderColor: 'divider' }}>
       <Typography id="h5-update-linked-title" variant="subtitle2" component="h3" sx={{ m: 0 }}>{t(here ? 'Engines' : 'Also update')}</Typography>
       <Box component="ul" aria-live="polite" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-        {all.map(row => <LinkedRow key={row.id} row={row} locked={locked} choose={choose && row.id !== LOCAL} onToggle={toggle} onRetry={row.id === LOCAL ? null : retry} />)}
+        {all.map(row => <LinkedRow key={row.id} row={row} locked={locked} choose={choose && row.id !== LOCAL} onToggle={toggle} onRetry={row.id === LOCAL ? null : retry} onNow={row.id === LOCAL ? null : onNow} />)}
       </Box>
     </Box>
   );

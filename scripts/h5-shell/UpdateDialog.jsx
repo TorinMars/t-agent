@@ -384,7 +384,7 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
             onChange={enabled => void setBackground(enabled)} sx={{ mt: 1 }}
           />
         ) : null}
-        <LinkedList linked={linked} locked={view.phase === 'updating'} here={here} choose={updateHere} />
+        <LinkedList linked={linked} locked={view.phase === 'updating'} here={here} choose={updateHere} ui={ui} />
         {offerAll ? <Typography id="h5-update-all-hint" variant="body2" color="text.secondary" sx={{ mt: 1 }}>{t(updateHere && linked.updatable && prepared ? (noRestart ? 'Install now installs it on this machine and updates the ticked engines at once. Update all lets each engine update by itself when its terminals are idle.' : 'Restart now restarts this machine and updates the ticked engines at once. Update all lets each engine update by itself when its terminals are idle.') : updateHere && linked.updatable ? 'Update now updates this machine and the ticked engines at once. Update all lets each engine update by itself when its terminals are idle.' : 'Update all lets each engine update by itself when its terminals are idle.')}{waiting ? <Box component="span" sx={{ display: 'block' }}>{tfill('{1} first, then update this engine.', keep(waiting.name))}</Box> : null}</Typography> : null}
         {log ? <Paper id="h5-update-log" component="pre" variant="outlined" ref={logNode} aria-label={t('Update log')} aria-live="off" sx={{ ...MONO, m: 0, mt: 2, p: 1, maxHeight: '30vh', overflow: 'auto', whiteSpace: 'pre-wrap' }}>{log}</Paper> : null}
       </DialogContent>

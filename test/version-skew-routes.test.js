@@ -13,7 +13,8 @@ process.env.SESSION_SECRET = 'version-skew-test-secret-version-skew-test-secret'
 const authPath = require.resolve('../middleware/auth');
 require.cache[authPath] = { id: authPath, filename: authPath, loaded: true, exports(req, res, next) { req.session = { user: { login: 'owner' } }; next(); } };
 
-const calls = { check: 0, whenIdle: 0 };
+const calls = { check: 0, whenIdle: 0, restart: 0 };
+let restartRefusal = null;
 const updatesPath = require.resolve('../services/update-manager');
 const fakeUpdates = {
   bootId: 'boot-test',
@@ -24,6 +25,7 @@ const fakeUpdates = {
   updateWhenIdle: async () => { calls.whenIdle += 1; return { status: 'available', local_version: '2.145.0', requested: true, update_when_idle: { requested: true, state: 'waiting' } }; },
   restartSupport: () => ({ supported: true, reason: null }),
   restartPending: () => false,
+  restartNow: () => { if (restartRefusal) throw Object.assign(new Error(restartRefusal), { statusCode: 409 }); calls.restart += 1; },
 };
 require.cache[updatesPath] = { id: updatesPath, filename: updatesPath, loaded: true, exports: fakeUpdates };
 
@@ -127,6 +129,28 @@ test('"Update all" through a remote row: the engine answers, and an older engine
   assert.equal(ok.body.requested, true);
   const old = await api('POST', `/remote-servers/${await rowFor(older, 'Old')}/update-when-idle`, {});
   assert.deepEqual([old.status, old.body], [501, { error: 'UPDATE_WHEN_IDLE_UNSUPPORTED' }]);
+});
+
+test('"Restart now" of a linked engine\'s row: confirmed over /v1, the refusal keeps its code, and an older engine is 501 RESTART_UNSUPPORTED', async () => {
+  assert.equal((await v1('POST', '/update/restart', {}, plain)).status, 400);
+  assert.equal(calls.restart, 0);
+  const done = await v1('POST', '/update/restart', { confirm: true }, plain);
+  assert.equal(done.status, 202);
+  assert.equal(calls.restart, 1);
+  restartRefusal = 'NO_RESTART_NEEDED';
+  const refused = await v1('POST', '/update/restart', { confirm: true }, plain);
+  assert.deepEqual([refused.status, refused.body], [409, { error: 'NO_RESTART_NEEDED' }]);
+  restartRefusal = null;
+
+  const newer = express(); newer.use(express.json());
+  newer.post('/v1/update/restart', (req, res) => res.status(202).json({ accepted: req.body.confirm === true }));
+  const older = express(); older.use(express.json());
+  const rowFor = async (app, name) => Number(db.prepare(`INSERT INTO remote_servers (owner_id, name, base_url, token_cipher, status) VALUES ('owner', ?, ?, ?, 'online')`)
+    .run(name, await listen(app), encryptToken('tae_x', SECRET)).lastInsertRowid);
+  const ok = await api('POST', `/remote-servers/${await rowFor(newer, 'New restart')}/restart-update`, {});
+  assert.deepEqual([ok.status, ok.body], [202, { accepted: true }]);
+  const old = await api('POST', `/remote-servers/${await rowFor(older, 'Old restart')}/restart-update`, {});
+  assert.deepEqual([old.status, old.body], [501, { error: 'RESTART_UNSUPPORTED' }]);
 });
 
 test('the page reads this engine alone when no linked engine is online, and the update status has no skew', async () => {

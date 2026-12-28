@@ -128,6 +128,8 @@ const LINK = { flex: '0 0 auto', minWidth: 0, px: 0.75, fontSize: 12, fontWeight
 const FILL = { flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere' };
 export function HelpLine({ help, onSetup, onLearn }) {
   const { turn, on } = help;
+  const paired = useSyncExternalStore(translations.subscribe, () => translations.showing(help.key || ''));
+  const touch = document.documentElement.dataset.input === 'touch';
   if (!on) return <Box className="h5-chat-help-room" sx={theme => ({ height: theme.chat.help.line })} />;
   if (turn.status === 'busy') return <Box className="h5-chat-help-line" role="status" sx={LINE}>{t('Marking words\u2026')}</Box>;
   if (turn.status === 'failed') {
@@ -157,6 +159,7 @@ export function HelpLine({ help, onSetup, onLearn }) {
   }
   if (turn.status !== 'done') return <Box className="h5-chat-help-room" sx={theme => ({ height: theme.chat.help.line })} />;
   const count = turn.words.length;
+  if (paired) return <Box className="h5-chat-help-line" role="status" sx={LINE}>{t(touch ? 'Tap a sentence to light its pair' : 'Point at a sentence to light its pair')}</Box>;
   return (
     <Box className="h5-chat-help-line" role="status" sx={LINE}>
       {count ? tfill('Tap a word you do not know \u00b7 {1} \u00b7 {2} marked', turn.level, count) : tfill('No words above your level ({1}) \u00b7 tap any word', turn.level)}
@@ -177,6 +180,8 @@ function Popover({ pop }) {
   const set = theme.chat.help;
   const paper = useRef(null);
   const close = readingHelp.close;
+  // With the whole translation on the page, the sentence's Chinese is there already and the sentence is lit: the popover stays clear of it.
+  const paired = useSyncExternalStore(translations.subscribe, () => translations.showing(pop.turn));
   useBackSurface(true, close);
   const place = useCallback(() => {
     const node = paper.current;
@@ -187,7 +192,7 @@ function Popover({ pop }) {
     const area = scroller ? scroller.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
     if (!word || word.bottom < area.top || word.top > area.bottom) { close(); return; }
     let clear = word;
-    if (pop.zhShown) {
+    if (pop.zhShown || paired) {
       const [sentence] = placeItems(found.text, [{ word: pop.word, sentence: pop.sentence, nth: pop.nth }]);
       const lines = sentence ? rectsOf(found, sentence.from, sentence.to) : [];
       if (lines.length) clear = { top: Math.min(word.top, ...lines.map(line => line.top)), bottom: Math.max(word.bottom, ...lines.map(line => line.bottom)) };
@@ -200,7 +205,7 @@ function Popover({ pop }) {
     node.style.top = `${at.top}px`;
     node.dataset.side = at.side;
     node.style.visibility = 'visible';
-  }, [pop, set, close]);
+  }, [pop, set, close, paired]);
   useLayoutEffect(() => { place(); });
   useLayoutEffect(() => { arrive(paper.current); }, [pop.id]);
   useEffect(() => {
@@ -233,7 +238,7 @@ function Popover({ pop }) {
   }, [pop.root, place, close]);
   const meaning = pop.meaning;
   const data = meaning.status === 'done' ? meaning.data : null;
-  const zh = pop.zhShown ? pop.zh : null;
+  const zh = pop.zhShown && !paired ? pop.zh : null;
   const base = data && data.base && data.base.toLowerCase() !== pop.word.toLowerCase() ? data.base : '';
   const dim = { fontSize: set.meta, color: 'text.disabled' };
   return (
@@ -250,7 +255,7 @@ function Popover({ pop }) {
         <>
           <Box className="h5-chat-word-meaning" translate="no" sx={{ fontSize: set.text, lineHeight: '20px', mt: 0.25 }}>{data.meaning}</Box>
           {base ? <Box className="h5-chat-word-base" sx={dim}>{t('Base form:')} <Box component="span" translate="no">{base}</Box></Box> : null}
-          <Button size="small" className="h5-chat-word-sentence" aria-pressed={pop.zhShown} onClick={() => { void readingHelp.chinese(); }} sx={BUTTON}>{t('Sentence in Chinese')}</Button>
+          {paired ? null : <Button size="small" className="h5-chat-word-sentence" aria-pressed={pop.zhShown} onClick={() => { void readingHelp.chinese(); }} sx={BUTTON}>{t('Sentence in Chinese')}</Button>}
           {zh ? (
             <Box className="h5-chat-word-zh" sx={{ borderTop: 1, borderColor: 'divider', pt: 0.75, pb: 1 }}>
               {zh.status === 'loading' ? <Box role="status" sx={dim}>{t('Translating\u2026')}</Box> : null}

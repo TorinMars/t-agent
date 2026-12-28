@@ -3,6 +3,7 @@
 const { encryptToken, decryptToken } = require('../lib/token-crypto');
 const syncStore = require('./settings-sync-store');
 const { createProviderKeys } = require('./provider-keys');
+const { translateLines } = require('./translate-lines');
 
 // The whole text of one request may be long (a pasted log or document); one provider call gets at most CHUNK_CHARS of it.
 // Longer text is split at line breaks (a very long line at a sentence end) and translated piece by piece, in order.
@@ -194,13 +195,15 @@ function createTranslator({ db, sessionSecret, fetchImpl = (...args) => fetch(..
 
   // One call of the provider's chat endpoint with these messages (after the system message). Answers the response when it is ok; every failure is a
   // TranslatorError with the provider's own reason. `signal` aborts the call (a timeout or the caller); the caller maps the abort.
-  async function post({ all, config, label }, system, messages, { temperature, json = false, stream = false, maxTokens = 0, tools = null, toolChoice = null }, signal) {
+  async function post({ all, config, label }, system, messages, { temperature, json = false, stream = false, maxTokens = 0, thinking = true, tools = null, toolChoice = null }, signal) {
     const response = await fetchImpl(`${config.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
       body: JSON.stringify({
         model: config.model, temperature, stream,
         ...glmReasoning(all.provider, config.model),
+        // DeepSeek thinks by default; a short lookup does not need it. GLM's switch is glmReasoning, for every call.
+        ...(!thinking && all.provider === 'deepseek' ? { thinking: { type: 'disabled' } } : {}),
         ...(json ? { response_format: { type: 'json_object' } } : {}),
         ...(maxTokens > 0 ? { max_tokens: maxTokens } : {}),
         ...(tools ? { tools, ...(toolChoice ? { tool_choice: toolChoice } : {}), ...(stream ? { stream_options: { include_usage: true } } : {}) } : {}),
@@ -237,13 +240,13 @@ function createTranslator({ db, sessionSecret, fetchImpl = (...args) => fetch(..
 
   // Sends one system + user message to the chosen provider and returns the text of its answer. Every failure is a TranslatorError with the provider's own reason.
   // `options` (the Learn mistake analysis): `timeoutMs` instead of TIMEOUT_MS, `json` asks for a JSON object (response_format, which DeepSeek and GLM
-  // both take), `temperature`.
-  async function complete(owner, system, user, { timeoutMs = TIMEOUT_MS, json = false, temperature = 0 } = {}) {
+  // both take), `temperature`, `maxTokens`, `thinking: false` (no reasoning before the answer, where the provider can switch it off).
+  async function complete(owner, system, user, { timeoutMs = TIMEOUT_MS, json = false, temperature = 0, maxTokens = 0, thinking = true } = {}) {
     const provider = activeProvider(owner);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const response = await post(provider, system, [{ role: 'user', content: user }], { temperature, json }, controller.signal);
+      const response = await post(provider, system, [{ role: 'user', content: user }], { temperature, json, maxTokens, thinking }, controller.signal);
       const output = text(contentOf(await response.json())).replace(/^```[a-z]*\n?|\n?```$/gi, '').trim();
       if (!output) throw new TranslatorError('Translation result is empty', 502);
       return output;
@@ -467,6 +470,16 @@ function createTranslator({ db, sessionSecret, fetchImpl = (...args) => fetch(..
         output += (index ? part.joint : '') + (hasLatin(part.text) ? await complete(owner, TO_CHINESE_PROMPT, part.text) : part.text);
       }
       return { text: output, translated: true };
+    },
+    // One piece of a reply into Chinese, sentence by sentence: { blocks, translated } (services/translate-lines.js). The same input checks as above.
+    async translateLines(owner, input) {
+      const source = typeof input === 'string' ? input.trim() : '';
+      if (!source) throw new TranslatorError('Enter the text to translate');
+      if (source.length > MAX_TO_CHINESE_CHARS) throw new TranslatorError(`The text cannot exceed ${MAX_TO_CHINESE_CHARS} characters`, 413);
+      return translateLines(source, {
+        chat: (system, user, options) => complete(owner, system, user, options),
+        block: async part => (await this.translateToChinese(owner, part)).text,
+      });
     },
     // One English word, explained in Chinese for a developer: { word, base, phonetic, pos, meaning }. The sentence it stands in (optional) picks the meaning.
     // The answers are kept in memory (per person, provider, model, word and sentence), so tapping the same word again costs nothing.

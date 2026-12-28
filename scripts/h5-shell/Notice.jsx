@@ -19,6 +19,7 @@ import { REDUCED, prefersReducedMotion as reduced } from './motion.mjs';
 import { isApp } from './store.mjs';
 import { DRAWER_RAIL_PX } from './nav-model.mjs';
 import { useBackSurface } from './use-back-surface.mjs';
+import { SHEET_DRAG, velocityOf } from './sheet-drag.mjs';
 
 const slideDown = keyframes({ from: { transform: 'translateY(-140%)', opacity: 0.4 }, to: { transform: 'none', opacity: 1 } });
 const slideLeft = keyframes({ from: { transform: 'translateX(32px)', opacity: 0 }, to: { transform: 'none', opacity: 1 } });
@@ -28,7 +29,8 @@ const fadeOut = keyframes({ from: { opacity: 1 }, to: { opacity: 0 } });
 const LEAVE_MS = 200; // the exit animation of a notice that expires or is closed
 const LONG_PRESS_MS = 450;
 const MOVE_SLOP = 6; // px a finger may move and still be a tap
-const DISMISS_PX = 36; // a swipe this far up (or aside, in a list) sends a banner away
+const DISMISS_PX = 36; // a swipe this far up sends a banner or a capsule away
+const SIDE_PX = 48; // and this far to the left or right (a banner of the list: twice DISMISS_PX); a quick flick (the sheets' numbers) needs less
 const EXPAND_PX = 24; // a pull this far down opens a banner
 
 // The one material of every notice (the theme's `notices`): translucent with a blur where the browser can blur, the same colour solid where it cannot.
@@ -90,68 +92,85 @@ function EventText({ notice, now, clamp = 2, scroll = false }) {
   );
 }
 
-// Drag, tap and long press of a phone banner. A tap opens; a swipe up (aside in a list: `axis` 'x') sends it away; a pull down or a long press expands it; it
-// follows the finger and springs back when it did not go far enough (no spring with reduced motion).
+// Drag, tap and long press of a phone's notice. A banner of the list ('x') only goes aside. Every other one ('y' a banner, 'free' a capsule) follows the finger
+// along the axis of its first movement and goes away up, left or right (down is resisted; on a banner a pull down expands it), by distance or by a quick
+// flick. It springs back when it did not go far enough, or when it `stays`. The pointer is captured only once the finger passed the slop, so the buttons
+// inside keep their taps; after that the click that would follow is stopped (`bind.onClickCapture`).
 function useGesture({ axis = 'y', stays = false, onTap, onDismiss, onExpand }) {
-  const [offset, setOffset] = useState(0);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [phase, setPhase] = useState('rest'); // rest | drag | away
   const start = useRef(null);
+  const swiped = useRef(false); // the last touch moved past the slop: it is no tap
   const latest = useRef({ onTap, onDismiss, onExpand });
   latest.current = { onTap, onDismiss, onExpand };
   const clearPress = () => { if (start.current && start.current.timer) { clearTimeout(start.current.timer); start.current.timer = 0; } };
-  const finish = (fast, delta) => {
-    setPhase('rest');
-    setOffset(0);
-    if (fast && !stays) { setPhase('away'); setOffset(delta); setTimeout(() => latest.current.onDismiss(), reduced() ? 0 : 160); }
+  const rest = () => { setPhase('rest'); setOffset({ x: 0, y: 0 }); };
+  const leave = to => {
+    setPhase('away');
+    if (!reduced()) setOffset(to); // reduced motion: it fades where it is
+    setTimeout(() => latest.current.onDismiss(), 160);
   };
+  const cancel = () => { clearPress(); start.current = null; rest(); };
   useEffect(() => () => clearPress(), []);
+  // Where the finger is along x and y, from where it came down, for the speed of the let-go (`velocityOf`).
+  const track = (state, event) => { state.trail.push({ t: event.timeStamp, x: event.clientX - state.x, y: event.clientY - state.y }); if (state.trail.length > 12) state.trail.shift(); };
   const bind = {
     onPointerDown: event => {
-      if (event.button > 0 || start.current) return;
-      const state = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false, used: false, timer: 0 };
-      state.timer = setTimeout(() => { state.timer = 0; if (!state.moved) { state.used = true; latest.current.onExpand(); } }, LONG_PRESS_MS);
+      if (event.button > 0 || phase === 'away' || (start.current && !event.isPrimary)) return; // a primary pointer replaces a gesture whose end never came
+      clearPress();
+      swiped.current = false;
+      const state = { id: event.pointerId, x: event.clientX, y: event.clientY, along: null, used: false, timer: 0, trail: [{ t: event.timeStamp, x: 0, y: 0 }] };
+      if (latest.current.onExpand) state.timer = setTimeout(() => { state.timer = 0; if (!state.along) { state.used = true; latest.current.onExpand(); } }, LONG_PRESS_MS);
       start.current = state;
-      try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* a pointer that is gone */ }
     },
     onPointerMove: event => {
       const state = start.current;
       if (!state || state.id !== event.pointerId || state.used) return;
+      if (event.pointerType === 'mouse' && !event.buttons) { cancel(); return; }
       const dx = event.clientX - state.x;
       const dy = event.clientY - state.y;
-      const along = axis === 'x' ? dx : dy;
-      if (!state.moved && Math.abs(dx) < MOVE_SLOP && Math.abs(dy) < MOVE_SLOP) return;
-      if (!state.moved) { state.moved = true; clearPress(); setPhase('drag'); }
-      if (axis === 'y' && along > 0) setOffset(Math.min(along * 0.5, 56)); // pulling down is resisted
-      else if (axis === 'y') setOffset(along);
-      else setOffset(along);
+      if (!state.along) {
+        if (Math.abs(dx) < MOVE_SLOP && Math.abs(dy) < MOVE_SLOP) return;
+        state.along = axis === 'x' || Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+        swiped.current = true;
+        clearPress();
+        setPhase('drag');
+        try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* a pointer that is gone */ }
+      }
+      track(state, event);
+      if (state.along === 'x') setOffset({ x: dx, y: 0 });
+      else setOffset({ x: 0, y: dy > 0 ? Math.min(dy * 0.5, 56) : dy }); // pulling down is resisted
     },
     onPointerUp: event => {
       const state = start.current;
       if (!state || state.id !== event.pointerId) return;
       clearPress();
       start.current = null;
-      if (state.used) { finish(false, 0); return; }
-      const dx = event.clientX - state.x;
-      const dy = event.clientY - state.y;
-      if (!state.moved) { finish(false, 0); latest.current.onTap(); return; }
-      if (axis === 'y' && dy < -DISMISS_PX) { finish(true, -220); return; }
-      if (axis === 'y' && dy > EXPAND_PX * 2) { finish(false, 0); latest.current.onExpand(); return; }
-      if (axis === 'x' && Math.abs(dx) > DISMISS_PX * 2) { finish(true, dx > 0 ? 400 : -400); return; }
-      finish(false, 0); // not far enough: it springs back
+      if (state.used) { rest(); return; }
+      if (!state.along) { rest(); if (latest.current.onTap) latest.current.onTap(); return; }
+      track(state, event);
+      const name = state.along;
+      const delta = state.trail[state.trail.length - 1][name];
+      const sign = Math.sign(delta);
+      const velocity = velocityOf(state.trail.map(point => ({ t: point.t, offset: point[name] })), event.timeStamp);
+      const flick = axis !== 'x' && Math.abs(delta) >= SHEET_DRAG.flickMinPx && velocity * sign >= SHEET_DRAG.flick;
+      if (!stays && name === 'y' && sign < 0 && (-delta > DISMISS_PX || flick)) { leave({ x: 0, y: -220 }); return; }
+      if (!stays && name === 'x' && (Math.abs(delta) > (axis === 'x' ? DISMISS_PX * 2 : SIDE_PX) || flick)) { leave({ x: sign * 400, y: 0 }); return; }
+      rest(); // not far enough, or it stays: it springs back
+      if (name === 'y' && delta > EXPAND_PX * 2 && latest.current.onExpand) latest.current.onExpand();
     },
-    onPointerCancel: () => { clearPress(); start.current = null; finish(false, 0); },
-    onContextMenu: event => event.preventDefault(),
-    // The banner goes away on the touch itself: without this the browser's compatibility mouse events (mousedown, click) would land on the page behind it
-    // and take the focus from the draft box.
-    onTouchEnd: event => { if (event.cancelable) event.preventDefault(); },
+    onPointerCancel: cancel,
+    onLostPointerCapture: event => { if (event.target === event.currentTarget && start.current && start.current.id === event.pointerId) cancel(); },
+    onClickCapture: event => { if (swiped.current && event.detail) { swiped.current = false; event.preventDefault(); event.stopPropagation(); } },
   };
   const style = {
-    transform: offset ? (axis === 'x' ? `translateX(${offset}px)` : `translateY(${offset}px)`) : undefined,
+    transform: offset.x || offset.y ? `translate(${offset.x}px, ${offset.y}px)` : undefined,
     opacity: phase === 'away' ? 0 : undefined,
-    transition: phase === 'drag' || reduced() ? 'none' : `transform ${phase === 'away' ? 0.16 : 0.26}s cubic-bezier(0.2, 0.9, 0.3, 1.15), opacity 0.16s`,
-    touchAction: axis === 'x' ? 'pan-y' : 'none',
+    pointerEvents: phase === 'away' ? 'none' : undefined,
+    transition: phase === 'drag' ? 'none' : reduced() ? (phase === 'away' ? 'opacity 0.16s' : 'none') : `transform ${phase === 'away' ? 0.16 : 0.26}s cubic-bezier(0.2, 0.9, 0.3, 1.15), opacity 0.16s`,
+    touchAction: axis === 'x' ? 'pan-y' : 'none', // 'none': the browser does not take the gesture (pointercancel on Android)
   };
-  return { bind, style };
+  return { bind, style, swiped };
 }
 
 // A banner of the phone: the icon tile, the title and time, two lines of text. `expanded` shows the whole text (up to about 6 lines, then it scrolls).
@@ -161,6 +180,10 @@ function Banner({ notice, now, expanded, leaving, role, axis, onOpen, onDismiss,
     <Box
       className={`h5-notice h5-notice-event h5-notice-banner${notice.actions.length ? ' h5-notice-action' : ''}${className ? ` ${className}` : ''}`} data-notice-id={notice.id} data-kind={notice.kind} data-motion="keep"
       data-expanded={expanded ? 'true' : undefined} data-leaving={leaving ? 'true' : undefined} role={role} {...gesture.bind} onMouseDown={keepFocus.onMouseDown} style={gesture.style}
+      onContextMenu={event => event.preventDefault()}
+      // The banner goes away on the touch itself: without this the browser's compatibility mouse events (mousedown, click) would land on the page behind it
+      // and take the focus from the draft box.
+      onTouchEnd={event => { if (event.cancelable) event.preventDefault(); }}
       sx={theme => ({
         ...material(theme), pointerEvents: 'auto', position: 'relative', display: 'flex', gap: 1.5, alignItems: 'flex-start', p: 1.25, borderRadius: `${theme.notices.radius.banner}px`,
         userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', cursor: 'default', overflow: 'hidden',
@@ -242,8 +265,9 @@ function Card({ notice, now, leaving, role, onOpen, onDismiss, onRun }) {
 // A capsule: the answer to what the person just did. One line (44px), an icon by type, at most one action inside it; two actions make it two lines with
 // the actions under the text. A long info text is two lines and opens on a tap. An error is red, shows its whole text (title line and the rest), has a
 // close button and stays until it is closed or a newer error takes its place.
-function Capsule({ notice, leaving, role, onDismiss, onRun, onHold }) {
+function Capsule({ notice, leaving, role, swipe, onDismiss, onRun, onHold }) {
   const [open, setOpen] = useState(false);
+  const gesture = useGesture({ axis: 'free', onDismiss: () => onDismiss(notice.id) });
   const mark = MARKS[notice.type] || MARKS.info;
   const error = notice.type === 'error';
   const actions = notice.actions;
@@ -251,13 +275,20 @@ function Capsule({ notice, leaving, role, onDismiss, onRun, onHold }) {
   const split = error ? splitError(notice.message) : null;
   const toggle = () => { const next = !open; setOpen(next); onHold(notice.id, next); };
   // A capsule with an action (an Undo above all, "Deleting and undo" in docs/design/deleting-and-undo.md) waits while the pointer or a finger is on it
-  // and while the focus is in it, so its action can be reached with the keyboard or read by a screen reader before it goes.
-  const holds = actions.length ? {
-    onPointerEnter: () => onHold(notice.id, true, 'pointer'),
-    onPointerLeave: () => onHold(notice.id, false, 'pointer'),
-    onPointerCancel: () => onHold(notice.id, false, 'pointer'),
+  // and while the focus is in it, so its action can be reached with the keyboard or read by a screen reader before it goes. In touch input mode every
+  // capsule waits for the finger on it (it may be sweeping it away); the finger's hold ends with `pointerup`, `pointercancel` or `pointerleave`.
+  const release = () => onHold(notice.id, false, 'pointer');
+  const holds = actions.length || swipe ? { onPointerEnter: () => onHold(notice.id, true, 'pointer'), onPointerLeave: release } : null;
+  const focusHolds = actions.length ? {
     onFocus: () => onHold(notice.id, true, 'focus'),
     onBlur: event => { if (!event.currentTarget.contains(event.relatedTarget)) onHold(notice.id, false, 'focus'); },
+  } : null;
+  const drag = swipe ? {
+    ...gesture.bind,
+    onPointerUp: event => { gesture.bind.onPointerUp(event); if (event.pointerType !== 'mouse') release(); },
+    // A swipe is no tap, and nothing of it reaches the page behind (the compatibility mouse events).
+    onTouchEnd: event => { if (gesture.swiped.current && event.cancelable) event.preventDefault(); },
+    style: gesture.style,
   } : null;
   const text = notice.lead ? <>{t(notice.lead)} <Box component="strong" translate="no" sx={{ fontWeight: 600 }}>{notice.message}</Box></> : notice.message;
   const label = t(open ? 'Collapse this notice' : 'Show the full notice');
@@ -268,7 +299,8 @@ function Capsule({ notice, leaving, role, onDismiss, onRun, onHold }) {
   return (
     <Box
       className={`h5-notice h5-notice-capsule h5-notice-${notice.type}${actions.length ? ' h5-notice-action' : ''}`} data-notice-id={notice.id} data-motion="keep" data-leaving={leaving ? 'true' : undefined}
-      data-expanded={open ? 'true' : undefined} role={role} {...keepFocus} {...holds}
+      data-expanded={open ? 'true' : undefined} role={role} {...keepFocus} {...holds} {...focusHolds} {...drag}
+      onPointerCancel={event => { if (drag) drag.onPointerCancel(event); if (holds) release(); }}
       sx={theme => ({
         ...material(theme), pointerEvents: 'auto', boxSizing: 'border-box', display: 'flex', alignItems: actions.length > 1 || error || open || long || detailed ? 'flex-start' : 'center', gap: 1, minHeight: theme.notices.capsuleHeight,
         maxWidth: 'min(560px, calc(100vw - 16px))', width: 'fit-content', px: 1.75, py: detailed ? 1.5 : actions.length > 1 || error || long ? 0.75 : 0, borderRadius: `${theme.notices.radius.capsule}px`, typography: 'body2', overflowWrap: 'anywhere',
@@ -506,7 +538,7 @@ export function Notice({ state, ui }) {
   useBackSurface(touch && (listOpen || expandedId !== null), () => { if (expandedId !== null) dismiss(expandedId); else setListOpen(false); });
   if (!list.length) return null;
   const isLeaving = id => leaving.has(id);
-  const capsules = shape.capsules.map(notice => <CapsuleHost key={notice.id} notice={notice} leaving={isLeaving(notice.id)} claim={claim} onDismiss={dismiss} onRun={run} onHold={hold} />);
+  const capsules = shape.capsules.map(notice => <CapsuleHost key={notice.id} notice={notice} swipe={touch} leaving={isLeaving(notice.id)} claim={claim} onDismiss={dismiss} onRun={run} onHold={hold} />);
   const root = { position: 'fixed', zIndex: theme => theme.zIndex.snackbar, pointerEvents: 'none', display: 'flex', flexDirection: 'column' };
 
   if (touch) {
@@ -516,7 +548,7 @@ export function Notice({ state, ui }) {
     return createPortal(
       <>
         {dim ? <Box className="h5-notice-dim" onClick={() => { if (expanded) dismiss(expanded.id); else setListOpen(false); }} {...keepFocus} sx={theme => ({ position: 'fixed', inset: 0, zIndex: theme.zIndex.snackbar, bgcolor: theme.notices.dim, pointerEvents: 'auto', animation: `${fade} 0.2s` })} /> : null}
-        <Box className="h5-notices h5-notices-touch" sx={theme => ({ ...root, zIndex: theme.zIndex.snackbar + 1, top: `max(env(safe-area-inset-top) + 8px, ${BAR} + 8px)`, left: 8, right: 8, alignItems: 'center', gap: 1, maxHeight: `calc(100dvh - max(env(safe-area-inset-top), ${BAR}) - 16px)`, [DRAWER_OPEN]: { left: RAIL_CLEAR } })} data-below-bar={barBottom ? 'true' : undefined}>
+        <Box className="h5-notices h5-notices-touch" data-no-edge-swipe sx={theme => ({ ...root, zIndex: theme.zIndex.snackbar + 1, top: `max(env(safe-area-inset-top) + 8px, ${BAR} + 8px)`, left: 8, right: 8, alignItems: 'center', gap: 1, maxHeight: `calc(100dvh - max(env(safe-area-inset-top), ${BAR}) - 16px)`, [DRAWER_OPEN]: { left: RAIL_CLEAR } })} data-below-bar={barBottom ? 'true' : undefined}>
           {listOpen ? (
             <Box className="h5-notice-list" sx={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 1, overflowY: 'auto', overscrollBehavior: 'contain', pointerEvents: 'none', touchAction: 'pan-y', minHeight: 0 }}>
               <ButtonBase className="h5-notice-less" onClick={() => setListOpen(false)} {...keepFocus} sx={PILL}>{t('Show less')}</ButtonBase>

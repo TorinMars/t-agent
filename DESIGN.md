@@ -205,7 +205,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.369.0 Under the input box of a Claude chat each background task has a row of its own, as in the terminal: sub-agents, running shells and monitors with their type, what they do and their time (a sub-agent its tokens, a monitor its last event), at most five and then "+N more". A tap opens the panel on that task, which now shows the output of a command while it still runs. The row above says one count of the background tasks instead of two.
 > v2.370.0 Decisions that wait for the person in a Claude chat: a question Claude asks in its text while it goes on working stays in a strip on the input box until it is answered, with its options as buttons, "Other..." for an answer of one's own and "Not needed" (with Undo); several of them are counted and open as a list. A message in the queue that cannot be sent now says when it goes in.
 > v2.371.0 The plus of a Claude chat opens the file picker at once, on a phone and on a computer, with no menu in between. What its menu held is elsewhere: typing "/" lists the session's commands and the saved ones, More in the header has Docs, the context's numbers and on a phone "Switch to terminal", and a right click on a computer's input box still opens the whole menu.
 > v2.371.1 The side panel of a Claude chat counts the background tasks as the row under the input box does; what the turn itself waits for is listed below them under "In this turn", with the same Stop buttons.
@@ -225,3 +224,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.380.0 Claude chat: a Translate button shows a reply in Chinese below it, and background tasks are listed in the right panel (a panel from the right on a phone), so the input box no longer moves
 > v2.380.1 Mac app: building with install no longer leaves a second T-Agent.app in the source folder
 > v2.381.0 Claude sessions open in chat by default: new ones, and existing idle ones the first time they are opened; a session you switch back stays in the terminal
+> v2.382.0 Claude chat: Reading help replaces Translate under a reply: the words above your Learn level are marked, a tap on a word shows its meaning and saves it to Learn, one more tap shows that sentence in Chinese, and the whole translation is the last step

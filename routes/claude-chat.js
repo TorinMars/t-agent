@@ -44,6 +44,16 @@ function createClaudeChatRouter({ service = null, terminal = null, authenticate 
   router.get('/history', compressed, handle((taskId, id, req) => host().history(taskId, id, {
     before: typeof req.query.before === 'string' && req.query.before ? req.query.before : null, limit: req.query.limit, fill: req.query.fill === '1',
   })));
+  // The bytes of one picture of the person's message ("Pictures of the person's messages" in docs/design/claude-chat.md). A message's picture never
+  // changes; an error is not cached.
+  router.get('/pictures/:messageId/:index', async (req, res) => {
+    try {
+      const { task, terminalId } = target(req);
+      const found = await host().picture(task.id, terminalId, req.params.messageId, req.params.index);
+      res.set({ 'Cache-Control': 'private, max-age=31536000, immutable', 'Content-Type': found.type, 'X-Content-Type-Options': 'nosniff' });
+      res.send(found.body);
+    } catch (error) { res.set('Cache-Control', 'no-store'); sendError(res, error); }
+  });
   router.post('/messages', express.json({ limit: MESSAGE_BODY_LIMIT }), handle((taskId, id, req) => host().submit(taskId, id, req.body || {}, 'page'), 202));
   router.delete('/queue/:messageId', handle((taskId, id, req) => host().takeBack(taskId, id, req.params.messageId)));
   router.post('/queue/:messageId/now', handle((taskId, id, req) => host().sendNow(taskId, id, req.params.messageId)));

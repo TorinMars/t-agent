@@ -3,7 +3,7 @@
 // and limits.
 //
 //   Stored   system_state `attention_steward_v1` = { session: { instance, task, terminal } | null, enabled, tidy, brief: { enabled, time }, model,
-//            set_up_at, at, by } (shared; settings sync group `attention-steward`). One record: the later `at` wins (a tie: the greater `by`).
+//            voice: { read }, set_up_at, at, by } (shared; settings sync group `attention-steward`). One record: the later `at` wins (a tie: the greater `by`).
 //   Home     the engine that holds the tasks (the main one when one is marked, else this engine) has the session, its folder and the brief's schedule.
 //   Limits   what only the person may do is refused to the session's own token in the routes (guard), whatever its rules file says.
 const fs = require('node:fs');
@@ -45,12 +45,14 @@ function validValue(value) {
   const session = value.session === null || value.session === undefined ? null : sessionRefOf(value.session);
   if (value.session && !session) return null;
   const brief = object(value.brief);
+  const voice = object(value.voice);
   return {
     session,
     enabled: value.enabled === true,
     tidy: value.tidy !== false,
     brief: { enabled: brief.enabled !== false, time: TIME.test(brief.time) ? brief.time : DEFAULT_TIME },
     model: typeof value.model === 'string' && MODEL.test(value.model) ? value.model : null,
+    voice: { read: voice.read !== false }, // whether the answer to a spoken message is read aloud
     set_up_at: typeof value.set_up_at === 'string' && value.set_up_at.length <= 40 ? value.set_up_at : null,
     at: value.at,
     by: typeof value.by === 'string' && INSTANCE_ID.test(value.by) ? value.by : '',
@@ -199,7 +201,7 @@ function createAttentionSteward({
   function view() {
     const state = read();
     return {
-      set_up: Boolean(state.session), session: state.session, enabled: state.enabled, tidy: state.tidy, brief: state.brief, model: state.model,
+      set_up: Boolean(state.session), session: state.session, enabled: state.enabled, tidy: state.tidy, brief: state.brief, model: state.model, voice: state.voice,
       state: here(state) ? sessions.state(state.session.task, state.session.terminal) : 'missing',
       home: home(),
     };
@@ -224,6 +226,10 @@ function createAttentionSteward({
     if (given.model !== undefined) {
       if (given.model !== null && given.model !== '' && (typeof given.model !== 'string' || !MODEL.test(given.model))) throw invalid('model is not a model name');
       out.model = given.model || null;
+    }
+    if (given.voice !== undefined) {
+      if (!isPlainObject(given.voice) || typeof given.voice.read !== 'boolean') throw invalid('voice is { read: true or false }');
+      out.voice = { read: given.voice.read };
     }
     const brief = given.brief === undefined ? {} : given.brief;
     if (!isPlainObject(brief)) throw invalid('brief is { enabled, time }');
@@ -287,12 +293,13 @@ function createAttentionSteward({
     const text = textOf(given.text);
     viaOf(given.via);
     const steward = await ready();
-    let header = null;
+    const spoken = given.via === 'voice';
+    let header = spoken ? rules.voiceHeader() : null;
     let about = null;
     if (given.about !== undefined && given.about !== null) {
       if (!Number.isSafeInteger(given.about) || given.about < 1) throw invalid('about names a task');
-      header = rules.aboutHeader(await commands().items.get(given.about));
-      about = { item: given.about, via: given.via === 'voice' ? 'voice' : 'text' };
+      header = rules.aboutHeader(await commands().items.get(given.about), { voice: spoken });
+      about = { item: given.about, via: spoken ? 'voice' : 'text' };
     }
     return { run: await commands().post(person(), { target: targetOf(steward.session), header, text, about }) };
   }

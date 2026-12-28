@@ -13,9 +13,10 @@ function mediaType(value) {
 
 // Pipes a GET from a remote Engine straight to the browser without buffering,
 // for binary task files and server-sent events. The Engine token stays here.
+// `keep`: more response headers of the Engine to pass on.
 // `raw`: a PDF, audio or video file. The Range header is sent on, the range headers come back, and once the answer has started there is no idle
 // limit (a paused video must not be cut). Its sandbox is kept for every type except application/pdf, which Chrome does not show when sandboxed.
-function streamRemote(req, res, baseUrl, token, pathname, { sse = false, sandbox = false, raw = false } = {}) {
+function streamRemote(req, res, baseUrl, token, pathname, { sse = false, sandbox = false, raw = false, keep = [] } = {}) {
   let target;
   try { target = new URL(pathname, `${baseUrl}/`); } catch { return res.status(400).json({ error: 'INVALID_REMOTE_URL' }); }
   // A service link's Engine answers over its tunnel, through the same calls.
@@ -31,7 +32,7 @@ function streamRemote(req, res, baseUrl, token, pathname, { sse = false, sandbox
     ...(sse ? {} : { timeout: 15_000 }),
   }, response => {
     res.status(response.statusCode);
-    for (const name of FORWARDED_HEADERS) if (response.headers[name]) res.setHeader(name, response.headers[name]);
+    for (const name of [...FORWARDED_HEADERS, ...keep]) if (response.headers[name]) res.setHeader(name, response.headers[name]);
     if (raw) {
       for (const name of RAW_HEADERS) if (response.headers[name]) res.setHeader(name, response.headers[name]);
       upstream.setTimeout(0);

@@ -40,7 +40,7 @@ import {
 import { deskOf } from './attention-desk-feed.mjs';
 import { STEWARD, canAsk, isBrief } from './attention-steward-model.mjs';
 import { stewardOf } from './attention-steward-feed.mjs';
-import { StewardMore, StewardPane, StewardWord, useSteward } from './AttentionSteward.jsx';
+import { StewardMore, StewardPane, StewardTalk, StewardWord, useSteward } from './AttentionSteward.jsx';
 import { DeskTask, KindLabel, More, elsewhere, waitedText, PersonTile } from './AttentionDeskPane.jsx';
 
 export const TO_KEY = 'h5-attention-desk-to';
@@ -509,7 +509,7 @@ export function DeskSubPage({ desk }) {
           <Box component="header" sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 0.5, minHeight: 56, px: 0.5, borderBottom: 1, borderColor: 'divider' }}>
             <IconButton id="h5-desk-back" {...named(t('Back'))} onClick={() => desk.setSelected(null)}><Icon name="back" size={22} /></IconButton>
             <Typography id="h5-desk-page-title" variant="h6" component="h2" translate="no" noWrap sx={{ flex: '1 1 auto', minWidth: 0, fontSize: 17 }}>{shown === STEWARD ? t('Steward') : itemText(shown.item, shown.item.title, t)}</Typography>
-            {shown === STEWARD ? <><StewardWord ui={ctx.ui} /><StewardMore ui={ctx.ui} sources={ctx.state.sources} /></> : <More ctx={ctx} row={shown} />}
+            {shown === STEWARD ? <><StewardWord ui={ctx.ui} /><StewardTalk ui={ctx.ui} sources={ctx.state.sources} /><StewardMore ui={ctx.ui} sources={ctx.state.sources} /></> : <More ctx={ctx} row={shown} />}
           </Box>
           {shown === STEWARD ? <StewardPane ui={ctx.ui} page={ctx.state} head={false} /> : <DeskTask key={shown.key} ctx={ctx} row={shown} title={false} more={false} />}
         </>

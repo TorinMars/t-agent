@@ -166,7 +166,7 @@ test('picture and document data are left out; the blocks, their media type and t
     line('d', 'c', 'user', 'mcp', { toolUseResult: [{ type: 'image', data: 'AAAA', mimeType: 'image/jpeg' }, { type: 'text', text: 't' }] }),
   ]);
   const [a, b, c, d] = historyPage(file, {}).messages;
-  assert.deepEqual(a.message.content[0], { type: 'image', source: { type: 'base64', media_type: 'image/png' } });
+  assert.deepEqual(a.message.content[0], { type: 'image', source: { type: 'base64', media_type: 'image/png' }, size: null });
   assert.equal(a.message.content[1].source.data, 'kept');
   assert.deepEqual(b.message.content[0].input, { data: 'AAAA', base64: 'kept' });
   assert.equal(c.message.content[0].content.filter(block => block.type === 'image').length, 1);

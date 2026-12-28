@@ -38,6 +38,9 @@ export function createRecorder({ Voice = typeof window !== 'undefined' ? window.
     cancel() { live = null; control.cancel(); textarea.value = ''; },
     get failure() { return failure; },
     onFail(listener) { button.addEventListener('voice-fail', event => listener(event.detail || {})); },
+    // The words as they are recognised, and the recording being over (a voice conversation follows both).
+    onText(listener) { textarea.addEventListener('input', () => listener(textarea.value)); },
+    onIdle(listener) { button.addEventListener('voice-state', event => { if (event.detail && event.detail.state === 'idle') listener(); }); },
     dispose() { control.cancel(); host.remove(); },
   };
 }

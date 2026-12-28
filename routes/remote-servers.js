@@ -440,6 +440,15 @@ router.get(`${CHAT_ROUTE}/events`, async (req, res) => {
   const after = typeof req.query.after === 'string' && /^\d{1,20}$/.test(req.query.after) ? `?after=${req.query.after}` : '';
   streamRemote(req, res, target.row.base_url, target.token, `${chatPath(req)}/events${after}`, { sse: true });
 });
+// A picture of a message: bytes, piped as they come, with the Engine's cache header.
+router.get(`${CHAT_ROUTE}/pictures/:messageId/:index`, async (req, res) => {
+  const { messageId, index } = req.params;
+  // Checked here too: they become parts of the path on the Engine.
+  if (!/^[\w-]{1,100}$/.test(messageId) || !/^\d{1,2}$/.test(index)) return res.status(404).json({ error: 'CHAT_PICTURE_NOT_FOUND' });
+  const target = await chatTarget(req, res, 'terminal:claude-chat-pictures');
+  if (!target || req.destroyed) return;
+  streamRemote(req, res, target.row.base_url, target.token, `${chatPath(req)}/pictures/${messageId}/${index}`, { sandbox: true, keep: ['cache-control'] });
+});
 router.post(`${CHAT_ROUTE}/messages`, express.json({ limit: '72mb' }), forwardChat(req => `${chatPath(req)}/messages`, { success: 202 }));
 router.delete(`${CHAT_ROUTE}/queue/:messageId`, forwardChat(req => `${chatPath(req)}/queue/${encodeURIComponent(req.params.messageId)}`));
 router.post(`${CHAT_ROUTE}/queue/:messageId/now`, smallBody, forwardChat(req => `${chatPath(req)}/queue/${encodeURIComponent(req.params.messageId)}/now`));

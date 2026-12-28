@@ -99,7 +99,9 @@ async function images(browser, base, { width, height, touch, zh }, task, termina
     const sent = page.locator('.h5-chat-user', { hasText: text });
     await sent.waitFor();
     await shown(0, 'sent');
-    assert.match(await sent.innerText(), zh ? /2 \u5F20\u56FE\u7247/ : /2 images/);
+    // Thumbnails in the message, not words (scripts/test-h5-chat-sent-pictures-browser.cjs covers them).
+    assert.equal(await sent.locator('.h5-chat-sent-picture img').count(), 2);
+    assert.doesNotMatch(await sent.innerText(), zh ? /\u5F20\u56FE\u7247/ : /images/);
     assert.equal(await box.inputValue(), '');
     assert.deepEqual(errors, []);
     console.log(`images of a chat message, ${name}: ok`);

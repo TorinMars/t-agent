@@ -96,7 +96,9 @@ export function DeskThread({ lines, pending }) {
 }
 
 // The microphone of the speak box: the page's own voice input, attached to this box. It writes into the field itself; `onSpoken` says the line was spoken.
-function Mic({ field, onSpoken, size }) {
+// `hold`: the pointer handlers of "hold to speak" (hold-to-speak.jsx), which then has the pointer's presses; a press during a dictation stays the
+// voice input's own.
+function Mic({ field, onSpoken, size, hold = null }) {
   const button = useRef(null);
   useEffect(() => {
     const voice = window.VoiceInput;
@@ -105,10 +107,20 @@ function Mic({ field, onSpoken, size }) {
     const control = voice.attach({ textarea: field.current, button: node, refocus: false, onNotConfigured: () => {} });
     const live = () => onSpoken();
     node.addEventListener('voice-live', live);
-    return () => { node.removeEventListener('voice-live', live); if (control) control.cancel(); };
+    const press = event => {
+      const taken = Boolean(node.dataset.hold) && control.state === 'idle';
+      node.dataset.handed = taken ? '1' : '';
+      if (taken) event.preventDefault();
+    };
+    node.addEventListener('voice-press', press);
+    return () => { node.removeEventListener('voice-live', live); node.removeEventListener('voice-press', press); if (control) control.cancel(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <IconButton ref={button} className="h5-desk-mic" {...named(t('Voice input'))} sx={{ flex: '0 0 auto', width: size, height: size, color: 'text.secondary', '&.listening': { color: 'error.light' } }}>
+    <IconButton
+      ref={button} className="h5-desk-mic" {...named(t('Voice input'))} data-hold={hold ? '1' : undefined}
+      {...(hold ? { ...hold, onPointerDown: event => { if (event.currentTarget.dataset.handed === '1') hold.onPointerDown(event); } } : null)}
+      sx={{ flex: '0 0 auto', width: size, height: size, color: 'text.secondary', '&.listening': { color: 'error.light' }, ...(hold ? { touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' } : null) }}
+    >
       <Icon name="voice" size={20} />
     </IconButton>
   );
@@ -117,7 +129,7 @@ function Mic({ field, onSpoken, size }) {
 // The speak box. `draftKey` keeps what was typed per task, `mode` is null or { kind: 'send_back' | 'problem', step, stepText }, `onSend(text, spoken)`
 // answers true when the server took the line.
 // The steward's pane uses the same box (AttentionSteward.jsx): `inputId`, `maxLength`, `before` (a control left of Send) and `chip` (over the box) are its.
-export function SpeakBox({ feed, draftKey, placeholder, hint, mode, onClearMode, onSend, touch, inputRef, inputId = 'h5-desk-say-input', maxLength = 4000, before = null, chip = null }) {
+export function SpeakBox({ feed, draftKey, placeholder, hint, mode, onClearMode, onSend, touch, inputRef, inputId = 'h5-desk-say-input', maxLength = 4000, before = null, chip = null, micHold = null }) {
   const theme = useTheme();
   const desk = theme.desk;
   const [text, setText] = useState(() => feed.drafts.get(draftKey) || '');
@@ -173,7 +185,7 @@ export function SpeakBox({ feed, draftKey, placeholder, hint, mode, onClearMode,
           inputProps={{ 'aria-label': placeholder, maxLength, enterKeyHint: touch ? 'enter' : 'send' }}
           sx={{ flex: '1 1 auto', minWidth: 0, alignSelf: 'center', px: 0.75, py: 0.75, fontSize: touch ? 14 : 13, lineHeight: 1.5 }}
         />
-        {window.VoiceInput && window.VoiceInput.enabled !== false ? <Mic field={field} size={size} onSpoken={() => { spoken.current = true; }} /> : null}
+        {window.VoiceInput && window.VoiceInput.enabled !== false ? <Mic field={field} size={size} hold={micHold} onSpoken={() => { spoken.current = true; }} /> : null}
         {before}
         <IconButton
           className="h5-desk-send" {...named(t('Send'))} disabled={!text.trim()} onClick={() => void submit()}

@@ -89,7 +89,7 @@ const chatRow = (task, terminal) => db.prepare('SELECT * FROM task_terminals WHE
 
 test('set-up: the folder, the session, the state, the brief; twice changes nothing; a gone session is made again', async t => {
   const { call, service, setUp, folder } = await setup(t);
-  assert.deepEqual((await call('GET', '/steward')).body.steward, { set_up: false, session: null, enabled: false, tidy: true, brief: { enabled: true, time: '09:00' }, model: null, state: 'missing', home: 'engine-a' });
+  assert.deepEqual((await call('GET', '/steward')).body.steward, { set_up: false, session: null, enabled: false, tidy: true, brief: { enabled: true, time: '09:00' }, model: null, voice: { read: true }, state: 'missing', home: 'engine-a' });
   assert.equal((await call('PATCH', '/steward', { tidy: false })).body.error, 'STEWARD_NOT_SET_UP');
   for (const body of [{ brief_time: '9:00' }, { model: 'a b' }, { tidy: 'yes' }]) assert.equal((await call('POST', '/steward/setup', body)).body.error, 'VALIDATION_FAILED', JSON.stringify(body));
 
@@ -131,6 +131,40 @@ test('the rules file is rewritten at start only when its version line differs', 
   fs.writeFileSync(file, '<!-- old -->\n');
   steward.writeFiles();
   assert.equal(fs.readFileSync(file, 'utf8'), rules.rulesText());
+  // A folder of the version before is brought up to date when the service starts.
+  fs.writeFileSync(file, rules.VERSION_LINE.replace(`v${rules.RULES_VERSION} `, 'v1 '));
+  steward.stop();
+  steward.start();
+  assert.equal(fs.readFileSync(file, 'utf8'), rules.rulesText());
+});
+
+test('the reading of spoken answers: stored with the state, validated, synced; a record without it reads', async t => {
+  const { call, setUp } = await setup(t);
+  await setUp();
+  assert.deepEqual((await call('GET', '/steward')).body.steward.voice, { read: true });
+  for (const voice of [true, {}, { read: 'no' }, null]) assert.equal((await call('PATCH', '/steward', { voice })).body.error, 'VALIDATION_FAILED', JSON.stringify(voice));
+  assert.deepEqual((await call('PATCH', '/steward', { voice: { read: false } })).body.steward.voice, { read: false });
+  assert.deepEqual((await call('PATCH', '/steward', { tidy: false })).body.steward.voice, { read: false }, 'another choice leaves it');
+  const stored = stewardModule.exportForSync({ db });
+  assert.deepEqual(stored.voice, { read: false });
+  const older = { ...stored, at: stored.at + 1 };
+  delete older.voice;
+  assert.deepEqual(stewardModule.validValue(older).voice, { read: true });
+  stewardModule.importFromSync({ db }, null, { ...stored, voice: { read: true }, at: stored.at + 1 });
+  assert.deepEqual((await call('GET', '/steward')).body.steward.voice, { read: true });
+});
+
+test('a spoken message gets the voice header, also as a question about a task; a typed one gets none', async t => {
+  const { call, service, messages, setUp } = await setup(t);
+  await setUp();
+  assert.equal((await call('POST', '/steward/messages', { text: 'What waits?', via: 'voice' })).status, 202);
+  assert.equal(messages.sent.at(-1).options.origin, rules.voiceHeader());
+  assert.equal(messages.sent.at(-1).body.text, 'What waits?');
+  assert.equal((await call('POST', '/steward/messages', { text: 'What waits?', via: 'text' })).status, 202);
+  assert.equal(messages.sent.at(-1).options.origin, undefined);
+  const { id } = service.create({ title: 'Port', status: 'todo' }, { actor: 'user', defaultSource: 'user' });
+  await call('POST', '/steward/messages', { text: 'How far?', via: 'voice', about: id });
+  assert.equal(messages.sent.at(-1).options.origin, rules.aboutHeader({ id, title: 'Port' }, { voice: true }));
 });
 
 test('the state: PATCH pauses and moves the brief, the change feed tells, tokens may not, the sync keeps the later record', async t => {
@@ -173,7 +207,7 @@ test('messages and auto: the headers, the refusals when off', async t => {
   assert.equal((await call('POST', '/steward/messages', { text: 'hi' })).body.error, 'STEWARD_NOT_SET_UP');
   const state = await setUp();
   const target = `engine-a/${state.session.task}:${state.session.terminal}`;
-  const plain = await call('POST', '/steward/messages', { text: 'What waits?', via: 'voice' });
+  const plain = await call('POST', '/steward/messages', { text: 'What waits?', via: 'text' });
   assert.deepEqual([plain.status, plain.body.run.state], [202, 'waiting']);
   assert.deepEqual([messages.sent[0].body.target, messages.sent[0].body.text, messages.sent[0].body.plain, messages.sent[0].options.origin], [target, 'What waits?', true, undefined]);
   assert.equal((await call('GET', `/assignees/runs/${plain.body.run.run_id}`)).body.state, 'waiting');

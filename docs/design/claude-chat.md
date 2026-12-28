@@ -163,9 +163,10 @@ On `/api/tasks`, `/v1/tasks` (token scope `terminal:execute`, the token's own ta
 
 | Call | Body and answer |
 | --- | --- |
-| `GET` | `{ ui: 'chat', session_id, live, state, error?, turn_started_at?, info, pending, queue, send_now, usage, todos, tasks, first_seq, last_seq, seen_at }` ("The snapshot"); compressed |
+| `GET` | `{ ui: 'chat', pictures: true, session_id, live, state, error?, turn_started_at?, info, pending, queue, send_now, usage, todos, tasks, first_seq, last_seq, seen_at }` ("The snapshot"); compressed |
 | `GET /events?after=<seq>` | Server-Sent Events, each `data` one `{ seq, at, type, … }`; `: ping` every 20 s |
-| `GET /history?before=<uuid>&limit=<n>&fill=1` | `{ messages: [{ uuid, type, message, parent_tool_use_id, timestamp, tool_use_result? }], next }`, limit 100 (at most 500), `fill` optional ("History"); no picture data; compressed |
+| `GET /history?before=<uuid>&limit=<n>&fill=1` | `{ messages: [{ uuid, type, message, parent_tool_use_id, timestamp, tool_use_result? }], next }`, limit 100 (at most 500), `fill` optional ("History"); no picture data, the sizes of the person's pictures; compressed |
+| `GET /pictures/<message id>/<index>` | The bytes of one picture of the person's message ("Pictures of the person's messages"); 404 `CHAT_PICTURE_NOT_FOUND` |
 | `POST /messages` | `{ id, text, images?: [{ media_type, data }], files?: [{ name, media_type, data } \| { path }], priority?: 'next' \| 'later' }` -> 202 `{ id, queued }`; 200,000 characters, "Attachments", 50 queued and 64 MiB of attachments in the queue |
 | `DELETE /queue/<id>` | `{ ok: true }`, 409 `MESSAGE_NOT_QUEUED` |
 | `POST /queue/<id>/now` | `{ ok: true }`, "Send now"; 409 `MESSAGE_NOT_QUEUED` or `CHAT_NOTHING_TO_MOVE` (with `message`) |
@@ -269,6 +270,18 @@ without `force` even when no process runs). The answer comes after the old way h
   WebSocket is closed with **4011 `SWITCHED_TO_CHAT`** (the page shows the chat and does not reconnect), the shell ends the documented way of closing a
   terminal, and the switch waits until it and what ran in it are gone. Then `ui` is `chat`, with the conversation id the terminal last had; the next
   message resumes it. No process starts before that message.
+  **The chat goes on with the terminal's model, effort and permission mode** (`lib/terminal-session-settings.js`), read before the terminal is ended
+  and written into the chat's saved settings, so the footer shows them at once. Sources:
+  - Permission mode: the mode line under Claude Code's input box ("bypass permissions on", "manual mode on", ...), which follows Shift+Tab at once;
+    only the rows under the box count. Without it (a question instead of the box, a hint in its place, Claude gone), the transcript: the mode of the
+    newest message, or a later `permission-mode` line if that is more careful (one written as a process ends, or by a chat process, does not count:
+    it can say `auto` for a session in another mode). `bypassPermissions` is carried from the screen only.
+  - Model and effort: the newest answer of the main thread (`message.model`, `effort`), and a later `/model` or `/effort`. An alias or a `[1m]`
+    name the chat or the defaults of new sessions use is kept when it stands for that model. A provider backend carries the mode only.
+  - A terminal started from the chat remembers when (`terminal_at`): older records do not replace a value the chat already holds.
+  - What cannot be told stays as the chat had it, else as before (the settings files). Any error carries nothing.
+  - Not covered: a model or effort given only as a start flag of a terminal that has had no message; a change of model by the picker whose output
+    names no model (such as "Default"); a `[1m]` choice the transcript does not show.
 - **What counts as busy in a terminal.** `waiting` (a waiting request), `running` (the activity state, or Claude's own "esc to interrupt" on the screen,
   also when a silent turn's state went back to done), `background` (the turn is over, but sub-agents, background commands, tasks or monitors of the
   session still run: `runningBackground`, the count the lists show) or `unknown` (no activity tracker, or the terminal cannot be read). At the shell
@@ -309,6 +322,21 @@ session's working folder (relative or absolute; a link out of it is not followed
 object storage), so nothing else is read by path. Images 5 MiB, PDF (`application/pdf`) 10 MiB, text (`text/*`, JSON, XML, or a file by path that
 is UTF-8 text) 1 MiB; 10 attachments and 30 MiB per message. They reach Claude as `image` and `document` blocks. 415 `CHAT_ATTACHMENT_UNSUPPORTED`,
 413 `CHAT_MESSAGE_TOO_LARGE`, 404 `CHAT_ATTACHMENT_NOT_FOUND`.
+
+## Pictures of the person's messages
+
+Capability `terminal:claude-chat-pictures` (a linked engine without it: the proxy answers 501 `CHAT_UNSUPPORTED`, and the page shows "1 image").
+An engine that has it says `pictures: true` in the snapshot, `pictures: [{ width, height } | null]` in the live `user` event of a message with
+images, and `size: { width, height } | null` on each image block of a `user` message in history (tool results excluded). The sizes are read from the
+header bytes of PNG, JPEG (with the EXIF turn), GIF and WebP (`lib/picture-size.js`, which the page uses too).
+
+`GET .../chat/pictures/<message id>/<index>` answers one picture's bytes; `index` counts the message's image blocks from 0. The id is the
+transcript's uuid (history) or the page's own id (the `user` event). The host answers from memory while the message waits or was just sent (8
+messages, 32 MiB of base64 for all sessions); else a worker reads the transcript from its end and parses only the lines that name the id: the
+`user` entry with that uuid, or the `queued_command` attachment with that `source_uuid` (a message handed over while a turn ran). Only PNG, JPEG,
+GIF and WebP by their signature, with that `Content-Type`, `X-Content-Type-Options: nosniff` and `Cache-Control: private, max-age=31536000,
+immutable`; the access checks of history; else 404 `CHAT_PICTURE_NOT_FOUND`. The `/v1` route and the forwarding (piped, not buffered, through the
+service link too) are the same.
 
 ## Context, cost, to-do list and background tasks
 

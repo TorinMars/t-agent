@@ -14,6 +14,7 @@ import { ChatList, column } from './ChatList.jsx';
 import { ChatPanel } from './ChatPanel.jsx';
 import { ChatRequest } from './ChatRequest.jsx';
 import { ChatRow } from './chat-rows.jsx';
+import { imageWords } from './SentPictures.jsx';
 import { ChatFilesContext } from './ChatFiles.jsx';
 import { ChatFooter } from './ChatFooter.jsx';
 import { ChatStatusRow } from './ChatStatusRow.jsx';
@@ -84,7 +85,7 @@ function Queue({ items, takeBack, sendNowId, sendNow, hint }) {
       {items.map(item => (
         <Box key={item.id} className="h5-chat-queued" sx={theme => ({ display: 'flex', alignItems: 'center', gap: 1, maxWidth: '100%', minHeight: 32, pl: 1.5, borderRadius: `${theme.chat.radius.card + 4}px`, bgcolor: theme.chat.bubble, fontSize: 12, [TOUCH]: { minHeight: 44, borderRadius: '22px' } })}>
           <Box component="span" sx={{ flex: '0 0 auto', color: 'primary.main', fontWeight: 600 }}>{t('Queued')}</Box>
-          <Box component="span" translate="no" sx={ELLIPSIS}>{item.text || tfill('{1} images', item.images)}</Box>
+          <Box component="span" translate="no" sx={ELLIPSIS}>{item.text || imageWords(item.images)}</Box>
           {item.id === sendNowId ? (
             <Button size="small" variant="text" className="h5-chat-send-now" disabled={sending} {...named(t('Send now: the step that runs goes to the background'))} onClick={() => { void now(item.id); }}
               sx={{ flex: '0 0 auto', minWidth: 0, px: 1, fontSize: 12, mr: -0.5, [TOUCH]: { minHeight: 44 } }}>{t('Send now')}</Button>
@@ -115,11 +116,14 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
   const [more, setMore] = useState(() => memory.more || new Map());
   memory.open = open;
   memory.more = more;
-  // "New since you were here": what was new when this visit began stays marked until the session is left.
+  // "New since you were here": what was new when this visit began stays marked until the session is left, or until the page was hidden long enough
+  // for the next visit (`view.visit`).
   const seenAt = view.seenAt || since;
-  const until = useRef(0);
-  if (view.ready && !until.current) until.current = newestTime(chat);
-  const mark = useMemo(() => markNew(chat, seenAt, until.current), [chat, seenAt, view.ready]);
+  const newest = useRef({ visit: 0, until: 0 });
+  if (newest.current.visit !== view.visit) newest.current = { visit: view.visit, until: 0 };
+  if (view.ready && !newest.current.until) newest.current.until = newestTime(chat);
+  const { until } = newest.current;
+  const mark = useMemo(() => markNew(chat, seenAt, until), [chat, seenAt, until]);
   const rows = useMemo(() => withDivider(toRows(chat, open), mark), [chat, open, mark]);
   const queued = useMemo(() => queuedMessages(chat), [chat.queue]); // eslint-disable-line react-hooks/exhaustive-deps
   // The first `next` message has the button: it sends all of them.
@@ -178,7 +182,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
     };
   }, [controller, quote, edit, ui, open]);
   const canJump = useCallback(decision => Boolean(decision.tool_use_id) && (chat.items.some(item => item.id === decision.tool_use_id) || Boolean(chat.historyNext)), [chat.items, chat.historyNext]);
-  const ctx = useMemo(() => ({ open, more, toggle, showMore, cwd, openFile, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch, decide }), [open, more, toggle, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch, decide]);
+  const ctx = useMemo(() => ({ open, more, toggle, showMore, cwd, openFile, pictureUrl: controller.api.picture, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch, decide }), [open, more, toggle, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch, decide]);
   const files = useMemo(() => ({ source: fileSource, open: openFile, cwd }), [fileSource, openFile, cwd]);
   const stopTask = useCallback(id => { void controller.stopTask(id); }, [controller]);
   const output = useCallback(id => controller.api.output(id), [controller]);
@@ -188,7 +192,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
   const latestMark = useRef(mark);
   latestMark.current = mark;
   const toNew = useCallback(async () => {
-    await controller.olderUntil(state => Boolean((markNew(state, seenAt, until.current) || {}).key));
+    await controller.olderUntil(state => Boolean((markNew(state, seenAt, newest.current.until) || {}).key));
     setJump(was => ({ key: DIVIDER_KEY, seq: (was ? was.seq : 0) + 1 }));
   }, [controller, seenAt]);
   const renderRow = useCallback(row => <ChatRow row={row} ctx={ctx} />, [ctx]);
@@ -203,7 +207,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
         {view.loading ? null : <Loading view={view} retry={() => controller.retry()} />}
         {view.olderFailed ? <Line name="h5-chat-history-failed" text={view.olderFailed} retry={() => { void controller.retryOlder(); }} /> : null}
         {view.switched ? <Line name="h5-chat-switched" text="This session is a terminal session now" retry={() => controller.retry()} /> : null}
-        {first ? <Box sx={{ flex: '1 1 0', minHeight: 48 }}><Loading view={view} retry={() => controller.retry()} /></Box> : empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onReachTop={older} onFill={fill} memory={memory} jump={jump} drawn={view.drawn} fresh={mark} onNew={toNew}
+        {first ? <Box sx={{ flex: '1 1 0', minHeight: 48 }}><Loading view={view} retry={() => controller.retry()} /></Box> : empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onReachTop={older} onFill={fill} memory={memory} jump={jump} drawn={view.drawn} fresh={mark} visit={view.visit} onNew={toNew}
           updating={view.updating} stale={view.stale && view.away && !view.loading && !view.failed && !view.unsupported && !view.switched} retry={() => controller.refresh()} />}
         <Queue items={queued} takeBack={id => controller.takeBack(id)} sendNowId={sendNowId} sendNow={id => controller.sendNow(id)} hint={queueHint(chat)} />
         {view.unsupported || view.failed ? null : footer ? createPortal(<ChatFooter ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} onTask={panel.show} selected={panelOpen && panelFocus ? panelFocus.key : null} />, footer)

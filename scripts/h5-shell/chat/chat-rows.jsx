@@ -20,6 +20,7 @@ import { Since } from './Since.jsx';
 import { AnswerFiles, ChatFilesContext } from './ChatFiles.jsx';
 import { useBackSurface } from '../use-back-surface.mjs';
 import { DecisionBlock } from './ChatDecisions.jsx';
+import { SentPictures, imageWords } from './SentPictures.jsx';
 
 const WRAP = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' };
 const HOVER = { '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } }, '&.Mui-focusVisible': { outline: 2, outlineColor: 'primary.main', outlineOffset: -2 } };
@@ -427,7 +428,9 @@ function useMessageMenu(touch) {
   const close = () => setAnchor(null);
   useBackSurface(Boolean(anchor), close);
   const open = event => {
-    if (!touch || (event.target !== event.currentTarget && event.target.closest('a, button, .h5-chat-code'))) return;
+    // A long press on a sent picture opens the message's menu too; a tap opens the picture.
+    const skip = event.type === 'contextmenu' ? 'a, button:not(.h5-chat-sent-picture), .h5-chat-code' : 'a, button, .h5-chat-code';
+    if (!touch || (event.target !== event.currentTarget && event.target.closest(skip))) return;
     if (event.type === 'contextmenu') event.preventDefault();
     else if (String(window.getSelection() || '')) return;
     const node = event.currentTarget;
@@ -464,14 +467,15 @@ function UserRow({ row, ctx }) {
           position: 'relative', maxWidth: '85%', minWidth: 0, px: 1.25, py: 0.75, borderRadius: `${theme.chat.radius.message}px`, bgcolor: theme.chat.bubble, typography: 'chat',
           [TOUCH]: { userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', '&::after': { content: '""', position: 'absolute', left: 0, right: 0, top: -6, bottom: -6 } },
         })}>
-        <Box component="span" translate="no" sx={{ display: 'block', ...WRAP, '& a': { color: 'primary.main', position: 'relative', zIndex: 1 } }}>
+        {item.images && item.pictures ? <Box sx={{ mb: item.text ? 0.75 : 0 }}><SentPictures id={item.id} pictures={item.pictures} source={index => ctx.pictureUrl(item.id, index)} /></Box> : null}
+        {item.text ? <Box component="span" translate="no" sx={{ display: 'block', ...WRAP, '& a': { color: 'primary.main', position: 'relative', zIndex: 1 } }}>
           {/* The person's own words are plain text; only a link to a T-Agent page is one here. */}
           {splitAddresses(String(item.text || ''), { pagesOnly: true }).map((part, index) => (part.url
             // eslint-disable-next-line react/no-array-index-key
             ? <a key={index} href={part.url} target="_blank" rel="noopener noreferrer">{part.url}</a>
             : part.text))}
-        </Box>
-        {item.images ? <Box component="span" sx={{ display: 'block', color: 'text.secondary' }}>{tfill('{1} images', item.images)}</Box> : null}
+        </Box> : null}
+        {item.images && !item.pictures ? <Box component="span" sx={{ display: 'block', color: 'text.secondary' }}>{imageWords(item.images)}</Box> : null}
       </Box>
       <MessageMenu anchor={anchor} onClose={close} actions={[{ name: 'edit', label: 'Edit', icon: 'edit', run: () => ctx.edit(item.text) }, { name: 'copy', label: 'Copy', icon: 'copy', run: copy }]} />
     </Box>

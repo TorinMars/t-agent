@@ -145,7 +145,7 @@ module.exports = {
   areas: [
     {
       name: 'attention',
-      sources: [H + 'Attention*.jsx', H + 'AskCard.jsx', H + 'attention-*.mjs', H + 'assignee-voice.mjs', 'lib/attention-*.mjs', H + 'bound-schedules.mjs', H + 'Calendar*.jsx', H + 'calendar-*.mjs', H + 'screen-attention.jsx', H + 'guide-model.mjs',
+      sources: [H + 'Attention*.jsx', H + 'AskCard.jsx', H + 'attention-*.mjs', H + 'assignee-voice.mjs', H + 'hold-to-speak.jsx', H + 'steward-voice*.mjs', H + 'speech-out.mjs', 'lib/steward-rules.js', 'lib/attention-*.mjs', H + 'bound-schedules.mjs', H + 'Calendar*.jsx', H + 'calendar-*.mjs', H + 'screen-attention.jsx', H + 'guide-model.mjs',
         'services/attention*.js', 'routes/attention*.js', 'lib/attention-*.js', 'lib/lunar.js', 'widgets/macos/**', H + 'map-task-links.mjs', 'lib/map-task-link.js', H + 'map-session-links.mjs', 'lib/map-session-link.js'],
       tests: ['scripts/test-h5-attention*-browser.cjs', 'scripts/test-h5-open-attention-link-browser.cjs', 'scripts/test-h5-map-task-links-browser.cjs', 'scripts/test-h5-mindmap-task-e2e-browser.cjs', 'scripts/test-h5-start-attention-browser.cjs'],
     },
@@ -167,7 +167,7 @@ module.exports = {
     },
     {
       name: 'learn-and-listen',
-      sources: [H + 'Learn*.jsx', H + 'learn-*.mjs', H + 'screen-learn*.jsx', H + 'ListenDock.jsx', H + 'listen-dock.mjs', H + 'key-feedback.mjs', H + 'key-haptics.mjs', 'routes/learn*.js', 'services/learn*.js',
+      sources: [H + 'Learn*.jsx', H + 'learn-*.mjs', H + 'screen-learn*.jsx', H + 'ListenDock.jsx', H + 'listen-dock.mjs', H + 'speech-out.mjs', H + 'key-feedback.mjs', H + 'key-haptics.mjs', 'routes/learn*.js', 'services/learn*.js',
         'services/phonetics.js', 'services/speech.js', 'services/speech-tencent.js', 'routes/speech.js', 'public/js/learn-collect.js', 'public/js/voice-*.js', 'public/js/word-translate.js'],
       tests: ['scripts/test-h5-learn*-browser.cjs', 'scripts/test-h5-key-haptics-browser.cjs', 'scripts/test-h5-voice-toggle-browser.cjs', 'scripts/test-h5-voice-bubbles-browser.cjs', 'scripts/test-h5-voice-engine-browser.cjs',
         'scripts/test-voice-keep-mic-browser.cjs', 'scripts/test-voice-start-browser.cjs', 'scripts/test-word-translate-browser.cjs', 'scripts/test-h5-link-shared-browser.cjs'],
@@ -244,8 +244,8 @@ module.exports = {
     },
     {
       name: 'claude-chat',
-      sources: ['scripts/h5-shell/chat/**', 'scripts/h5-shell/session-kind.mjs', 'scripts/h5-shell/ChatComposer.jsx', 'scripts/h5-shell/chat-box-rows*.mjs', 'scripts/h5-shell/ViewSwitch.jsx', 'scripts/h5-shell/screen-view-switch.jsx', 'scripts/h5-shell/view-switch.mjs', 'scripts/h5-shell/ClaudeChatLimit.jsx', 'scripts/h5-shell/Switcher.jsx', 'scripts/h5-shell/RecentStrip.jsx', 'scripts/h5-shell/screen-recent-strip.jsx', 'scripts/h5-shell/recent-row.mjs', 'scripts/h5-shell/recent-voice.mjs', 'routes/session-voice.js', 'services/claude-chat*.js', 'routes/claude-chat*.js', 'test-support/claude-chat-fixtures.js', 'test-support/fake-chat-server.js', 'test-support/fake-claude-person.js', 'test-support/fake-claude-sdk.js', 'lib/own-link.js'],
-      tests: ['scripts/test-h5-claude-chat-browser.cjs', 'scripts/test-h5-claude-chat-e2e-browser.cjs', 'scripts/test-h5-claude-chat-scroll-browser.cjs', 'scripts/test-h5-claude-chat-open-browser.cjs', 'scripts/test-h5-view-switch-browser.cjs', 'scripts/test-h5-recent-row-browser.cjs', 'scripts/test-h5-chat-state-browser.cjs', 'scripts/test-h5-chat-images-browser.cjs', 'scripts/test-h5-chat-row-browser.cjs', 'scripts/test-h5-chat-files-browser.cjs', 'scripts/test-h5-chat-decisions-browser.cjs'],
+      sources: ['scripts/h5-shell/chat/**', 'scripts/h5-shell/session-kind.mjs', 'scripts/h5-shell/ChatComposer.jsx', 'scripts/h5-shell/chat-box-rows*.mjs', 'scripts/h5-shell/ViewSwitch.jsx', 'scripts/h5-shell/screen-view-switch.jsx', 'scripts/h5-shell/view-switch.mjs', 'scripts/h5-shell/ClaudeChatLimit.jsx', 'scripts/h5-shell/Switcher.jsx', 'scripts/h5-shell/RecentStrip.jsx', 'scripts/h5-shell/screen-recent-strip.jsx', 'scripts/h5-shell/recent-row.mjs', 'scripts/h5-shell/row-motion.mjs', 'scripts/h5-shell/recent-voice.mjs', 'routes/session-voice.js', 'services/claude-chat*.js', 'routes/claude-chat*.js', 'test-support/claude-chat-fixtures.js', 'test-support/fake-chat-server.js', 'test-support/fake-claude-person.js', 'test-support/fake-claude-sdk.js', 'lib/own-link.js'],
+      tests: ['scripts/test-h5-claude-chat-browser.cjs', 'scripts/test-h5-claude-chat-e2e-browser.cjs', 'scripts/test-h5-claude-chat-scroll-browser.cjs', 'scripts/test-h5-claude-chat-open-browser.cjs', 'scripts/test-h5-view-switch-browser.cjs', 'scripts/test-h5-recent-row-browser.cjs', 'scripts/test-h5-chat-state-browser.cjs', 'scripts/test-h5-chat-images-browser.cjs', 'scripts/test-h5-chat-row-browser.cjs', 'scripts/test-h5-chat-files-browser.cjs', 'scripts/test-h5-chat-decisions-browser.cjs', 'scripts/test-h5-chat-sent-pictures-browser.cjs'],
     },
     {
       name: 'login-page',
@@ -271,7 +271,7 @@ module.exports = {
     {
       name: 'task-list',
       sources: [H + 'ArchivedTasks.jsx', H + 'search-nav.mjs', H + 'start-with.mjs', H + 'claude-backend.mjs', H + 'BackendBadge.jsx', H + 'MoveTask.jsx', H + 'TaskDialogs.jsx', H + 'TaskDrawer.jsx', H + 'task-*.mjs', H + 'session-default-name.mjs', H + 'RecentList.jsx', H + 'RecentRow.jsx', H + 'recent-*.mjs',
-        H + 'Switcher.jsx', H + 'screen-switcher.jsx', H + 'RecentStrip.jsx', H + 'recent-row.mjs', H + 'screen-recent.jsx', H + 'screen-task-dialog.jsx', H + 'DeviceTarget.jsx', H + 'TaskLinks*.jsx', H + 'screen-task-links.jsx', H + 'use-press-menu.mjs', 'public/js/task-link.js', 'routes/task*.js', 'services/task-*.js', 'services/engine-tasks.js',
+        H + 'Switcher.jsx', H + 'screen-switcher.jsx', H + 'RecentStrip.jsx', H + 'recent-row.mjs', H + 'row-motion.mjs', H + 'screen-recent.jsx', H + 'screen-task-dialog.jsx', H + 'DeviceTarget.jsx', H + 'TaskLinks*.jsx', H + 'screen-task-links.jsx', H + 'use-press-menu.mjs', 'public/js/task-link.js', 'routes/task*.js', 'services/task-*.js', 'services/engine-tasks.js',
         'lib/task-*.js', 'lib/agent-sessions.js', 'services/linked-last-tasks.js'],
       tests: ['scripts/test-h5-task-*-browser.cjs', 'scripts/test-h5-compact-browser.cjs', 'scripts/test-h5-recent-tab-browser.cjs', 'scripts/test-h5-session-*-browser.cjs', 'scripts/test-h5-sessions-*-browser.cjs', 'scripts/test-h5-switcher-browser.cjs',
         'scripts/test-h5-one-list-browser.cjs', 'scripts/test-h5-new-session-*-browser.cjs', 'scripts/test-h5-no-default-terminal-browser.cjs',

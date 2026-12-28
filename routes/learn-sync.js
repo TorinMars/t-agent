@@ -10,6 +10,8 @@
 //   estimate runs on the home; the same answers as GET /api/learn/level and POST /api/learn/level/check).
 //   GET  /v1/learn-sync/ask?kind=&norm=, POST /v1/learn-sync/ask { kind, norm, question, mode, state }: the questions about a card for a company
 //   computer's page (the card named by kind and normalized text; the model is asked on the home, and the answer comes as one JSON { messages }).
+//   POST /v1/learn-sync/writing-check { text, lang }, POST /v1/learn-sync/writing-check/find { texts }, GET /v1/learn-sync/sentence-ask?about=&uid=&sentence=,
+//   POST /v1/learn-sync/sentence-ask: English learning mode for a company computer's page (the same bodies and answers as /api/learn, one JSON).
 //   GET  /v1/learn-sync/stats: the numbers of the Progress view of the home for a company computer's page (the same answer as GET /api/learn/stats).
 //   GET  /v1/learn-sync/speech-status, GET /v1/learn-sync/bailian-speech?text=&voice=&region=&speed=, POST /v1/learn-sync/bailian-key { api_key,
 //   workspace }, POST /v1/learn-sync/bailian-key-remove: the Bailian voice for a company computer's page (made with the home's key and kept in its
@@ -73,6 +75,11 @@ function createEngineLearnSyncRouter(options = {}) {
   router.post('/reading-help', handle(req => service().engineHome(req.serviceLink, 'reading-help', req.body)));
   router.get('/ask', handle(req => service().engineHome(req.serviceLink, 'ask-history', { kind: req.query.kind, norm: req.query.norm })));
   router.post('/ask', handle(req => service().engineHome(req.serviceLink, 'ask', req.body)));
+  // English learning mode: the check of a sentence and the questions about a sentence.
+  router.post('/writing-check', handle(req => service().engineHome(req.serviceLink, 'writing-check', req.body)));
+  router.post('/writing-check/find', handle(req => service().engineHome(req.serviceLink, 'writing-find', req.body)));
+  router.get('/sentence-ask', handle(req => service().engineHome(req.serviceLink, 'sentence-history', { about: req.query.about, uid: req.query.uid, sentence: req.query.sentence })));
+  router.post('/sentence-ask', handle(req => service().engineHome(req.serviceLink, 'sentence-ask', req.body)));
   router.get('/stats', handle(req => service().engineHome(req.serviceLink, 'stats')));
   // The Bailian voice of Learn (services/learn-speech.js): { bailian }, the audio, and its key saved or removed. (The /speech route of the removed
   // DeepSeek voice is gone: a company computer of v2.169.0 is told its home has no such voice.)

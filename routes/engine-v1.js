@@ -394,6 +394,10 @@ function infoHandler(req, res) {
       // learn:reading-help: POST /api/learn/reading-help, the words of a reply above the person's level (services/learn-pick.js). A page whose engine
       // lacks it offers no reading help.
       require('../services/learn-pick').READING_CAPABILITY,
+      // learn:writing-check and learn:sentence-ask: English learning mode, POST /api/learn/writing-check(/find) and GET|POST /api/learn/sentence-ask
+      // (services/learn-writing.js, services/learn-ask.js), and the sync of their tables. A page whose engine lacks them offers neither.
+      require('../services/learn-writing').WRITING_CAPABILITY,
+      require('../services/learn-writing').SENTENCE_ASK_CAPABILITY,
       require('../services/learn-coach').CAPABILITY,
       require('../services/learn-coach').SERIES_CAPABILITY,
       // learn:speech: a server voice of Learn (GET /api/learn/speech and /speech/status, and /v1/learn-sync/speech-status for a company computer's

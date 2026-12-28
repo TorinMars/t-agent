@@ -28,6 +28,8 @@ const TABLES = [
   { name: 'learn_coach_summary', key: ['owner'] },
   { name: 'learn_coach_series', key: ['owner'] },
   { name: 'learn_reports', key: ['owner', 'uid'] },
+  { name: 'learn_checks', key: ['owner', 'uid'] },
+  { name: 'learn_sentence_chats', key: ['owner', 'uid'] },
 ];
 const MAX_HOPS = 8;
 

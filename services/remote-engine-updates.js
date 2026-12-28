@@ -35,6 +35,16 @@ async function updateWhenIdle(server, secret, requestFn = request) {
   }
 }
 
+// "Restart now": the engine restarts for code already on disk. An engine older than the route: 501 RESTART_UNSUPPORTED.
+async function restart(server, secret, requestFn = request) {
+  try {
+    return await requestFn(server.base_url, '/v1/update/restart', remoteCredential(server, secret), { method: 'POST', body: { confirm: true } });
+  } catch (error) {
+    if (error.message === 'REMOTE_HTTP_404') throw Object.assign(new Error('RESTART_UNSUPPORTED'), { statusCode: 501 });
+    throw error;
+  }
+}
+
 function localVersion(status) {
   return status && (status.local_version || (status.local_manifest && status.local_manifest.app_version)) || null;
 }
@@ -47,4 +57,4 @@ function syncServerVersion(database, serverId, status) {
     WHERE id = ?`).run(version, serverId);
 }
 
-module.exports = { apply, check, getStatus, localVersion, syncServerVersion, updateWhenIdle };
+module.exports = { apply, check, getStatus, localVersion, restart, syncServerVersion, updateWhenIdle };

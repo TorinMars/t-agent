@@ -179,7 +179,7 @@ const CASES = [
     await t.nameField.press('Enter');
     await t.gone('after Enter');
     await t.sessionName('Review');
-    assert.deepEqual(t.server.posts, [['/api/tasks/1/terminals', { agent: 'claude', title: 'Review' }]], 'one new Claude session in Alpha, with that name');
+    assert.deepEqual(t.server.posts, [['/api/tasks/1/terminals', { agent: 'claude', ui: 'chat', title: 'Review' }]], 'one new Claude session in Alpha, with that name');
     await t.sheetClosed();
   }],
   ['the "+" of a task that is not shown acts on that task', async t => {
@@ -223,7 +223,7 @@ const CASES = [
     await t.nameField.fill('Fix');
     await t.nameField.press('Enter');
     await t.gone('after Enter in the Claude list');
-    assert.deepEqual(t.server.posts, [['/api/tasks/1/terminals', { agent: 'claude', title: `Alpha ${TODAY}` }], ['/api/tasks/1/terminals', { agent: 'claude', title: 'Fix' }]]);
+    assert.deepEqual(t.server.posts, [['/api/tasks/1/terminals', { agent: 'claude', ui: 'chat', title: `Alpha ${TODAY}` }], ['/api/tasks/1/terminals', { agent: 'claude', ui: 'chat', title: 'Fix' }]]);
   }],
   ['Cancel, Escape, the back gesture and a tap beside it close it; nothing is made and a new one starts empty', async t => {
     const sentBefore = await t.page.evaluate(() => window.sent.length);
@@ -357,7 +357,7 @@ const CASES = [
     await t.nameField.fill('Up');
     await t.nameField.press('Enter');
     await t.gone('after Enter');
-    assert.deepEqual(t.server.posts, [['/api/tasks/1/terminals', { agent: 'claude', title: 'Up' }]], 'Enter makes a new Claude session, the highlighted choice');
+    assert.deepEqual(t.server.posts, [['/api/tasks/1/terminals', { agent: 'claude', ui: 'chat', title: 'Up' }]], 'Enter makes a new Claude session, the highlighted choice');
   }, ['phone', 'narrow']],
 
   // ── New task ──
@@ -400,7 +400,7 @@ const CASES = [
     await t.shown('With a session');
     await t.page.waitForFunction(() => true);
     for (let i = 0; i < 100 && t.server.posts.length < 2; i += 1) await t.page.waitForTimeout(50);
-    assert.deepEqual(t.server.posts.map(([path, body]) => [path.replace(/\/\d+\/terminals$/, '/N/terminals'), body]), [['/api/tasks', { title: 'With a session' }], ['/api/tasks/N/terminals', { agent: 'claude' }]], 'the task, then its Claude session');
+    assert.deepEqual(t.server.posts.map(([path, body]) => [path.replace(/\/\d+\/terminals$/, '/N/terminals'), body]), [['/api/tasks', { title: 'With a session' }], ['/api/tasks/N/terminals', { agent: 'claude', ui: 'chat' }]], 'the task, then its Claude session');
     await t.page.locator('#h5-empty-new').waitFor({ state: 'detached', ...SHORT });
   }],
   ['New task: busy, an error keeps the dialog, Cancel / Escape / back close it and it opens empty', async t => {

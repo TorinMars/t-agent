@@ -6,8 +6,10 @@ export const START_DEFAULT = 'claude';
 export const START_CHOICES = [['claude', 'Claude session'], ['terminal', 'Terminal'], ['none', 'Nothing']];
 
 // The choices the target engine offers: `runs(agent)` says whether it can run an agent kind (h5.js `runsAgent`). Terminal and Nothing are always offered.
-export function offeredStarts(runs) {
-  return START_CHOICES.filter(([value]) => value === 'terminal' || value === 'none' || runs(value));
+// `chats`: the Claude session starts in the chat view there, and its choice says so.
+export function offeredStarts(runs, chats = false) {
+  return START_CHOICES.filter(([value]) => value === 'terminal' || value === 'none' || runs(value))
+    .map(([value, label]) => [value, value === 'claude' && chats ? 'Claude session (chat)' : label]);
 }
 
 // The kind to use: the remembered one when this engine offers it, else the default (a kind this page no longer offers, such as a saved 'opencode', falls back to Claude).

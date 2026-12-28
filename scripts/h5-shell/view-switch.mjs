@@ -35,6 +35,7 @@ export function createViewSwitch(deps) {
   let busy = null;         // { key, to }
   let ask = null;          // { target, to, state, queued }
   let arriving = null;     // the key whose row is being read again after the person came to it
+  let moved = null;        // the key of the session that moved to the chat when it was opened
   const notContinued = new Set(); // sessions whose cut turn the server did not continue after a switch
 
   const publish = () => {
@@ -43,7 +44,7 @@ export function createViewSwitch(deps) {
     if (target && switchableRow(target.row)) {
       const view = viewOf(target.row);
       const off = !deps.capable(target.from) ? { code: 'CAPABILITY', engine: deps.engineName(target.from) } : refused && refused.key === target.key ? { message: refused.reason } : null;
-      const kind = view === 'terminal' && notContinued.has(target.key) ? 'skipped' : bar === target.key ? 'elsewhere' : null;
+      const kind = view === 'terminal' && notContinued.has(target.key) ? 'skipped' : bar === target.key ? 'elsewhere' : moved === target.key && view === 'chat' ? 'auto' : null;
       state = { key: target.key, view, off, bar: kind ? { kind, view } : null };
     }
     deps.publish({ viewSwitch: state, viewBusy: busy && target && busy.key === target.key ? { to: busy.to } : null, viewAsk: ask ? { to: ask.to, state: ask.state, queued: ask.queued, attached: ask.attached, busy: Boolean(busy) } : null });
@@ -85,15 +86,38 @@ export function createViewSwitch(deps) {
     clearTimeout(timer);
     ask = null;
     if (bar === target.key) bar = null;
+    moved = null;
     target.row.ui = to === 'chat' ? 'chat' : null;
     if (to !== 'chat') delete target.row.ui;
     if (shownKey === target.key) shownView = to;
     try { await deps.switched(target, to, answer || {}); } finally { busy = null; publish(); }
   }
 
+  // A terminal session the server marks (`chat_auto`) moves to the chat when the person opens it. The server decides whether it can; nothing is asked
+  // and nothing is said when it cannot.
+  async function moveToChat(target) {
+    if (busy) return;
+    busy = { key: target.key, to: 'chat' };
+    const timer = setTimeout(publish, BUSY_DELAY_MS);
+    let answer = null;
+    try { answer = await deps.post(target, { ui: 'chat', auto: true }); } catch { /* it stays a terminal */ }
+    clearTimeout(timer);
+    if (!answer || !answer.changed) {
+      busy = null;
+      if (answer && answer.refusal && REFUSALS.has(answer.refusal.error)) refused = { key: target.key, reason: answer.refusal.message };
+      publish();
+      return;
+    }
+    moved = target.key;
+    target.row.ui = 'chat';
+    if (shownKey === target.key) shownView = 'chat';
+    try { await deps.switched(target, 'chat', answer); } finally { busy = null; publish(); }
+  }
+
   // The person came to the session here (selected it, the page started with it, or came to the foreground with it). The row is read again: another
-  // device may have switched it while this page was not looking, and the page shows the view the session has now. Nothing is switched.
-  async function arrive(target) {
+  // device may have switched it while this page was not looking, and the page shows the view the session has now. `open`: not the foreground case; a
+  // marked terminal session then moves to the chat.
+  async function arrive(target, open = false) {
     bar = null;
     refused = null;
     ask = null;
@@ -105,6 +129,7 @@ export function createViewSwitch(deps) {
     if (!now || now.key !== target.key) return;
     shownView = viewOf(now.row);
     publish();
+    if (open && now.row.chat_auto === true && shownView === 'terminal' && switchableRow(now.row) && deps.capable(now.from)) await moveToChat(now);
   }
 
   return {
@@ -117,8 +142,9 @@ export function createViewSwitch(deps) {
         shownKey = target.key;
         shownView = viewOf(target.row);
         arriving = null;
+        moved = null;
         publish();
-        if (switchableRow(target.row)) void arrive(target);
+        if (switchableRow(target.row)) void arrive(target, true);
         return;
       }
       const view = viewOf(target.row);
@@ -146,6 +172,7 @@ export function createViewSwitch(deps) {
     dismiss() {
       const target = deps.current();
       if (!target || !notContinued.delete(target.key)) bar = null;
+      moved = null;
       publish();
     },
     // The server says whether the cut turn of a switched session was left alone.

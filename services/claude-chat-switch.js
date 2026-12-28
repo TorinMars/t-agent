@@ -55,19 +55,29 @@ function createClaudeChatSwitch(deps) {
   }
 
   async function run(taskId, id, body) {
-    const { ui, force = false } = body && typeof body === 'object' ? body : {};
-    if (!['terminal', 'chat'].includes(ui) || typeof force !== 'boolean') throw fail('INVALID_SESSION_UI', 400);
+    const { ui, force = false, auto = false } = body && typeof body === 'object' ? body : {};
+    if (!['terminal', 'chat'].includes(ui) || typeof force !== 'boolean' || typeof auto !== 'boolean' || (auto && (ui !== 'chat' || force))) throw fail('INVALID_SESSION_UI', 400);
     const row = deps.row(taskId, id);
     if (!row || row.agent !== 'claude' || !row.agent_session_id) throw fail('CHAT_SWITCH_UNSUPPORTED', 409, 'Only a Claude session can be switched between terminal and chat.');
     if (row.archived) throw fail('TASK_ARCHIVED', 409);
     const current = row.ui === 'chat' ? 'chat' : 'terminal';
     if (current === ui) return { terminal_id: id, ui, changed: false, dropped: 0 };
     const key = keyOf(taskId, id);
+    // `auto`: the page opened the session; nobody asked for a switch. Whatever stands in its way leaves it where it is, without an error.
+    const stays = { terminal_id: id, ui: current, changed: false, dropped: 0 };
+    if (auto && (switching.has(key) || judge(() => ({ allowed: deps.autoAllowed(taskId, id, row) })).allowed !== true)) return stays;
     if (switching.has(key)) throw fail('CHAT_SWITCHING', 409, 'This session is being switched.');
     switching.add(key);
     let result;
     try {
       result = await (ui === 'terminal' ? toTerminal : toChat)(taskId, id, row, force);
+      deps.chose?.(taskId, id);
+    } catch (error) {
+      if (!auto) throw error;
+      // A reason that will not change is named, so that the page turns its control off; a busy session is tried again when it is opened next.
+      if (error.code === 'CHAT_SWITCH_BACKGROUND') return { ...stays, refusal: { error: error.code, message: error.detail } };
+      if (error.code !== 'CHAT_SESSION_BUSY' && error.code !== 'CHAT_SWITCH_FORK_PENDING') console.warn(`[terminal] the session ${id} stays a terminal: ${error.message}`);
+      return stays;
     } finally {
       switching.delete(key);
       deps.changed();

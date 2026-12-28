@@ -58,6 +58,7 @@ export function ViewControl({ ui, phone = false, icons = false, sx }) {
 
 const BAR_TEXT = {
   elsewhere: { terminal: 'Switched to terminal on another device.', chat: 'Switched to chat on another device.' },
+  auto: { chat: 'Switched to the chat view automatically.' },
   skipped: { terminal: 'Your last turn was cut off and was not continued. Tell Claude to continue when it is ready.' },
 };
 

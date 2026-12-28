@@ -140,7 +140,7 @@ async function openPage(browser, apple) {
       assert.equal((await highlighted()).active, (await highlighted()).on[0], `${label}: aria-activedescendant names the highlighted option`);
       const sentBefore = await page.evaluate(() => window.sent.length);
       await page.keyboard.press('Enter');
-      await created({ agent: 'claude', title: `Alpha ${TODAY}` }, 'Enter makes a new Claude session with the default name');
+      await created({ agent: 'claude', ui: 'chat', title: `Alpha ${TODAY}` }, 'Enter makes a new Claude session with the default name');
       assert.deepEqual(await page.evaluate(n => window.sent.slice(n).filter(data => data.includes('\r')), sentBefore), [], `${label}: the Enter is not sent to the terminal`);
 
       // A held key opens it once: a repeat with the dialog closed opens nothing (and is still kept from the browser).
@@ -160,7 +160,7 @@ async function openPage(browser, apple) {
       assert.deepEqual((await highlighted()).text, ['Claude'], `${label}: Claude stays highlighted`);
       assert.equal(await activeId(), 'h5-new-name-input', `${label}: the focus stays in the field`);
       await page.keyboard.press('Enter');
-      await created({ agent: 'claude', backend: 'deepseek', title: `Alpha ${TODAY}` }, 'Right then Enter makes a new Claude session on DeepSeek');
+      await created({ agent: 'claude', ui: 'chat', backend: 'deepseek', title: `Alpha ${TODAY}` }, 'Right then Enter makes a new Claude session on DeepSeek');
       // The chip is remembered after a create: the next opening would start on DeepSeek; back to Official for the rest of the flow.
       await page.evaluate(() => window.TAPageState.store.removeItem('new-session-backend'));
 
@@ -181,7 +181,7 @@ async function openPage(browser, apple) {
       assert.deepEqual((await highlighted()).text, ['Claude'], `${label}: Down from the last wraps to the first`);
       await page.keyboard.type('Named claude');
       await page.keyboard.press('Enter');
-      await created({ agent: 'claude', title: 'Named claude' }, 'a typed name is used');
+      await created({ agent: 'claude', ui: 'chat', title: 'Named claude' }, 'a typed name is used');
 
       // IME composition: Enter and the arrows do nothing.
       await openByKeys();
@@ -276,7 +276,7 @@ async function openPage(browser, apple) {
       assert.equal(await page.locator('#h5-new-session-keys').textContent(), '\u21B5Create\u2191\u2193Choose\u2190BackEscClose', `${label}: the hints of a sub-list`);
       await nameField.focus();
       await page.keyboard.press('Enter');
-      await created({ agent: 'claude', title: `Alpha ${TODAY}` }, 'Enter in the sub-list runs New Claude session');
+      await created({ agent: 'claude', ui: 'chat', title: `Alpha ${TODAY}` }, 'Enter in the sub-list runs New Claude session');
 
       // Another dialog open (New task): the key opens nothing and is left alone.
       await page.locator('#h5-add-task').click();

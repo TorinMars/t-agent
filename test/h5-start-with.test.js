@@ -11,6 +11,12 @@ test('every engine offers the choices it can run; Terminal and Nothing are alway
   assert.deepEqual(offeredStarts(agent => !agent.startsWith('claude')).map(([value]) => value), ['terminal', 'none']);
 });
 
+test('where a new Claude session starts in the chat view, its choice says so', async () => {
+  const { offeredStarts } = await load('start-with.mjs');
+  assert.equal(offeredStarts(() => true, true)[0][1], 'Claude session (chat)');
+  assert.equal(offeredStarts(() => true)[0][1], 'Claude session');
+});
+
 test('the remembered choice is used when the engine offers it, else the default', async () => {
   const { offeredStarts, resolveStart } = await load('start-with.mjs');
   const all = offeredStarts(() => true);

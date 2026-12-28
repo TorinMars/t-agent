@@ -151,7 +151,7 @@ async function rowChecks(t) {
   await shot(page, `${size}-1-new-session.png`);
   await t.press(rowOf(choices, 'Claude'));
   await page.locator('#h5-new-session').waitFor({ state: 'detached', ...SHORT });
-  assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals', { agent: 'claude', backend: 'deepseek', title: `release-notes ${TODAY}` }], `${size}: one tap creates a DeepSeek Claude terminal`);
+  assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals', { agent: 'claude', ui: 'chat', backend: 'deepseek', title: `release-notes ${TODAY}` }], `${size}: one tap creates a DeepSeek Claude terminal`);
   // Keyboard (computer): Right chooses the chip (the dialog opens on it already, as it was used last), the name is used, Enter creates the highlighted row.
   if (wide) {
     await t.openDialog('release-notes');
@@ -160,7 +160,7 @@ async function rowChecks(t) {
     assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#h5-term-menu-actions [aria-selected="true"]')].map(node => node.textContent)), ['Claude'], 'Claude is highlighted');
     await page.keyboard.press('Enter');
     await page.locator('#h5-new-session').waitFor({ state: 'detached', ...SHORT });
-    assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals', { agent: 'claude', backend: 'deepseek', title: 'Retry tests' }], 'Enter creates it with the typed name');
+    assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals', { agent: 'claude', ui: 'chat', backend: 'deepseek', title: 'Retry tests' }], 'Enter creates it with the typed name');
   }
   // An Engine without the capability (K01): greyed, the reason, not a choice, nothing created.
   await t.openDialog('Remote 7');

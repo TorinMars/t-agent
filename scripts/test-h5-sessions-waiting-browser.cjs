@@ -298,7 +298,7 @@ const termText = page => page.evaluate(() => { const t = document.querySelector(
     assert.equal(posts.length, 0, 'nothing was started by the chevron');
     await dialog.locator('button', { hasText: 'Claude' }).first().tap();
     await dialog.waitFor({ state: 'detached' });
-    assert.deepEqual(posts.at(-1), ['/api/tasks/1/terminals', { agent: 'claude', title: 'Review' }], 'one tap: a Claude session with the typed name');
+    assert.deepEqual(posts.at(-1), ['/api/tasks/1/terminals', { agent: 'claude', ui: 'chat', title: 'Review' }], 'one tap: a Claude session with the typed name');
     await page.evaluate(() => window.H5UI.actions.addSession('local|1'));
     await dialog.waitFor({ state: 'visible' });
     await page.locator('#h5-new-name-input').fill('Scratch');

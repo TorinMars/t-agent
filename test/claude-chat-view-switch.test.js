@@ -412,3 +412,73 @@ test('a switch to the chat carries what the terminal runs with, again after a ch
   const { typed } = fakePty.made.at(-1);
   for (const flag of [/--model '?claude-sonnet-5-5'?/, /--effort '?max'?/, /--permission-mode '?plan'?/]) assert.match(typed, flag);
 });
+
+// ---- A terminal session that the person opens moves to the chat ("Existing sessions move to the chat" in docs/design/claude-chat.md). ----
+const listed = id => terminal.listTerminals(task.id).find(entry => entry.terminal_id === id);
+const open = id => terminal.switchSessionUi(task.id, id, { ui: 'chat', auto: true });
+const terminalSession = () => {
+  const id = terminal.createTerminal(task.id, { agent: 'claude' }).terminal_id;
+  transcript(row(id).agent_session_id);
+  return id;
+};
+
+test('opening an idle terminal session moves it to the chat once, and a switch back to the terminal stays', async () => {
+  const id = terminalSession();
+  await openTerminal(id);
+  assert.equal(listed(id).chat_auto, true);
+  assert.equal((await open(id)).changed, true);
+  assert.equal(listed(id).ui, 'chat');
+  assert.equal(listed(id).chat_auto, undefined);
+
+  await terminal.switchSessionUi(task.id, id, { ui: 'terminal' });
+  assert.equal(listed(id).chat_auto, undefined, 'what a page reads after a reload');
+  assert.deepEqual(await open(id), { terminal_id: id, ui: 'terminal', changed: false, dropped: 0 });
+  assert.equal(row(id).ui, null);
+});
+
+test('a switch made before this rule counts as the person\'s: the kept start of its terminal says so', async () => {
+  const id = terminalSession();
+  db.prepare("INSERT OR REPLACE INTO system_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)").run(`claude_chat_v1:${task.id}:${id}`, JSON.stringify({ terminal_at: 1 }));
+  assert.equal(listed(id).chat_auto, undefined);
+  assert.equal((await open(id)).changed, false);
+});
+
+test('a busy session stays a terminal without an error, and moves when it is opened idle later', async () => {
+  const id = terminalSession();
+  const pty = await openTerminal(id, [['start'], ['attention', 'accept']]);
+  assert.deepEqual(await open(id), { terminal_id: id, ui: 'terminal', changed: false, dropped: 0 });
+  assert.equal(listed(id).chat_auto, true);
+  assert.equal(terminal.reportHook(task.id, id, pty.env.TA_HOOK_TOKEN, 'stop', undefined, {}), 204);
+  assert.equal((await open(id)).changed, true);
+});
+
+test('text that was not sent, a shell prompt and a saved start command keep the terminal', async () => {
+  const typed = terminalSession();
+  const pty = await openTerminal(typed);
+  terminal.listTerminals(task.id);
+  pty.say(CLEAR + INPUT_BOX);
+  await wait(40);
+  page(typed).type('half a sentence');
+  pty.say(CLEAR + INPUT_BOX.replace(POINTER, `${POINTER} half a sentence`));
+  await wait(40);
+  assert.equal((await open(typed)).changed, false);
+
+  const shell = terminalSession();
+  const at = await openTerminal(shell, [], null);
+  page(shell).type('ls\r');
+  at.say(CLEAR + '$ ls\r\n$ ');
+  await wait(40);
+  assert.equal((await open(shell)).changed, false);
+
+  const own = terminalSession();
+  db.prepare("UPDATE task_terminals SET start_command = 'claude --add-dir /tmp' WHERE terminal_id = ?").run(own);
+  assert.equal(listed(own).chat_auto, undefined);
+  assert.equal((await open(own)).changed, false);
+});
+
+test('options given by hand are told from T-Agent\'s own', () => {
+  const { startedWithOwnOptions } = require('../lib/terminal-session-settings');
+  assert.equal(startedWithOwnOptions('node /usr/bin/claude --add-dir /srv'), true);
+  assert.equal(startedWithOwnOptions('claude --append-system-prompt=x'), true);
+  assert.equal(startedWithOwnOptions('claude --resume abc --settings {} --name a --model opus --effort high --permission-mode plan --mcp-config {}'), false);
+});

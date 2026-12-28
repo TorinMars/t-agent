@@ -320,7 +320,7 @@ On a Mac, T-Agent can also run as a native app, `T-Agent.app`: a window with the
 
 ```bash
 npm run build:mac-app               # builds dist/T-Agent.app (universal, ad-hoc signed)
-npm run build:mac-app -- --install  # builds it and copies it to ~/Applications/T-Agent.app
+npm run build:mac-app -- --install  # builds it, signs it with a certificate made on this Mac, copies it to ~/Applications/T-Agent.app
 open ~/Applications/T-Agent.app
 ```
 

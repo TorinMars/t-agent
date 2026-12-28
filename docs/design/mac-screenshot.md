@@ -42,6 +42,8 @@ The first recognition after a new build can take most of a minute, while macOS p
 
 Screen Recording. Without it the app asks the system once per run (`CGRequestScreenCaptureAccess`), then an alert names the setting (System Settings, Privacy & Security, Screen & System Audio Recording) with "Open System Settings" and "Reopen T-Agent", because macOS applies the permission to a newly started app.
 
+The installed app is signed with a certificate of its Mac ("The local signing identity" in [mac-app.md](mac-app.md)), so the permission is given once and stays across rebuilds. The first build signed this way asks once more.
+
 ## Code
 
 The decisions are pure functions; every outside effect (capture, window list, pasteboard, save panel, hot keys, running apps, permission, windows) is injected (`SnipServices`, `SnipPresenter`), so the self-test uses fakes, puts no window on screen, registers no key, asks for no permission and takes no picture of the screen.

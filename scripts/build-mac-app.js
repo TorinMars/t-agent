@@ -12,14 +12,15 @@
 // Steps: find swiftc safely (lib/swift-toolchain.js: never the /usr/bin/swiftc stub, which opens the install dialog on a Mac without the tools);
 // compile the sorted sources once per architecture (`-O -swift-version 5 -target <arch>-apple-macos12.0` and the frameworks of FRAMEWORKS) and
 // draw the icon (scripts/mac-app/make-icon.swift -> .iconset -> `iconutil -c icns`), all at the same time; `lipo -create` the universal executable;
-// lay out the bundle with Info.plist (written here, checked with `plutil -lint`) and PkgInfo; ad-hoc sign it (`codesign --force --deep --sign -
-// --timestamp=none`); verify it (`codesign --verify --strict`, `lipo -archs`); run `T-Agent --self-test` when the host architecture was built and
+// lay out the bundle with Info.plist (written here, checked with `plutil -lint`) and PkgInfo; sign it (ad hoc, `codesign --force --deep --sign -
+// --timestamp=none`; with --install with this Mac's own certificate, see "The local signing identity" below); verify it (`codesign --verify --strict`, `lipo -archs`); run `T-Agent --self-test` when the host architecture was built and
 // the sources support that flag (the GUI is never launched); then replace dist/T-Agent.app in one step (the bundle is staged next to it).
 // Info.plist carries TAgentSourceHash, the hash of the build inputs (lib/mac-app-source.js), read before compiling.
 // Intermediate files go to a temporary folder that is removed at the end.
 //
 // TA_MAC_APP_HOME (tests only) replaces the home folder that --install copies into.
 const childProcess = require('node:child_process');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -48,6 +49,103 @@ const ICON_FILES = [
 
 class BuildError extends Error {}
 
+// ---- The local signing identity ----
+// With --install the app is signed with a self-signed certificate made on this Mac, so that macOS keeps the Screen Recording permission across
+// rebuilds: the designated requirement names the certificate, not the hash of one build ("Building and installing" in docs/design/mac-app.md). It
+// lives in a keychain of its own under <home>/Library/Application Support/T-Agent/signing/ (folder 0700, files 0600): the keychain, its random
+// password and the certificate. That keychain is never added to the user's search list and no other keychain is touched. Passwords and keys never
+// reach the output; the key and the p12 are deleted right after the import.
+const SIGNING_NAME = 'T-Agent local signing';
+const SIGNING_FILES = { keychain: 'signing.keychain-db', password: 'password', certificate: 'certificate.pem' };
+const signingFolder = home => path.join(home, 'Library', 'Application Support', 'T-Agent', 'signing');
+const CERTIFICATE_CONFIG = [
+  '[req]', 'distinguished_name = dn', 'prompt = no', 'x509_extensions = ext',
+  '[dn]', `CN = ${SIGNING_NAME}`,
+  '[ext]', 'basicConstraints = critical,CA:false', 'keyUsage = critical,digitalSignature', 'extendedKeyUsage = critical,codeSigning', '',
+].join('\n');
+
+// Runs a signing tool. A failure says the step and the tool's own first line, never the command (it carries the password).
+async function signingStep(run, label, file, args, secret) {
+  const result = await run(file, args);
+  if (!result.error) return result;
+  const said = result.error.code === 'ENOENT' ? `${path.basename(file)} was not found` : firstLine(result.stderr);
+  const detail = secret ? String(said || '').split(secret).join('***') : said;
+  throw new BuildError(`${label} failed${detail ? ` (${detail})` : ''}`);
+}
+
+// The keychain paths of `security list-keychains -d user`.
+const keychainList = text => String(text).split('\n').map(line => line.trim().replace(/^"|"$/g, '')).filter(Boolean);
+
+// Creating a keychain can add it to the user's search list: put the list back as it was. An empty list is never written.
+async function restoreSearchList(run, security, before) {
+  const after = keychainList((await signingStep(run, 'Reading the keychain list', security, ['list-keychains', '-d', 'user'])).stdout);
+  if (before.length && after.join('\n') !== before.join('\n')) {
+    await signingStep(run, 'Restoring the keychain list', security, ['list-keychains', '-d', 'user', '-s', ...before]);
+  }
+}
+
+async function createIdentity({ run, security, openssl, folder, files }) {
+  // A half-made folder is made again from nothing.
+  if (fs.existsSync(files.keychain)) await run(security, ['delete-keychain', files.keychain]);
+  fs.rmSync(folder, { recursive: true, force: true });
+  fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+  fs.chmodSync(folder, 0o700);
+  const password = crypto.randomBytes(32).toString('hex');
+  const key = path.join(folder, 'key.pem');
+  const certificate = path.join(folder, 'certificate.new.pem');
+  const bundle = path.join(folder, 'identity.p12');
+  const config = path.join(folder, 'certificate.cnf');
+  const before = keychainList((await signingStep(run, 'Reading the keychain list', security, ['list-keychains', '-d', 'user'])).stdout);
+  try {
+    // Made empty first with their mode, which the tools keep.
+    for (const file of [files.password, key, certificate, bundle, config]) fs.writeFileSync(file, '', { mode: 0o600 });
+    fs.writeFileSync(files.password, password);
+    fs.writeFileSync(config, CERTIFICATE_CONFIG);
+    await signingStep(run, 'Making the certificate', openssl,
+      ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '3650', '-keyout', key, '-out', certificate, '-config', config], password);
+    await signingStep(run, 'Packing the certificate', openssl,
+      ['pkcs12', '-export', '-inkey', key, '-in', certificate, '-name', SIGNING_NAME, '-out', bundle, '-passout', `file:${files.password}`], password);
+    try {
+      await signingStep(run, 'Creating the keychain', security, ['create-keychain', '-p', password, files.keychain], password);
+    } finally {
+      await restoreSearchList(run, security, before);
+    }
+    await signingStep(run, 'Setting up the keychain', security, ['set-keychain-settings', files.keychain], password);
+    await signingStep(run, 'Unlocking the keychain', security, ['unlock-keychain', '-p', password, files.keychain], password);
+    await signingStep(run, 'Importing the certificate', security, ['import', bundle, '-k', files.keychain, '-P', password, '-T', '/usr/bin/codesign'], password);
+    await signingStep(run, 'Allowing codesign', security,
+      ['set-key-partition-list', '-S', 'apple-tool:,apple:,codesign:', '-s', '-k', password, files.keychain], password);
+    // The certificate's name is the mark of a complete folder, so it comes last.
+    fs.renameSync(certificate, files.certificate);
+  } finally {
+    for (const file of [key, bundle, config, certificate]) fs.rmSync(file, { force: true });
+  }
+}
+
+// Signs `app` with the identity of <home>, making it first when it is not there. Throws with a reason when it cannot.
+async function signWithLocalIdentity({ run, app, home, security, openssl }) {
+  const folder = signingFolder(home);
+  const files = Object.fromEntries(Object.entries(SIGNING_FILES).map(([name, file]) => [name, path.join(folder, file)]));
+  if (!Object.values(files).every(file => fs.existsSync(file))) await createIdentity({ run, security, openssl, folder, files });
+  fs.chmodSync(folder, 0o700);
+  const password = fs.readFileSync(files.password, 'utf8').trim();
+  // Locked again after a restart of the Mac.
+  await signingStep(run, 'Unlocking the keychain', security, ['unlock-keychain', '-p', password, files.keychain], password);
+  const print = await signingStep(run, 'Reading the certificate', openssl, ['x509', '-in', files.certificate, '-noout', '-fingerprint', '-sha1'], password);
+  const sha1 = (print.stdout.split('=')[1] || '').replace(/[:\s]/g, '').toUpperCase();
+  if (!/^[0-9A-F]{40}$/.test(sha1)) throw new BuildError('Reading the certificate failed (no fingerprint)');
+  await signingStep(run, 'Signing', 'codesign', ['--force', '--deep', '--keychain', files.keychain, '--sign', sha1, '--timestamp=none', app], password);
+  await signingStep(run, 'Checking the signature', 'codesign', ['--verify', '--strict', app], password);
+  for (const file of Object.values(files)) fs.chmodSync(file, 0o600);
+}
+
+// The designated requirement as codesign prints it, or ''.
+async function designatedRequirement(run, app) {
+  const result = await run('codesign', ['-d', '-r-', app]);
+  const line = `${result.stdout}\n${result.stderr}`.split('\n').find(text => text.includes('designated =>'));
+  return line ? line.slice(line.indexOf('designated =>') + 'designated =>'.length).trim() : '';
+}
+
 // process.arch -> the architecture name of swiftc and lipo.
 const archName = arch => (arch === 'x64' ? 'x86_64' : arch);
 
@@ -74,7 +172,7 @@ function parseArgs(argv) {
 
 const USAGE = `Usage: npm run build:mac-app [-- options]
   --arch x86_64|arm64     build one architecture instead of both
-  --install               then copy the app to ~/Applications/T-Agent.app
+  --install               sign with this Mac's own certificate and copy the app to ~/Applications/T-Agent.app
   --icon-preview <file>   also write the 1024 px icon to <file>
 `;
 
@@ -179,6 +277,9 @@ async function buildApp({
   buildScript = __filename,
   archs = ARCHS.slice(),
   iconPreview = null,
+  signingHome = null, // the home folder whose local signing identity signs the app (--install); null: ad hoc
+  security = '/usr/bin/security',
+  openssl = '/usr/bin/openssl', // the system LibreSSL: `security` cannot read the p12 of a newer OpenSSL
   env = process.env,
   platform = process.platform,
   hostArch = archName(process.arch),
@@ -262,9 +363,25 @@ async function buildApp({
     fs.writeFileSync(path.join(contents, 'PkgInfo'), 'APPL????');
     await must(run, 'plutil -lint', 'plutil', ['-lint', plist]);
 
-    // 3. Ad-hoc signature and checks.
-    await must(run, 'codesign', 'codesign', ['--force', '--deep', '--sign', '-', '--timestamp=none', app]);
-    await must(run, 'codesign --verify', 'codesign', ['--verify', '--strict', app]);
+    // 3. Signature and checks: the local identity with --install, else (and when that fails) ad hoc.
+    let signed = false;
+    if (signingHome) {
+      try {
+        await signWithLocalIdentity({ run, app, home: signingHome, security, openssl });
+        signed = true;
+      } catch (failure) {
+        // A file error names paths only; the steps' own errors never carry the password.
+        log(`signed ad hoc: ${failure.message}; macOS may ask for Screen Recording again`);
+      }
+    }
+    if (!signed) {
+      await must(run, 'codesign', 'codesign', ['--force', '--deep', '--sign', '-', '--timestamp=none', app]);
+      await must(run, 'codesign --verify', 'codesign', ['--verify', '--strict', app]);
+    }
+    if (signingHome) {
+      const requirement = await designatedRequirement(run, app);
+      if (requirement) log(`Signed ${signed ? `with "${SIGNING_NAME}"` : 'ad hoc'}; designated requirement: ${requirement}`);
+    }
     const lipo = await must(run, 'lipo -archs', 'lipo', ['-archs', executable]);
     const found = lipo.stdout.trim().split(/\s+/).filter(Boolean).sort();
     if (found.join(' ') !== archs.slice().sort().join(' ')) {
@@ -368,8 +485,9 @@ async function main(argv = process.argv.slice(2), { env = process.env, log = mes
   try {
     const options = parseArgs(argv);
     if (options.help) { log(USAGE.trimEnd()); return 0; }
-    const built = await buildApp({ ...buildOptions, archs: options.archs, iconPreview: options.iconPreview, env, log });
-    if (options.install) await installApp({ app: built.app, home: env.TA_MAC_APP_HOME || os.homedir(), env, log });
+    const home = env.TA_MAC_APP_HOME || os.homedir();
+    const built = await buildApp({ ...buildOptions, archs: options.archs, iconPreview: options.iconPreview, signingHome: options.install ? home : null, env, log });
+    if (options.install) await installApp({ app: built.app, home, env, log });
     return 0;
   } catch (failure) {
     error(failure instanceof BuildError ? failure.message : (failure && failure.stack) || String(failure));
@@ -379,4 +497,4 @@ async function main(argv = process.argv.slice(2), { env = process.env, log = mes
 
 if (require.main === module) main().then(code => { process.exitCode = code; });
 
-module.exports = { FRAMEWORKS, buildApp, installApp, main, parseArgs, infoPlist, infoDictionary, appSources, BuildError, ARCHS, BUNDLE_ID, APP_NAME, ICON_FILES, NO_TOOLS };
+module.exports = { FRAMEWORKS, SIGNING_NAME, signingFolder, buildApp, installApp, main, parseArgs, infoPlist, infoDictionary, appSources, BuildError, ARCHS, BUNDLE_ID, APP_NAME, ICON_FILES, NO_TOOLS };

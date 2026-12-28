@@ -29,6 +29,7 @@ The registry, `apps-screens.jsx` and `test/apps-registry.test.js` are in; `nav-m
 | `music`, `vpn`, `skip-ads`, `floating-ball` | app | native | android | none | no / yes | |
 | `remote-adb` | app | native | android | none (its own screen), off by default | no / yes | tcli group `adb` |
 | `bluetooth-battery` | app | native | android | none (its own screen), off by default | no / yes | |
+| `screenshot` | app | none | mac | none (in the Mac app's menu bar menu) | no / yes | [mac-screenshot.md](mac-screenshot.md) |
 
 **Decided where the plan was silent:**
 

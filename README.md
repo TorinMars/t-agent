@@ -316,11 +316,11 @@ The built-in plugin `t-agent-vscode` (Java Go to Definition, `.proto` highlighti
 
 ## Mac app
 
-On a Mac, T-Agent can also run as a native app, `T-Agent.app`: a window with the T-Agent page, a menu bar item that starts, restarts and stops the service, and `t-agent://` links. It needs the Xcode command line tools (`xcode-select --install`), not Xcode. In the install directory:
+On a Mac, T-Agent can also run as a native app, `T-Agent.app`: a window with the T-Agent page, a menu bar item that starts, restarts and stops the service, `t-agent://` links, and screenshot tools (F1 capture and draw, F3 pin a picture on the screen, text recognition; capture needs macOS 14 and the Screen Recording permission; see `docs/design/mac-screenshot.md`). It needs the Xcode command line tools (`xcode-select --install`), not Xcode. In the install directory:
 
 ```bash
 npm run build:mac-app               # builds dist/T-Agent.app (universal, ad-hoc signed)
-npm run build:mac-app -- --install  # builds it and copies it to ~/Applications/T-Agent.app
+npm run build:mac-app -- --install  # builds it, signs it with a certificate made on this Mac, copies it to ~/Applications/T-Agent.app
 open ~/Applications/T-Agent.app
 ```
 

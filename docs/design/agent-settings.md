@@ -162,6 +162,7 @@ The person may work on engine K01 with a session that runs on engine TM1 (the ow
 | `app.floating-ball` | normal | shared | Floating ball app |
 | `app.remote-adb` | normal | shared | Remote ADB app |
 | `app.bluetooth-battery` | normal | shared | Bluetooth battery app |
+| `app.screenshot` | page | device | Screenshot app (the Mac app's menu bar menu, Screenshot Tools) |
 | `browser.default` | normal | device | Agent sessions use |
 | `browser.paired` | page | device | Paired browsers (Settings, Browser (pairing code)) |
 | `mail.enabled` | normal or confirm | shared | Mail (confirm to turn on) |

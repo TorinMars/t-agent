@@ -11,7 +11,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const childProcess = require('node:child_process');
-const { buildApp, installApp, main, parseArgs, infoPlist, ICON_FILES, NO_TOOLS } = require('../scripts/build-mac-app');
+const { buildApp, installApp, main, parseArgs, infoPlist, signingFolder, ICON_FILES, NO_TOOLS } = require('../scripts/build-mac-app');
 const { findSwiftToolchain } = require('../lib/swift-toolchain');
 const { hashInputs } = require('../lib/mac-app-source');
 
@@ -71,10 +71,20 @@ fs.writeFileSync(out, '#!${process.execPath}\\n// arch: ' + arch + '\\n' + ${JSO
 const inputs = argv.slice(3); let text = fs.readFileSync(inputs[0], 'utf8'); for (const file of inputs.slice(1)) text += fs.readFileSync(file, 'utf8').split('\\n')[1] + '\\n';
 fs.writeFileSync(after('-output'), text);`,
   codesign: `${RECORD} if (argv[0] === '--verify' && process.env.FAKE_VERIFY_FAIL) { console.error(argv[argv.length - 1] + ': invalid signature'); process.exit(1); }
+if (argv[0] === '-d') { console.log('designated => identifier "local.t-agent.app" and certificate leaf = H"abcd"'); process.exit(0); }
+if (argv.includes('--keychain') && process.env.FAKE_SIGN_FAIL) { console.error('errSecInternalComponent'); process.exit(1); }
 if (argv[0] === '--force') { const dir = path.join(argv[argv.length - 1], 'Contents', '_CodeSignature'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'CodeResources'), 'sealed'); }`,
   plutil: `${RECORD} if (argv[0] === '-lint') console.log(argv[1] + ': OK'); else if (argv[0] === '-convert') process.stdout.write(fs.readFileSync(argv[argv.length - 1], 'utf8').replace(/^bplist00/, ''));`,
   iconutil: `${RECORD} const set = argv[2]; for (const name of fs.readdirSync(set)) if (!name.endsWith('.png')) process.exit(1);
 if (fs.readdirSync(set).length !== 10) { console.error('Failed to generate ICNS.'); process.exit(1); } fs.writeFileSync(after('-o'), 'icns');`,
+  security: `${RECORD} const list = path.join(process.env.FAKE_DIR, 'search-list');
+const read = () => fs.existsSync(list) ? JSON.parse(fs.readFileSync(list, 'utf8')) : ['/Users/someone/Library/Keychains/login.keychain-db'];
+if (process.env.FAKE_SECURITY_FAIL === argv[0]) { console.error('security: it did not work ' + argv.join(' ')); process.exit(1); }
+if (argv[0] === 'list-keychains') { if (argv.includes('-s')) fs.writeFileSync(list, JSON.stringify(argv.slice(argv.indexOf('-s') + 1)));
+  else for (const item of read()) console.log('    "' + item + '"'); }
+if (argv[0] === 'create-keychain') { const file = argv[argv.length - 1]; fs.writeFileSync(file, 'keychain'); fs.writeFileSync(list, JSON.stringify([...read(), file])); }`,
+  openssl: `${RECORD} if (argv[0] === 'x509') console.log('SHA1 Fingerprint=' + Array(20).fill('AB').join(':'));
+else { if (argv.includes('-keyout')) fs.writeFileSync(after('-keyout'), 'PRIVATE KEY'); fs.writeFileSync(after('-out'), argv[0] === 'req' ? 'CERTIFICATE' : 'p12'); }`,
   xattr: `${RECORD} console.error('xattr: ' + argv[argv.length - 1] + ': No such xattr: com.apple.quarantine'); process.exit(1);`,
 };
 
@@ -98,7 +108,8 @@ function fixture({ version = '9.8.7', sources = { 'main.swift': 'if CommandLine.
   const logs = [];
   const options = (extra = {}) => ({
     root, env, tmpDir: tmp, platform: 'darwin', hostArch: 'x86_64', pid: 4242, log: line => logs.push(line),
-    xcodeSelect: path.join(fakes, 'xcode-select'), xcrun: path.join(fakes, 'xcrun'), ...extra, env: { ...env, ...(extra.env || {}) },
+    xcodeSelect: path.join(fakes, 'xcode-select'), xcrun: path.join(fakes, 'xcrun'),
+    security: path.join(fakes, 'security'), openssl: path.join(fakes, 'openssl'), ...extra, env: { ...env, ...(extra.env || {}) },
   });
   const calls = () => fs.readFileSync(logFile, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line));
   const cleanup = () => fs.rmSync(dir, { recursive: true, force: true });
@@ -117,7 +128,8 @@ test('a universal build runs the exact commands and lays out a signed bundle wit
       const call = compiles.find(item => item.argv.includes(`${arch}-apple-macos12.0`));
       assert.ok(call, `a compile for ${arch}`);
       const out = call.argv[call.argv.length - 1];
-      assert.deepEqual(call.argv, ['-O', '-swift-version', '5', '-target', `${arch}-apple-macos12.0`, '-framework', 'AppKit', '-framework', 'WebKit', ...sources, '-o', out]);
+      assert.deepEqual(call.argv, ['-O', '-swift-version', '5', '-target', `${arch}-apple-macos12.0`, '-framework', 'AppKit', '-framework', 'WebKit', '-framework', 'Vision',
+        '-Xlinker', '-weak_framework', '-Xlinker', 'ScreenCaptureKit', '-Xlinker', '-weak_framework', '-Xlinker', 'VisionKit', ...sources, '-o', out]);
       assert.equal(path.basename(out), `T-Agent-${arch}`);
       assert.ok(out.startsWith(path.join(fx.tmp, 'ta-mac-app-')), 'executables are built in the temporary folder');
       assert.equal(call.sdkroot, '/fake/MacOSX.sdk', 'swiftc gets the SDK from xcrun');
@@ -362,6 +374,107 @@ test('--install copies into <home>/Applications, replaces only this app, and cle
     assert.equal(fs.readFileSync(dest, 'utf8'), 'a file');
 
     await assert.rejects(installApp({ app: path.join(fx.dir, 'nothing', 'T-Agent.app'), home, env: fx.env, log: () => {} }), /^Error: Nothing to install: /);
+  } finally { fx.cleanup(); }
+});
+
+const signingCalls = fx => fx.calls().filter(call => ['security', 'openssl'].includes(call.tool) || (call.tool === 'codesign' && call.argv[0] !== '--verify'));
+const mode = file => fs.statSync(file).mode & 0o777;
+
+test('--install signs with a certificate of its own, made once: exact commands, private files, no secret in the output', async () => {
+  const fx = fixture();
+  try {
+    const home = path.join(fx.dir, 'home');
+    fs.mkdirSync(home);
+    const printed = [];
+    const install = () => main(['--arch', 'x86_64', '--install'], {
+      env: { ...fx.env, TA_MAC_APP_HOME: home }, log: line => printed.push(line), error: line => printed.push(`ERROR ${line}`),
+      buildOptions: fx.options({ log: line => printed.push(line) }),
+    });
+    assert.equal(await install(), 0, printed.join('\n'));
+    const folder = signingFolder(home);
+    assert.equal(folder, path.join(home, 'Library', 'Application Support', 'T-Agent', 'signing'));
+    const [keychain, passwordFile, certificate] = ['signing.keychain-db', 'password', 'certificate.pem'].map(name => path.join(folder, name));
+    assert.deepEqual(fs.readdirSync(folder).sort(), ['certificate.pem', 'password', 'signing.keychain-db'], 'the key, the p12 and the config are gone');
+    assert.equal(mode(folder), 0o700);
+    for (const file of [keychain, passwordFile, certificate]) assert.equal(mode(file), 0o600, file);
+    const password = fs.readFileSync(passwordFile, 'utf8');
+    assert.match(password, /^[0-9a-f]{64}$/);
+
+    const staged = path.join(fx.root, 'dist', '.build-4242', 'T-Agent.app');
+    const inFolder = name => path.join(folder, name);
+    const login = '/Users/someone/Library/Keychains/login.keychain-db';
+    const list = ['security', 'list-keychains', '-d', 'user'];
+    const unlock = ['security', 'unlock-keychain', '-p', password, keychain];
+    const sign = [
+      ['openssl', 'x509', '-in', certificate, '-noout', '-fingerprint', '-sha1'],
+      ['codesign', '--force', '--deep', '--keychain', keychain, '--sign', 'AB'.repeat(20), '--timestamp=none', staged],
+      ['codesign', '-d', '-r-', staged],
+    ];
+    const flat = () => signingCalls(fx).map(call => [call.tool, ...call.argv]);
+    assert.deepEqual(flat(), [
+      list,
+      ['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '3650', '-keyout', inFolder('key.pem'), '-out', inFolder('certificate.new.pem'), '-config', inFolder('certificate.cnf')],
+      ['openssl', 'pkcs12', '-export', '-inkey', inFolder('key.pem'), '-in', inFolder('certificate.new.pem'), '-name', 'T-Agent local signing', '-out', inFolder('identity.p12'), '-passout', `file:${passwordFile}`],
+      ['security', 'create-keychain', '-p', password, keychain],
+      list,
+      [...list, '-s', login],
+      ['security', 'set-keychain-settings', keychain],
+      unlock,
+      ['security', 'import', inFolder('identity.p12'), '-k', keychain, '-P', password, '-T', '/usr/bin/codesign'],
+      ['security', 'set-key-partition-list', '-S', 'apple-tool:,apple:,codesign:', '-s', '-k', password, keychain],
+      unlock,
+      ...sign,
+    ]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(fx.fakes, 'search-list'), 'utf8')), [login], 'the search list is as it was');
+    assert.ok(printed.includes('Signed with "T-Agent local signing"; designated requirement: identifier "local.t-agent.app" and certificate leaf = H"abcd"'), printed.join('\n'));
+
+    // The second install uses it again.
+    fs.writeFileSync(path.join(fx.dir, 'calls.jsonl'), '');
+    assert.equal(await install(), 0, printed.join('\n'));
+    assert.deepEqual(flat(), [unlock, ...sign]);
+    assert.ok(!printed.some(line => line.includes(password) || line.includes('PRIVATE KEY')), 'no secret in the output');
+
+    // A half-made folder is made again.
+    fs.rmSync(certificate);
+    fs.writeFileSync(path.join(fx.dir, 'calls.jsonl'), '');
+    assert.equal(await install(), 0);
+    assert.deepEqual(signingCalls(fx)[0].argv, ['delete-keychain', keychain]);
+    assert.notEqual(fs.readFileSync(passwordFile, 'utf8'), password);
+  } finally { fx.cleanup(); }
+});
+
+test('a signing step that fails falls back to ad hoc with one line, never failing the build or showing the password', async () => {
+  for (const env of [{ FAKE_SECURITY_FAIL: 'create-keychain' }, { FAKE_SECURITY_FAIL: 'import' }, { FAKE_SECURITY_FAIL: 'list-keychains' }, { FAKE_SIGN_FAIL: '1' }]) {
+    const fx = fixture();
+    try {
+      const home = path.join(fx.dir, 'home');
+      fs.mkdirSync(home);
+      const result = await buildApp(fx.options({ signingHome: home, env }));
+      assert.ok(fs.existsSync(result.app));
+      const line = fx.logs.filter(text => text.startsWith('signed ad hoc: '));
+      assert.equal(line.length, 1, fx.logs.join('\n'));
+      assert.match(line[0], /; macOS may ask for Screen Recording again$/);
+      assert.doesNotMatch(fx.logs.join('\n'), /[0-9a-f]{64}/, JSON.stringify(env));
+      assert.ok(fx.calls().some(call => call.tool === 'codesign' && call.argv.join(' ').startsWith('--force --deep --sign - ')));
+      const folder = signingFolder(home);
+      for (const name of fs.existsSync(folder) ? fs.readdirSync(folder) : []) assert.ok(!['key.pem', 'identity.p12'].includes(name), name);
+      // The next build makes a half-made folder again and signs.
+      if (env.FAKE_SECURITY_FAIL) {
+        await buildApp(fx.options({ signingHome: home }));
+        assert.ok(fx.calls().some(call => call.tool === 'codesign' && call.argv.includes('--keychain')), JSON.stringify(env));
+      }
+    } finally { fx.cleanup(); }
+  }
+});
+
+test('a plain build is ad hoc and makes no identity', async () => {
+  const fx = fixture();
+  try {
+    const home = path.join(fx.dir, 'home');
+    fs.mkdirSync(home);
+    assert.equal(await main(['--arch', 'x86_64'], { env: { ...fx.env, TA_MAC_APP_HOME: home }, log: () => {}, buildOptions: fx.options() }), 0);
+    assert.ok(!fx.calls().some(call => ['security', 'openssl'].includes(call.tool) || call.argv[0] === '-d'));
+    assert.ok(!fs.existsSync(signingFolder(home)));
   } finally { fx.cleanup(); }
 });
 

@@ -41,7 +41,8 @@ A view that stands inside another page (T-Attention's steward) has none of this 
 A fork is a new chat session in the same folder, titled "… (fork)", with the model, mode and effort of its source. From a message it holds the
 conversation up to before that message, whose text goes into its box; from the More menu or `/fork` all of it. Its state is `fork: { from, at,
 source, title }`: until its first message the history is read from the source's transcript (cut at `at`); the first start resumes with
-`forkSession`, its own session id and `resumeSessionAt`. A fork has no file history of the messages it took over. The switch to the terminal waits
+`forkSession`, its own session id and `resumeSessionAt`. A fork that has not started has no file history; from its first message on it has
+that of the messages it took over too, so a rewind of files in it changes the folder both sessions use (its preview lists them). The switch to the terminal waits
 for the first message (`CHAT_SWITCH_FORK_PENDING`). Over the conversation a line says "Forked from" with a link to the source. A notice says that
 both use the same folder.
 
@@ -64,5 +65,10 @@ plain http it cannot, and downloads). The file is fetched when the choice is mad
 ## Tests
 
 `test/claude-chat-host.test.js`, `test/claude-chat-routes.test.js`, `test/claude-chat-phase2.test.js` and
-`scripts/test-h5-chat-history-browser.cjs`. Not checked against the real server: a rewind past a compaction, messages delivered during a turn, and
-the file history of messages sent in the terminal view; the first two are refused, the third is what the preview reports.
+`scripts/test-h5-chat-history-browser.cjs`.
+
+Checked with Claude Code 2.1.358 and SDK 0.3.355 against a stand-in model API (temporary homes and project folder): the preview, the three kinds of
+rewind, undo, the next send after a cut (also after a restart of the server, an interrupted turn, a `!` command, `/context` and a failed model call),
+a rewind before the first message, a fork and its first message, the files on disk and the transcript each time, the refusals of a message added
+during a turn and of one before a compaction, and a session without file history. Claude Code names the files only in the preview (`dryRun`); the
+server reads it again just before it rewinds. Not checked: the file history of messages typed in the terminal view.

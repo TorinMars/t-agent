@@ -1853,7 +1853,13 @@ function createClaudeChatHost({
     if (!adapter.historyFile(entry.taskId, entry.terminalId)) return no(null);
     return withWholeProcess(entry, row, async query => {
       if (typeof query.rewindFiles !== 'function') return no(null);
-      try { return await query.rewindFiles(id, dryRun ? { dryRun: true } : {}); } catch (error) { return no(redactLine(cleanMessage(error)).slice(0, 300)); }
+      // Claude Code names the files in the preview only: the answer of a real rewind has no list, so the preview is read just before it.
+      try {
+        const preview = await query.rewindFiles(id, { dryRun: true });
+        if (dryRun || !preview.canRewind) return preview;
+        const done = await query.rewindFiles(id, {});
+        return done.canRewind ? { ...preview, ...done } : done;
+      } catch (error) { return no(redactLine(cleanMessage(error)).slice(0, 300)); }
     });
   }
   async function rewindPreview(taskId, terminalId, body) {

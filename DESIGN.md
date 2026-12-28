@@ -205,7 +205,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.368.0 The input box of a Claude chat opens to two rows when it gets the focus, on a phone and on a computer: the text has the whole width of the first row, and the plus (at the left), the microphone and Send stand in the second; it stays so while it holds a draft or waiting images and goes back to one row when it is left empty.
 > v2.368.1 The floating line of the Android app stays calm in a short break of the connection: it turns orange only after 10 seconds away (a state that needs the person still shows at once). Every break is recorded with its length, reason and network (`tcli vpn log --kind break`, `tcli vpn summary`), and the phone tries again at once when its screen turns on or a network comes back.
 > v2.369.0 Under the input box of a Claude chat each background task has a row of its own, as in the terminal: sub-agents, running shells and monitors with their type, what they do and their time (a sub-agent its tokens, a monitor its last event), at most five and then "+N more". A tap opens the panel on that task, which now shows the output of a command while it still runs. The row above says one count of the background tasks instead of two.
 > v2.370.0 Decisions that wait for the person in a Claude chat: a question Claude asks in its text while it goes on working stays in a strip on the input box until it is answered, with its options as buttons, "Other..." for an answer of one's own and "Not needed" (with Undo); several of them are counted and open as a list. A message in the queue that cannot be sent now says when it goes in.
@@ -225,3 +224,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.379.0 The T-Attention steward may approve permission requests of other chat sessions (off by default, the server enforces the limits), and a task's links stay shown after switching sessions
 > v2.379.1 The Mac app signs with its own certificate on macOS 26 too, so the Screen Recording permission is kept across rebuilds
 > v2.380.0 Claude chat: a Translate button shows a reply in Chinese below it, and background tasks are listed in the right panel (a panel from the right on a phone), so the input box no longer moves
+> v2.380.1 Mac app: building with install no longer leaves a second T-Agent.app in the source folder

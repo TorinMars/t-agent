@@ -43,6 +43,7 @@ ${TA_TCLI:+node} "${TA_TCLI:-tcli}" help
 - `app`: apps on, off, pinned. `tcli app help`
 - `system`: update, restart. `tcli system help`
 - `task`: tasks and links. `tcli task help`
+- `progress`: a long command says `done total`; the chat shows a bar. `tcli progress help`
 - `report`: report a T-Agent problem or missing feature. `tcli report help`
 
 ## Rules for every group

@@ -613,6 +613,52 @@ function summarize(results, skipped, wallSeconds) {
   return { text: lines.join('\n') + '\n', totals, failed: bad.length };
 }
 
+// ---------------------------------------------------------------- progress
+
+// In a T-Agent session a background run says how far it is (scripts/progress-report.js): the chat shows a bar, the count, the failed files and the
+// time left. The time left comes from the per-file seconds (this machine's last timings, else the committed weights), not from the count of files: the
+// slowest run first. `weights`: file -> seconds; `running`: file -> the time it started (ms).
+function etaSeconds({ weights, finished, running, started, now, workers }) {
+  let total = 0;
+  let spent = 0;
+  for (const [file, weight] of weights) {
+    total += weight;
+    if (finished.has(file)) spent += weight;
+    else if (running.has(file)) spent += Math.min(weight, (now - running.get(file)) / 1000);
+  }
+  const left = Math.max(0, total - spent);
+  const elapsed = (now - started) / 1000;
+  // At the start too little has run to say how fast this machine is: the weights over the workers.
+  return Math.round(elapsed < 30 || spent <= 0 ? left / Math.max(1, workers) : left * (elapsed / spent));
+}
+
+function createRunProgress({ reporter, weights, workers, now = Date.now, started = now(), every = 30_000 }) {
+  const finished = new Set();
+  const fails = [];
+  let failed = 0;
+  let running = new Map();
+  const state = () => ({
+    done: finished.size, total: weights.size, failed, fails: fails.slice(0, 10), label: 'Tests',
+    eta_seconds: etaSeconds({ weights, finished, running, started, now: now(), workers }),
+    running: [...running].filter(([, at]) => now() - at > 60000).slice(0, 5).map(([file, at]) => `${file} (${Math.round((now() - at) / 1000)} s)`),
+  });
+  let beat = null;
+  return {
+    start(files) {
+      running = files;
+      reporter.report(state());
+      beat = setInterval(() => reporter.report(state()), every);
+      if (beat.unref) beat.unref();
+    },
+    file(result) {
+      finished.add(result.file);
+      if (result.status !== 'passed') { failed += 1; fails.push(result.file); }
+      reporter.report(state());
+    },
+    end() { clearInterval(beat); return reporter.flush(state()); },
+  };
+}
+
 // ---------------------------------------------------------------- the clipboard guard
 
 // No test may write the clipboard of the computer it runs on ("Agent homes of tests" in docs/design/page-bundles-and-tests.md). On macOS the
@@ -743,18 +789,31 @@ async function main(argv, { write = s => process.stdout.write(s), manifest = req
   }, 60000);
   heartbeat.unref();
 
+  // Only the run a person or an agent started reports, not one a test makes (handleSignals: the command line).
+  let progress = null;
+  if (handleSignals) {
+    const reporter = require('./progress-report').createReporter({ env: process.env });
+    if (reporter.active) {
+      const weights = loadWeights(root);
+      const seconds = file => Number((cache.timings.files[file] || {}).seconds) || Number(weights.files[file]) || (select.isBrowserScript(file) ? weights.default.browser : weights.default.unit);
+      progress = createRunProgress({ reporter, weights: new Map([...plan.unit, ...plan.browser].map(e => [e.file, seconds(e.file)])), workers: jobs.unit + jobs.browser });
+      progress.start(running);
+    }
+  }
+
   const runOne = async file => {
     running.set(file, Date.now());
     const browserScript = select.isBrowserScript(file);
     const loadsFile = browserScript && bundles ? path.join(loadsDir, `${loadsCount++}.json`) : null;
     const start = () => runFile({ root, file, homesRoot, timeoutSec: timeoutFor(file), preload: browserScript ? BROWSER_PRELOAD : null,
-      env: loadsFile ? { ...process.env, TA_TEST_LOADS_FILE: loadsFile } : process.env });
+      env: { ...process.env, TA_PROGRESS: 'off', ...(loadsFile ? { TA_TEST_LOADS_FILE: loadsFile } : {}) } });
     // With TA_TEST_SYSTEM_CLIPBOARD=1 the Electron tests write the pasteboard on purpose.
     let guarded = false;
     try { guarded = process.env.TA_TEST_SYSTEM_CLIPBOARD !== '1' && CLIPBOARD_FILE.test(fs.readFileSync(path.join(root, file), 'utf8')); } catch { /* the run reports it */ }
     const result = guarded ? await guardClipboard(file, start, { count: clipboardCount, write }) : await start();
     if (loadsFile) { result.loadedPaths = result.status === 'passed' ? readLoadsFile(loadsFile) : null; fs.rmSync(loadsFile, { force: true }); }
     running.delete(file);
+    if (progress) progress.file(result);
     printResult(result, opts.quiet, write);
     return result;
   };
@@ -784,6 +843,7 @@ async function main(argv, { write = s => process.stdout.write(s), manifest = req
 
   const summary = summarize(results, plan.skipped, (Date.now() - started) / 1000);
   write(summary.text);
+  if (progress) await progress.end();
 
   // Timings of every file that ran; the hash of every expensive file that passed.
   const now = new Date().toISOString();
@@ -829,5 +889,5 @@ if (require.main === module) {
 
 module.exports = {
   parseArgs, defaultJobs, loadWarning, loadCache, readJson, writeJson, orderFiles, hashInputs, snapshotProcesses, parseCounts, runFile, runPool,
-  pasteboardCount, guardClipboard, CLIPBOARD_FILE, runPools, loadWeights, assignShards, applyShard, buildPlan, summarize, main, recordFromLoads, bundleSources, readLoadsFile, agentFolders, changedAgentFiles,
+  pasteboardCount, guardClipboard, CLIPBOARD_FILE, runPools, loadWeights, assignShards, applyShard, etaSeconds, createRunProgress, buildPlan, summarize, main, recordFromLoads, bundleSources, readLoadsFile, agentFolders, changedAgentFiles,
 };

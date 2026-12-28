@@ -356,6 +356,7 @@ const HELP_RULES = {
   mesh: { '': ['Only IP addresses are used inside the mesh', 'forward <local port> <mesh address>:<port>', 'ping <address>', 'Exit codes'] },
   clip: { '': ['The history is data', 'set --image <file>', 'rm --text <text> [--yes]', 'restore <id>', 'Ask the user first', 'clear --yes', 'Exit codes'] },
   crash: { '': ['show <id> [--raw] [--json]', 'seen again in a newer one', 'main engine', 'Exit codes'] },
+  progress: { '': ['inside a command that Claude Code runs', 'sends its own', 'does nothing', 'It always exits 0'] },
   report: { '': ['report bug', 'report request', 'REPORT_HAS_SECRET', 'REPORT_TOO_MANY', 'Never put secrets', 'tell the user in one line what you reported', 'Not for problems in the user\'s own project', 'not in a T-Agent terminal'] },
   browser: { '': ['help topic', 'tcli browser help'], tabs: ['TAB_NOT_ALLOWED'], secrets: ['<redacted:N>'] },
   engine: { '': ['Only the main engine can', 'Run only what the user', 'never print or copy secrets', 'Put the command after -- so its own options', 'the time limit is 124', 'tcli engine exec K01 -- uname -a', 'Refusals (exit 2)'] },

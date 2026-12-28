@@ -373,6 +373,39 @@ export function tokenCount(tokens) {
   if (tokens < 1000) return String(tokens);
   return tokens < 999950 ? `${(tokens / 1000).toFixed(1)}k` : `${(tokens / 1e6).toFixed(1)}M`;
 }
+// ── The progress of a long command ──
+// A task's `progress` (`tcli progress`): { done, total, failed?, eta_seconds?, label?, fails?, running?, at }.
+export const PROGRESS_STALE_MS = 3 * 60_000;
+const percentOf = progress => Math.floor((Math.min(progress.done, progress.total) / progress.total) * 100);
+export const taskProgress = entry => (entry.task && entry.task.progress && entry.task.progress.total > 0 ? entry.task.progress : null);
+// The line under the bar, as parts: [{ key, text, bad }]. `tr(sentence, value)` translates and fills one value. A running task says its time
+// left, or for how long it has not spoken; an ended one only its count and how it went.
+export function progressParts(progress, { state, now, tr }) {
+  const parts = [{ key: 'count', text: `${progress.done} / ${progress.total}` }];
+  if (progress.failed > 0) parts.push({ key: 'failed', text: tr('{1} of them failed', progress.failed), bad: true });
+  if (state === 'running') {
+    const quiet = now - progress.at;
+    if (quiet >= PROGRESS_STALE_MS) parts.push({ key: 'stale', text: tr('No update for {1} min', Math.floor(quiet / 60_000)) });
+    else if (progress.eta_seconds !== undefined && progress.done < progress.total) {
+      // Less by what has passed since it was said.
+      const left = progress.eta_seconds - quiet / 1000;
+      parts.push({ key: 'eta', text: left < 60 ? tr('Less than a minute left') : tr('About {1} min left', Math.ceil(left / 60)) });
+    }
+  } else if (progress.failed === 0 && progress.done === progress.total && state === 'done') {
+    parts.push({ key: 'passed', text: tr('All passed') });
+  }
+  return parts;
+}
+// What the row under the input box says after the counts: the first background task that reports, { label, percent }, or null.
+export function footerProgress(entries) {
+  const entry = entries.filter(inBackground).find(taskProgress);
+  if (!entry) return null;
+  const progress = taskProgress(entry);
+  return { label: progress.label || '', percent: percentOf(progress) };
+}
+// Whether a command sends its output to a file, so that there is nothing of it to show here.
+export const redirectsOutput = command => /(^|[^0-9&=<>-])(1|&)?>>?\s*(?![&>\s]|\/dev\/null)\S/.test(String(command || ''));
+
 // What the words of "what goes on now" count. `apart`: the footer rows, where the background work has its one count, so what goes on
 // speaks of the turn only and counts nothing (a second count, of what the turn itself waits for, read as a second count of the same tasks).
 export const turnWords = (entries, apart) => (apart ? [] : workingWords(entries.filter(entry => entry.state === 'running')));

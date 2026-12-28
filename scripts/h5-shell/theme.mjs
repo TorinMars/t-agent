@@ -382,6 +382,8 @@ const OPTIONS = {
   palette,
   desk: DESK,
   assignees: ASSIGNEES,
+  // The voice conversation with T-Attention's steward (AttentionSteward.jsx): the size of its icons and the lines of heard text the bar shows.
+  stewardVoice: Object.freeze({ icon: 20, lines: 2 }),
   recentRow: RECENT_ROW,
   settingsFrame: SETTINGS_FRAME,
   taskLinks: TASK_LINKS,

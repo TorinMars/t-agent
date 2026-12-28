@@ -62,6 +62,7 @@ import { REASON_COLOR, SCHEDULE_DONE, SCHEDULE_FAILED, SCHEDULE_ROUTES, EditDial
 import { itemText, itemWords } from './keep.mjs';
 import { AssigneeColumn, AssigneeFact, NotSent, assigneeKeys } from './AttentionAssignees.jsx';
 import { STEWARD } from './attention-steward-model.mjs';
+import { stewardVoiceOf } from './steward-voice.mjs';
 import { stewardOf } from './attention-steward-feed.mjs';
 import { isUnsent, assigneeIdOf } from './attention-assignees-model.mjs';
 
@@ -914,6 +915,8 @@ export function AttentionPanel({ state, ui }) {
     return () => clearTimeout(timer);
   }, [open, attention.focus, items, attention.engines]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!open) { setEditing(null); setReasoning(null); setSearching(false); setAdding(false); } }, [open]);
+  // Closing T-Attention ends a voice conversation and a reading of the steward.
+  useEffect(() => { if (!open) stewardVoiceOf(ui).leave(); }, [open, ui]);
   // N and / while the panel is open and nothing else (the edit view, the search, a dialog, a menu) is in front of it.
   const keyState = useRef({});
   // The steward's tile, the key 0 and the daily brief's row: its pane is on the desk, so another view goes back to it.

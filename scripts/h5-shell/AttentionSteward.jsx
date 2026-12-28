@@ -1,7 +1,7 @@
 // The steward of T-Attention ("The page" in docs/design/attention-steward.md): its tile at the top of the assignee column, and its pane on the desk (on a
 // phone the sub-page of the layer): what it is and "Start the steward" while it is not set up, then the conversation with its session, drawn by the page's own
 // chat view (chat/chat-mount.jsx) with a box of its own under it, and its settings. The requests are attention-steward-feed.mjs, the pure rules
-// attention-steward-model.mjs.
+// attention-steward-model.mjs. Speaking with it (hold the tile or the microphone, the voice conversation) is steward-voice.mjs.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -21,12 +21,20 @@ import { TileState } from './SessionIndicator.jsx';
 import { SettingRow, SettingsPart, ChoiceRow, SwitchSettingRow, useRowSave } from './SettingRows.jsx';
 import { SpeakBox } from './AttentionDeskThread.jsx';
 import { modelMenu, modelName } from './chat/chat-format.mjs';
-import { BRIEF_TIME, chatBaseOf, isTime, stewardLook } from './attention-steward-model.mjs';
+import { BRIEF_TIME, canAsk, chatBaseOf, isTime, stewardLook } from './attention-steward-model.mjs';
 import { stewardOf } from './attention-steward-feed.mjs';
+import { stewardVoiceOf } from './steward-voice.mjs';
+import { useHoldToSpeak } from './hold-to-speak.jsx';
+import { LANG_ZH, canReadAtAll, nativeVoice } from './speech-out.mjs';
 
 export const useSteward = ui => {
   const store = stewardOf(ui);
   return [useSyncExternalStore(store.subscribe, store.get, store.get), store];
+};
+
+export const useStewardVoice = ui => {
+  const voice = stewardVoiceOf(ui);
+  return [useSyncExternalStore(voice.subscribe, voice.get, voice.get), voice];
 };
 
 // What the page knows of its session now (map-session-links.mjs), drawn again when it changes.
@@ -71,13 +79,31 @@ export function StewardTile({ ui, page, open, picked, onPick }) {
   const steward = state.steward;
   const look = stewardLook(steward, useFound(ui, steward && steward.session));
   const tile = page.input !== 'pointer' ? sizes.touchTile : sizes.tile;
+  const voice = stewardVoiceOf(ui);
+  const hold = useHoldToSpeak({
+    ui, open, id: 'h5-steward-voice', name: 'h5-steward',
+    // Without a steward that can be woken nothing is recorded: its pane says what is missing.
+    ready: () => {
+      const current = store.get().steward;
+      if (canAsk(current)) return true;
+      onPick('chat');
+      if (current && current.set_up && !current.enabled) ui.notify(t('The steward is not woken now. Turn it on in its settings.'), 'warning');
+      return false;
+    },
+    onStart: () => voice.speaking(),
+    onText: (target, text) => { onPick('chat'); void voice.send(text); },
+    onClick: () => onPick('chat'),
+  });
+  const label = t(`Steward: ${look.word}. Click to open, hold to speak`);
   // Always there; an engine without the route says so in its pane.
   return (
     <>
       <ButtonBase
-        id="h5-steward" className="h5-steward" data-look={look.look || undefined} data-state={state.supported ? look.word : 'unsupported'} aria-current={picked ? 'true' : undefined} {...named(t('Steward'))}
-        onClick={() => onPick('chat')} onContextMenu={event => { event.preventDefault(); setMenu({ left: event.clientX, top: event.clientY }); }}
-        sx={{ flex: '0 0 auto', width: sizes.column, height: sizes.target, ...(picked ? { bgcolor: 'action.selected' } : null), '&:focus-visible': { bgcolor: 'action.focus' }, '@media (hover: hover)': { '&:hover': { bgcolor: picked ? 'action.selected' : 'action.hover' } } }}
+        id="h5-steward" className="h5-steward" data-look={look.look || undefined} data-state={state.supported ? look.word : 'unsupported'} aria-current={picked ? 'true' : undefined} {...named(label)}
+        {...hold.props({ id: 'steward', name: t('Steward') })} draggable={false}
+        // A right click opens the menu; a held finger is speaking (the settings are in the pane's More there).
+        onContextMenu={event => { event.preventDefault(); if (event.nativeEvent.pointerType !== 'touch') setMenu({ left: event.clientX, top: event.clientY }); }}
+        sx={{ flex: '0 0 auto', width: sizes.column, height: sizes.target, touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', ...(picked ? { bgcolor: 'action.selected' } : null), '&:focus-visible': { bgcolor: 'action.focus' }, '@media (hover: hover)': { '&:hover': { bgcolor: picked ? 'action.selected' : 'action.hover' } } }}
       >
         <Box component="span" className="h5-steward-tile" sx={{ position: 'relative', width: tile, height: tile, borderRadius: sizes.radius, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'action.hover', opacity: look.dim || !state.supported ? 0.4 : 1 }}>
           <Icon name="robot" size={sizes.glyph} />
@@ -86,6 +112,7 @@ export function StewardTile({ ui, page, open, picked, onPick }) {
       </ButtonBase>
       <Box aria-hidden="true" className="h5-steward-divider" sx={{ flex: '0 0 auto', width: tile, my: `${sizes.stewardGap / 2}px`, borderTop: 1, borderColor: 'divider' }} />
       <StewardMenu ui={ui} sources={page.sources} at={menu} onClose={() => setMenu(null)} onSettings={() => onPick('settings')} />
+      {hold.overlay}
     </>
   );
 }
@@ -99,6 +126,27 @@ export function StewardMore({ ui, sources }) {
       <IconButton id="h5-steward-more" {...named(t('More'))} aria-haspopup="menu" aria-expanded={Boolean(anchor)} onClick={event => setAnchor(event.currentTarget)} sx={{ flex: '0 0 auto' }}><Icon name="taskMore" size={20} /></IconButton>
       <StewardMenu ui={ui} sources={sources} anchor={anchor} onClose={() => setAnchor(null)} onSettings={() => store.show('settings')} />
     </>
+  );
+}
+
+// "Voice conversation", in the pane's header (a computer) and in the bar of the phone's sub-page.
+export function StewardTalk({ ui, sources }) {
+  const theme = useTheme();
+  const [state] = useSteward(ui);
+  const [{ talk }, voice] = useStewardVoice(ui);
+  const { steward } = state;
+  if (!steward || !steward.set_up || steward.state === 'missing' || state.view === 'settings' || !chatBaseOf(steward.session, sources)) return null;
+  const able = canReadAtAll();
+  const label = t('Voice conversation');
+  return (
+    <Box component="span" title={able ? undefined : t('This device cannot read aloud')} sx={{ flex: '0 0 auto', display: 'inline-flex' }}>
+      <IconButton
+        id="h5-steward-talk" {...named(label)} {...(able ? {} : { title: t('This device cannot read aloud') })} disabled={!able} aria-pressed={Boolean(talk)}
+        onClick={() => { if (talk) voice.endTalk(); else voice.startTalk(); }} sx={talk ? { color: 'primary.light' } : undefined}
+      >
+        <Icon name="headphones" size={theme.stewardVoice.icon} />
+      </IconButton>
+    </Box>
   );
 }
 
@@ -213,6 +261,7 @@ function Settings({ ui, steward, at }) {
         />
         <SwitchSettingRow inputId="h5-steward-tidy" title={t('Rewrite asks and reports into the fixed format')} checked={steward.tidy !== false} save={on => store.patch({ tidy: on })} />
         <ChoiceRow id="h5-steward-model" title={t('Model')} value={steward.model || ''} options={[['', 'Default'], ...models]} save={value => store.patch({ model: value || null })} />
+        <ReadRow steward={steward} save={on => store.patch({ voice: { read: on } })} />
         <SwitchSettingRow inputId="h5-steward-stop" title={t('Stop waking it')} desc={t('No wake-ups and no daily brief. The chat still works.')} checked={steward.enabled === false} save={on => store.patch({ enabled: !on })} />
       </SettingsPart>
       <Box>
@@ -220,6 +269,75 @@ function Settings({ ui, steward, at }) {
       </Box>
     </Box>
   );
+}
+
+// Whether the answer to a spoken message is read aloud. The person's choice, stored with the steward's state; what this device cannot do is said here.
+function ReadRow({ steward, save }) {
+  const [, redraw] = useState(0);
+  const native = nativeVoice();
+  useEffect(() => {
+    let dead = false;
+    if (native.active()) void native.ready(LANG_ZH).then(() => { if (!dead) redraw(count => count + 1); });
+    return () => { dead = true; };
+  }, [native]);
+  const able = canReadAtAll();
+  const old = !steward.voice;
+  const desc = old ? t('This engine needs an update for the steward')
+    : !able ? t('This device cannot read aloud')
+      : native.active() && native.statusOf(LANG_ZH).reason === 'old-app' ? t('Update the app to hear answers in Chinese') : null;
+  return <SwitchSettingRow inputId="h5-steward-read" title={t('Read the answer aloud after I speak')} desc={desc} checked={old || steward.voice.read !== false} disabled={old || !able} save={save} />;
+}
+
+// What stands in the input box's place during a voice conversation: the state, the words heard, and End.
+function TalkBar({ talk, voice, touch }) {
+  const theme = useTheme();
+  const desk = theme.desk;
+  const word = talk.phase === 'listening' ? 'Now listening' : talk.phase === 'thinking' ? 'Now thinking' : 'Now speaking';
+  const button = { flex: '0 0 auto', minHeight: touch ? 44 : 32, minWidth: touch ? 44 : 64 };
+  return (
+    <Box sx={{ pt: 1, pb: touch ? 1 : 0.5 }}>
+      <Box
+        id="h5-steward-talk-bar" data-phase={talk.phase}
+        sx={theme2 => ({ display: 'flex', alignItems: 'center', gap: 1, minHeight: touch ? desk.speakTouch : desk.speak, px: 1.5, py: 0.5, boxSizing: 'border-box', borderRadius: `${touch ? desk.speakRadiusTouch : desk.speakRadius}px`, bgcolor: theme2.chat.card, border: '1px solid', borderColor: theme2.chat.lineFocus })}
+      >
+        <Box component="span" sx={{ flex: '0 0 auto', display: 'inline-flex', color: talk.phase === 'listening' ? 'error.light' : 'text.secondary' }}>
+          <Icon name={talk.phase === 'speaking' ? 'headphones' : 'voice'} size={theme.stewardVoice.icon} />
+        </Box>
+        <Box role="status" sx={{ flex: '1 1 auto', minWidth: 0 }}>
+          <Box className="h5-steward-talk-state" sx={{ fontSize: touch ? 14 : 13, fontWeight: 500, lineHeight: 1.5 }}>{t(word)}</Box>
+          {talk.text ? (
+            <Box className="h5-steward-talk-text" translate="no" sx={{ fontSize: 12, lineHeight: 1.5, color: 'text.secondary', overflow: 'hidden', overflowWrap: 'anywhere', display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: theme.stewardVoice.lines }}>{talk.text}</Box>
+          ) : null}
+        </Box>
+        {talk.phase === 'speaking' ? <Button id="h5-steward-talk-now" size="small" onClick={() => voice.speakNow()} sx={button}>{t('Speak now')}</Button> : null}
+        <Button id="h5-steward-talk-end" size="small" variant="outlined" onClick={() => voice.endTalk()} sx={button}>{t('End conversation')}</Button>
+      </Box>
+    </Box>
+  );
+}
+
+// The keys of a voice conversation and of a reading: Escape ends, Space or R stops the reading and listens at once.
+function useVoiceKeys(voice) {
+  useEffect(() => {
+    let taken = null; // the key whose release is not for the focused button either
+    const stop = event => { event.preventDefault(); event.stopImmediatePropagation(); };
+    const down = event => {
+      const { talk, reading } = voice.get();
+      if ((!talk && !reading) || event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target && event.target.closest ? event.target : null;
+      if (target && target.closest('.MuiMenu-root')) return;
+      if (event.key === 'Escape') { stop(event); if (talk) voice.endTalk(); else voice.stopReading(); return; }
+      const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+      if (!talk || talk.phase !== 'speaking' || (key !== ' ' && key !== 'r') || (target && target.closest('input,textarea,[contenteditable="true"]'))) return;
+      stop(event);
+      taken = event.key;
+      voice.speakNow();
+    };
+    const up = event => { if (taken === event.key) { taken = null; stop(event); } };
+    window.addEventListener('keydown', down, true);
+    window.addEventListener('keyup', up, true);
+    return () => { window.removeEventListener('keydown', down, true); window.removeEventListener('keyup', up, true); };
+  }, [voice]);
 }
 
 // The conversation: the page's own chat view of the session, and a box under it that sends with the view's controller.
@@ -233,9 +351,25 @@ function Conversation({ ui, sources, session, at, touch, speakRef }) {
   const [failed, setFailed] = useState(false);
   const latest = useRef({});
   latest.current = { sources, session };
+  const [{ talk, reading }, voice] = useStewardVoice(ui);
+  useVoiceKeys(voice);
+  // A tap on the box's microphone dictates into the draft; holding it records and sends.
+  const hold = useHoldToSpeak({
+    ui, id: 'h5-steward-box-voice', name: 'h5-steward',
+    onStart: () => voice.speaking(),
+    onText: (target, text) => { void voice.send(text); },
+    onClick: (target, event) => {
+      const button = event.currentTarget;
+      const control = button.voiceInput; // the page's voice input of that button: a press it did not take over is handled there
+      if (!control || !event.detail || button.dataset.handed !== '1') return;
+      voice.speaking();
+      if (control.state === 'idle') void control.start(); else control.stop();
+    },
+  });
   useEffect(() => {
     let dead = false;
     let made = null;
+    let detach = null;
     const open = () => openSession(ui, latest.current.sources, latest.current.session);
     // The view's own words about the session page go to the session itself from here.
     const inner = Object.create(ui);
@@ -262,12 +396,15 @@ function Conversation({ ui, sources, session, at, touch, speakRef }) {
           onSwitched: () => { if (!dead) void store.load(); },
         });
         view.current = made;
+        detach = voice.attach(made.controller);
       }, () => { if (!dead) setFailed(true); });
     }, 0);
     return () => {
       dead = true;
       clearTimeout(timer);
       view.current = null;
+      if (detach) detach();
+      else voice.leave();
       if (made) setTimeout(() => made.destroy(), 0);
     };
   }, [at.base]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -283,14 +420,22 @@ function Conversation({ ui, sources, session, at, touch, speakRef }) {
       {failed ? <Box role="alert" sx={{ p: 2, color: 'error.light', fontSize: 13 }}>{t('This part of the page could not be loaded. Check the connection and reload the page.')}</Box> : null}
       <Box ref={host} id="h5-steward-chat" sx={{ flex: '1 1 0', minHeight: 0 }} />
       <Box sx={{ flex: '0 0 auto', width: '100%', maxWidth: theme.chat.column, mx: 'auto', px: { xs: 1.5, sm: 2 }, boxSizing: 'border-box' }}>
-        <SpeakBox
+        {reading && !talk ? (
+          <Box id="h5-steward-reading" sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: touch ? 44 : 32 }}>
+            <Box component="span" role="status" sx={{ flex: '1 1 auto', fontSize: 12, color: 'text.secondary' }}>{t('Reading aloud')}</Box>
+            <Button id="h5-steward-read-stop" size="small" onClick={() => voice.stopReading()} sx={{ minHeight: touch ? 44 : 32 }}>{t('Stop')}</Button>
+          </Box>
+        ) : null}
+        {talk ? <TalkBar talk={talk} voice={voice} touch={touch} /> : <SpeakBox
+          micHold={hold.props({ id: 'steward-box', name: t('Steward') })}
           key={`${at.base}:${status && status.edited ? status.edited : 0}`} feed={store} draftKey={at.base} inputId="h5-steward-input" maxLength={200000} inputRef={field} touch={touch}
           placeholder={running ? t('Add to the queue') : t('Message the steward')} onSend={send}
           before={running ? (
             <IconButton id="h5-steward-interrupt" {...named(t('Stop'))} onClick={() => view.current && view.current.interrupt()} sx={{ flex: '0 0 auto', width: 32, height: 32 }}><Icon name="stopSquare" size={12} /></IconButton>
           ) : null}
-        />
+        />}
       </Box>
+      {hold.overlay}
     </Box>
   );
 }
@@ -329,6 +474,7 @@ export function StewardPane({ ui, page, head = true, speakRef = null }) {
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: theme.desk.capture, boxSizing: 'border-box', ...(setUp && !settings ? { maxWidth: theme.chat.column, mx: 'auto', px: 2 } : { px: `${theme.desk.gutter}px` }) }}>
             <Typography component="h3" sx={{ m: 0, fontSize: theme.desk.title, fontWeight: 500 }}>{t('Steward')}</Typography>
             <Box sx={{ flex: '1 1 auto', minWidth: 0 }}><StewardWord ui={ui} /></Box>
+            <StewardTalk ui={ui} sources={page.sources} />
             <StewardMore ui={ui} sources={page.sources} />
           </Box>
         </Box>

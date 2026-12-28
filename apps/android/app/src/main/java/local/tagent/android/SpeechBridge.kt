@@ -16,6 +16,7 @@ import androidx.webkit.JavaScriptReplyProxy
 import local.tagent.android.core.SpeechCommand
 import local.tagent.android.core.SpeechController
 import local.tagent.android.core.SpeechDriver
+import local.tagent.android.core.SpeechMessages
 import java.util.Locale
 
 /**
@@ -101,10 +102,19 @@ class SpeechBridge(private val context: Context) {
             ""
         }
 
+        override fun voiceFor(tag: String): String? = try {
+            val engine = tts
+            if (engine == null || engine.setLanguage(Locale.forLanguageTag(tag)) < TextToSpeech.LANG_AVAILABLE) null else engine.voice?.name ?: ""
+        } catch (e: Exception) {
+            null
+        }
+
         override fun speak(id: String, text: String, tag: String, rate: Double): Boolean {
             val engine = tts ?: return false
             return try {
-                engine.setLanguage(Locale.forLanguageTag(tag))
+                val set = engine.setLanguage(Locale.forLanguageTag(tag))
+                // A refused language leaves the voice of the reading before: Chinese is never read by an English one.
+                if (set < TextToSpeech.LANG_AVAILABLE && SpeechMessages.isChinese(tag)) return false
                 engine.setSpeechRate(rate.toFloat())
                 engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.SUCCESS
             } catch (e: Exception) {

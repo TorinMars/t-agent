@@ -146,7 +146,15 @@ The Android app's WebView has no browser voice, but the phone running it almost 
   or a re-tap (`NATIVE_ASK_MS = 2000`: a status that never answers counts as "not available" after 2 s, but a late answer still updates the cache). `whenKnown()` is a promise the voice-deciding code
   (`useSpeech` in Learn.jsx, `study-reader.mjs` / `study-store.mjs`) awaits once before its first decision, so the very first word does not read as "cannot read" while the phone is still starting its
   engine.
-- `reason` is one of `no-engine` (the phone has no text-to-speech engine at all), `no-english` (an engine is there but no English voice is installed or usable) or `init-failed` (the engine did not start).
+- **The app's contract** (also used by the steward's voice conversation in T-Attention, which reads answers through it):
+  - Page to app: `{"type":"status"}`, `{"type":"status","lang":"zh-CN"}`, `{"type":"speak","id":"n1","text":"...","lang":"en-US"|"en-GB"|"zh-CN","rate":1}`, `{"type":"stop"}`, `{"type":"settings"}`.
+    `rate` 1.0 is normal (kept between 0.5 and 2.0). Any other `lang` is taken as `en-US`.
+  - App to page: `{"type":"status","available":true,"reason":null,"voice":"..."}` for a question without `lang` (about English); `{"type":"status","lang":"zh-CN","available":false,"reason":"no-voice",
+    "voice":""}` for one with `lang`, about that language, with the reasons `no-engine`, `no-voice`, `init-failed`; `{"type":"event","id":"n1","event":"start"|"end"|"error","code":""}`. A reading in a
+    language with no voice gets the error code `no-voice` (Chinese) or `no-english` (English).
+  - An older app answers a question with `lang` like one without (no `lang` field): the page tells it by that. It reads `zh-CN` with an English voice, so such a page must not send Chinese to it.
+  - Which voice reads Chinese is "The phone's own text-to-speech" in [android-app.md](android-app.md).
+- `reason` of the answer without `lang` is one of `no-engine` (the phone has no text-to-speech engine at all), `no-english` (an engine is there but no English voice is installed or usable) or `init-failed` (the engine did not start).
   `available` is true only once an English voice actually works (`en-US` preferred, `en-GB` as a fallback). `NATIVE_FIXABLE = ['no-english', 'init-failed']` marks the two reasons where the person can do
   something: the voice notice then offers "Open settings", which posts `{type:'settings'}` and opens the phone's own text-to-speech settings screen (`com.android.settings.TTS_SETTINGS`, falling back to
   `Settings.ACTION_SETTINGS`).
@@ -158,6 +166,8 @@ The Android app's WebView has no browser voice, but the phone running it almost 
   dropping the old one's callbacks), `test/h5-learn-voice.test.js` (`pickVoiceWay` and `voiceNoticeText` with a device reason), `test/study-reader.test.js` (waiting on `whenKnown()`),
   `scripts/test-h5-learn-browser.cjs`, `scripts/test-h5-learn-voice-browser.cjs`, `scripts/test-h5-study-browser.cjs` (a fake `window.tagentSpeech`, no `speechSynthesis`, in real Chromium). The Android
   side (`SpeechBridge.kt`, `SpeechController.kt`, `SpeechMessages.kt`) and its verification on a real emulator are "The page↔app bridge" in [android-app.md](android-app.md).
+
+The voice object and the choice of a browser voice live in `speech-out.mjs` since T-Attention's steward reads through them too; a status is kept per language, and the messages with `lang: 'zh-CN'` are in "Voice conversation" in [attention-steward.md](attention-steward.md).
 
 ## One key per provider (2026-12)
 

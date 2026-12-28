@@ -82,8 +82,9 @@ function createBrowserPairRouter({ bridge, isLocal = fromThisMachine } = {}) {
 }
 
 // ── Bookmark sync of the app (item E.2; before the session and the gates) ──
-// POST { records } with the app's pairing token as `Authorization: Bearer`, this machine only, no web Origin: merges the app's records into the
-// engine's set (services/browser-bookmarks.js) and answers { records, skipped }. "Bookmark sync" in docs/design/browser-app-data.md.
+// The app's pairing token as `Authorization: Bearer`, this machine only, no web Origin. "Bookmark sync" in docs/design/browser-app-data.md.
+// GET -> { digests, total, limit } (one digest per bucket); POST /chunks { buckets, records } merges the records and answers { records (the engine's,
+// of those buckets), skipped }. POST / { records } is an app without buckets: merges and answers { records (the whole set), skipped }.
 function createBrowserBookmarksRouter({ bridge, bookmarks, isLocal = fromThisMachine } = {}) {
   const router = express.Router();
   router.use((req, res, next) => {
@@ -91,12 +92,28 @@ function createBrowserBookmarksRouter({ bridge, bookmarks, isLocal = fromThisMac
     res.set('Cache-Control', 'no-store');
     const origin = req.get('origin');
     if (origin !== undefined && origin !== APP_ORIGIN) return res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED', message: 'Only the T-Agent Browser app may sync bookmarks' });
-    if (req.method !== 'POST') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED', message: 'Use POST' });
+    if (req.method !== 'POST' && req.method !== 'GET') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED', message: 'Use GET or POST' });
     const match = /^Bearer (\S{1,200})$/.exec(req.get('authorization') || '');
     if (!match || !bridge().isAppToken(match[1])) return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Pair T-Agent Browser again' });
     return next();
   });
-  router.post('/', express.json({ limit: '24mb' }), (req, res) => {
+  router.get('/', (req, res) => {
+    try {
+      const store = bookmarks();
+      return res.json({ digests: store.digests(), total: store.total(), limit: store.maxRecords });
+    } catch (error) { return sendError(res, error); }
+  });
+  const body = express.json({ limit: '32mb' });
+  router.post('/chunks', body, (req, res) => {
+    try {
+      const { buckets, records } = req.body || {};
+      if (!Array.isArray(buckets) || !Array.isArray(records)) return res.status(400).json({ error: 'BAD_PARAMS', message: 'buckets and records must be lists' });
+      const store = bookmarks();
+      const { skipped } = store.receive(records);
+      return res.json({ records: store.recordsIn(buckets.filter(Number.isInteger)), skipped });
+    } catch (error) { return sendError(res, error); }
+  });
+  router.post('/', body, (req, res) => {
     try {
       if (!req.body || !Array.isArray(req.body.records)) return res.status(400).json({ error: 'BAD_PARAMS', message: 'records must be a list' });
       return res.json(bookmarks().syncFromApp(req.body.records));

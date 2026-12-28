@@ -469,6 +469,8 @@ function createSettingsSync(options) {
       }
       // A peer without the group does not know it (an older version): nothing is sent for it.
       const known = key => key !== MARK_GROUP || Object.hasOwn(theirs.keys, MARK_GROUP);
+      // A group that another sync carries between the two (`replacedBy`: the capability of that sync) is left out here.
+      const replaced = key => Boolean(byKey.get(key).replacedBy) && info.capabilities.includes(byKey.get(key).replacedBy);
       for (const key of byKey.keys()) {
         const remote = versionOf(theirs.keys[key]);
         versions[key] = { updated_at: remote.updated_at, updated_by: remote.updated_by };
@@ -480,6 +482,11 @@ function createSettingsSync(options) {
       const toPush = [];
       for (const key of byKey.keys()) {
         if (key === MARK_GROUP && !known(key)) continue;
+        if (replaced(key)) {
+          const local = metaOf(key);
+          versions[key] = { updated_at: local.updated_at, updated_by: local.updated_by };
+          continue;
+        }
         const action = plan(key);
         if (action === 'pull' && key !== MARK_GROUP) toPull.push(key);
         else if (action === 'push') toPush.push(key);
@@ -665,8 +672,8 @@ function defaultRegistry({ db, sessionSecret }) {
   const deps = { db, sessionSecret };
   // `core`: the configuration that lives on the main engine once one is marked ("Main engine" in docs/design/settings-sync.md): a preference or a key
   // that the person sets. Groups merged per entry, written by the machines themselves, or about what was done on a machine are not core.
-  const entry = (key, module, { secret = false, core = false, exportName = 'exportForSync', importName = 'importFromSync', aheadName = null } = {}) => ({
-    key, secret, core,
+  const entry = (key, module, { secret = false, core = false, exportName = 'exportForSync', importName = 'importFromSync', aheadName = null, replacedBy = null } = {}) => ({
+    key, secret, core, replacedBy,
     read: owner => module()[exportName](deps, owner),
     write: (owner, value) => module()[importName](deps, owner, value),
     ...(aheadName ? { ahead: (owner, value) => module()[aheadName](deps, owner, value) } : {}),
@@ -694,7 +701,9 @@ function defaultRegistry({ db, sessionSecret }) {
     entry('browser-workflows', () => require('./browser-workflows')),
     // The bookmarks of T-Agent Browser (services/browser-bookmarks.js): every record with its tombstones, merged per record (the newer wins);
     // a null from a peer is a no-op. The app of each engine reads and writes its engine's set.
-    entry('browser-bookmarks', () => require('./browser-bookmarks'), { aheadName: 'aheadOfSync' }),
+    // Between two engines with `bookmarks:chunks` it is left out: services/bookmark-chunk-sync.js carries the whole set there, and this value is only
+    // the bounded part for engines without it.
+    entry('browser-bookmarks', () => require('./browser-bookmarks'), { aheadName: 'aheadOfSync', replacedBy: 'bookmarks:chunks' }),
     // The rule sets of "Skipping splash ads and pop-ups" in the Android app (services/android-skip-rules.js): the sets, their switches and the apps where it is
     // off travel as one value, merged per set, per app and for the built-in switch on import (the newer wins, a deleted set is a tombstone); a null from a
     // peer is a no-op. The phone fetches the merged rules from its engine.

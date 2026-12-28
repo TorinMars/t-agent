@@ -9,6 +9,8 @@ const express = require('express');
 //         the learnt ones not due; "New words a day" and "Keeps slipping" in docs/design/learn-review-fsrs.md)
 //   POST  /api/learn/new-words { count: 1..50 }       -> { new_per_day, new_today, new_left }  (today's allowance raised; on a company computer made on its home)
 //   POST  /api/learn/cards { kind, en, zh?, source, context? } -> { card, created }
+//   POST  /api/learn/reading-help { text } -> { level, level_known, words: [{ word, zh, sentence, phonetic? }], skipped }  (the words above the person's
+//         level in one piece of a reply; "Reading help: the words of a reply" in docs/design/learn-english.md; services/learn-pick.js)
 //   POST  /api/learn/cards/:id/answer { mode, grade, correct, answer? } -> { card }
 //   PATCH /api/learn/cards/:id { zh?, en?, suspended? }  -> { card }
 //   GET   /api/learn/cards?kind=word|sentence&source=&q=&limit=50&offset=0 -> { cards, total }  (every card has `context_zh`)
@@ -79,6 +81,7 @@ const HOME_OLDER = 'The normal computer that keeps your learning data needs an u
 const STATS_OFFLINE = 'Your progress is kept on a normal computer, which cannot be reached right now';
 const CHAT_OFFLINE = 'Your English chats are kept on a normal computer, which cannot be reached right now';
 const COACH_OFFLINE = 'Your English coach is on a normal computer, which cannot be reached right now';
+const READING_OFFLINE = 'Reading help is made on a normal computer, which cannot be reached right now';
 const BAILIAN_OFFLINE = 'The Bailian voice is on a normal computer, which cannot be reached right now';
 
 // `sync`: the learning sync of this server (services/learn-sync.js), or null for none (a test that hands in its own service gets none by default).
@@ -109,7 +112,10 @@ function createLearnRouter({ service = null, lookupWord = null, sync, main, anal
   // The server's own router shares the learning service with the translation ahead of time (services/learn.js sharedLearn); the meaning of a word comes
   // from the translator the person set up, by the same path as POST /api/translate/word (services/learn.js translatorLookup).
   const learn = () => service || (service = lookupWord || sync !== undefined
-    ? require('../services/learn').createLearn({ lookupWord: lookupWord || require('../services/learn').translatorLookup(), cacheOnly })
+    ? require('../services/learn').createLearn({
+      lookupWord: lookupWord || require('../services/learn').translatorLookup(), cacheOnly,
+      translateSentence: lookupWord ? null : require('../services/learn').translatorSentence(),
+    })
     : require('../services/learn').sharedLearn());
   let analysisService = analysis === undefined ? (service ? null : undefined) : analysis;
   const analyzer = () => {
@@ -238,6 +244,17 @@ function createLearnRouter({ service = null, lookupWord = null, sync, main, anal
       try { const current = picker(); if (current) current.afterSentence(owner(req)); } catch { /* the hourly check picks it */ }
     }
     return result;
+  }));
+  // Reading help: the level and the known words are learning data, so a company computer asks its home.
+  router.post('/reading-help', handle(async req => {
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? { text: req.body.text } : {};
+    if (!cacheOnly()) return mustPicker().readingHelp(owner(req), body);
+    try {
+      return await learnSync().askHome('reading-help', { method: 'POST', body, timeout: 100_000, offline: READING_OFFLINE, missingIs404: true });
+    } catch (error) {
+      if (error.statusCode === 404) throw Object.assign(new Error(HOME_OLDER), { statusCode: 409 });
+      throw error;
+    }
   }));
   router.post('/cards/:id/answer', handle(req => learn().answer(owner(req), req.params.id, req.body)));
   router.patch('/cards/:id', handle(req => learn().updateCard(owner(req), req.params.id, req.body)));

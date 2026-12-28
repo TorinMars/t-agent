@@ -673,6 +673,12 @@ I18n.add({
   "Answer at least 10 cards first, so your level can be estimated": "请先至少回答 10 张卡片，才能评估你的水平",
   "Level estimate is not available": "水平评估暂不可用",
   "The normal computer that keeps your learning data needs an update first": "保存你学习数据的普通电脑需要先更新",
+  // Reading help (services/learn-pick.js, routes/learn.js, routes/learn-main.js, services/linked-capabilities.js)
+  "Send a text of 1 to 8000 characters": "请发送 1 到 8000 个字符的文本",
+  "Reading help is made on a normal computer, which cannot be reached right now": "阅读帮助由一台普通电脑生成，现在连不上它",
+  "The main engine needs an update first": "主引擎需要先更新",
+  "The linked computer that translates needs an update first": "负责翻译的已连接电脑需要先更新",
+  "Invalid level": "级别无效",
   "The model could not be reached": "连不上模型",
   "Mistake analysis is not available": "错题分析暂不可用",
   // Questions about a card (services/learn-ask.js, services/translator.js converse, routes/learn.js)

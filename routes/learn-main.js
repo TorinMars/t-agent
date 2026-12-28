@@ -8,6 +8,7 @@
 // While the main engine cannot be reached a request is 503 `LEARN_HOME_OFFLINE` with the sentence of the page, except the summary (a 200 whose
 // `device.main.online` is false, so the page shows the one banner and nothing else) and the status of the voice.
 const OFFLINE_CODE = 'LEARN_HOME_OFFLINE';
+const MAIN_OLDER = 'The main engine needs an update first';
 
 // The streamed routes of the page: the main engine answers them in one piece when asked for it.
 const ONE_PIECE = [
@@ -57,7 +58,10 @@ function createThroughHandler({ main: given, fail, listenCache = null }) {
         if (answer.status === 200 && answer.body && typeof answer.body === 'object') return res.json({ ...answer.body, device: deviceOf() });
         return send(res, answer);
       }
-      return send(res, await main.forward({ method: req.method, path, body }));
+      const answer = await main.forward({ method: req.method, path, body });
+      // A main engine of an earlier version does not allow the route.
+      if (req.path === '/reading-help' && answer.status === 404) return res.status(409).json({ error: MAIN_OLDER });
+      return send(res, answer);
     } catch (error) { fail(res, error); }
   };
 

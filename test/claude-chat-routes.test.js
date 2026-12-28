@@ -699,3 +699,22 @@ test('a picture of a message: the bytes here, on the engine and through a linked
   assert.equal((await call('GET', `${proxy}/api/remote-servers/${remoteId}/tasks/${task.id}/terminals/${chat.terminal_id}/chat/pictures/%2E%2E/0`)).status, 404);
   assert.ok((await call('GET', `${engine}/v1/info`, undefined, auth)).body.capabilities.includes('terminal:claude-chat-pictures'));
 });
+
+test('a message handed over while a turn ran is in history under the page id, here and through a linked engine', async () => {
+  const task = newTask('Queued history');
+  const chat = await newChat(task.id);
+  const base = chatUrl(task.id, chat.terminal_id);
+  const { session_id: sessionId } = (await call('GET', base)).body;
+  const folder = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', task.work_dir.replace(/[^A-Za-z0-9]/g, '-'));
+  fs.mkdirSync(folder, { recursive: true });
+  const id = '20000000-0000-4000-8000-000000000001';
+  const lines = [
+    { uuid: 'q1', parentUuid: null, type: 'user', message: { role: 'user', content: 'go' } },
+    { uuid: 'q2', parentUuid: 'q1', type: 'attachment', attachment: { type: 'queued_command', commandMode: 'prompt', source_uuid: id, prompt: 'meanwhile' } },
+  ].map(line => JSON.stringify({ cwd: task.work_dir, isSidechain: false, timestamp: '2026-01-01T00:00:00Z', ...line }));
+  fs.writeFileSync(path.join(folder, `${sessionId}.jsonl`), `${lines.join('\n')}\n`);
+  for (const url of [base, `${proxy}/api/remote-servers/${remoteId}/tasks/${task.id}/terminals/${chat.terminal_id}/chat`]) {
+    const { messages } = (await call('GET', `${url}/history`)).body;
+    assert.deepEqual(messages.map(message => [message.uuid, message.type, message.message.content]), [['q1', 'user', 'go'], [id, 'user', 'meanwhile']], url);
+  }
+});

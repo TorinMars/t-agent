@@ -99,6 +99,9 @@ async function images(browser, base, { width, height, touch, zh }, task, termina
     const sent = page.locator('.h5-chat-user', { hasText: text });
     await sent.waitFor();
     await shown(0, 'sent');
+    // While Claude starts, the message waits above the box and is not in the list (test/claude-chat-state.test.js): wait until Claude has it.
+    await page.locator('.h5-chat-answer').first().waitFor();
+    await page.locator('.h5-chat-queued').waitFor({ state: 'detached' });
     // Thumbnails in the message, not words (scripts/test-h5-chat-sent-pictures-browser.cjs covers them).
     assert.equal(await sent.locator('.h5-chat-sent-picture img').count(), 2);
     assert.doesNotMatch(await sent.innerText(), zh ? /\u5F20\u56FE\u7247/ : /images/);

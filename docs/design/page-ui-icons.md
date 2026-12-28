@@ -19,7 +19,7 @@
 | Terminal keyboard (row 2) | code library | 4765970 | substitute: the set has no keyboard icon |
 | Draft keyboard (row 2) | edit-square | 4765957 | substitute: the set has no keyboard icon |
 | Upload image or file (row 2) | image | 4766917 | |
-| Saved commands (row 2) | unordered list | 4767060 | |
+| Saved commands (row 2), the group line of background results in a chat | unordered list | 4767060 | |
 | Voice (row 2) | audio | 5756281 | |
 | Docs (row 2: the design document sheet; also the Docs entry of the saved commands list under 360px and the Design document button of the file tree header) | file-text | 4766480 | `designDoc` |
 | Attention (row 2, T-Attention) | carry out | 4766856 | `attention`; a calendar page with a tick |

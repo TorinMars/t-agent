@@ -31,7 +31,7 @@ import { RewindDialog, RewindPicker } from './ChatRewind.jsx';
 import { ChatExport } from './ChatExport.jsx';
 import { ChatFind } from './ChatFind.jsx';
 import { openSurfaces } from '../layer-subs.mjs';
-import { toggled } from './background-turns.mjs';
+import { ofVisit, toggled, toggledGroup } from './background-turns.mjs';
 import { DIVIDER_KEY, markNew, newestTime, withDivider } from './new-since.mjs';
 import { useStore } from '../use-store.mjs';
 import { BrowserAsk } from '../BrowserAsk.jsx';
@@ -134,7 +134,22 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
   const slot = useSyncExternalStore(subscribeBlock, footerSlot);
   const inRow = blockOn && !embedded;
   const footer = embedded ? null : slot;
-  const [open, setOpen] = useState(() => memory.open || new Set());
+  // Opening a session groups its background results again, except a reply the person left in the middle of, which stays as it was. `kept`: the
+  // results seen on this visit (ChatList.jsx says so): they never fold into a group, and what was open stays open.
+  const [visitStart] = useState(() => {
+    const kept = new Map();
+    const { place, kept: before } = memory;
+    if (place && !place.follow && before) {
+      const row = toRows(controller.state, new Set(['*bg']), before).find(entry => entry.key === place.key);
+      const was = row && row.bg && before.get(row.bg);
+      if (was && was.open) kept.set(row.bg, was);
+    }
+    return { kept, open: new Set([...(memory.open || [])].filter(key => !ofVisit(key))) };
+  });
+  const kept = visitStart.kept;
+  memory.kept = kept;
+  const onSeen = useCallback((key, was) => { kept.set(key, was); }, [kept]);
+  const [open, setOpen] = useState(() => visitStart.open);
   const [more, setMore] = useState(() => memory.more || new Map());
   memory.open = open;
   memory.more = more;
@@ -149,7 +164,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
   const forkedFrom = chat.info && chat.info.forked_from;
   const rewound = chat.info && chat.info.rewound;
   const rows = useMemo(() => {
-    const list = withDivider(toRows(chat, open), mark);
+    const list = withDivider(toRows(chat, open, kept), mark);
     // Over the whole conversation where this chat was forked from, under it what a rewind took away (until the next send).
     if (forkedFrom && !chat.historyNext) list.unshift({ type: 'forked', key: 'forked', from: forkedFrom.terminal_id, title: forkedFrom.title, depth: 0 });
     if (rewound) list.push({ type: 'rewound', key: 'rewound', count: rewound.count, files: rewound.files, depth: 0 });
@@ -205,6 +220,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
   useEffect(() => { if (!learn) discussion.close(); }, [learn]);
   const toggle = useCallback(key => setOpen(was => { const next = new Set(was); if (!next.delete(key)) next.add(key); return next; }), []);
   const toggleResult = useCallback((key, shown) => setOpen(was => toggled(was, key, shown)), []);
+  const toggleGroup = useCallback((members, shown) => setOpen(was => toggledGroup(was, members, shown)), []);
   const showMore = useCallback((key, part) => setMore(was => new Map(was).set(key, new Set([...(was.get(key) || []), part]))), []);
   const cwd = (info && info.cwd) || '';
   const retry = useCallback(text => { controller.send({ text }).catch(error => controller.notify(error.message)); }, [controller]);
@@ -214,7 +230,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
   latest.current = chat;
   const decide = useMemo(() => {
     // Looked for with every background line open; the line that holds it is then opened.
-    const rowOfDecision = id => toRows(controller.state, new Set([...open, '*bg'])).find(row => row.type === 'decision' && row.decisionId === id);
+    const rowOfDecision = id => toRows(controller.state, new Set([...open, '*bg']), kept).find(row => row.type === 'decision' && row.decisionId === id);
     return {
       answer: (decision, option) => { void controller.answerDecision(decision.id, { option }); },
       // The quote goes into the box, before what is typed already; what is sent with it answers the question (chat-api.mjs `send`).
@@ -233,7 +249,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
       jump: async decision => {
         let row = rowOfDecision(decision.id);
         for (let pages = 0; !row && controller.state.historyNext && pages < 10; pages += 1) { await controller.older(); row = rowOfDecision(decision.id); }
-        if (row && row.bg) setOpen(was => toggled(was, row.bg, false));
+        if (row && row.bg) setOpen(was => { const next = toggled(was, row.bg, false); return row.grouped ? toggledGroup(next, [row.bg], false) : next; });
         if (row) setJump(was => ({ key: row.key, seq: (was ? was.seq : 0) + 1 }));
         else controller.notify('The question is not in this conversation any more');
       },
@@ -277,9 +293,9 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
   const jumpToMatch = useCallback(async match => {
     let item = itemOfMatch(controller.state, match);
     if (!item && controller.state.historyNext) { await controller.through(match.anchor || match.uuid); item = itemOfMatch(controller.state, match); }
-    const at = rowOfItem(controller.state, keys => toRows(controller.state, new Set([...openSet.current, '*bg', ...keys])), item);
+    const at = rowOfItem(controller.state, keys => toRows(controller.state, new Set([...openSet.current, '*bg', ...keys]), kept), item);
     if (!at) return null;
-    setOpen(was => { const next = new Set([...was, ...at.open]); return at.bg ? toggled(next, at.bg, false) : next; });
+    setOpen(was => { let next = new Set([...was, ...at.open]); if (at.bg) next = toggled(next, at.bg, false); return at.grouped ? toggledGroup(next, [at.bg], false) : next; });
     if (item.kind === 'tool') for (const part of ['in', 'out', 'diff', 'prompt']) showMore(at.key, part);
     setJump(was => ({ key: at.key, seq: (was ? was.seq : 0) + 1 }));
     return at.key;
@@ -310,7 +326,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
   const rewindId = tool && tool.name === 'rewind' ? tool.id : null;
   const rewindItem = rewindId ? chat.items.find(item => item.kind === 'user' && item.id === rewindId) : null;
   const openRewind = useCallback(id => tools.open('rewind', { id }), [tools]);
-  const ctx = useMemo(() => ({ rewind: canRewind ? openRewind : null, fork: canFork ? forkFrom : null, undoRewind, openSession: id => ui.actions.chatOpenSession(id), openTerminal: command => ui.actions.viewSwitch('terminal', command), stopShell: id => { void controller.stopShell(id); }, copy: text => ui.actions.chatCopy(text), open, more, toggle, toggleResult, showMore, cwd, openFile, pictureUrl: controller.api.picture, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch, waitingCall, decide, words: ui.chatUserWords, openTranslationSettings: () => ui.actions.openSettings('translation'), openLearn: ui.actions.openLearn && ui.get().learnEnabled !== false ? () => openApp(ui, { id: 'learn', opens: 'page' }) : null, learn, lang: () => (window.I18n && window.I18n.get() === 'zh' ? 'zh' : 'en'), notify: message => controller.notify(message) }), [canRewind, canFork, openRewind, forkFrom, undoRewind, open, more, toggle, toggleResult, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch, waitingCall, decide, ui, learn]);
+  const ctx = useMemo(() => ({ rewind: canRewind ? openRewind : null, fork: canFork ? forkFrom : null, undoRewind, openSession: id => ui.actions.chatOpenSession(id), openTerminal: command => ui.actions.viewSwitch('terminal', command), stopShell: id => { void controller.stopShell(id); }, copy: text => ui.actions.chatCopy(text), open, more, toggle, toggleResult, toggleGroup, showMore, cwd, openFile, pictureUrl: controller.api.picture, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch, waitingCall, decide, words: ui.chatUserWords, openTranslationSettings: () => ui.actions.openSettings('translation'), openLearn: ui.actions.openLearn && ui.get().learnEnabled !== false ? () => openApp(ui, { id: 'learn', opens: 'page' }) : null, learn, lang: () => (window.I18n && window.I18n.get() === 'zh' ? 'zh' : 'en'), notify: message => controller.notify(message) }), [canRewind, canFork, openRewind, forkFrom, undoRewind, open, more, toggle, toggleResult, toggleGroup, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch, waitingCall, decide, ui, learn]);
   const files = useMemo(() => ({ source: fileSource, open: openFile, cwd }), [fileSource, openFile, cwd]);
   const stopTask = useCallback(id => { void controller.stopTask(id); }, [controller]);
   const output = useCallback(id => controller.api.output(id), [controller]);
@@ -336,7 +352,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
         {tool && tool.name === 'find' ? <ChatFind root={root} phone={phone || embedded} search={search} jump={jumpToMatch} onClose={tools.close} /> : null}
         {view.olderFailed ? <Line name="h5-chat-history-failed" text={view.olderFailed} retry={() => { void controller.retryOlder(); }} /> : null}
         {view.switched ? <Line name="h5-chat-switched" text="This session is a terminal session now" retry={() => controller.retry()} /> : null}
-        {first ? <Box sx={{ flex: '1 1 0', minHeight: 48 }}><Loading view={view} retry={() => controller.retry()} /></Box> : empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onReachTop={older} onFill={fill} memory={memory} jump={jump} drawn={view.drawn} fresh={mark} visit={view.visit} onNew={toNew}
+        {first ? <Box sx={{ flex: '1 1 0', minHeight: 48 }}><Loading view={view} retry={() => controller.retry()} /></Box> : empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onSeen={onSeen} onReachTop={older} onFill={fill} memory={memory} jump={jump} drawn={view.drawn} fresh={mark} visit={view.visit} onNew={toNew}
           updating={view.updating} stale={view.stale && view.away && !view.loading && !view.failed && !view.unsupported && !view.switched} retry={() => controller.refresh()} />}
         <Queue items={queued} words={ui.chatUserWords} takeBack={id => controller.takeBack(id)} sendNowId={sendNowId} sendNow={id => controller.sendNow(id)} hint={queueHint(chat)} />
         {view.unsupported || view.failed ? null : footer ? createPortal(<ChatFooter ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} onScreen={screens.open} />, footer)

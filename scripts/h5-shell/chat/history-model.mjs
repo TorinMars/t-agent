@@ -41,7 +41,7 @@ export function itemOfMatch(state, match) {
   return state.items.find(item => (item.kind === 'user' ? item.id === match.uuid : item.uuid === match.uuid && item.kind === 'text')) || null;
 }
 
-// The row that shows `item`, and what has to be opened for it: { open: [keys], key, bg } or null. `rowsWith(keys)`: the rows with those opened too.
+// The row that shows `item`, and what has to be opened for it: { open: [keys], key, bg, grouped } or null. `rowsWith(keys)`: the rows with those opened too.
 export function rowOfItem(state, rowsWith, item) {
   if (!item) return null;
   const open = item.kind === 'tool' ? [item.key] : [];
@@ -55,5 +55,5 @@ export function rowOfItem(state, rowsWith, item) {
   const fold = rows.find(row => row.type === 'fold' && row.tools.some(tool => tool.key === item.key));
   if (fold) { open.push(fold.key); rows = rowsWith(open); }
   const row = rows.find(entry => entry.key === item.key && entry.type !== 'fold');
-  return row ? { open, key: row.key, bg: row.bg || null } : null;
+  return row ? { open, key: row.key, bg: row.bg || null, grouped: Boolean(row.grouped) } : null;
 }

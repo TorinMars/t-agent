@@ -342,12 +342,13 @@ function LiveStep({ step, ctx }) {
 }
 
 // The line of a turn that a background result started: what ended, whether there is a reply, and, when it holds something, a tap that opens it. It
-// keeps the class and the title of the note it was.
+// keeps the class and the title of the note it was. A computer also says the time. `row.fresh`: it arrived and was not seen yet.
 function BackgroundRow({ row, ctx }) {
   const note = row.item;
   const failed = note.tone === 'error';
   const { label, name } = resultWords(note);
-  const said = row.waits ? t('Needs your decision') : row.running ? t('Replying\u2026') : row.reply ? t('Has a reply') : '';
+  const said = row.waits ? t('Needs your decision') : row.running ? t('Replying\u2026') : row.reply && !row.open ? t('Has a reply') : '';
+  const at = clockTime(note.at, ctx.lang ? ctx.lang() : 'en');
   const title = note.raw ? keep(note.text) : t(note.text);
   const Root = row.inside ? ButtonBase : Box;
   return (
@@ -357,9 +358,28 @@ function BackgroundRow({ row, ctx }) {
         ? <Box component="span" aria-hidden="true" sx={theme => ({ flex: '0 0 auto', width: 8, height: 8, mx: '3px', borderRadius: '50%', bgcolor: theme.chat.accent, boxShadow: `0 0 0 2px ${theme.palette.notice.main}` })} />
         : <Mark name={failed ? 'close' : 'check'} color={failed ? 'error.main' : 'text.disabled'} />}
       <Box component="span" sx={ELLIPSIS}>{label ? t(label) : null}{label && name ? ' \u00b7 ' : null}{name ? <Box component="span" translate="no">{name}</Box> : null}</Box>
-      {said ? <Box component="span" className="h5-chat-bg-said" sx={theme => ({ flex: '0 0 auto', color: row.waits ? theme.chat.accent : 'text.disabled', fontWeight: row.waits ? 600 : 400 })}>{`\u00b7 ${said}`}</Box> : null}
-      {row.inside ? <Box component="span" sx={{ ml: 'auto', display: 'inline-flex' }}><Chevron open={row.open} /></Box> : null}
+      {said ? <Box component="span" className="h5-chat-bg-said" sx={theme => ({ flex: '0 0 auto', color: row.waits ? theme.chat.accent : failed ? 'error.main' : 'text.disabled', fontWeight: row.waits ? 600 : 400 })}>{`\u00b7 ${said}`}</Box> : null}
+      {row.fresh && !row.waits ? <Box component="span" className="h5-chat-bg-new" sx={theme => ({ flex: '0 0 auto', color: theme.chat.accent })}>{`\u00b7 ${t('new')}`}</Box> : null}
+      <Box component="span" sx={{ ml: 'auto', flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', gap: 1, color: 'text.disabled' }}>
+        {at ? <Box component="time" sx={{ display: 'none', '@media (min-width: 900px)': { display: 'inline' }, fontVariantNumeric: 'tabular-nums' }}>{at}</Box> : null}
+        {row.inside ? <Chevron open={row.open} /> : null}
+      </Box>
     </Root>
+  );
+}
+
+// Several background results in a row as one line: "11 earlier results · 3 new"; a tap lists their lines, each opening as usual.
+function GroupRow({ row, ctx }) {
+  const members = row.members.split('\n');
+  const words = row.later === null ? '{1} results' : row.later ? '{1} later results' : '{1} earlier results';
+  return (
+    <ButtonBase className="h5-chat-bg-group" aria-expanded={row.open} data-count={members.length} onClick={() => ctx.toggleGroup(members, row.open)}
+      sx={[{ ...LINE, fontSize: 12, lineHeight: '20px', color: 'text.secondary' }, HOVER]}>
+      <Mark name="commands" />
+      <Box component="span" sx={ELLIPSIS}>{tfill(words, members.length)}</Box>
+      {row.fresh ? <Box component="span" className="h5-chat-bg-new" sx={theme => ({ flex: '0 0 auto', color: theme.chat.accent })}>{`\u00b7 ${tfill('{1} new', row.fresh)}`}</Box> : null}
+      <Box component="span" sx={{ ml: 'auto', display: 'inline-flex' }}><Chevron open={row.open} /></Box>
+    </ButtonBase>
   );
 }
 
@@ -686,6 +706,7 @@ function RowBody({ row, ctx }) {
     case 'decision': return <DecisionBlock decision={JSON.parse(row.decision)} actions={ctx.decide} />;
     case 'thinking': return <ThinkingRow row={row} ctx={ctx} />;
     case 'bg': return <BackgroundRow row={row} ctx={ctx} />;
+    case 'bg-group': return <GroupRow row={row} ctx={ctx} />;
     case 'note': return (
       <Box className="h5-chat-note" sx={{ fontSize: 12, lineHeight: '20px', py: 0.5, color: item.tone === 'error' ? 'error.main' : 'text.secondary', ...WRAP }}>
         {item.raw ? <Box component="span" translate="no">{item.text}</Box> : t(item.text)}{item.detail ? <Box component="span" translate="no">{` · ${item.detail}`}</Box> : null}
@@ -725,14 +746,18 @@ const STEP_ROWS = new Set(['tool', 'thinking', 'fold', 'browser']);
 const rowSpace = (row, side) => {
   if (row.type === 'user') return side === 'top' ? (row.turn ? 1.5 : 0.5) : 0.75;
   if (row.depth) return 0;
-  if (row.type === 'bg') return 0.25;
+  if (row.type === 'bg' || row.type === 'bg-group') return 0.25;
   if (STEP_ROWS.has(row.type)) return 0.75;
   return 0.5;
 };
 export const ChatRow = memo(function ChatRow({ row, ctx }) {
-  return (
-    <Box sx={{ pt: rowSpace(row, 'top'), pb: rowSpace(row, 'bottom'), ml: row.depth ? `${6 + (row.depth - 1) * 16 + (row.bg ? 10 : 0)}px` : 0, ...(row.depth || row.bg ? { pl: 1.5, borderLeft: 1, borderColor: 'divider' } : null) }} data-row={row.key} data-depth={row.depth || undefined} data-bg={row.bg || undefined}>
+  // A reply shown in full reads as any answer. What an opened line holds stands behind a rule, as do the lines of an opened group.
+  const behind = row.depth || (row.bg && !row.full);
+  const inner = (
+    <Box sx={{ pt: rowSpace(row, 'top'), pb: rowSpace(row, 'bottom'), ml: row.depth ? `${6 + (row.depth - 1) * 16 + (row.bg ? 10 : 0)}px` : 0, ...(behind ? { pl: 1.5, borderLeft: 1, borderColor: 'divider' } : null) }} data-row={row.key} data-depth={row.depth || undefined} data-bg={row.bg || undefined} data-full={row.full || undefined}>
       <RowBody row={row} ctx={ctx} />
     </Box>
   );
+  if (!row.grouped) return inner;
+  return <Box className="h5-chat-grouped" sx={theme => ({ borderLeft: theme.chat.group.rule, borderColor: 'divider', pl: `${theme.chat.group.indent}px` })}>{inner}</Box>;
 }, sameRow);

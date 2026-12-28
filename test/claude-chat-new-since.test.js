@@ -48,3 +48,9 @@ test('the divider goes before the row that holds the item, a fold included', asy
   assert.equal(since.withDivider(rows, { key: 'gone', count: 2 }), rows);
   assert.equal(since.withDivider(rows, null), rows);
 });
+
+test('the divider goes before a shut group line of background results that holds the item', async () => {
+  const since = await load();
+  const rows = [{ key: 'a' }, { key: 'g:n2', holds: 'n1\nt1\nn2\nt2' }, { key: 'n3' }];
+  assert.deepEqual(since.withDivider(rows, { key: 't1', count: 2 }).map(row => row.key), ['a', 'new-since', 'g:n2', 'n3']);
+});

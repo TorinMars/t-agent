@@ -8,6 +8,9 @@ import { voiceHold } from './voice-hold.mjs';
 const FIELD = '#h5-translate .h5-translate-input';
 const SLIDE = ['#h5-line-mic', '#h5-chat-stop', '#h5-line-translate']; // they move sideways to make or give back the send mark's place
 const FADE = ['#h5-line-tools', '#h5-translate-send']; // they come at their new place
+// Under the box: the request card on it, and the openers of the model's and the mode's menus, which change nothing in the box.
+const OPENERS = '#h5-chat-selector, #h5-chat-mode';
+const STAYS = `.h5-chat-request, ${OPENERS}`;
 const places = node => [FIELD, ...SLIDE].map(selector => { const el = node.querySelector(selector); return el ? { el, rect: el.getBoundingClientRect() } : null; });
 
 function move(node, before, two) {
@@ -47,7 +50,7 @@ export function useChatBoxRows(ref, ui, { on, images }) {
       drafted = text();
       const next = chatBoxRows({
         was, focused: node.contains(active), draft: drafted, images: waiting.current,
-        menu: !node.contains(active) && Boolean((active && active.closest('.MuiPopover-root, .MuiDialog-root, [role="menu"], .h5-chat-request')) || (pressed && pressed.closest && pressed.closest('.h5-chat-request'))),
+        menu: !node.contains(active) && Boolean((active && active.closest(`.MuiPopover-root, .MuiDialog-root, .MuiDrawer-modal, [role="menu"], ${STAYS}`)) || (pressed && pressed.closest && pressed.closest(STAYS))),
         held: voiceHold.get().phase === 'hold',
       });
       if (next === was) return;
@@ -58,14 +61,22 @@ export function useChatBoxRows(ref, ui, { on, images }) {
       if (ui.actions.refitDraft) ui.actions.refitDraft();
       move(node, before, next);
     };
+    // A menu opened from under the box takes the focus: a box that had it keeps its lit border (`data-lit`, Terminal.jsx `CHAT_CARD`).
+    const lit = target => {
+      if (!target || !target.closest) return;
+      if (target.closest(OPENERS)) { if (node.contains(document.activeElement)) node.setAttribute('data-lit', ''); }
+      else if (!target.closest('.MuiModal-root, .MuiPopper-root')) node.removeAttribute('data-lit');
+    };
+    const entered = event => { if (node.contains(event.target)) node.removeAttribute('data-lit'); };
     const later = () => { clearTimeout(timer); timer = setTimeout(() => { if (!down) apply(true); }, 0); };
-    const press = event => { down = true; pressed = event.target; };
+    const press = event => { down = true; pressed = event.target; lit(pressed); };
     const release = () => { down = false; later(); };
     sync.current = () => apply(false);
     // h5.js says it from `autosize`, which also runs while the focus moves: only a draft that came or went is taken here, the focus is ours.
     ui.actions.syncChatBox = () => { if (text() !== drafted) apply(false); };
     // A moment after the focus moved: a tap focuses before its click, and the field must still be where it was tapped.
     document.addEventListener('focusin', later);
+    document.addEventListener('focusin', entered);
     document.addEventListener('focusout', later);
     window.addEventListener('pointerdown', press, true);
     window.addEventListener('pointerup', release, true);
@@ -77,6 +88,7 @@ export function useChatBoxRows(ref, ui, { on, images }) {
       clearTimeout(timer);
       stopVoice();
       document.removeEventListener('focusin', later);
+      document.removeEventListener('focusin', entered);
       document.removeEventListener('focusout', later);
       window.removeEventListener('pointerdown', press, true);
       window.removeEventListener('pointerup', release, true);
@@ -84,6 +96,7 @@ export function useChatBoxRows(ref, ui, { on, images }) {
       delete ui.actions.syncChatBox;
       sync.current = () => {};
       node.removeAttribute('data-two');
+      node.removeAttribute('data-lit');
       setTwo(false);
     };
   }, [ref, ui, on]);

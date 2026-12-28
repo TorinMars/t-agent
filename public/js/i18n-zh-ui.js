@@ -216,6 +216,7 @@ I18n.add({
   "Docs and the terminal use this directory; existing DESIGN.md, README.md and AGENTS.md are used first and created if missing": "文档和终端均使用此目录；优先读取已有 DESIGN.md、README.md、AGENTS.md，缺失时创建",
   "Domain": "域名",
   "Done": "完成",
+  "Done{1}": "完成{1}", // the button that closes the chat's model menu (ChatModelMenu.jsx)
   "Download recovery codes": "下载恢复码",
   "Downloaded update package has an invalid structure": "下载的更新包结构不正确",
   "e.g. /Users/yourname/tasks": "例如 /Users/yourname/tasks",

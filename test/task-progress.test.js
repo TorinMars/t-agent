@@ -47,11 +47,12 @@ test('a task keeps its last progress, also one that came before the task', () =>
 });
 
 // The shape Claude Code starts a background command with: a shell whose output is `<...>/tasks/<id>.output`, which runs the command with `eval`
-// and does something after it, so it stays as the parent. The command sends its own output to a log.
-function backgroundShell(dir, id, command, env = process.env) {
+// and does something after it, so it stays as the parent. The command sends its own output to a log. Every shell this machine has is tried: they
+// redirect differently (dash, the /bin/sh of Ubuntu, does it in the shell itself and parks the output on a higher descriptor).
+const SHELLS = ['/bin/dash', '/bin/bash', '/bin/zsh', '/bin/sh'].filter(file => fs.existsSync(file));
+function backgroundShell(shell, dir, id, command, env = process.env) {
   fs.mkdirSync(path.join(dir, 'tasks'), { recursive: true });
   const output = fs.openSync(path.join(dir, 'tasks', `${id}.output`), 'w');
-  const shell = fs.existsSync('/bin/zsh') ? '/bin/zsh' : '/bin/sh';
   const line = `true && eval '${command.replace(/'/g, `'\\''`)}' < /dev/null && pwd -P > '${path.join(dir, `${id}-cwd`)}'`;
   const child = spawn(shell, ['-c', line], { cwd: root, env, stdio: ['ignore', output, output] });
   fs.closeSync(output);
@@ -64,21 +65,30 @@ test('several background commands that run at once, their output redirected: eac
   fs.writeFileSync(probe, `const { taskIdOfProcess } = require(${JSON.stringify(path.join(root, 'scripts', 'progress-report'))});
 setTimeout(() => console.log('id=' + taskIdOfProcess()), 300);
 `);
-  const ids = ['bsingle001', 'bnested002', 'bpiped0003'];
   const node = `'${process.execPath}' '${probe}'`;
-  await Promise.all([
-    backgroundShell(dir, ids[0], `${node} > '${path.join(dir, 'one.log')}' 2>&1`),
-    backgroundShell(dir, ids[1], `sh -c "${node.replace(/'/g, '')} > '${path.join(dir, 'two.log')}' 2>&1; true"`),
-    backgroundShell(dir, ids[2], `${node} 2>&1 | cat > '${path.join(dir, 'three.log')}'`),
-  ]);
-  assert.deepEqual(['one', 'two', 'three'].map(name => fs.readFileSync(path.join(dir, `${name}.log`), 'utf8').trim()), ids.map(id => `id=${id}`));
+  await Promise.all(SHELLS.map(async (shell, n) => {
+    const name = `${path.basename(shell)}${n}`;
+    const ids = [`bsingle-${name}`, `bnested-${name}`, `bpiped-${name}`];
+    const log = part => path.join(dir, `${name}-${part}.log`);
+    await Promise.all([
+      backgroundShell(shell, dir, ids[0], `${node} > '${log('one')}' 2>&1`),
+      backgroundShell(shell, dir, ids[1], `sh -c "${node.replace(/'/g, '')} > '${log('two')}' 2>&1; true"`),
+      backgroundShell(shell, dir, ids[2], `${node} 2>&1 | cat > '${log('three')}'`),
+    ]);
+    assert.deepEqual(['one', 'two', 'three'].map(part => fs.readFileSync(log(part), 'utf8').trim()), ids.map(id => `id=${id}`), shell);
+  }));
 });
 
 test('a process that is no background command has no task id', () => {
-  const exec = (command) => (command === 'ps' ? '10 5\n5 1\n' : 'p10\nn/tmp/a.log\np5\nn/dev/null\n');
-  assert.equal(taskIdOfProcess({ pid: 10, platform: 'darwin', exec }), null);
+  const ps = '10 5\n5 1\n';
+  const lsof = (name, fd) => command => (command === 'ps' ? ps : `p10\ncnode\nf1\nn/tmp/a.log\np5\nc${name}\nf1\nn/tmp/a.log\nf${fd}\nn/tmp/claude-1/p/s/tasks/bzz9.output\n`);
+  assert.equal(taskIdOfProcess({ pid: 10, platform: 'darwin', exec: lsof('dash', 11) }), 'bzz9', 'the output a shell parked');
+  assert.equal(taskIdOfProcess({ pid: 10, platform: 'darwin', exec: lsof('claude', 11) }), null, 'a program that only holds the file open is no sign');
   assert.equal(taskIdOfProcess({ pid: 10, platform: 'darwin', exec: () => { throw new Error('no ps'); } }), null);
-  assert.equal(taskIdOfProcess({ pid: 10, platform: 'linux', exec, readlink: file => (file === '/proc/5/fd/1' ? '/tmp/claude-1/p/s/tasks/bzz9.output' : '/dev/null') }), 'bzz9');
+  const linux = name => ({ pid: 10, platform: 'linux', exec: () => ps, readdir: () => ['0', '1', '2', '11'], readFile: file => (file === '/proc/5/comm' ? `${name}\n` : 'node\n'),
+    readlink: file => (file === '/proc/5/fd/11' ? '/tmp/claude-1/p/s/tasks/bzz9.output' : '/dev/null') });
+  assert.equal(taskIdOfProcess(linux('sh')), 'bzz9');
+  assert.equal(taskIdOfProcess(linux('claude')), null);
 });
 
 const listen = app => new Promise(resolve => { const server = app.listen(0, '127.0.0.1', () => resolve(server)); });
@@ -93,13 +103,18 @@ test('tcli progress from a redirected background command reaches the relay with 
   const dir = temp();
   try {
     const call = `'${process.execPath}' '${path.join(root, 'scripts', 'tcli.js')}' progress 3 8 --label Steps --failed 1 --fail-item b --eta 2m`;
-    assert.equal(await backgroundShell(dir, 'btcli0001', `${call} > '${path.join(dir, 'x.log')}' 2>&1`, hookEnv(server)), 0);
-    assert.equal(taken.length, 1);
-    const [task, terminal, id, body] = taken[0];
-    assert.deepEqual([task, terminal, id, body.done, body.total, body.failed, body.fails, body.eta_seconds, body.label], [3, 't1', 'btcli0001', 3, 8, 1, ['b'], 120, 'Steps']);
+    for (const [n, shell] of SHELLS.entries()) {
+      const id = `btcli-${path.basename(shell)}${n}`;
+      taken.length = 0;
+      assert.equal(await backgroundShell(shell, dir, id, `${call} > '${path.join(dir, `x${n}.log`)}' 2>&1`, hookEnv(server)), 0, shell);
+      assert.equal(taken.length, 1, shell);
+      const [task, terminal, found, body] = taken[0];
+      assert.deepEqual([task, terminal, found, body.done, body.total, body.failed, body.fails, body.eta_seconds, body.label], [3, 't1', id, 3, 8, 1, ['b'], 120, 'Steps'], shell);
+    }
+    taken.length = 0;
     const refused = { ...hookEnv(server), TA_HOOK_TOKEN: 'other' };
-    assert.equal(await backgroundShell(dir, 'btcli0002', `${call} > '${path.join(dir, 'y.log')}' 2>&1`, refused), 0, 'a refusal fails no caller');
-    assert.equal(taken.length, 1);
+    assert.equal(await backgroundShell(SHELLS[0], dir, 'btcli0002', `${call} > '${path.join(dir, 'y.log')}' 2>&1`, refused), 0, 'a refusal fails no caller');
+    assert.equal(taken.length, 0);
   } finally { server.close(); }
 });
 

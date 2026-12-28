@@ -1,17 +1,18 @@
 // The side panel of a chat ("The side panel" in docs/design/claude-chat-page.md): the to-do list, and the sub-agents and background commands, running
 // ones first with their time and Stop, finished ones under them. A computer has it beside the session area (which gets narrower: html[data-chat-panel]
-// in public/css/h5.css); a phone has the same in a bottom sheet.
-import { useEffect, useRef, useState } from 'react';
+// in public/css/h5.css), or over it in a narrow window; a phone has the same in a panel from the right.
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
+import Drawer from '@mui/material/Drawer';
 import IconButton from '@mui/material/IconButton';
 import Portal from '@mui/material/Portal';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
+import { useTheme } from '@mui/material/styles';
 import { confirmAsk, named, t, tfill, keep } from '../common.jsx';
 import { openSurfaces } from '../layer-subs.mjs';
-import { BottomSheet } from '../BottomSheet.jsx';
 import { Icon } from '../Icons.jsx';
 import { CHAT_TEXT, TOUCH } from '../theme.mjs';
 import { Since } from './Since.jsx';
@@ -20,7 +21,7 @@ import { Output, Spinner, TodoItem } from './chat-rows.jsx';
 
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 const NOTE = { p: 2, fontSize: 12, color: 'text.disabled' };
-const HEAD = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, minHeight: 36, px: 2, pt: 0.5, fontSize: 12, color: 'text.secondary' };
+const HEAD = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, minHeight: 28, pl: 1.5, pr: 0.5, pt: 0.5, fontSize: 11, color: 'text.disabled', [TOUCH]: { minHeight: 36 } };
 const STATES = { done: ['check', 'success.light', 'Done'], failed: ['close', 'error.light', 'Failed'], stopped: ['close', 'text.disabled', 'Stopped'] };
 
 const nameOf = (entry, cwd) => (entry.kind === 'agent' && entry.item ? toolSummary(entry.item.name, entry.item.input, cwd).text || toolLabel(entry.item.name) : (entry.task && entry.task.description) || (entry.task && entry.task.id) || '');
@@ -58,7 +59,7 @@ function Done({ entry, steps, cwd, output }) {
   const command = entry.kind === 'command' && entry.item && typeof entry.item.input?.command === 'string' ? entry.item.input.command : '';
   const about = entry.kind === 'agent' ? [task.agent_type, task.tokens ? `\u2193 ${tokenCount(task.tokens)} tokens` : ''].filter(Boolean).join(' \u00b7 ') : '';
   return (
-    <Box className="h5-chat-panel-done" sx={{ px: 1.5, pb: 1 }}>
+    <Box className="h5-chat-panel-done" sx={{ pl: '30px', pr: 1.5, pb: 1 }}>
       {about ? <Box className="h5-chat-panel-about" translate="no" sx={{ minHeight: 24, fontSize: 12, color: 'text.secondary' }}>{about}</Box> : null}
       {command ? <Box className="h5-chat-panel-command" translate="no" sx={{ typography: 'chatMono', color: 'text.primary', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', mb: 0.5 }}>{`$ ${command}`}</Box> : null}
       {steps.map(step => (
@@ -74,6 +75,8 @@ function Done({ entry, steps, cwd, output }) {
   );
 }
 
+// A task's line: a running one takes two (the type, the time and Stop; then what it does and its tokens, which a shell or a monitor has none of), a
+// finished one a single line. A tap opens what it has done.
 function TaskRow({ entry, steps, cwd, open, onToggle, stop, output, focus }) {
   const node = useRef(null);
   useEffect(() => { if (focus && node.current) node.current.scrollIntoView({ block: 'nearest' }); }, [focus]);
@@ -81,18 +84,30 @@ function TaskRow({ entry, steps, cwd, open, onToggle, stop, output, focus }) {
   const [icon, color, label] = STATES[entry.state] || [];
   const name = nameOf(entry, cwd);
   const took = !running && entry.startedAt && entry.endedAt ? duration(entry.endedAt - entry.startedAt, t) : '';
+  const tokens = running && entry.kind === 'agent' && entry.task ? tokenCount(entry.task.tokens) : '';
   return (
-    <Box ref={node} className="h5-chat-panel-card" data-state={entry.state} data-kind={entry.kind} sx={theme => ({ mx: 1.5, mt: 1, borderRadius: `${theme.chat.radius.card}px`, bgcolor: running ? theme.chat.card : 'transparent' })}>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: running ? 40 : 32, pr: running ? 0.5 : 1.5, [TOUCH]: { minHeight: 44 } }}>
-        <ButtonBase className="h5-chat-panel-name" aria-expanded={open} title={keep(name)} onClick={onToggle} sx={{ flex: '1 1 auto', minWidth: 0, alignSelf: 'stretch', justifyContent: 'flex-start', gap: 1, pl: 1.5, textAlign: 'left', ...CHAT_TEXT, borderRadius: 'inherit' }}>
-          {running ? <Spinner /> : <Box component="span" role="img" aria-label={t(label)} title={t(label)} sx={{ display: 'inline-flex', flex: '0 0 auto', color }}><Icon name={icon} size={14} /></Box>}
-          {entry.kind === 'command' ? <Box component="span" className="h5-chat-panel-kind" translate="no" sx={{ flex: '0 0 auto', color: 'text.disabled' }}>{taskType(entry)}</Box> : null}
-          <Box component="span" translate="no" sx={{ fontWeight: running ? 500 : 400, color: running ? 'text.primary' : 'text.secondary', ...ELLIPSIS }}>{name}</Box>
-          <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto', color: 'text.disabled', transform: open ? 'none' : 'rotate(-90deg)' }}><Icon name="down" size={14} /></Box>
+    <Box ref={node} className="h5-chat-panel-card" data-state={entry.state} data-kind={entry.kind} sx={theme => ({ borderBottom: 1, borderColor: 'divider', bgcolor: open ? theme.chat.card : 'transparent' })}>
+      <Box sx={{ display: 'flex', alignItems: 'stretch' }}>
+        <ButtonBase className="h5-chat-panel-name" aria-expanded={open} title={keep(name)} onClick={onToggle}
+          sx={{ flex: '1 1 auto', minWidth: 0, display: 'grid', gridTemplateColumns: '10px minmax(0, 1fr) auto', columnGap: 1, rowGap: '1px', alignItems: 'center', textAlign: 'left', ...CHAT_TEXT, fontSize: 12, lineHeight: '17px', pl: 1.5, pr: running && stop ? 0 : 1.5, py: running ? '5px' : '3px', minHeight: running ? 44 : 24, [TOUCH]: { minHeight: running ? 48 : 44, py: running ? '7px' : '3px' } }}>
+          {running ? (
+            <>
+              <Spinner />
+              <Box component="span" className="h5-chat-panel-kind" translate="no" sx={{ typography: 'chatMono', fontSize: 12, color: 'text.primary', ...ELLIPSIS }}>{taskType(entry)}</Box>
+              <Since at={entry.startedAt} sx={{ typography: 'chatMono', fontSize: 12, color: 'text.secondary', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }} />
+              <Box component="span" className="h5-chat-panel-words" translate="no" sx={{ gridColumn: 2, color: 'text.secondary', ...ELLIPSIS }}>{name}</Box>
+              <Box component="span" className="h5-chat-panel-tokens" translate="no" sx={{ typography: 'chatMono', fontSize: 12, color: 'text.disabled', textAlign: 'right' }}>{tokens ? `\u2193 ${tokens}` : null}</Box>
+            </>
+          ) : (
+            <>
+              <Box component="span" role="img" aria-label={t(label)} title={t(label)} sx={{ display: 'inline-flex', color }}><Icon name={icon} size={10} /></Box>
+              <Box component="span" className="h5-chat-panel-words" translate="no" sx={{ color: 'text.secondary', ...ELLIPSIS }}>{name}</Box>
+              <Box component="span" sx={{ typography: 'chatMono', fontSize: 12, color: 'text.disabled', textAlign: 'right' }}>{took}</Box>
+            </>
+          )}
         </ButtonBase>
-        {running ? <Since at={entry.startedAt} /> : took ? <Box component="span" sx={{ flex: '0 0 auto', fontSize: 12, color: 'text.disabled' }}>{took}</Box> : null}
         {running && stop ? (
-          <IconButton className="h5-chat-task-stop" {...named(t('Stop'))} onClick={() => stop(entry.taskId)} sx={{ flex: '0 0 auto', width: 32, height: 32, color: 'text.secondary', [TOUCH]: { width: 44, height: 44 } }}>
+          <IconButton className="h5-chat-task-stop" {...named(t('Stop'))} onClick={() => stop(entry.taskId)} sx={{ flex: '0 0 auto', alignSelf: 'center', width: 36, height: 36, color: 'text.secondary', [TOUCH]: { width: 44, height: 44 } }}>
             <Box component="span" aria-hidden="true" sx={{ width: '10px', height: '10px', borderRadius: '2px', bgcolor: 'currentColor' }} />
           </IconButton>
         ) : null}
@@ -185,30 +200,72 @@ function useSidePanelEscape(active, onClose) {
   });
 }
 
+// On a computer the panel takes its width from the session area; when that would leave the conversation less than `theme.chat.sideRoom`, it lies over
+// it instead, from under the session header. Returns null (beside) or { top } (over).
+function useOver(active, width, room) {
+  const [over, setOver] = useState(null);
+  useLayoutEffect(() => {
+    if (!active) return undefined;
+    const app = document.querySelector('.h5-app');
+    const measure = () => {
+      const left = app ? app.getBoundingClientRect().left : 0;
+      const narrow = window.innerWidth - left - width < room;
+      const header = narrow && app && app.querySelector('.h5-header');
+      const top = header ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
+      setOver(was => (!narrow ? null : was && was.top === top ? was : { top }));
+    };
+    measure();
+    const observer = app && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    if (observer) observer.observe(app);
+    window.addEventListener('resize', measure);
+    return () => { if (observer) observer.disconnect(); window.removeEventListener('resize', measure); };
+  }, [active, width, room]);
+  return over;
+}
+
+const TITLE = { flex: '1 1 auto', fontSize: 16, fontWeight: 500 };
+function Title({ onClose, height }) {
+  return (
+    <Box data-window-drag sx={{ flex: '0 0 auto', height, display: 'flex', alignItems: 'center', pl: 2, pr: 1, borderBottom: 1, borderColor: 'divider' }}>
+      <Box component="b" sx={TITLE}>{t('Activity')}</Box>
+      <IconButton id="h5-chat-panel-close" {...named(t('Close'))} onClick={onClose} sx={{ color: 'text.secondary', [TOUCH]: { width: 44, height: 44 } }}><Icon name="close" size={20} /></IconButton>
+    </Box>
+  );
+}
+
+// `phone`: a panel from the right over a scrim, as the task drawer is from the left (the system's Back and Escape close it, and a swipe: panel-swipe.mjs).
 export function ChatPanel({ open, phone, onClose, takeFocus, ...props }) {
+  const { side, sideRoom } = useTheme().chat;
+  const over = useOver(open && !phone, side, sideRoom);
   useSidePanelEscape(open && !phone, onClose);
-  useEffect(() => {
-    if (!open || phone) return undefined;
+  const beside = open && !phone && !over;
+  useLayoutEffect(() => {
+    if (!beside) return undefined;
     document.documentElement.setAttribute('data-chat-panel', '');
     return () => document.documentElement.removeAttribute('data-chat-panel');
-  }, [open, phone]);
+  }, [beside]);
   if (phone) {
     return (
-      <BottomSheet open={open} onClose={onClose} slotProps={{ paper: { id: 'h5-chat-panel', className: 'h5-chat-panel', 'aria-label': t('Activity'), sx: { height: '70dvh', display: 'flex', flexDirection: 'column', backgroundImage: 'none' } } }}>
+      <Drawer anchor="right" open={open} onClose={onClose} sx={{ zIndex: theme => theme.zIndex.modal }} data-no-edge-swipe=""
+        slotProps={{
+          backdrop: { sx: theme => ({ backgroundColor: theme.layerScrim }) },
+          paper: {
+            id: 'h5-chat-panel', className: 'h5-chat-panel', role: 'dialog', 'aria-label': t('Activity'),
+            sx: theme => ({ width: `min(${theme.chat.side}px, calc(100% - 56px))`, display: 'flex', flexDirection: 'column', bgcolor: theme.chat.code, backgroundImage: 'none', borderLeft: 1, borderColor: 'divider', pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)', pr: 'env(safe-area-inset-right)', boxSizing: 'border-box', touchAction: 'pan-y' }),
+          },
+        }}>
+        <Title onClose={onClose} height={56} />
         <Body {...props} />
-      </BottomSheet>
+      </Drawer>
     );
   }
   if (!open) return null;
   return (
     <Portal>
-      <Box component="aside" id="h5-chat-panel" className="h5-chat-panel" aria-label={t('Activity')}
+      <Box component="aside" id="h5-chat-panel" className="h5-chat-panel" aria-label={t('Activity')} data-over={over ? '' : undefined}
         ref={node => { if (node && takeFocus()) node.querySelector('button')?.focus({ preventScroll: true }); }}
-        sx={theme => ({ position: 'fixed', top: 0, right: 0, bottom: 0, width: theme.chat.side, zIndex: theme.zIndex.appBar - 1, display: 'flex', flexDirection: 'column', bgcolor: theme.chat.code, borderLeft: 1, borderColor: 'divider', color: 'text.primary' })}>
-        <Box data-window-drag sx={{ flex: '0 0 auto', height: 48, display: 'flex', alignItems: 'center', pl: 2, pr: 1, borderBottom: 1, borderColor: 'divider' }}>
-          <Box component="b" sx={{ flex: '1 1 auto', fontSize: 16, fontWeight: 500 }}>{t('Activity')}</Box>
-          <IconButton id="h5-chat-panel-close" {...named(t('Close'))} onClick={onClose} sx={{ color: 'text.secondary' }}><Icon name="close" size={20} /></IconButton>
-        </Box>
+        sx={theme => ({ position: 'fixed', top: over ? over.top : 0, right: 0, bottom: 0, width: theme.chat.side, zIndex: theme.zIndex.appBar - 1, display: 'flex', flexDirection: 'column', bgcolor: theme.chat.code, borderLeft: 1, borderColor: 'divider', color: 'text.primary', ...(over ? { boxShadow: theme.shadows[8] } : null) })}>
+        <Title onClose={onClose} height={48} />
         <Body {...props} />
       </Box>
     </Portal>

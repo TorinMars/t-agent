@@ -245,7 +245,7 @@ const CHAT_BOX = {
 };
 const CHAT = {
   box: CHAT_BOX,
-  column: 760, side: 320, gutter: 16, gutterTouch: GUTTER_TOUCH,
+  column: 760, side: 320, sideRoom: 640, gutter: 16, gutterTouch: GUTTER_TOUCH,
   code: '#1e1e1e', card: '#232323', bubble: '#2c2c2c', raised: '#333333', line: 'rgba(255, 255, 255, 0.16)', lineFocus: 'rgba(255, 255, 255, 0.32)',
   body: 'rgba(255, 255, 255, 0.9)', codeInline: '#c5ddf5', accent: blue[400], shadow: '0 2px 10px rgba(0, 0, 0, 0.35)',
   radius: { message: 8, composer: 14, composerTouch: 8, request: 16, card: 12, inner: 8, chip: 18 },
@@ -265,10 +265,6 @@ const CHAT = {
   // `quiet`: the smaller "Updating…" capsule, `above` it while "Jump to latest" is there; `text`: the colour of the divider "New messages".
   pill: { height: 36, edge: 12, quiet: 28, quietText: 11, above: 68, text: blue[200] },
   step: 32, status: 28, // the height of a step row, and of the classic composer's status line (its 1px hairline is on top of it)
-  // The rows of the background tasks under the chat's two rows ("Background task rows" in docs/design/claude-chat-page.md): at most `limit`; the
-  // mark's column and the mark; the type column's widest (`type`) and, when descriptions have under `least` px, narrowed width, in characters; the
-  // type's colour, the colour of what follows the time, and the highlight of a row.
-  taskRows: { limit: 5, mark: 14, dot: 7, type: 16, typeNarrow: 9, least: 105, name: '#cccccc', extra: '#777777', hover: 'rgba(255, 255, 255, 0.08)' },
 };
 
 // The state of a session ("The state of a session" in docs/design/page-task-list.md): the colours of its border: the open line, the turning arc (its

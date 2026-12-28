@@ -10,8 +10,10 @@ import { ChatView } from './ChatView.jsx';
 import { PRESENCE_MS, createAhead, createChatController, createId } from './chat-api.mjs';
 import { createChatCache } from './chat-cache.mjs';
 import { preloadMarkdown } from './chat-markdown.mjs';
+import { localGet, localSet } from '../local-keys.mjs';
 
 const CLIENT = createId(); // one per page load: how the server tells this view from another
+const PANEL_KEY = 'h5-activity-panel';
 const cache = createChatCache(); // by `base`, so never one session's conversation for another
 const ahead = createAhead();
 
@@ -27,9 +29,13 @@ export function createChatView(host, { ui, base, onStatus, openFile, fileSource,
   // When the visit began, for the divider of an engine without `seen_at`.
   const since = memory.left || null;
   controller.notify = notify;
-  // Whether the side panel (a phone's sheet) is open: the header's button and the running line change it.
+  // Whether the side panel is open: the header's button and the running line change it. A computer keeps it as the person left it, on this device
+  // ("The side panel" in docs/design/claude-chat-page.md); a phone's (and an embedded view's) starts closed.
   const listeners = new Set();
-  let shownPanel = false;
+  const wideQuery = window.matchMedia('(min-width: 900px)');
+  const keeps = () => !embedded && wideQuery.matches;
+  const keptOpen = () => keeps() && localGet(PANEL_KEY) === 'open';
+  let shownPanel = keptOpen();
   let focused = null; // the task a row asked the panel to show: { key, seq }
   let seq = 0;
   // A computer's side panel takes the focus when the person opens it and gives it back when it closes ("Panel" in docs/design/claude-chat-page.md).
@@ -38,21 +44,26 @@ export function createChatView(host, { ui, base, onStatus, openFile, fileSource,
   const giveBack = () => {
     const at = document.activeElement;
     const side = document.querySelector('aside#h5-chat-panel');
-    if (!side || (at && at !== document.body && !side.contains(at))) return; // a phone's sheet, or the focus is elsewhere by now
+    if (!side || (at && at !== document.body && !side.contains(at))) return; // a phone's panel, or the focus is elsewhere by now
     const to = opener && opener.isConnected && opener !== document.body ? opener : document.getElementById('h5-chat-panel-button');
     if (to) to.focus({ preventScroll: true });
   };
   const setPanel = open => {
     if (open && !shownPanel) { opener = document.activeElement; wantsFocus = true; }
     if (!open && shownPanel) giveBack();
+    if (open !== shownPanel && keeps()) localSet(PANEL_KEY, open ? 'open' : 'closed');
     shownPanel = open;
     if (!open) focused = null;
-    for (const listener of [...listeners]) listener();
+    tell();
   };
+  const tell = () => { for (const listener of [...listeners]) listener(); };
+  // The window crossed between a computer's layout and a phone's: a phone's panel does not open by itself.
+  const relayout = () => { shownPanel = keptOpen(); wantsFocus = false; focused = null; tell(); };
+  wideQuery.addEventListener('change', relayout);
   const panel = {
     takeFocus: () => { const wanted = wantsFocus; wantsFocus = false; return wanted; },
     get: () => shownPanel, focus: () => focused, subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
-    toggle: () => setPanel(!shownPanel), close: () => setPanel(false), show: key => { seq += 1; focused = { key, seq }; setPanel(true); },
+    toggle: () => setPanel(!shownPanel), open: () => setPanel(true), close: () => setPanel(false), show: key => { seq += 1; focused = { key, seq }; setPanel(true); },
   };
   const root = createRoot(host);
   // Drawn now, not in a later turn of the event loop: a kept conversation is there in the frame of the click.
@@ -95,6 +106,7 @@ export function createChatView(host, { ui, base, onStatus, openFile, fileSource,
       return '';
     },
     destroy() {
+      wideQuery.removeEventListener('change', relayout);
       document.removeEventListener('visibilitychange', sync);
       window.removeEventListener('pagehide', leave);
       window.removeEventListener('pageshow', back);

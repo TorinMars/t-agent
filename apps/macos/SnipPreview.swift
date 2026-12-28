@@ -2,6 +2,7 @@
 // draws itself. No window, no permission, no picture of the real screen. The text mode uses real Vision recognition on the made-up
 // picture. See main.swift and docs/design/mac-screenshot.md.
 import AppKit
+import Carbon
 
 // MARK: - A made-up desktop
 
@@ -78,6 +79,13 @@ func snipPreviewOverlay() -> SnipOverlayView {
     return view
 }
 
+/// A made-up US layout: the preview and the self-test never ask the real one.
+func snipPreviewCharacter(_ keyCode: UInt32) -> String? {
+    let letters: [Int: String] = [kVK_ANSI_A: "a", kVK_ANSI_P: "p", kVK_ANSI_S: "s", kVK_ANSI_1: "1", kVK_ANSI_2: "2",
+                                  kVK_ANSI_LeftBracket: "[", kVK_ANSI_Keypad1: "1"]
+    return letters[Int(keyCode)]
+}
+
 private func previewShapes(_ view: SnipOverlayView) {
     let x = snipPreviewWindow.minX, y = snipPreviewWindow.minY
     func shape(_ tool: SnipTool, _ color: Int, _ points: [CGPoint], width: Int = 1, text: String = "", number: Int = 0) {
@@ -150,6 +158,14 @@ func writeSnipPreview(to directory: String) -> [String]? {
     pinText.toggleText()
     picture("9-pin-text.png", pinText)
 
+    let keys = SnipShortcutView(keys: snipShortcuts(.standard), character: snipPreviewCharacter)
+    picture("10-shortcuts.png", keys)
+    let recording = SnipShortcutView(keys: [.capture: SnipShortcut(keyCode: UInt32(kVK_ANSI_A), modifiers: [.control, .command]),
+                                            .pin: SnipShortcut(keyCode: UInt32(kVK_F3))], character: snipPreviewCharacter)
+    recording.recorders[.togglePins]?.performClick(nil)
+    _ = recording.press(keyCode: UInt16(kVK_ANSI_A), flags: [])
+    picture("11-shortcuts-recording.png", recording)
+
     write("menu.txt", Data(snipPreviewMenus().utf8))
     write("recognised.txt", Data(((text.textView?.allText ?? "") + "\n").utf8))
     return failed ? nil : written
@@ -162,6 +178,8 @@ func snipPreviewMenus() -> String {
         ("Another preset, two pins, one key taken", SnipMenuState(preset: .controlCommand, failed: ["Ctrl+Cmd+P"], pins: 2)),
         ("macOS 13, pins hidden", SnipMenuState(captureSupported: false, pins: 1, pinsHidden: true)),
         ("Tools off", SnipMenuState(toolsOn: false)),
+        ("Custom keys, one removed", SnipMenuState(custom: true, keys: snipHotKeys([.capture: SnipShortcut(keyCode: UInt32(kVK_ANSI_A), modifiers: [.option, .command]),
+                                                                        .pin: SnipShortcut(keyCode: UInt32(kVK_F13))], character: snipPreviewCharacter))),
     ]
     func lines(_ entries: [MenuEntry], depth: Int) -> [String] {
         entries.flatMap { entry -> [String] in
@@ -169,7 +187,7 @@ func snipPreviewMenus() -> String {
             var key = ""
             if let scalar = entry.key.unicodeScalars.first {
                 let function = Int(scalar.value) - NSF1FunctionKey
-                let name = function >= 0 && function < 12 ? "F\(function + 1)" : entry.key.uppercased()
+                let name = function >= 0 && function < 19 ? "F\(function + 1)" : entry.key.uppercased()
                 key = "    [" + keys.filter { entry.modifiers.contains($0.0) }.map { $0.1 }.joined() + name + "]"
             }
             let mark = entry.checked ? "[x] " : ""

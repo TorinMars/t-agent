@@ -136,6 +136,8 @@ final class SnipOverlayView: NSView, NSTextFieldDelegate {
     var copyText: (String) -> Void = { _ in }
     var recogniser: SnipRecogniser = snipBackgroundRecogniser()
     var systemText = true
+    /// The pin shortcut in effect: it pins here too.
+    var pinKey: SnipHotKey? = SnipPreset.standard.keys[1]
 
     private(set) var selection: CGRect?
     private(set) var tool: SnipTool?
@@ -242,7 +244,7 @@ final class SnipOverlayView: NSView, NSTextFieldDelegate {
         views.append(action("Redo", "arrow.uturn.forward", "Shift+Cmd+Z", enabled: document.canRedo) { [weak self] in self?.perform(.redo) })
         views.append(nil)
         views.append(action("Recognise text", "text.viewfinder", "T") { [weak self] in self?.perform(.recognise) })
-        views.append(action("Pin", "pin", "P or F3") { [weak self] in self?.perform(.pin) })
+        views.append(action("Pin", "pin", pinKey.map { "P or \($0.label)" } ?? "P") { [weak self] in self?.perform(.pin) })
         views.append(action("Save", "square.and.arrow.down", "Cmd+S") { [weak self] in self?.perform(.save) })
         views.append(action("Close", "xmark", "Esc") { [weak self] in self?.onFinish(.cancel, nil, nil) })
         let copy = action("Copy", "doc.on.doc", "Enter") { [weak self] in self?.perform(.copy) }
@@ -544,7 +546,8 @@ final class SnipOverlayView: NSView, NSTextFieldDelegate {
     }
 
     private func key(_ event: NSEvent) -> SnipKey? {
-        snipKey(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers ?? "", flags: event.modifierFlags)
+        snipKey(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers ?? "", flags: event.modifierFlags,
+                pin: pinKey.map { SnipShortcut(keyCode: $0.keyCode, modifiers: $0.modifiers) })
     }
 
     override func keyDown(with event: NSEvent) {

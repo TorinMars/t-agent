@@ -2,6 +2,7 @@
 // the permission, the pasteboard, the save panel, the hot keys, and the windows of the overlay and the pins. Nothing here runs in
 // --self-test or --snip-preview. See main.swift.
 import AppKit
+import Carbon
 import ScreenCaptureKit
 
 // MARK: - Capture
@@ -72,6 +73,25 @@ private func savePanel(_ name: String, _ folder: String, _ done: @escaping (URL?
     panel.begin { response in done(response == .OK ? panel.url : nil) }
 }
 
+/// What a key types without modifiers in the current keyboard layout (for an input method, the layout under it).
+func snipLayoutCharacter(_ keyCode: UInt32) -> String? {
+    func layoutData(_ source: TISInputSource?) -> Data? {
+        guard let source = source, let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+        return Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
+    }
+    guard let data = layoutData(TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue())
+            ?? layoutData(TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue()) else { return nil }
+    return data.withUnsafeBytes { bytes -> String? in
+        guard let layout = bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return nil }
+        var deadKeys: UInt32 = 0
+        var characters = [UniChar](repeating: 0, count: 4)
+        var length = 0
+        let status = UCKeyTranslate(layout, UInt16(keyCode), UInt16(kUCKeyActionDisplay), 0, UInt32(LMGetKbdType()),
+                                    OptionBits(kUCKeyTranslateNoDeadKeysMask), &deadKeys, characters.count, &length, &characters)
+        return status == noErr && length > 0 ? String(utf16CodeUnits: characters, count: length) : nil
+    }
+}
+
 func liveSnipServices(hotKeys: SnipHotKeyCenter, reopen: @escaping () -> Void) -> SnipServices {
     var supported = false
     if #available(macOS 14.0, *) { supported = true }
@@ -99,6 +119,7 @@ func liveSnipServices(hotKeys: SnipHotKeyCenter, reopen: @escaping () -> Void) -
         register: { hotKeys.register($0) },
         unregisterAll: { hotKeys.unregisterAll() },
         runningBundleIds: { NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier } },
+        keyCharacter: snipLayoutCharacter,
         openSystemSettings: {
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
                 NSWorkspace.shared.open(url)
@@ -128,6 +149,7 @@ final class LiveSnipPresenter: NSObject, SnipPresenter, NSWindowDelegate {
     private var overlays: [(NSPanel, SnipOverlayView)] = []
     private var pins: [(NSPanel, SnipPinView)] = []
     private(set) var pinsHidden = false
+    private var shortcuts: (window: NSWindow, view: SnipShortcutView, monitor: Any?, done: (SnipShortcuts?) -> Void)?
 
     var overlayShown: Bool { !overlays.isEmpty }
     var pinCount: Int { pins.count }
@@ -137,6 +159,7 @@ final class LiveSnipPresenter: NSObject, SnipPresenter, NSWindowDelegate {
         let mouse = NSEvent.mouseLocation
         for shot in shots {
             let view = SnipOverlayView(shot: shot, windows: snipPickableWindows(windows, display: shot.bounds))
+            view.pinKey = controller?.pinKey
             view.copyText = { [weak self] text in self?.controller?.services.copyText(text) }
             view.onBegin = { [weak self, weak view] in
                 self?.overlays.forEach { if $0.1 !== view { $0.1.reset() } }
@@ -214,12 +237,53 @@ final class LiveSnipPresenter: NSObject, SnipPresenter, NSWindowDelegate {
         pinsHidden = false
     }
 
+    func showShortcuts(_ keys: SnipShortcuts, character: @escaping (UInt32) -> String?, done: @escaping (SnipShortcuts?) -> Void) {
+        if let open = shortcuts {
+            NSApp.activate(ignoringOtherApps: true)
+            open.window.makeKeyAndOrderFront(nil)
+            return
+        }
+        let view = SnipShortcutView(keys: keys, character: character)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: SnipShortcutView.size), styleMask: [.titled, .closable],
+                              backing: .buffered, defer: false)
+        window.title = "Screenshot Shortcuts"
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        window.delegate = self
+        window.center()
+        view.onDone = { [weak self] in self?.finishShortcuts($0) }
+        // Before the menu and the buttons see the key, so that Cmd+W, Return or Esc can be recorded.
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak view] event in
+            guard let view = view, event.window === view.window, view.press(keyCode: event.keyCode, flags: event.modifierFlags) else { return event }
+            return nil
+        }
+        shortcuts = (window, view, monitor, done)
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func closeShortcuts() { finishShortcuts(nil) }
+
+    private func finishShortcuts(_ keys: SnipShortcuts?) {
+        guard let open = shortcuts else { return }
+        shortcuts = nil
+        if let monitor = open.monitor { NSEvent.removeMonitor(monitor) }
+        open.window.orderOut(nil)
+        open.done(keys)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if (notification.object as? NSWindow) === shortcuts?.window { finishShortcuts(nil) }
+    }
+
     func windowDidBecomeKey(_ notification: Notification) {
         ((notification.object as? NSWindow)?.contentView as? SnipPinView)?.focused = true
     }
 
     func windowDidResignKey(_ notification: Notification) {
         ((notification.object as? NSWindow)?.contentView as? SnipPinView)?.focused = false
+        ((notification.object as? NSWindow)?.contentView as? SnipShortcutView)?.stopRecording()
     }
 
     func askPermission() -> SnipPermissionChoice {

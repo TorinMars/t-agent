@@ -20,10 +20,12 @@ struct SnipHotKey: Equatable {
 }
 
 enum SnipPreset: String, CaseIterable {
-    case function, controlCommand, optionCommand
+    /// `standard` is the default set.
+    case standard, function, controlCommand, optionCommand
 
     var title: String {
         switch self {
+        case .standard: return "Option+A / F3"
         case .function: return "F1 / F3"
         case .controlCommand: return "Ctrl+Cmd+A / Ctrl+Cmd+P"
         case .optionCommand: return "Option+Cmd+1 / Option+Cmd+2"
@@ -34,6 +36,10 @@ enum SnipPreset: String, CaseIterable {
     var keys: [SnipHotKey] {
         func functionKey(_ code: Int) -> String { String(Character(UnicodeScalar(code)!)) }
         switch self {
+        case .standard:
+            return [SnipHotKey(action: .capture, keyCode: UInt32(kVK_ANSI_A), modifiers: [.option], label: "Option+A", menuKey: "a"),
+                    SnipHotKey(action: .pin, keyCode: UInt32(kVK_F3), modifiers: [], label: "F3", menuKey: functionKey(NSF3FunctionKey)),
+                    SnipHotKey(action: .togglePins, keyCode: UInt32(kVK_F3), modifiers: [.shift], label: "Shift+F3", menuKey: functionKey(NSF3FunctionKey))]
         case .function:
             return [SnipHotKey(action: .capture, keyCode: UInt32(kVK_F1), modifiers: [], label: "F1", menuKey: functionKey(NSF1FunctionKey)),
                     SnipHotKey(action: .pin, keyCode: UInt32(kVK_F3), modifiers: [], label: "F3", menuKey: functionKey(NSF3FunctionKey)),
@@ -55,10 +61,19 @@ func snipasteRunning(_ bundleIds: [String]) -> Bool {
     bundleIds.contains { $0.lowercased().contains("snipaste") }
 }
 
+/// Whether Snipaste takes this key: F1 or F3 alone or with Shift.
+func snipSnipasteHolds(_ key: SnipHotKey) -> Bool {
+    (key.keyCode == UInt32(kVK_F1) || key.keyCode == UInt32(kVK_F3)) && key.modifiers.subtracting(.shift).isEmpty
+}
+
 /// The hot keys to register: none while the tools are off, and no F1 / F3 while Snipaste runs.
+func snipHotKeysToRegister(_ keys: [SnipHotKey], toolsOn: Bool, snipaste: Bool) -> [SnipHotKey] {
+    if !toolsOn { return [] }
+    return snipaste ? keys.filter { !snipSnipasteHolds($0) } : keys
+}
+
 func snipHotKeysToRegister(preset: SnipPreset, toolsOn: Bool, snipaste: Bool) -> [SnipHotKey] {
-    if !toolsOn || (preset == .function && snipaste) { return [] }
-    return preset.keys
+    snipHotKeysToRegister(preset.keys, toolsOn: toolsOn, snipaste: snipaste)
 }
 
 func snipCarbonModifiers(_ flags: NSEvent.ModifierFlags) -> UInt32 {
@@ -119,8 +134,10 @@ enum SnipKey: Equatable {
     case nudge(CGFloat, CGFloat)
 }
 
-/// What a key does in the capture overlay. `characters` is charactersIgnoringModifiers.
-func snipKey(keyCode: UInt16, characters: String, flags: NSEvent.ModifierFlags) -> SnipKey? {
+/// What a key does in the capture overlay. `characters` is charactersIgnoringModifiers; `pin` is the pin shortcut in effect.
+func snipKey(keyCode: UInt16, characters: String, flags: NSEvent.ModifierFlags,
+             pin: SnipShortcut? = SnipShortcut(keyCode: UInt32(kVK_F3))) -> SnipKey? {
+    if SnipShortcut(keyCode: UInt32(keyCode), modifiers: flags) == pin { return .pin }
     let command = flags.contains(.command)
     let shift = flags.contains(.shift)
     let other = flags.contains(.control) || flags.contains(.option)
@@ -142,7 +159,6 @@ func snipKey(keyCode: UInt16, characters: String, flags: NSEvent.ModifierFlags) 
     case kVK_RightArrow: return .nudge(step, 0)
     case kVK_UpArrow: return .nudge(0, -step)
     case kVK_DownArrow: return .nudge(0, step)
-    case kVK_F3: return .pin
     default: break
     }
     switch letter {

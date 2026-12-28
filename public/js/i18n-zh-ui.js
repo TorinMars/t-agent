@@ -6560,5 +6560,4 @@ I18n.add({
   'Voice goes to agent sessions only': '语音只能发给 Agent 会话',
   'Also the Recent button': '也可以用“最近”按钮',
   'Computer only: a phone has the Recent row': '仅电脑可用：手机上用“最近会话”那一行',
-  'Computer only: a phone has the Recent row': '仅电脑可用：手机上用“最近会话”那一行',
 });

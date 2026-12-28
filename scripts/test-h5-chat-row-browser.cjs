@@ -11,6 +11,7 @@
 // - a pull up on the box and on the rows opens nothing; the microphone held and released sends as spoken;
 // - the rows of the sub-agents under them ("Background task rows" there): shells and monitors only counted, the alignment, five and "+2 more", what gives way at
 //   320px, a press opens the panel on its task, an ended task's row goes, none while a phone's keyboard is up, the conversation does not jump;
+// - a command's progress: the percentage in the second row, the bar, its line and the failed files in the panel, "no update", the finished result;
 // - the switch "Input line over the prompt" off brings the classic composer and its status line back, and on again the box.
 // SCREENSHOTS=<dir> saves the pictures.
 'use strict';
@@ -1098,6 +1099,61 @@ async function kept({ page }, { name, width }) {
   assert.equal(await panel.count(), 0, `${name}: closed stays closed`);
 }
 
+// A command that says its progress (`tcli progress`): the percentage after the counts under the box, the bar and its line in the panel, the failed
+// files, "no update" after some minutes, and the result on its finished line.
+async function progress(browser, base, engine, view) {
+  const { width, touch, zh } = view;
+  const name = `progress-${touch ? 'phone' : 'computer'}-${width}${zh ? '-zh' : ''}`;
+  engine.reset();
+  const t = await openPage(browser, base, view);
+  const { page } = t;
+  await rowOn(page);
+  await said(page);
+  const said41 = { done: 363, total: 875, failed: 1, eta_seconds: 360, label: 'Tests', fails: ['test/chat-task-rows.test.js'], running: ['test/installer.test.js (112 s)'], at: Date.now() };
+  const run = extra => background('r1', { description: 'Run the affected tests', started_at: Date.now() - 492000, progress: said41, ...extra });
+  setTasks(engine, [run(), background('m1', { description: 'CI run of main', monitor: true })]);
+  const tasks = page.locator('#h5-chat-tasks[data-count="2"]');
+  await tasks.waitFor(WAIT);
+  const percent = zh ? '\u6d4b\u8bd5 41%' : 'Tests 41%';
+  assert.equal(await tasks.textContent(), `1 shell \u00b7 1 monitor \u00b7 ${percent}`, name);
+  assert.ok((await tasks.getAttribute('aria-label')).endsWith(percent), name);
+  await settled(page);
+  assert.ok((await geometryOf(page)).rows.every(row => row.over <= 1 && row.right <= width + 0.5), `${name}: the rows fit`);
+  await shot(page, `${name}-closed`);
+  await t.press(tasks);
+  const panel = page.locator('#h5-chat-panel');
+  const card = panel.locator('.h5-chat-panel-card[data-state="running"]').first();
+  await card.locator('.h5-chat-progress-line').waitFor(WAIT);
+  assert.equal(await card.locator('.MuiLinearProgress-root').getAttribute('aria-valuenow'), '41', name);
+  assert.equal(await card.locator('.h5-chat-progress-line').textContent(), zh ? '363 / 875 \u00b7 \u5931\u8d25 1 \u00b7 \u7ea6\u5269 6 \u5206\u949f' : '363 / 875 \u00b7 1 of them failed \u00b7 About 6 min left', name);
+  await t.press(card.locator('.h5-chat-panel-name'));
+  await card.locator('.h5-chat-panel-fails', { hasText: 'chat-task-rows' }).waitFor(WAIT);
+  await card.locator('.h5-chat-panel-long', { hasText: 'installer' }).waitFor(WAIT);
+  await settled(page);
+  await shot(page, `${name}-running`);
+  // Nothing said for five minutes: the bar stays, and the line says so.
+  setTasks(engine, [run({ progress: { ...said41, at: Date.now() - 5 * 60_000 - 2000 } })]);
+  await card.locator('[data-part="stale"]').waitFor(WAIT);
+  assert.match(await card.locator('[data-part="stale"]').textContent(), zh ? /5 \u5206\u949f\u6ca1\u66f4\u65b0/ : /No update for 5 min/, name);
+  assert.equal(await card.locator('.MuiLinearProgress-root').count(), 1, name);
+  assert.ok(await card.locator('.h5-chat-progress-line [data-part]').evaluateAll(nodes => nodes.every(node => node.getBoundingClientRect().right <= node.closest('.h5-chat-panel-card').getBoundingClientRect().right + 0.5)), `${name}: no part of the line is cut`);
+  await shot(page, `${name}-stale`);
+  const ended = (status, failed, fails) => run({ status, ended_at: Date.now(), progress: { done: 875, total: 875, failed, ...(fails ? { fails } : {}), at: Date.now() } });
+  setTasks(engine, [ended('failed', 2, ['test/a.test.js', 'scripts/test-b-browser.cjs'])]);
+  const done = panel.locator('.h5-chat-panel-finished .h5-chat-panel-card');
+  await done.locator('.h5-chat-progress-line', { hasText: '875 / 875' }).waitFor(WAIT);
+  await done.locator('.h5-chat-panel-fails', { hasText: 'test/a.test.js' }).waitFor(WAIT);
+  await page.locator('#h5-chat-tasks').waitFor({ state: 'detached', ...WAIT });
+  await settled(page);
+  await shot(page, `${name}-failed`);
+  setTasks(engine, [ended('completed', 0)]);
+  await done.locator('[data-part="passed"]').waitFor(WAIT);
+  await settled(page);
+  await shot(page, `${name}-passed`);
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+}
+
 (async () => {
   const engine = createEngine();
   const server = await new Promise(resolve => { const s = engine.app.listen(0, '127.0.0.1', () => resolve(s)); });
@@ -1120,6 +1176,7 @@ async function kept({ page }, { name, width }) {
       await twoRows(browser, base, engine, view);
     }
     for (const view of [{ width: 390, height: 844, touch: true }, { width: 1440, height: 900 }, { width: 1280, height: 800 }, { width: 320, height: 640, touch: true }, { width: 360, height: 800, touch: true }, { width: 390, height: 844, touch: true, zh: true }]) await taskPanel(browser, base, engine, view);
+    for (const view of [{ width: 390, height: 844, touch: true }, { width: 1440, height: 900 }, { width: 320, height: 640, touch: true }, { width: 390, height: 844, touch: true, zh: true }, { width: 1440, height: 900, zh: true }]) await progress(browser, base, engine, view);
     for (const view of [{ width: 360, height: 800 }, { width: 390, height: 844 }, { width: 412, height: 915 }]) await edges(browser, base, engine, view);
     await fingers(browser, base, engine);
     await others(browser, base, engine, { width: 390, height: 844, touch: true });

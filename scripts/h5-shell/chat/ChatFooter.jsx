@@ -10,7 +10,7 @@ import CircularProgress from '@mui/material/CircularProgress';
 import { keep, t, tfill } from '../common.jsx';
 import { TOUCH } from '../theme.mjs';
 import { useStore } from '../use-store.mjs';
-import { contextPercent, folderLabel, folderName, inBackground, statusShape, taskCounts, taskList } from './chat-format.mjs';
+import { contextPercent, folderLabel, folderName, footerProgress, inBackground, statusShape, taskCounts, taskList } from './chat-format.mjs';
 import { isActive } from './chat-state.mjs';
 import { ModeControl, Selector } from './ChatModelMenu.jsx';
 import { activity, useFooterLimit } from './ChatStatusRow.jsx';
@@ -101,7 +101,9 @@ export function ChatFooter({ ui, chat, view, phone, onPanel, onScreen }) {
   const sayError = event => ui.notify(event.currentTarget.textContent, 'error', { wrap: true });
   const tasks = taskList(chat.items, chat.tasks);
   const beside = tasks.filter(inBackground);
-  const total = tfill(beside.length === 1 ? '{1} background task: {2}' : '{1} background tasks: {2}', beside.length, taskCounts(beside).join(' \u00b7 '));
+  const told = footerProgress(tasks);
+  const toldWords = told ? `${told.label ? `${t(told.label)} ` : ''}${told.percent}%` : '';
+  const total = [tfill(beside.length === 1 ? '{1} background task: {2}' : '{1} background tasks: {2}', beside.length, taskCounts(beside).join(' \u00b7 ')), toldWords].filter(Boolean).join(' \u00b7 ');
   const chosen = { info, running: isActive(chat.state) };
   const mode = info.permission_mode || 'default';
   const look = (info.mcp_servers || []).filter(server => server.status === 'failed' || server.status === 'needs-auth').length;
@@ -132,6 +134,7 @@ export function ChatFooter({ ui, chat, view, phone, onPanel, onScreen }) {
             <ButtonBase id="h5-chat-tasks" className="h5-chat-tasks" aria-haspopup="dialog" aria-label={total} title={total} data-count={beside.length} onClick={onPanel}
               sx={[control(false), theme => ({ flex: '0 0 auto', color: theme.inputRow.tasks, '@media (hover: hover)': { '&:hover': { color: theme.inputRow.tasks, textDecoration: 'underline', textUnderlineOffset: '2px' } } })]}>
               <span translate="no">{taskCounts(beside).map((words, index) => <span key={words}>{index ? DOT : null}{words}</span>)}</span>
+              {toldWords ? <span className="h5-chat-tasks-progress" translate="no">{DOT}{toldWords}</span> : null}
             </ButtonBase>
           </>
         ) : null}

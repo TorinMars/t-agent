@@ -245,7 +245,7 @@ const CHAT_BOX = {
 };
 const CHAT = {
   box: CHAT_BOX,
-  column: 760, side: 320, sideRoom: 640, gutter: 16, gutterTouch: GUTTER_TOUCH,
+  column: 760, side: 320, sideRoom: 640, progress: 4, gutter: 16, gutterTouch: GUTTER_TOUCH,
   // `!` commands ("Shell commands" in docs/design/claude-chat-commands.md; prototype pr-rhvaqqflp7): the shell mark and the box in shell mode, and the rule
   // left of the output.
   shell: { mark: pink[200], rule: 2 },

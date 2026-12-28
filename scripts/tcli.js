@@ -114,6 +114,10 @@ Groups
            update the reports
            (tcli report help)
 
+  progress say how far a long command is, to
+           show a bar in the chat view
+           (tcli progress help)
+
   help     this text
 
 tcli works inside a T-Agent terminal: it uses
@@ -523,6 +527,7 @@ GROUPS.app = require('./tcli-settings').createAppGroup({ ...helpers, parseArgs, 
 GROUPS.system = require('./tcli-settings').createSystemGroup({ ...helpers, parseArgs, callJson });
 GROUPS.task = require('./tcli-settings').createTaskGroup({ ...helpers, parseArgs, callJson });
 GROUPS.notebook = require('./tcli-notebook').createNotebookGroup({ ...helpers, parseArgs, callJson });
+GROUPS.progress = require('./tcli-progress').createProgressGroup();
 
 async function main(argv = process.argv.slice(2), { env = process.env, stdin = process.stdin, stdout = process.stdout, stderr = process.stderr, cwd = process.cwd() } = {}) {
   const out = text => stdout.write(`${text}\n`);

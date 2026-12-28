@@ -238,6 +238,8 @@ I18n.add({
   "The linked engine cannot be reached": "无法连接关联服务",
   "The linked engine did not accept the token of this engine": "关联服务不接受本服务的令牌",
   "enabled must be true or false": "enabled 必须是 true 或 false",
+  "Only the person changes this, on this computer’s own page": "只有本人能在这台电脑自己的页面上改这个开关",
+  "No linked computer with a browser has this id": "没有这个编号的、带浏览器的关联电脑",
   "proxy_enabled must be true or false": "proxy_enabled 必须是 true 或 false",
   "This engine cannot run the proxy": "本服务无法运行代理",
   "proxy_mode must be process, system or tun": "proxy_mode 必须是 process、system 或 tun",

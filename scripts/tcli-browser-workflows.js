@@ -239,7 +239,7 @@ function createWorkflowCommands(h, tools, deps = {}) {
 
   // The adapter between the runner's `cmd` and tcli's: a failure becomes { code, message, exit, hint }.
   const adapt = (ctx, flags) => async (method, params, options = {}) => {
-    try { return await cmd(ctx, method, { ...(flags.browser ? { browser_id: flags.browser } : {}), ...params }, { timeoutMs: options.timeoutMs }); } catch (error) {
+    try { return await cmd(ctx, method, { ...(flags.browser ? { browser_id: flags.browser } : {}), ...params }, { timeoutMs: options.timeoutMs, workflow: true }); } catch (error) {
       if (!(error instanceof CliError)) throw error;
       const code = error.body && typeof error.body.error === 'string' ? error.body.error : undefined;
       const message = code && error.message.endsWith(` (${code})`) ? error.message.slice(0, -(code.length + 3)) : error.message;

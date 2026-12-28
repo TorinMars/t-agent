@@ -388,7 +388,7 @@ test('run: the commands of the runner go through tcli cmd, a CliError becomes { 
   };
   const { exec } = setup({ routes: { ...RUN_ROUTES, 'POST /browser/workflows/wf_abcdefghij/runs': { run: { id: 'wr_7h2m4c9x1a' } } }, runWorkflow: runner, cmdImpl });
   await exec('run', [WORKFLOW.id, '--browser', 'br_1']);
-  assert.deepEqual(seen[0], { method: 'page.snapshot', params: { browser_id: 'br_1', filter: 'interactive', tab_id: 41 }, options: { timeoutMs: 8000 } });
+  assert.deepEqual(seen[0], { method: 'page.snapshot', params: { browser_id: 'br_1', filter: 'interactive', tab_id: 41 }, options: { timeoutMs: 8000, workflow: true } });
   assert.deepEqual(seen[2], { code: 'ELEMENT_NOT_INTERACTABLE', message: 'The element is hidden', exit: 1, hint: hintFor('ELEMENT_NOT_INTERACTABLE') });
   assert.deepEqual(seen[4], { code: undefined }, 'an error without a code is left for the runner to name');
 });

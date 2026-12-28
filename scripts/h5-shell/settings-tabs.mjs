@@ -90,6 +90,7 @@ export const PARTS = {
   'browser-sites': ['app:browser', 'shared', 'app:browser'],
   'browser-app': ['app:browser', 'shared', 'app:browser'], // T-Agent Browser, the app as a second kind of paired browser: pairing state (BrowserAppSettings.jsx); this computer's own
   'browser-app-default': ['app:browser', 'shared', 'app:browser'], // which kind a session uses when both are connected (browser_default_v1, device scope)
+  'browser-app-remote': ['app:browser', 'shared', 'app:browser'], // "Other computers": whether linked computers may use this computer's T-Agent Browser (browser_remote_v1); this computer's own
   'browser-app-profile': ['app:browser', 'shared', 'app:browser'], // the app card: its profile folder, which stays on this computer
   'browser-ext': ['app:browser', 'shared', 'app:browser'], // This device: the browsers paired with the engine that serves the page
   'mail-accounts': ['app:mail', 'shared', 'app:mail'], // the Mail app: the mailboxes, "Open inbox" (MailSettings.jsx); the mailboxes live on the main engine and are shared by every device (they are not a core setting: the mail service forwards them itself)

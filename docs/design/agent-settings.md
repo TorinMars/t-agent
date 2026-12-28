@@ -164,6 +164,7 @@ The person may work on engine K01 with a session that runs on engine TM1 (the ow
 | `app.bluetooth-battery` | normal | shared | Bluetooth battery app |
 | `app.screenshot` | page | device | Screenshot app (the Mac app's menu bar menu, Screenshot Tools) |
 | `browser.default` | normal | device | Agent sessions use |
+| `browser.remote-access` | page | device | Let my other computers use this browser (Settings, Browser extension, Other computers, on this computer’s own page) |
 | `browser.paired` | page | device | Paired browsers (Settings, Browser (pairing code)) |
 | `mail.enabled` | normal or confirm | shared | Mail (confirm to turn on) |
 | `mail.accounts` | page | shared | Mailboxes (Settings, Mail) |

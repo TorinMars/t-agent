@@ -85,6 +85,8 @@ function createBrowserApprovals({
   const resolved = new Map(); // id -> record + outcome/scope/by/reason/resolved_at, insertion order: the oldest goes first
   const waiting = new Map(); // id -> { promise, resolve }: the answers waiting for approval.resolved
   const listeners = new Set(); // called after every change of the open requests
+  // Questions of a linked computer's browser about a session of this one (services/browser-remote-client.js): id -> { request, forward }.
+  const linked = new Map();
 
   // ── The store (system_state browser_permissions_v1) ──
   function defaultStore() { return { default_mode: 'ask', rules: [] }; }
@@ -130,6 +132,8 @@ function createBrowserApprovals({
         if (key) keys.add(key);
       } catch { /* a row that cannot be a session is not live */ }
     }
+    // Sessions of linked computers that used this browser are live too.
+    for (const key of typeof bridge.remoteSessionKeys === 'function' ? bridge.remoteSessionKeys() : []) keys.add(key);
     // A schedule's session is live as long as its grant is (the schedule exists), so its rules are not the first to go.
     try { for (const id of scheduleIds()) { const key = bridge.sessionKey({ grant_id: id }); if (key) keys.add(key); } } catch { /* no grants: none are live */ }
     return keys;
@@ -259,7 +263,18 @@ function createBrowserApprovals({
     const [instance, taskId, terminalId] = parts;
     let info = null;
     try { info = bridge ? bridge.engineInfo() : null; } catch { info = null; }
-    if (!info || !info.instance_id || instance !== info.instance_id) return null;
+    if (!info || !info.instance_id) return null;
+    if (instance !== info.instance_id) {
+      // A session of a linked computer that sent commands here. No task id of this computer: its question and rules never appear on a task here.
+      let remote = null;
+      try { remote = typeof bridge.remoteSession === 'function' ? bridge.remoteSession(key) : null; } catch { remote = null; }
+      if (!remote || remote.instance_id !== instance) return null;
+      return {
+        id: data.id, browser_id: browserId, kind: data.kind, session_key: key, task_id: null, terminal_id: remote.terminal_id, remote: instance,
+        session: { name: cleanText(`${remote.labels.name} · ${remote.name}`, 60), task_title: remote.labels.task_title, agent: remote.labels.agent },
+        created_at: finiteOr(data.created_at, now()),
+      };
+    }
     // The session of a scheduled script: the task is the script's task, the terminal is the grant, the labels are the schedule's.
     if (taskId === 'schedule' && SCHEDULE_GRANT.test(terminalId)) {
       let found = null;
@@ -373,6 +388,9 @@ function createBrowserApprovals({
         settle(record, { outcome: 'expired', scope: null, by: 'system', resolved_at: at }, { silent: true });
       }
     }
+    for (const [id, { request }] of linked) {
+      if (request.kind === 'action' && Number.isFinite(request.expires_at) && request.expires_at + EXPIRY_GRACE_MS < at) linked.delete(id);
+    }
   }
 
   // ── Events of the extension ──
@@ -417,22 +435,37 @@ function createBrowserApprovals({
     expireDue();
     const wanted = new Set((Array.isArray(taskIds) ? taskIds : []).map(value => Number(value)).filter(value => Number.isFinite(value)));
     const out = [];
-    for (const record of open.values()) if (wanted.has(Number(record.task_id))) out.push(pageShape(record));
+    for (const record of open.values()) if (!record.remote && wanted.has(Number(record.task_id))) out.push(pageShape(record));
+    for (const { request } of linked.values()) if (wanted.has(Number(request.task_id))) out.push({ ...request, answers: request.answers.slice() });
     return out.sort((a, b) => a.created_at - b.created_at);
   }
   function get(id) {
     pruneResolved();
     const record = open.get(id);
     if (record) return { request: pageShape(record), state: 'open', outcome: null, scope: null, by: null };
+    const other = linked.get(id);
+    if (other) return { request: { ...other.request }, state: 'open', outcome: null, scope: null, by: null };
     const entry = resolved.get(id);
     if (!entry) return null;
-    return { request: pageShape(entry), state: 'resolved', outcome: entry.outcome, scope: entry.scope, by: entry.by };
+    return { request: entry.linked ? { ...entry.linked } : pageShape(entry), state: 'resolved', outcome: entry.outcome, scope: entry.scope, by: entry.by };
   }
   async function answer(id, answer) {
     const text = String(answer);
     pruneResolved();
     const settled = resolved.get(id);
     if (settled) return { id, outcome: settled.outcome, scope: settled.scope, by: settled.by, won: false };
+    const other = linked.get(id);
+    if (other) {
+      if (!other.request.answers.includes(text)) throw Object.assign(new Error('This request cannot be answered with that'), { code: 'BAD_ANSWER', status: 400 });
+      const reply = await other.forward(text); // the browser computer decides which answer was first
+      if (linked.get(id) === other) {
+        linked.delete(id);
+        resolved.set(id, { id, linked: other.request, outcome: reply.outcome, scope: reply.scope, by: reply.by, resolved_at: now() });
+        trimResolved();
+        changed();
+      }
+      return { id, outcome: reply.outcome, scope: reply.scope, by: reply.by, won: reply.won === true };
+    }
     const record = open.get(id);
     if (!record) throw Object.assign(new Error('There is no such request'), { code: 'APPROVAL_NOT_FOUND', status: 404 });
     if (!record.answers.includes(text)) throw Object.assign(new Error('This request cannot be answered with that'), { code: 'BAD_ANSWER', status: 400 });
@@ -470,6 +503,31 @@ function createBrowserApprovals({
     if (timer) { try { clearTimer(timer); } catch { /* it fired already */ } }
     return result;
   }
+  // ── Questions of a linked computer's browser ──
+  // `request` is in the page's shape with this computer's ids; `forward(answer)` sends an answer to the browser computer.
+  function putRemote(request, forward) {
+    if (!isPlainObject(request) || typeof request.id !== 'string' || !ID.test(request.id) || !Array.isArray(request.answers) || open.has(request.id) || resolved.has(request.id)) return;
+    if (!linked.has(request.id) && linked.size >= MAX_OPEN) return;
+    linked.set(request.id, { request: { ...request }, forward });
+    changed();
+  }
+  // The question closed there (answered in the browser, expired) or its command ended.
+  function dropRemote(id, result = null) {
+    const other = linked.get(id);
+    if (!other) return;
+    linked.delete(id);
+    if (result && OUTCOMES.has(result.outcome)) {
+      resolved.set(id, { id, linked: other.request, outcome: result.outcome, scope: result.scope || null, by: result.by || 'system', resolved_at: now() });
+      trimResolved();
+    }
+    changed();
+  }
+  // The instance id of the linked computer whose session an open or answered question is about; null otherwise.
+  function remoteOwner(id) {
+    const record = open.get(id) || resolved.get(id);
+    return record && record.remote ? record.remote : null;
+  }
+
   // Calls the listener after every change of the open requests; returns the function that removes it.
   function onChange(listener) {
     if (typeof listener !== 'function') return () => {};
@@ -536,6 +594,9 @@ function createBrowserApprovals({
     answer,
     rulesFor,
     onChange,
+    putRemote,
+    dropRemote,
+    remoteOwner,
   };
 }
 

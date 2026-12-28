@@ -27,9 +27,9 @@ test('the browser the code just paired, and the normalised answer', async () => 
   assert.equal(newlyPaired(['br_a'], [{ browser_id: 'br_a' }, { browser_id: 'br_b', name: 'New' }]).name, 'New');
   assert.equal(newlyPaired(['br_a'], [{ browser_id: 'br_a' }]), null);
   assert.equal(newlyPaired(null, null), null);
-  assert.deepEqual(normalizeStatus(null), { browsers: [], connected: false, extensionDir: '', extensionPresent: false, serverUrl: '', defaultKind: null, appInstalled: false, appProfileDir: '' });
+  assert.deepEqual(normalizeStatus(null), { browsers: [], connected: false, extensionDir: '', extensionPresent: false, serverUrl: '', defaultKind: null, defaultComputer: null, remoteAccess: null, appInstalled: false, appProfileDir: '' });
   const status = normalizeStatus({ browsers: [{ browser_id: 'br_a' }, { nope: 1 }], connected: true, extension_dir: '/opt/t/extensions/chrome', extension_present: true, server_url: 'http://127.0.0.1:3000' });
-  assert.deepEqual(status, { browsers: [{ browser_id: 'br_a' }], connected: true, extensionDir: '/opt/t/extensions/chrome', extensionPresent: true, serverUrl: 'http://127.0.0.1:3000', defaultKind: null, appInstalled: false, appProfileDir: '' });
+  assert.deepEqual(status, { browsers: [{ browser_id: 'br_a' }], connected: true, extensionDir: '/opt/t/extensions/chrome', extensionPresent: true, serverUrl: 'http://127.0.0.1:3000', defaultKind: null, defaultComputer: null, remoteAccess: null, appInstalled: false, appProfileDir: '' });
 });
 
 test('the note under a connected browser whose extension is older than the side panel', async () => {

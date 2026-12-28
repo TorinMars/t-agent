@@ -11,6 +11,7 @@ const ROOT = path.join(__dirname, '..');
 const REACH = /\b(pbcopy|pbpaste|osascript)\b|\bclipboard\.(write\w*|read\w*|clear)\b|NSPasteboard/;
 // Files that may name them, each with the reason why the system pasteboard is not reached.
 const ALLOWED = {
+  'test/approval-rules.test.js': 'names osascript only as the text of a command the rules classify; lib/approval-rules.js runs nothing',
   'test/clipboard-isolation.test.js': 'this scan',
   'test/clipboard-shims.test.js': 'fake commands; PATH holds them and test-support/shim-tools.js, never the system folders',
   'test/terminal-clipboard.test.js': 'names pbcopy only in the words of cases that use a fake terminal',

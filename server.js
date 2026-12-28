@@ -1088,6 +1088,8 @@ server.listen(config.port, config.host, () => {
   require('./services/learn-prefill').getLearnPrefill().start();
   // The questions about a Learn card (services/learn-ask.js): made now, so a company computer's page can ask this engine through the sync at once.
   require('./services/learn-ask').getLearnAsk();
+  // The check of a sentence in English learning mode (services/learn-writing.js): made now, for a company computer's page too.
+  require('./services/learn-writing').getLearnWriting();
   // The English chats of Learn (services/learn-chat.js): made now too, for the same reason.
   require('./services/learn-chat').getLearnChat();
   // The English coach (services/learn-coach.js): made now too. Before, it was made when this engine's own page first asked, so a company computer's page asking

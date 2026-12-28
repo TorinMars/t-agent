@@ -72,6 +72,17 @@ function ensureSyncSchema(db) {
       at INTEGER NOT NULL, by TEXT NOT NULL DEFAULT '', sync_seq INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (owner, uid))`);
     db.exec('CREATE INDEX IF NOT EXISTS idx_learn_chats_card ON learn_chats (card_id, at)');
     db.exec('CREATE INDEX IF NOT EXISTS idx_learn_chats_seq ON learn_chats (owner, sync_seq)');
+    // Schema 35: the checks of the sentences the person wrote and the questions about a sentence (db/schema.sql has the comments).
+    db.exec(`CREATE TABLE IF NOT EXISTS learn_checks (
+      owner TEXT NOT NULL, uid TEXT NOT NULL, text TEXT NOT NULL, lang TEXT NOT NULL DEFAULT 'zh', ok INTEGER NOT NULL DEFAULT 0, better TEXT NOT NULL DEFAULT '',
+      also TEXT NOT NULL DEFAULT '', changes TEXT NOT NULL DEFAULT '[]', at INTEGER NOT NULL, by TEXT NOT NULL DEFAULT '', sync_seq INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (owner, uid))`);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_learn_checks_seq ON learn_checks (owner, sync_seq)');
+    db.exec(`CREATE TABLE IF NOT EXISTS learn_sentence_chats (
+      owner TEXT NOT NULL, uid TEXT NOT NULL, thread TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, by TEXT NOT NULL DEFAULT '',
+      sync_seq INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (owner, uid))`);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_learn_sentence_chats_thread ON learn_sentence_chats (owner, thread, at)');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_learn_sentence_chats_seq ON learn_sentence_chats (owner, sync_seq)');
     // Schema 21: the English chats (db/schema.sql has the comments).
     db.exec(`CREATE TABLE IF NOT EXISTS learn_convos (
       owner TEXT NOT NULL, uid TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', title_at INTEGER NOT NULL DEFAULT 0, journal INTEGER NOT NULL DEFAULT 0,
@@ -113,12 +124,13 @@ const newestOf = (db, sql) => Number(db.prepare(sql).pluck().get()) || 0;
 // The newest hybrid clock time and the highest change number stored in the learning tables (the start of the clock and of the counter).
 function newestClock(db) {
   return Math.max(newestOf(db, 'SELECT MAX(MAX(content_at), MAX(state_at)) FROM learn_cards'), newestOf(db, 'SELECT MAX(at) FROM learn_card_moves'),
-    newestOf(db, 'SELECT MAX(at) FROM learn_chats'), newestOf(db, 'SELECT MAX(MAX(title_at), MAX(journal_at), MAX(deleted_at), MAX(updated_at)) FROM learn_convos'),
+    newestOf(db, 'SELECT MAX(at) FROM learn_chats'), newestOf(db, 'SELECT MAX(at) FROM learn_checks'),
+    newestOf(db, 'SELECT MAX(at) FROM learn_sentence_chats'), newestOf(db, 'SELECT MAX(MAX(title_at), MAX(journal_at), MAX(deleted_at), MAX(updated_at)) FROM learn_convos'),
     newestOf(db, 'SELECT MAX(at) FROM learn_convo_messages'), newestOf(db, 'SELECT MAX(updated_at) FROM learn_coach_notes'),
     newestOf(db, 'SELECT MAX(MAX(updated_at), MAX(reset_at)) FROM learn_coach_summary'), newestOf(db, 'SELECT MAX(updated_at) FROM learn_coach_series'));
 }
 function newestSeq(db) {
-  return Math.max(...['learn_cards', 'learn_reviews', 'learn_card_moves', 'learn_reports', 'learn_chats', 'learn_convos', 'learn_convo_messages', 'learn_coach_notes', 'learn_coach_summary', 'learn_coach_series']
+  return Math.max(...['learn_cards', 'learn_reviews', 'learn_card_moves', 'learn_reports', 'learn_chats', 'learn_checks', 'learn_sentence_chats', 'learn_convos', 'learn_convo_messages', 'learn_coach_notes', 'learn_coach_summary', 'learn_coach_series']
     .map(table => newestOf(db, `SELECT MAX(sync_seq) FROM ${table}`)));
 }
 // The change numbers kept in system_state (the version of the learning settings and the level of each owner), which services/learn-sync.js
@@ -181,6 +193,12 @@ function pruneChats(db, cardId) {
     .run(cardId, cardId, MAX_CHAT_MESSAGES).changes;
 }
 
+// The questions about a sentence: only the newest MAX_CHAT_MESSAGES of a thread are kept, in the same order as a card's.
+function pruneSentenceChats(db, owner, thread) {
+  return db.prepare(`DELETE FROM learn_sentence_chats WHERE owner = ? AND thread = ? AND uid NOT IN
+    (SELECT uid FROM learn_sentence_chats WHERE owner = ? AND thread = ? ORDER BY ${CHAT_ORDER} LIMIT ?)`).run(owner, thread, owner, thread, MAX_CHAT_MESSAGES).changes;
+}
+
 // The English chats ("Storage and limits" in docs/design/learn-english-chat.md): at most MAX_CONVO_MESSAGES messages a chat (a send past it is
 // refused; messages are never pruned), and the newest MAX_CONVOS chats that are not journal chats are kept. An older one becomes a tombstone made
 // by a prune (`deleted_by` 'prune') at its own last time + 1, so the same chats are pruned the same way on every engine, and a message written to
@@ -237,4 +255,4 @@ function onLearnChanged(listener) {
   return () => listeners.delete(listener);
 }
 
-module.exports = { COACH_UID, MAX_CHAT_MESSAGES, pruneChats, MAX_CONVOS, MAX_CONVO_MESSAGES, pruneConvos, ensureSyncSchema, migrateSentencesAtStart, observe, observeSeq, stamp, nextSeq, maxSeq, reviewId, learnChanged, onLearnChanged };
+module.exports = { COACH_UID, MAX_CHAT_MESSAGES, pruneChats, pruneSentenceChats, MAX_CONVOS, MAX_CONVO_MESSAGES, pruneConvos, ensureSyncSchema, migrateSentencesAtStart, observe, observeSeq, stamp, nextSeq, maxSeq, reviewId, learnChanged, onLearnChanged };

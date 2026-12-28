@@ -131,6 +131,7 @@ Every localStorage and sessionStorage key of the page and its chunks (`public/js
 | Key | Storage | Category | Reason |
 | --- | --- | --- | --- |
 | `h5-recent-sessions` | local | cache-of-shared-state | the Recent list kept before the shared page state: imported once, then removed |
+| `h5-learn-mode` | local | cache-of-shared-state | English learning mode of the Claude chat view, one for every device ("English learning mode" in [claude-chat-page.md](claude-chat-page.md)) |
 | `h5-task-list-tab` | local | cache-of-shared-state | the chosen tab of the task list |
 | `h5-tasks-expanded` | local | cache-of-shared-state | the tasks whose sessions are listed in the task list (by instance id on the server, merged per task; "List choices" below) |
 | `h5-columns` | local | cache-of-shared-state | no longer used (the multi-column view is removed), kept for older peers: the multi-column layout (the session of each column, `h5-column:<pane id>`, is kept on the server only) |

@@ -23,6 +23,9 @@ import { DecisionBlock } from './ChatDecisions.jsx';
 import { SentPictures, imageWords } from './SentPictures.jsx';
 import { TranslateButton, Translation, useTranslation } from './ChatTranslation.jsx';
 import { HelpIcon, HelpLine, Marks, WordPopover, useReadingHelp, useWordTap } from './ReadingHelp.jsx';
+import { CheckBlock, useCheck } from './CheckBlock.jsx';
+import { checkText } from './learn-mode-model.mjs';
+import { checks, discussion } from './learn-mode-store.mjs';
 import { SentenceLight } from './LineTranslation.jsx';
 import { pairs } from './line-pairs.mjs';
 
@@ -459,12 +462,19 @@ function UserRow({ row, ctx }) {
   const menu = ctx.touch && item.text;
   const [done, setDone] = useState(false);
   const copy = () => { void copyText(text).then(ok => { if (ok) { setDone(true); setTimeout(() => setDone(false), 1500); } }); };
+  // English learning mode: the check under the message, or "Check my English" among its actions.
+  const checked = ctx.learn ? checkText(text) : '';
+  const entry = useCheck(checked);
+  const offer = checked && !entry && !item.pending ? () => { void checks.check(checked, ctx.lang()).then(error => { if (error) ctx.notify(error); }); } : null;
+  const explainKey = `check:${row.key}`;
   return (
+    <>
     <Box className="h5-chat-user" data-pending={item.pending || undefined} data-last={row.lastUser || undefined} sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'flex-end', minWidth: 0, ...SHOW_ACTS }}>
       {item.text ? (
         <Box className="h5-chat-acts" sx={{ ...ACTS, mr: 0.5 }}>
           <IconButton size="small" className="h5-chat-edit" {...named(t('Edit'))} onClick={() => ctx.edit(text)} sx={SMALL}><Icon name="edit" size={14} /></IconButton>
           <CopyButton className="h5-chat-copy-message" text={text} size={14} sx={SMALL} />
+          {offer ? <IconButton size="small" className="h5-chat-check-mine" {...named(t('Check my English'))} onClick={offer} sx={SMALL}><Icon name="learn" size={14} /></IconButton> : null}
         </Box>
       ) : null}
       {done ? <Box component="span" role="status" sx={{ fontSize: 12, lineHeight: '28px', color: 'success.light', mr: 1, flex: '0 0 auto' }}>{t('Copied')}</Box> : null}
@@ -485,8 +495,10 @@ function UserRow({ row, ctx }) {
         </Box> : null}
         {item.images && !item.pictures ? <Box component="span" sx={{ display: 'block', color: 'text.secondary' }}>{imageWords(item.images)}</Box> : null}
       </Box>
-      <MessageMenu anchor={anchor} onClose={close} actions={[{ name: 'edit', label: 'Edit', icon: 'edit', run: () => ctx.edit(text) }, { name: 'copy', label: 'Copy', icon: 'copy', run: copy }]} />
+      <MessageMenu anchor={anchor} onClose={close} actions={[{ name: 'edit', label: 'Edit', icon: 'edit', run: () => ctx.edit(text) }, { name: 'copy', label: 'Copy', icon: 'copy', run: copy }, ...(offer ? [{ name: 'check', label: 'Check my English', icon: 'learn', run: offer }] : [])]} />
     </Box>
+    {checked ? <CheckBlock text={checked} explained={ctx.open.has(explainKey)} onExplain={() => ctx.toggle(explainKey)} onAsk={(check, written) => discussion.open({ about: 'mine', uid: check.uid, text: check.text || written, ok: check.ok, better: check.better, also: check.also })} /> : null}
+    </>
   );
 }
 
@@ -558,7 +570,7 @@ function AnswerRow({ row, ctx }) {
           <Markdown text={item.text} />
         </Box>
       </Box>
-      {help.on && text ? <WordPopover root={text} /> : null}
+      {help.on && text ? <WordPopover root={text} ask={ctx.learn} /> : null}
       {older && help.on ? <HelpLine help={help} onSetup={ctx.openTranslationSettings} onLearn={ctx.openLearn} /> : null}
       {whole ? <Translation translation={translation} onSetup={ctx.openTranslationSettings} touch={ctx.touch} Markdown={Markdown} /> : null}
       {row.changes ? <Changes row={row} ctx={ctx} /> : null}

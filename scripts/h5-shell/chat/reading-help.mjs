@@ -239,6 +239,12 @@ export function createReadingHelp(api = requests(), { onOff = () => {} } = {}) {
       return now.status === 'done' || now.status === 'busy' ? Promise.resolve() : run(key, source);
     },
     retry: (key, source) => (turn(key).status === 'busy' ? Promise.resolve() : run(key, source)),
+    // On by itself (English learning mode): only a turn the person has not touched, so one they turned off stays off while the page is open.
+    auto(key, source) {
+      if (turns.has(key)) return Promise.resolve();
+      set(key, { on: true });
+      return run(key, source);
+    },
     dismiss: key => set(key, { dismissed: true }),
     // A word was tapped. `hit`: { root, start, end, word, sentence, nth }; `mark`: the marked word it is, when it is one.
     open(key, hit, mark = null) {

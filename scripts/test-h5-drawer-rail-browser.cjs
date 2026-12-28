@@ -266,7 +266,7 @@ async function safeArea(browser) {
   await drawerClosed(page);
   await page.waitForTimeout(500);
   const actions = await rect(page, '#h5-actions');
-  assert.ok(actions.y + actions.h <= 844 - 34 + 0.5 && actions.y + actions.h >= 844 - 34 - 2, `the icon row ends above the inset (${JSON.stringify(actions)})`);
+  assert.ok(actions.y + actions.h <= 844 - 34 - 8 + 0.5 && actions.y + actions.h >= 844 - 34 - 8 - 2, `the icon row ends 8px above the inset (${JSON.stringify(actions)})`); // no Recent row here: the lowest row keeps the room itself
   await shot(page, 'inset-terminal');
   await openDrawer(page, '#h5-open-tasks');
   const settings = await rect(page, '#h5-drawer-rail #h5-nav-settings');

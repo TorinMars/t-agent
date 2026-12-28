@@ -31,7 +31,7 @@ import { commandsFor } from './commands.mjs';
 import { orderCommands, recordUse, usedLabel, usesFor } from './command-recency.mjs';
 import { TerminalKeyboard, keyTick } from './Osk.jsx';
 import { KEY, KEYS, KeyButtons, MORE_KEYS, useKeyPress, OskKeys } from './key-pad.jsx';
-import { CHAT_SIZE, DENSE_SIZES, LAYER, TOUCH } from './theme.mjs';
+import { CHAT_SIZE, DENSE_SIZES, LAYER, TOUCH, safeFoot } from './theme.mjs';
 import { columnStatus } from './session-state.mjs';
 import { DURATION, EASING, play } from './motion.mjs';
 import { BLOCK, VOICE_SHORTCUT_LABEL, boxSize, inputRowKind, isOpenShortcut, onPromptRow, promptTap, requestPlace, rightInset, rowMode, rowOwner, QUESTION_SETTLE_MS, reopenAfterQuestion, clampBottom, createAwayGate, followWanted, keysWhenAway, tapBand, AWAY_TAP_MS, rowTakesFocus } from './input-block.mjs';
@@ -512,17 +512,18 @@ const BLOCK_SURFACE = theme => ({
     '& #h5-translate .h5-translate-input': { py: `${(theme.chat.box.line - theme.chat.box.textLine) / 2}px`, [TOUCH]: { py: `${(theme.chat.box.lineTouch - theme.chat.box.textLineTouch) / 2}px` } },
     '& #h5-translate .h5-translate-input textarea': { caretColor: 'currentColor' },
     // Where the draft came from is said just above the box; the upload row, when both are there, stands above that line.
-    '& #h5-draft-note': { bottom: `calc(100% + ${theme.chat.box.padY + 1}px)`, mb: 0.5 },
+    '& #h5-draft-note': { bottom: `calc(100% + ${theme.chat.box.padY + 1}px)`, mb: 0.5, [TOUCH]: { left: -theme.chat.box.textTouch } }, // on the box's line
     '&:has(#h5-draft-note) #h5-upload-row': { mb: 4 },
-    '& #h5-upload-row': { left: theme.chat.box.side, right: theme.chat.box.side, maxWidth: theme.chat.column, mx: 'auto', border: 1, borderColor: theme.chat.line, borderRadius: `${theme.chat.radius.inner}px`, mb: 0.5, [TOUCH]: { left: theme.chat.box.sideTouch, right: theme.chat.box.sideTouch } },
+    '& #h5-upload-row': { left: theme.chat.box.side, right: theme.chat.box.side, maxWidth: theme.chat.column, mx: 'auto', border: 1, borderColor: theme.chat.line, borderRadius: `${theme.chat.radius.inner}px`, mb: 0.5, [TOUCH]: { left: theme.chat.box.sideTouch, right: theme.chat.box.sideTouch, maxWidth: theme.chat.column - 2 * theme.chat.box.sideTouch } },
   },
 });
 // The chat's input box: `.h5-composer`, which for a terminal is not there for the layout. As wide as the reading column, and a little narrower than a
-// session area that is narrower than that; its left padding puts the first letter of the draft on the conversation's text at every width (a percentage
-// in a padding is of the containing block's width, which is the session area's).
+// session area that is narrower than that; with a pointer its left padding puts the first letter of the draft on the conversation's text at every width (a
+// percentage in a padding is of the containing block's width, which is the session area's). In touch input mode its border is on the conversation's line at
+// every width and the draft starts `textTouch` inside it.
 const inset = (column, gutter, side) => `clamp(${gutter - side - 1}px, ${gutter - side - 1}px + (100% - ${column}px) / 2, ${gutter - 1}px)`;
 const CHAT_CARD = theme => {
-  const { box, column, gutter, gutterTouch, radius } = theme.chat;
+  const { box, column, gutter, radius } = theme.chat;
   return {
     position: 'relative', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', width: `calc(100% - ${2 * box.side}px)`, maxWidth: column, mx: 'auto', cursor: 'text',
     paddingTop: `${box.padY}px`, paddingBottom: `${box.padY}px`, paddingRight: `${box.padRight}px`, paddingLeft: inset(column, gutter, box.side),
@@ -535,8 +536,8 @@ const CHAT_CARD = theme => {
       '& > .h5-ib-end': { flex: '0 0 100%', justifyContent: 'flex-end', pl: 0 },
     },
     [TOUCH]: {
-      width: `calc(100% - ${2 * box.sideTouch}px)`, paddingTop: `${box.padYTouch}px`, paddingBottom: `${box.padYTouch}px`, paddingRight: `${box.padRightTouch}px`,
-      paddingLeft: inset(column, gutterTouch, box.sideTouch), borderRadius: `${radius.card}px`,
+      width: `calc(100% - ${2 * box.sideTouch}px)`, maxWidth: column - 2 * box.sideTouch, paddingTop: `${box.padYTouch}px`, paddingBottom: `${box.padYTouch}px`, paddingRight: `${box.padRightTouch}px`,
+      paddingLeft: `${box.textTouch - 1}px`, borderRadius: `${radius.card}px`,
     },
   };
 };
@@ -556,10 +557,10 @@ const CHAT_FOOTER = theme => {
     [TOUCH]: { px: `${gutterTouch}px`, mt: `${box.rowGapTouch}px`, lineHeight: `${box.rowTouch}px`, '--h5-ib-row': `${box.rowTouch}px`, '--h5-chat-gap': `${box.rowGapTouch}px` },
   };
 };
-// The room under the rows: with a pointer a fixed one; to touch the screen's safe area, and little while the soft keyboard is up.
+// The room under the rows: with a pointer a fixed one; to touch the same above the screen's safe area, and little while the soft keyboard is up.
 const chatFoot = (pointer, keyboard) => theme => {
   const { box } = theme.chat;
-  const foot = pointer ? `${box.below}px` : keyboard ? `${box.belowKeyboard}px` : `max(env(safe-area-inset-bottom), ${box.below}px)`;
+  const foot = pointer ? `${box.below}px` : keyboard ? `${box.belowKeyboard}px` : safeFoot(box.below);
   return { '--h5-chat-foot': foot, pb: foot, [UNDER_RECENT]: { '--h5-chat-foot': `${box.below}px`, pb: `${box.below}px` } };
 };
 const CHAT_UNDER = { flex: '0 0 auto', fontFamily: theme => theme.typography.fontFamily, letterSpacing: 'normal' };
@@ -900,7 +901,7 @@ export function BottomArea({ ui }) {
       data-idle={state.idle ? '' : undefined}
       data-chat={state.chat ? '' : undefined} data-request={chatRow && state.chatView && state.chatView.request ? '' : undefined}
       // A chat's bar with the row switched off is its classic composer: a rounded field in the middle of the column (`CHAT_BAR`).
-      sx={block ? [BAR_SURFACE, BLOCK_SURFACE, chatRow ? chatFoot(pointer, state.softKeyboard) : null] : state.chat ? [CHAT_BAR, { pt: state.chatView && state.chatView.request ? 0 : 0.5, pb: pointer || state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)', [UNDER_RECENT]: { pb: 0 } }] : pointer ? { ...BAR_SURFACE, ...SINGLE_ROW } : { ...BAR_SURFACE, pb: state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)', marginTop: 'calc(var(--h5-bar-extra, 0px) * -1)', ...DRAFT_ON, ...TYPING_HIDES_ROWS, [UNDER_RECENT]: { pb: 0 } }}
+      sx={block ? [BAR_SURFACE, BLOCK_SURFACE, chatRow ? chatFoot(pointer, state.softKeyboard) : null] : state.chat ? [CHAT_BAR, { pt: state.chatView && state.chatView.request ? 0 : 0.5, pb: pointer || state.softKeyboard ? 0 : theme => safeFoot(theme.recentRow.below), [UNDER_RECENT]: { pb: 0 } }] : pointer ? { ...BAR_SURFACE, ...SINGLE_ROW } : { ...BAR_SURFACE, pb: state.softKeyboard ? 0 : theme => safeFoot(theme.recentRow.below), marginTop: 'calc(var(--h5-bar-extra, 0px) * -1)', ...DRAFT_ON, ...TYPING_HIDES_ROWS, [UNDER_RECENT]: { pb: 0 } }}
     >
       {list}
       <UploadRow ui={ui} />
@@ -1279,12 +1280,13 @@ function ChatSend({ state, ui, onMenu }) {
 const CHAT_BAR = theme => ({
   position: 'relative', zIndex: 3, flex: '0 0 auto', display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%', boxSizing: 'border-box',
   overflow: 'visible', bgcolor: 'background.default', backgroundImage: 'none', boxShadow: 'none', px: 1, [theme.breakpoints.up('sm')]: { px: 2 },
+  [TOUCH]: { px: `${theme.chat.gutterTouch}px` },
   '& .h5-add-menu': { maxWidth: 'calc(100% - 16px)' },
 });
 const CHAT_BOX = theme => ({
   position: 'relative', mb: 0.5, display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', width: '100%', maxWidth: theme.chat.column, boxSizing: 'border-box', px: 0.5,
   bgcolor: theme.chat.code, border: 1, borderColor: theme.chat.line, borderRadius: `${theme.chat.radius.composer}px`, boxShadow: theme.chat.shadow,
-  [TOUCH]: { borderRadius: `${theme.chat.radius.composerTouch}px` }, '&:focus-within': { borderColor: theme.chat.lineFocus },
+  [TOUCH]: { borderRadius: `${theme.chat.radius.composerTouch}px`, maxWidth: theme.chat.column - 2 * theme.chat.gutterTouch }, '&:focus-within': { borderColor: theme.chat.lineFocus },
   // A touch screen with two lines of text or more (`data-multi`, set by h5.js `autosize`): the text takes the box's whole width, and the plus stands at the
   // left and the microphone, Stop and Send at the right of a row under it.
   '&[data-multi]': { '& > #h5-translate': { order: -1, flexBasis: '100%' }, '& #h5-translate textarea': { px: '8px' }, '& #h5-chat-plus': { order: 1, marginRight: 'auto' } },

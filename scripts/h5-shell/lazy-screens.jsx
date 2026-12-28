@@ -12,6 +12,7 @@
 import { Component, Suspense, lazy, useState } from 'react';
 import Box from '@mui/material/Box';
 import { t } from './common.jsx';
+import { safeFoot } from './theme.mjs';
 import { noticePartFailed, reportPartError } from './PartBoundary.jsx';
 import { isApp } from './store.mjs';
 
@@ -88,7 +89,7 @@ export const AllAppsScreen = screen(() => import('./screen-all-apps.jsx'), 'AllA
 export const SwitcherScreen = screen(() => import('./screen-switcher.jsx'), 'Switcher', state => Boolean(state.switcher), ui => ui.actions.closeSwitcher && ui.actions.closeSwitcher());
 // The Recent row, the last row of the session page in touch input mode (RecentStrip.jsx): drawn once there are two recent sessions or more; nothing to close.
 // Its room is kept while the chunk loads: the terminal is fitted to the page with the row at once, so the program gets one size, not two.
-const recentRowSpace = <Box id="h5-recent-space" sx={theme => ({ flex: '0 0 auto', height: theme.recentRow.height + 1, pb: 'env(safe-area-inset-bottom)' , boxSizing: 'content-box' })} />;
+const recentRowSpace = <Box id="h5-recent-space" sx={theme => ({ flex: '0 0 auto', height: theme.recentRow.height + 1, pb: safeFoot(theme.recentRow.below), boxSizing: 'content-box', 'html[data-osk] &, html[data-listen-bar] &': { pb: 0 } })} />;
 export const RecentStripScreen = screen(() => import('./screen-recent-strip.jsx'), 'RecentStrip', () => true, () => {}, recentRowSpace);
 // The Recent tab of the task list (TaskDrawer.jsx draws it only while the tab is chosen); nothing to close after a failed load.
 export const RecentScreen = screen(() => import('./screen-recent.jsx'), 'RecentList', () => true, () => {});

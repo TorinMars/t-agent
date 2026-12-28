@@ -1,6 +1,6 @@
-// The rows of the background tasks under the two rows of a Claude chat ("Background task rows" in docs/design/claude-chat-page.md), as Claude Code
-// shows them in a terminal: a mark, the type, what it does and the time it has run; a sub-agent its tokens, a monitor how long ago its last event
-// came. Each row is a button that opens the panel on its task.
+// The rows of the sub-agents under the two rows of a Claude chat ("Background task rows" in docs/design/claude-chat-page.md), as Claude Code shows
+// them in a terminal: a mark, the type, what it does, the time it has run and its tokens. Each row is a button that opens the panel on its task.
+// Shells and monitors have no row: the count line says them, and the panel lists them.
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -15,17 +15,17 @@ const SINCE = { fontSize: 'inherit', color: 'inherit', fontVariantNumeric: 'tabu
 
 // `least`: the room below which a cut description makes the row give something up.
 function fitTaskRows(node, least) {
-  const rows = [...node.querySelectorAll('[data-kind]')];
-  const { bare, narrow } = giveWay(rows.map(row => row.dataset.kind), state => {
+  const rows = [...node.querySelectorAll('.h5-chat-taskrow')];
+  const { bare, narrow } = giveWay(state => {
     node.toggleAttribute('data-narrow', state.narrow);
-    rows.forEach((row, index) => row.toggleAttribute('data-bare', state.bare.has(index)));
+    rows.forEach(row => row.toggleAttribute('data-bare', state.bare));
     return rows.flatMap((row, index) => {
       const words = row.querySelector('.h5-chat-task-words');
       return words.clientWidth < least && words.scrollWidth > words.clientWidth ? [index] : [];
     });
   });
   node.toggleAttribute('data-narrow', narrow);
-  rows.forEach((row, index) => row.toggleAttribute('data-bare', bare.has(index)));
+  rows.forEach(row => row.toggleAttribute('data-bare', bare));
 }
 
 const rowSx = last => theme => {
@@ -52,12 +52,11 @@ export function ChatTaskRows({ rows, more, selected, words, onTask }) {
     return () => observer.disconnect();
   }, [fit, rows.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(fit);
-  const ago = useCallback(time => ` \u00b7 ${tfill('event {1} ago', time)}`, []);
   if (!rows.length) return null;
   return (
     <Box ref={node} className="h5-chat-taskrows" sx={{ display: 'grid', gridTemplateColumns: `${size.mark}px fit-content(${size.type}ch) minmax(0, 1fr)`, '&[data-narrow]': { gridTemplateColumns: `${size.mark}px fit-content(${size.typeNarrow}ch) minmax(0, 1fr)` } }}>
       {rows.map((row, index) => (
-        <ButtonBase key={row.key} className="h5-chat-taskrow" data-kind={row.kind} data-key={row.key} data-selected={selected === row.key ? '' : undefined} aria-haspopup="dialog" translate="no"
+        <ButtonBase key={row.key} className="h5-chat-taskrow" data-key={row.key} data-selected={selected === row.key ? '' : undefined} aria-haspopup="dialog" translate="no"
           title={[row.type, keep(row.description)].filter(Boolean).join(' \u00b7 ')} onClick={() => onTask(row.key)} sx={rowSx(!more && index === rows.length - 1)}>
           <Box component="span" aria-hidden="true" sx={theme => ({ width: theme.chat.taskRows.dot, height: theme.chat.taskRows.dot, boxSizing: 'border-box', border: '1px solid currentColor', borderRadius: '50%' })} />
           <Box component="span" className="h5-chat-task-type" sx={theme => ({ ...CUT, pr: '1ch', color: theme.chat.taskRows.name })}>{row.type}</Box>
@@ -67,7 +66,6 @@ export function ChatTaskRows({ rows, more, selected, words, onTask }) {
               <Since at={row.startedAt} sx={SINCE} />
               <Box component="span" className="h5-chat-task-extra" sx={theme => ({ display: 'flex', color: theme.chat.taskRows.extra, '[data-bare] &': { display: 'none' } })}>
                 {row.tokens ? ` \u00b7 \u2193 ${row.tokens}${words ? ' tokens' : ''}` : null}
-                {row.lastEventAt ? <Since at={row.lastEventAt} format={ago} sx={SINCE} /> : null}
               </Box>
             </Box>
           </Box>

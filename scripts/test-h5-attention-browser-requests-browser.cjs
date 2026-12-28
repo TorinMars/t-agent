@@ -7,9 +7,10 @@
 //   without the request takes the cards and the count back; "won: false" shows "Already answered" and a 404 "This request is gone"; a request of a
 //   linked engine (K01) posts to /api/remote-servers/<n>/browser-approvals/<id>/answer; with the page in Chinese one card is translated;
 // - computer 1440x900 (mouse): the notice card's three buttons in the order Deny, Always allow, Allow once, the last filled;
-// - in the session (Terminal.jsx `SessionRequest`), on a computer and on a phone: with session t2 shown, its request is a card at the bottom of the
-//   terminal (above the bottom bar, inside the window) and a request of another terminal is not; two requests of t2 show the oldest with "1 more after
-//   this one" and raise no notice (the request of the other terminal has one); "Allow" there posts { answer: 'allow_once' } for that request; the snapshot without it takes the card back.
+// - in the session (Terminal.jsx `SessionRequest`, BrowserAsk.jsx), on a computer and on a phone: with terminal session t2 shown, its question is the
+//   chat's request card at the bottom of the terminal and a request of another terminal is not; two show the oldest as "1 of 2" and raise no notice;
+//   the session waits for the person; "Allow once" posts the answer; the snapshot without it takes the card and the wait back. The chat view is
+//   test-h5-chat-browser-approval-browser.cjs.
 // - a setting request of a linked engine, on a phone and a computer: without the engine's capability, or with its switch off, no buttons and "Answer on the own
 //   page of K01."; with both, Deny and Allow once, and the press posts to /api/remote-servers/<n>/setting-requests/<id>/answer.
 const { chromium } = require('playwright');
@@ -49,6 +50,7 @@ const remoteRequest = (extra = {}) => actionRequest({
 });
 
 const pageErrors = [];
+const shot = async (page, name) => { if (process.env.SCREENSHOTS) await page.screenshot({ path: path.join(process.env.SCREENSHOTS, name) }); };
 
 async function openPage(browser, { viewport, touch = true, zh = false, capabilities = null }) {
   const context = await browser.newContext({ viewport, ...(touch ? { isMobile: true, hasTouch: true } : {}) });
@@ -325,22 +327,30 @@ async function inSession(browser, { viewport, touch }) {
   assert.equal(await spot.count(), 0, 'a request of another terminal has no card in this session');
   await page.locator('.h5-notice-banner, .h5-notice-card').first().waitFor({ timeout: 8000 }); // it has its notice
   await push(page, STREAM, [siteRequest({ created_at: Date.now() - 5000 }), actionRequest()]);
-  await spot.locator('.h5-browser-request[data-request-id="ap_site_1"]').waitFor({ timeout: 8000 });
-  assert.equal((await spot.locator('.h5-session-request-more').textContent()).trim(), '1 more after this one');
+  await spot.locator('.h5-ask-card[data-request-id="ap_site_1"]').waitFor({ timeout: 8000 });
+  assert.equal((await spot.locator('.h5-ask-count').textContent()).trim(), '1 of 2');
+  assert.deepEqual(await spot.locator('.h5-ask-button').evaluateAll(nodes => nodes.map(node => node.dataset.answer)), ['take_back', 'allow_once']);
   await settle(page);
   assert.equal(await page.locator('.h5-notice-banner, .h5-notice-card').count(), 0, 'the requests of the session on screen raise no notice: they have the card');
   await push(page, STREAM, [actionRequest()]);
-  const card = spot.locator('.h5-browser-request[data-request-id="ap_action_1"]');
+  const card = spot.locator('.h5-ask-card[data-request-id="ap_action_1"]');
   await card.waitFor({ timeout: 8000 });
-  assert.equal(await spot.locator('.h5-session-request-more').count(), 0);
+  assert.equal(await spot.locator('.h5-ask-count').count(), 0);
+  assert.equal((await card.locator('.h5-ask-title').textContent()).trim(), 'Claude wants to click “Send invoice” in the browser');
+  assert.deepEqual(await card.locator('.h5-ask-button').evaluateAll(nodes => nodes.map(node => node.textContent.trim())), ['Deny', 'Always allow on this site', 'Allow once']);
+  if (touch) assert.ok((await card.locator('.h5-ask-button').evaluateAll(nodes => nodes.every(node => node.getBoundingClientRect().height >= 43.5))), '44px to touch');
+  // A session with a question open waits for the person.
+  await page.waitForFunction(() => (((window.H5UI.get().terminalActivity.local || {})[1]) || {}).t2 === 'accept', null, { timeout: 5000 });
   const box = await card.boundingBox();
   const bottom = await page.locator('#h5-bottom').boundingBox();
   assert.ok(box && bottom && box.y >= 0 && box.y + box.height <= bottom.y + 1, `the card is in view, above the bottom bar: ${JSON.stringify({ box, bottom })}`);
-  await card.locator('.h5-browser-request-button[data-answer="allow_once"]').click();
+  await shot(page, `terminal-${touch ? 'phone' : 'computer'}.png`);
+  await card.locator('.h5-ask-button[data-answer="allow_once"]').click();
   await page.waitForTimeout(200);
   assert.deepEqual(answers.map(a => [a.path, a.body]), [['/api/browser-approvals/ap_action_1/answer', { answer: 'allow_once' }]]);
   await pushEmpty(page, STREAM);
   await gone(page, '#h5-session-request');
+  await page.waitForFunction(() => !(((window.H5UI.get().terminalActivity.local || {})[1]) || {}).t2, null, { timeout: 5000 });
   assert.deepEqual(pageErrors, []);
   await context.close();
 }

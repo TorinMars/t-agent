@@ -4525,7 +4525,7 @@
   // The requests that wait for the person, of one snapshot: the browser's and the ones about settings and operations of T-Agent (`setting_requests`,
   // "tcli settings" in docs/design/agent-settings.md). One list: the same cards, notices and counts draw both.
   const requestsIn = snap => [...(Array.isArray(snap && snap.browser_requests) ? snap.browser_requests : []), ...(Array.isArray(snap && snap.setting_requests) ? snap.setting_requests : [])];
-  // -> [activity, subagents, waiting_kind, browser_requests, restart_marks, naming_requests]. `?kinds=1` answers { activity, waiting_kind, browser_requests?, restart_marks?, naming_requests? }; an older Engine answers
+  // -> [activity, subagents, waiting_kind, browser_requests, restart_marks, naming_requests, live, browser_answers]. `?kinds=1` answers { activity, waiting_kind, browser_requests?, restart_marks?, naming_requests? }; an older Engine answers
   // the bare activity (task ids are numbers, so it has no "activity" key) and no kinds. The browser requests are left out when the list is empty.
   async function readActivity(from) {
     const [answer, subagents] = await Promise.all([
@@ -4533,7 +4533,7 @@
       api('GET', `${from.activityBase}/terminal-subagents`).catch(() => ({})), // an Engine older than this feature: no sub-agent information
     ]);
     const withKinds = Boolean(answer && answer.activity && typeof answer.activity === 'object');
-    return [withKinds ? answer.activity : answer, subagents, withKinds ? answer.waiting_kind : null, withKinds ? requestsIn(answer) : [], withKinds ? answer.restart_marks : null, withKinds ? answer.naming_requests : null, withKinds ? answer.live : null];
+    return [withKinds ? answer.activity : answer, subagents, withKinds ? answer.waiting_kind : null, withKinds ? requestsIn(answer) : [], withKinds ? answer.restart_marks : null, withKinds ? answer.naming_requests : null, withKinds ? answer.live : null, withKinds ? answer.browser_answers : null];
   }
   // A failed feed may mean that the service went away: the list is read at once (at most every few seconds), which says so.
   function checkSource(from) {
@@ -4617,7 +4617,16 @@
       }
     }
     requests.sort((a, b) => (Number(a.created_at) || 0) - (Number(b.created_at) || 0));
-    if (JSON.stringify(requests) !== JSON.stringify(ui.get().browserRequests || [])) ui.set({ browserRequests: requests });
+    // How the last questions ended (`state.browserAnswers`), set first: a card that leaves finds why in the same draw.
+    const answers = [];
+    for (const from of listedSources()) {
+      const snap = snapshotOf(from);
+      for (const answer of (snap && snap.browser_answers) || []) answers.push({ ...answer, source: from.key });
+    }
+    const changes = {};
+    if (JSON.stringify(answers) !== JSON.stringify(ui.get().browserAnswers || [])) changes.browserAnswers = answers;
+    if (JSON.stringify(requests) !== JSON.stringify(ui.get().browserRequests || [])) changes.browserRequests = requests;
+    if (Object.keys(changes).length) ui.set(changes);
     syncNaming();
   }
   // ── Naming a session after /clear ("Asking for a name after /clear" in docs/design/terminals.md) ──
@@ -4696,6 +4705,18 @@
     const target = nameAskBase(ask);
     if (target) void api('PATCH', target.url, { dismiss_naming: true }).catch(() => { /* the request ends with the shell or the next /clear anyway */ });
   };
+  // A session with a browser question open waits for the person, whatever its agent is doing (the command that asked is still "running"): it shows
+  // and counts as a wait for an approval until the question ends.
+  function markBrowserWaits(next) {
+    const asked = next.browser_requests.filter(request => request && (request.kind === 'action' || request.kind === 'site'));
+    if (!asked.length) return;
+    next.activity = { ...next.activity };
+    next.waiting_kind = { ...next.waiting_kind };
+    for (const { task_id: task, terminal_id: id } of asked) {
+      next.activity[task] = { ...next.activity[task], [id]: 'done' };
+      next.waiting_kind[task] = { ...next.waiting_kind[task], [id]: 'accept' };
+    }
+  }
   function applyActivity(f, snap) {
     const from = f.source;
     if (feeds.get(from.key) !== f) return;
@@ -4706,7 +4727,9 @@
       restart_marks: object(snap && snap.restart_marks), // { task: { terminal: outcome } }: the sessions that carry "Interrupted by a restart"
       naming_requests: object(snap && snap.naming_requests), // { task: { terminal: { session_id, at } } }: the sessions that ask for a name after /clear (syncNaming)
       live: object(snap && snap.live), // { task: [terminal] }: the terminals whose process runs
+      browser_answers: Array.isArray(snap && snap.browser_answers) ? snap.browser_answers : [], // how the browser questions of the last minutes ended
     };
+    markBrowserWaits(next);
     const changed = JSON.stringify(next) !== JSON.stringify(f.snapshot);
     f.snapshot = next;
     publishActivity();
@@ -4731,8 +4754,8 @@
     const tick = async () => {
       if (document.visibilityState !== 'visible' || f.live || feeds.get(from.key) !== f) return;
       try {
-        const [activity, subagents, kinds, requests, marks, naming, live] = await readActivity(from);
-        applyActivity(f, { activity, subagents, waiting_kind: kinds, browser_requests: requests, restart_marks: marks, naming_requests: naming, live });
+        const [activity, subagents, kinds, requests, marks, naming, live, answers] = await readActivity(from);
+        applyActivity(f, { activity, subagents, waiting_kind: kinds, browser_requests: requests, restart_marks: marks, naming_requests: naming, live, browser_answers: answers });
       } catch { checkSource(from); /* keep the last state */ }
     };
     f.poll = setInterval(() => void tick(), FALLBACK_POLL_MS);

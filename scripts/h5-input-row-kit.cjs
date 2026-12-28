@@ -321,14 +321,14 @@ function cardKit(page, server) {
   const meet = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
   async function check(label, bottom = null, { overlap = false } = {}) {
     await push([request()]);
-    await page.locator('#h5-session-request .h5-browser-request').waitFor({ timeout: 8000 });
+    await page.locator('#h5-session-request .h5-ask-card').waitFor({ timeout: 8000 });
     await page.waitForTimeout(250);
     const seen = await page.evaluate(() => {
       const r = node => { const b = node.getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom }; };
       const hits = node => { const b = node.getBoundingClientRect(); const top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return Boolean(top && (top === node || node.contains(top))); };
       const spot = document.getElementById('h5-session-request');
       const bar = document.getElementById('h5-bottom');
-      const buttons = [...spot.querySelectorAll('.h5-browser-request-button')];
+      const buttons = [...spot.querySelectorAll('.h5-ask-button')];
       const inside = bar.getBoundingClientRect();
       const controls = [...bar.querySelectorAll('button, label, textarea')].filter(node => { const b = node.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(node).visibility !== 'hidden' && b.left >= inside.left - 1 && b.right <= inside.right + 1 && b.top >= inside.top - 1 && b.bottom <= inside.bottom + 1; }); // what is really drawn in the block or box
       return { area: r(document.getElementById('h5-terminal')), card: r(spot), bar: r(bar), mode: bar.getAttribute('data-block'), buttons: buttons.length, buttonsHit: buttons.every(hits), controls: controls.length, controlsHit: controls.every(hits), missed: controls.filter(node => !hits(node)).map(node => node.id || node.className), over: spot.style.zIndex };
@@ -344,7 +344,7 @@ function cardKit(page, server) {
     if (bottom !== null) near(seen.area.bottom - seen.card.bottom, bottom, 0.5, `${label}: the card's bottom edge`);
     await shot(page, `request-${label.replace(/\W+/g, '-')}`);
     const before = server.answers.length;
-    await page.locator('#h5-session-request .h5-browser-request-button[data-answer="allow_once"]').click();
+    await page.locator('#h5-session-request .h5-ask-button[data-answer="allow_once"]').click();
     await page.waitForTimeout(150);
     assert.equal(server.answers.length, before + 1, `${label}: a real click on Allow once posts one answer`);
     await push([]);

@@ -13,8 +13,14 @@ const LIMIT = 400; // rows drawn when the end is shown
 const STEP = 200; // rows added when the person reads up to the top of them
 const AT_END = 24;
 const NEAR_TOP = 600;
+const SEEN_EDGE = 24; // a background result counts as seen when this much of it is inside the view
 // Chromium and Firefox keep the place themselves (scroll anchoring), also during a fling; WebKit has none, so the list corrects the position itself.
 const NATIVE = () => typeof CSS !== 'undefined' && CSS.supports('overflow-anchor', 'auto');
+
+// The background results a row stands for: its own, or those of a shut group line.
+const resultsOf = row => (row.type === 'bg' ? [row.key] : row.type === 'bg-group' && !row.open ? row.members.split('\n') : []);
+// What a row stands for, to tell what is new at the end: a shut group line is its results, an open one only its members' own rows.
+const atomsOf = row => (row.type === 'bg-group' ? resultsOf(row) : [row.key]);
 
 // The reading column: at most `theme.chat.column` wide, in the middle, with the chat's side room.
 export const column = theme => ({ boxSizing: 'border-box', width: '100%', maxWidth: theme.chat.column, mx: 'auto', px: `${theme.chat.gutter}px`, [TOUCH]: { px: `${theme.chat.gutterTouch}px` } });
@@ -31,7 +37,7 @@ const pill = theme => ({
 // `onFill`: the view is not filled, older pages are wanted. `drawn`: how often a whole conversation was put there at once (then nothing fades in).
 // `fresh`: what was new when the visit began ({ count, plus, key }, new-since.mjs); `onNew` brings its divider into view. `updating` / `stale`: a
 // kept conversation is being brought up to date, or could not be (`retry`).
-export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sends = 0, memory = {}, jump: target = null, drawn = 0, fresh: news = null, visit = 0, onNew, updating = false, stale = false, retry }) {
+export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sends = 0, memory = {}, jump: target = null, drawn = 0, fresh: news = null, visit = 0, onNew, updating = false, stale = false, retry, onSeen }) {
   const [back] = useState(() => (memory.place && !memory.place.follow && rows.some(row => row.key === memory.place.key) ? memory.place : null));
   const restore = useRef(back);
   const box = useRef(null);
@@ -50,7 +56,8 @@ export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sen
   const [done, setDone] = useState(false); // it was in view, or the person wrote: the pill has gone for this visit
   // What a background result brings never moves the view: the end is not followed from then on, and its line is offered by a pill until it was seen.
   const known = useRef(null); // the keys of the rows that were there at the last render
-  const unseen = useRef(new Set()); // the keys of new result lines that were not in view yet
+  const unseen = useRef(new Set()); // the keys of new results whose line, or group line, was not in view yet
+  const [marks, setMarks] = useState(() => new Map()); // row key -> how many new results it stands for, counted when the rows change
   const [results, setResults] = useState({ count: 0, waits: false, first: null });
   const paused = useRef(false); // following was stopped for a result, and the person has not scrolled since
 
@@ -61,6 +68,8 @@ export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sen
     if (pinned >= 0) start = Math.min(start, pinned);
   }
   window_.current = { start, key: rows.length ? rows[start].key : null };
+  const byKey = new Map(rows.map(row => [row.key, row]));
+  const lineOf = new Map(rows.flatMap(row => resultsOf(row).map(key => [key, row]))); // a result -> the row that says it
 
   // The first row that ends below the top of the view.
   const remember = () => {
@@ -86,14 +95,31 @@ export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sen
     if (mark && mark.offsetTop + mark.offsetHeight > node.scrollTop && mark.offsetTop < node.scrollTop + node.clientHeight) { setDone(true); return; }
     setAbove(!mark || mark.offsetTop < node.scrollTop);
   };
-  // The new result lines that were not in view: what is in view now is dropped, the rest is what the pill says.
+  // The background results in view keep their shape from now on (`onSeen`). Lines in an opened group are not counted: the group stays whole.
+  const lookForSeen = () => {
+    const node = box.current;
+    if (!onSeen || !node || !node.clientHeight || !content.current) return;
+    const list = content.current.children;
+    const top = node.scrollTop + SEEN_EDGE;
+    const bottom = node.scrollTop + node.clientHeight - SEEN_EDGE;
+    let low = 0;
+    let high = list.length;
+    while (low < high) { const mid = (low + high) >> 1; if (list[mid].offsetTop + list[mid].offsetHeight > top) high = mid; else low = mid + 1; }
+    for (let i = low; i < list.length && list[i].offsetTop < bottom; i += 1) {
+      const row = byKey.get(list[i].dataset.key);
+      const key = row && !row.grouped ? (row.type === 'bg' ? row.key : row.bg) : null;
+      const line = key && byKey.get(key);
+      if (line) onSeen(key, { open: line.open, full: Boolean(line.full) });
+    }
+  };
+  // The new results that were not in view: what is in view now is dropped, the rest is what the pill says.
   const lookForResults = () => {
     const node = box.current;
     if (!node || !content.current || !node.clientHeight) return;
     const left_ = [];
     for (const key of unseen.current) {
-      const at = content.current.querySelector(`[data-key="${CSS.escape(key)}"]`);
-      const row = rows.find(entry => entry.key === key);
+      const row = lineOf.get(key);
+      const at = row && content.current.querySelector(`[data-key="${CSS.escape(row.key)}"]`);
       // Seen: the line itself (its first 32px) is wholly in view, not only an edge of it at the bottom.
       if (!row || (at && at.offsetTop + Math.min(at.offsetHeight, 32) <= node.scrollTop + node.clientHeight && at.offsetTop >= node.scrollTop - 4)) unseen.current.delete(key);
       else left_.push(row);
@@ -119,6 +145,7 @@ export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sen
     }
     remember();
     lookForNew();
+    lookForSeen();
     lookForResults();
     if (held.current) { // the line is open or shut now: at the end the end is followed again
       held.current = false;
@@ -153,25 +180,36 @@ export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sen
     const whole = drawnBefore.current !== drawn;
     drawnBefore.current = drawn;
     if (!rows.length) return;
-    known.current = new Set(rows.map(row => row.key));
+    const atoms = rows.flatMap(row => atomsOf(row).map(atom => ({ atom, row })));
+    // The rows of an open group line stay known through their members.
+    known.current = new Set(atoms.map(entry => entry.atom));
     if (!before || whole || updating) return;
-    let from = rows.length;
-    while (from > 0 && !before.has(rows[from - 1].key)) from -= 1;
-    const added = rows.slice(from);
-    const background = added.filter(row => row.type === 'bg' || row.bg || row.quiet);
-    for (const row of added) if (row.type === 'bg') unseen.current.add(row.key);
-    if (background.length && follow.current) {
+    let from = atoms.length;
+    while (from > 0 && !before.has(atoms[from - 1].atom)) from -= 1;
+    const added = atoms.slice(from);
+    const results = added.filter(({ atom }) => lineOf.has(atom));
+    for (const { atom } of results) unseen.current.add(atom);
+    if (follow.current && (results.length || added.some(({ row }) => row.bg || row.quiet))) {
       follow.current = false;
       paused.current = true;
-      if (from > 0) left.current = rows[from - 1].key;
+      if (from > 0) left.current = atoms[from - 1].row.key;
       setAway(true);
-    } else if (paused.current && added.some(row => row.type === 'user')) {
+    } else if (paused.current && added.some(({ row }) => row.type === 'user')) {
       follow.current = true;
       paused.current = false;
       setAway(false);
     }
   }, [rows, drawn, updating]);
   useLayoutEffect(() => keeper.current());
+  // After that look: what a line or a group line stands for that is new and was not seen. It is said until the rows change again.
+  useLayoutEffect(() => {
+    const next = new Map();
+    for (const key of unseen.current) {
+      const row = lineOf.get(key);
+      if (row) next.set(row.key, (next.get(row.key) || 0) + 1);
+    }
+    setMarks(was => (was.size === next.size && [...next].every(([key, count]) => was.get(key) === count) ? was : next));
+  }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
   // A short conversation shows the new line at once: nothing is away.
   useLayoutEffect(() => {
     const node = box.current;
@@ -209,6 +247,7 @@ export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sen
     remember();
     setAway(!follow.current);
     lookForNew();
+    lookForSeen();
     lookForResults();
     if (!follow.current) older(); // at the end nothing older is asked for: the first screen came full
   };
@@ -277,7 +316,7 @@ export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sen
         // Its own stacking context: nothing raised inside the conversation (a message's actions) paints over "Jump to latest" or takes its tap.
         sx={{ isolation: 'isolate', flex: '1 1 auto', minWidth: 0, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', outline: 'none' }}>
         <Box ref={content} sx={theme => ({ position: 'relative', display: 'flow-root', ...column(theme), pt: 1, pb: 1.5, [TOUCH]: { ...column(theme)[TOUCH], pb: 2 } })} data-rows={rows.length}>
-          {rows.slice(start).map(row => <Box key={row.key} data-key={row.key} sx={{ display: 'flow-root' }}>{renderRow(row)}</Box>)}
+          {rows.slice(start).map(row => <Box key={row.key} data-key={row.key} sx={{ display: 'flow-root' }}>{renderRow(marks.has(row.key) && !(row.type === 'bg-group' && row.open) ? { ...row, fresh: marks.get(row.key) } : row)}</Box>)}
         </Box>
       </Box>
       {news && above && !done ? (

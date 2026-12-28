@@ -678,11 +678,11 @@ const notice = ({ task = 'a1b2c3', status = 'completed', summary = 'Agent "Count
 const entry = (n, type, content, extra = {}) => ({ uuid: fx.uuid(900 + n), type, parent_tool_use_id: null, timestamp: new Date(fx.at(n)).toISOString(), message: type === 'assistant' ? { id: `n${n}`, role: 'assistant', content } : { role: 'user', content }, ...extra });
 const shown = h => h.rows().map(row => [row.type, row.item.text]);
 
-test('a background task notice of the history is one line with its reply inside, never the person\'s message', async () => {
+test('a background task notice of the history is a line with its reply under it, never the person\'s message', async () => {
   const h = await harness();
   h.do({ type: 'history', next: null, messages: [entry(1, 'assistant', [fx.text('Started it.')]), entry(2, 'user', notice(), { origin: 'task-notification' }), entry(3, 'assistant', [fx.text('It is done.')])] });
-  assert.deepEqual(shown(h), [['text', 'Started it.'], ['bg', 'Agent "Count the files" finished']]);
-  assert.deepEqual(h.rows(new Set([h.rows()[1].key])).map(row => [row.type, row.item.text]).at(-1), ['text', 'It is done.']);
+  assert.deepEqual(shown(h), [['text', 'Started it.'], ['bg', 'Agent "Count the files" finished'], ['text', 'It is done.']]);
+  assert.deepEqual(h.rows(new Set([`x${h.rows()[1].key}`])).map(row => row.type), ['text', 'bg'], 'the person shut it');
   const note = h.rows()[1].item;
   assert.deepEqual([note.tone, note.raw], ['dim', true]);
   assert.doesNotMatch(JSON.stringify(note), /task-notification|\.output|<result>/);
@@ -691,7 +691,9 @@ test('a background task notice of the history is one line with its reply inside,
 test('a notice without a summary says its status; a failed one in the error tone', async () => {
   const h = await harness();
   h.do({ type: 'history', next: null, messages: ['completed', 'failed', 'stopped', 'killed', ''].map((status, i) => entry(i + 1, 'user', notice({ task: `t${i}`, status, summary: '' }), { origin: 'task-notification' })) });
-  assert.deepEqual(h.rows().map(row => [row.item.text, row.item.tone, row.item.raw]), [
+  // Results without a reply are one group line; opened, it lists them.
+  assert.deepEqual(h.rows().map(row => row.type), ['bg', 'bg', 'bg-group'], 'the failed one stays out, a single leftover too');
+  assert.deepEqual(h.rows(new Set(['*bg'])).filter(row => row.type === 'bg').map(row => [row.item.text, row.item.tone, row.item.raw]), [
     ['Background task finished', 'dim', false], ['Background task failed', 'error', false], ['Background task stopped', 'dim', false], ['Background task stopped', 'dim', false], ['Background task finished', 'dim', false]]);
   const escaped = await harness();
   escaped.do({ type: 'history', next: null, messages: [entry(1, 'user', notice({ summary: 'Command "a &lt;b&gt; &amp;amp;" ended' }), { origin: 'task-notification' })] });
@@ -832,7 +834,7 @@ test('a browser question that ended is a row after the call that asked, else at 
   // A call inside a shut background line: its row stands after the line, not at the end of the conversation.
   const marker = { kind: 'note', key: 'bg1', task: 't1', at: 150, text: 'Finished' };
   const folded = { ...state, items: [marker, tool('c', 160), text('z', 170), { kind: 'user', key: 'u', text: 'next', at: 500 }, text('w', 600)] };
-  const rows = toRows({ ...folded, browserAnswers: [{ id: '5', after: 'c', at: 999 }] });
+  const rows = toRows({ ...folded, browserAnswers: [{ id: '5', after: 'c', at: 999 }] }, new Set(['xbg1']));
   assert.deepEqual(rows.slice(0, 3).map(row => row.type), ['bg', 'browser', 'user']);
 });
 

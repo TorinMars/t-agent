@@ -2,7 +2,7 @@
 // contract into the items of the transcript, and `toRows` turns those into the rows that are drawn. No DOM, no requests: test/claude-chat-state.test.js.
 import { AGENT_TOOLS, LIVE_TASKS, agentReport, changedFiles } from './chat-format.mjs';
 import { RECORD_TOOL, decisionOfCall, decisionsOf, isDecisionTool } from './decision-model.mjs';
-import { asks, isBoundary, isOpen, isResult, split } from './background-turns.mjs';
+import { asks, groupOpen, groupResults, isBoundary, isOpen, isResult, split } from './background-turns.mjs';
 
 export function createChat() {
   return {
@@ -355,10 +355,7 @@ function setState(state, next) {
 
 function addRequest(state, request) {
   if (!request || state.pending.some(entry => entry.id === request.id)) return state;
-  // A request inside a turn that a background result started: its line opens and stays open.
-  const at = findLastIndex(state.items, item => !item.parent && (item.kind === 'user' || isResult(item)));
-  const out = at >= 0 && isResult(state.items[at]) && !state.items[at].asked ? replaceAt(state, at, { asked: true }) : state;
-  return { ...out, pending: [...out.pending, request] };
+  return { ...state, pending: [...state.pending, request] };
 }
 const dropRequest = (state, id) => ({ ...state, pending: state.pending.filter(entry => entry.id !== id) });
 
@@ -525,19 +522,20 @@ function changes(rows, state, live) {
     at = null;
   };
   for (const row of rows) {
-    if (row.type === 'user' || row.type === 'bg' || row.type === 'turn') { close(false); shown = row.item.key; } else if (row.type === 'text' && !row.depth) at = row;
+    if (row.type === 'user' || row.type === 'bg' || row.type === 'bg-group' || row.type === 'turn') { close(false); shown = row.item.key; } else if (row.type === 'text' && !row.depth) at = row;
   }
   close(true);
 }
 
 // The foot of each finished turn (Copy, and on the person's last turn Retry and the turn's time and cost) goes under its last answer. A turn that a
-// background result started has its own, so the reply before it keeps its text, its buttons and its reading help as they are.
+// background result started has its own, so the reply before it keeps its text, its buttons and its reading help as they are; a background reply
+// shown in full keeps its button row when newer results arrive.
 function feet(rows, state, live) {
   const turns = [{ prompt: '', answers: [], at: -1, own: false, spent: null }];
   rows.forEach((row, index) => {
     const turn = turns[turns.length - 1];
     if (row.type === 'user') turns.push({ prompt: row.item.text, answers: [], at: -1, own: false, spent: null });
-    else if (row.type === 'bg' || row.type === 'turn') turns.push({ prompt: '', answers: [], at: -1, own: true, spent: row.item.spent || null });
+    else if (row.type === 'bg' || row.type === 'bg-group' || row.type === 'turn') turns.push({ prompt: '', answers: [], at: -1, own: true, full: Boolean(row.full), spent: row.item.spent || null });
     // A `!` command starts a turn of the person's when Claude answers it; there is nothing to send again.
     else if (row.type === 'shell') turns.push({ prompt: '', answers: [], at: -1, own: false, spent: null });
     else if (row.type === 'text' && !row.depth) { turn.answers.push(row); turn.at = index; }
@@ -553,7 +551,7 @@ function feet(rows, state, live) {
     // Every answer row of the turn knows the turn: reading help marks them all.
     const help = `${at.key}\n${at.foot}`;
     for (const row of turn.answers) row.help = help;
-    if (n !== persons && n !== final) return;
+    if (n !== persons && n !== final && !turn.full) return;
     at.lastFoot = true;
     if (n === persons && turn.prompt) at.retry = turn.prompt;
     // What the turn took: the newest numbers for the newest turn, and for the person's turn before a background one those kept when it began.
@@ -603,14 +601,15 @@ function browserRows(rows, state) {
     }
     while (rows[at + 1] && rows[at + 1].type === 'browser') at += 1;
     const before = rows[at];
-    const inside = before && (before.bg || before.quiet) ? { bg: before.bg, quiet: before.quiet } : null; // a row of a background turn stays one
+    // A row of a background turn stays one.
+    const inside = before && (before.bg || before.quiet) ? { bg: before.bg, quiet: before.quiet, ...(before.full ? { full: true } : null), ...(before.grouped ? { grouped: true } : null) } : null;
     rows.splice(at + 1, 0, { type: 'browser', key: `browser:${entry.id}`, depth: 0, entry: JSON.stringify(entry), ...inside });
   }
 }
 
 // The rows that are drawn: items in order, sub-agent items indented under their call, runs of finished calls folded into one row.
-// `open`: a Set of the keys of opened folds, calls, thoughts and to-do cards.
-export function toRows(state, open = new Set()) {
+// `open`: a Set of the keys of opened folds, calls, thoughts and to-do cards. `kept`: the background results seen on this visit, key -> { open, full }.
+export function toRows(state, open = new Set(), kept = new Map()) {
   const calls = new Set(state.items.filter(item => item.kind === 'tool').map(item => item.id));
   const children = new Map();
   const top = [];
@@ -655,31 +654,60 @@ export function toRows(state, open = new Set()) {
     if (own && (item.status === 'running' || open.has(item.key))) walk(own, depth + 1, live);
     if (item.kind === 'tool' && open.has(item.key) && agentResultDue(item, own)) rows.push({ type: 'result', key: `r:${item.key}`, item, depth: depth + 1 });
   };
-  // A turn that a background result started is one line until it is opened; it opens by itself only when it asks the person something.
+  // A turn that a background result started is one line until it is opened. Results in a row are grouped (`groupResults`): the newest reply is shown
+  // in full under its line, the others fold into a group line.
   const parts = split(top);
-  parts.forEach((part, n) => {
+  const isRun = part => Boolean(part && part.marker && part.marker.kind !== 'turn');
+  const describe = (part, n) => {
     const tail = n === parts.length - 1;
-    const marker = part.marker;
-    if (!marker) { walk(part.items, 0, tail); return; }
-    const from = rows.length;
-    if (marker.kind === 'turn') {
-      rows.push({ type: 'turn', key: marker.key, item: marker, depth: 0 });
-      walk(part.items, 0, tail);
-      for (let i = from + 1; i < rows.length; i += 1) rows[i].quiet = true;
-      return;
-    }
     const need = asks(part, { blocks, pending: tail && state.pending.length > 0 });
     const inside = part.items.length > 0;
-    const shown = inside && isOpen(open, marker.key, need.open);
-    const row = {
-      type: 'bg', key: marker.key, item: marker, depth: 0, inside, open: shown, waits: need.waits, running: tail && live && inside,
-      reply: part.items.some(item => item.kind === 'text' && item.text.trim()),
+    return {
+      part, tail, key: part.marker.key, inside, waits: need.waits, errored: need.failed, running: tail && live && inside,
+      failed: need.failed || part.marker.tone === 'error', reply: part.items.some(item => item.kind === 'text' && item.text.trim()),
     };
+  };
+  const result = (info, shown, grouped) => {
+    const { part, key } = info;
+    const marker = part.marker;
+    const was = kept.get(key);
+    const openNow = info.inside && isOpen(open, key, info.waits || info.errored || shown || Boolean(was && was.open));
+    const full = openNow && !grouped && (shown || info.waits || Boolean(was && was.full));
+    const extra = { ...(full ? { full: true } : null), ...(grouped ? { grouped: true } : null) };
+    const row = { type: 'bg', key, item: marker, depth: 0, inside: info.inside, open: openNow, waits: info.waits, running: info.running, reply: info.reply, ...extra };
+    const from = rows.length;
     rows.push(row);
-    if (!shown) { row.holds = part.items.map(item => item.key).join('\n'); return; }
-    walk(part.items, 0, tail);
-    for (let i = from + 1; i < rows.length; i += 1) rows[i].bg = marker.key;
-  });
+    if (!openNow) { row.holds = part.items.map(item => item.key).join('\n'); return; }
+    walk(part.items, 0, info.tail);
+    for (let i = from + 1; i < rows.length; i += 1) Object.assign(rows[i], { bg: key }, extra);
+  };
+  for (let n = 0; n < parts.length; n += 1) {
+    const part = parts[n];
+    if (!part.marker) { walk(part.items, 0, n === parts.length - 1); continue; }
+    if (part.marker.kind === 'turn') {
+      const from = rows.length;
+      rows.push({ type: 'turn', key: part.marker.key, item: part.marker, depth: 0 });
+      walk(part.items, 0, n === parts.length - 1);
+      for (let i = from + 1; i < rows.length; i += 1) rows[i].quiet = true;
+      continue;
+    }
+    let end = n;
+    while (isRun(parts[end])) end += 1;
+    const run = parts.slice(n, end).map((entry, i) => describe(entry, n + i));
+    n = end - 1;
+    const { shown, entries } = groupResults(run, kept);
+    for (const entry of entries) {
+      if (entry.one !== undefined) { result(run[entry.one], entry.one === shown, false); continue; }
+      const members = entry.group.map(i => run[i]);
+      const keys = members.map(member => member.key);
+      const opened = groupOpen(open, keys);
+      // Keyed by its newest member: older pages put results in front, and the line that the view rests on stays the same one.
+      const row = { type: 'bg-group', key: `g:${keys[keys.length - 1]}`, item: members[0].part.marker, depth: 0, members: keys.join('\n'), later: entry.later, open: opened };
+      rows.push(row);
+      if (opened) for (const member of members) result(member, false, true);
+      else row.holds = members.flatMap(member => [member.key, ...member.part.items.map(item => item.key)]).join('\n');
+    }
+  }
   browserRows(rows, state);
   // What waits in the server's queue is drawn above the composer (ChatView.jsx); what was just sent and is on its way is a message already.
   const queued = new Set(state.queue.map(entry => entry.id));

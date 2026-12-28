@@ -1615,22 +1615,29 @@ async function taskNotice(browser, base, engine, wide) {
   await openChat(t);
   const notes = page.locator('.h5-chat-note');
   await notes.first().waitFor(WAIT);
-  assert.deepEqual(await notes.allTextContents(), ['Background task done \u00b7 Count the files\u00b7 Has a reply']);
-  assert.equal(await page.locator('.h5-chat-answer', { hasText: 'There are nine files.' }).count(), 0, 'the reply is inside the line');
-  await (wide ? notes.first().click() : notes.first().tap());
-  await page.locator('.h5-chat-answer', { hasText: 'There are nine files.' }).waitFor(WAIT);
+  // The line without the time that a wide window says at its end. The only result is shown with its reply; a tap shuts it and opens it again.
+  const said = async () => (await notes.allTextContents()).map(text => text.replace(/\d\d:\d\d$/, ''));
+  const nine = page.locator('.h5-chat-answer', { hasText: 'There are nine files.' });
+  await nine.waitFor(WAIT);
+  assert.deepEqual(await said(), ['Background task done \u00b7 Count the files']);
+  const press = () => (wide ? notes.first().click() : notes.first().tap());
+  await press();
+  await nine.waitFor({ state: 'detached', ...WAIT });
+  assert.deepEqual(await said(), ['Background task done \u00b7 Count the files\u00b7 Has a reply']);
+  await press();
+  await nine.waitFor(WAIT);
   assert.equal(await page.locator('.h5-chat-user').count(), 1);
   assert.doesNotMatch(await page.locator('.h5-chat-scroll').innerText(), /<task-notification>|task-id|\.output/);
   if (SHOTS) await shot(page, `task-notice-${wide ? 'computer-1440' : 'phone-390'}.png`);
   engine.chat.push({ type: 'sdk', message: { type: 'system', subtype: 'task_notification', uuid: fx.uuid(999), task_id: 't10', status: 'failed', summary: '' } });
   await until(async () => (await notes.count()) === 2, 'the live note');
-  assert.equal(await notes.last().textContent(), 'Background task failed');
+  assert.equal((await said()).at(-1), 'Background task failed');
   // A sub-agent's live end carries its report: one line that says which one ended, whole in its title.
   const long = 'Check every size of the pictures in the conversation and the panel, on a phone and on a computer, and report what differs';
   engine.chat.push({ type: 'tasks', tasks: [{ id: 't11', type: 'local_agent', description: long, status: 'completed' }] });
   engine.chat.push({ type: 'sdk', message: { type: 'system', subtype: 'task_notification', uuid: fx.uuid(998), task_id: 't11', status: 'completed', summary: '**Done.** The report of the sub-agent.\nMore of it.' } });
   await until(async () => (await notes.count()) === 3, 'the note of the sub-agent');
-  assert.deepEqual([await notes.last().textContent(), await notes.last().getAttribute('title')], [`Background task done \u00b7 ${long}`, `Agent "${long}" finished`]);
+  assert.deepEqual([(await said()).at(-1), await notes.last().getAttribute('title')], [`Background task done \u00b7 ${long}`, `Agent "${long}" finished`]);
   assert.ok((await notes.last().boundingBox()).height <= (wide ? 34 : 46), 'one line');
   assert.deepEqual(t.errors, []);
   await t.context.close();

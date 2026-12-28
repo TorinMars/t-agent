@@ -1,7 +1,7 @@
 // The two rows under a Claude chat's input box ("The input box and the rows under it" in docs/design/claude-chat-page.md): what Claude Code's own footer
 // says in a terminal, in the page's font at 12px. The first: the model and the effort (and the plan's usage near its limit), bold, one button for the menu
 // of the model; at its right end, dim, the working folder's own name, its git branch and the context used. The second: the permission mode in Claude Code's words, the background
-// tasks at work, and what goes on now (the turn, what Claude waits for, an error); under them one row for each background task (ChatTaskRows.jsx). Drawn by the chat view into the bottom area (`#h5-chat-footer`,
+// tasks at work, and what goes on now (the turn, what Claude waits for, an error); under them one row for each sub-agent at work in the background (ChatTaskRows.jsx). Drawn by the chat view into the bottom area (`#h5-chat-footer`,
 // Terminal.jsx `BottomArea`), which gives them their column, their font and their height (`--h5-ib-row`).
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useTheme } from '@mui/material/styles';
@@ -24,7 +24,7 @@ const Busy = () => <CircularProgress size={10} thickness={6} color="inherit" ari
 
 // A control of a row looks like its text. A finger gets at least 44px of width and the height there is (`::after`): the two rows stand close over each
 // other, so each has its own band, the first from the input box's bottom edge (`--h5-chat-gap`) to its own bottom, the second from its top to the bottom
-// of the page's area (`--h5-chat-foot`). With the rows of the background tasks under it, the second one's band ends with the row (`last` false).
+// of the page's area (`--h5-chat-foot`). With the rows of the sub-agents under it, the second one's band ends with the row (`last` false).
 const control = (up, last = true) => theme => ({
   position: 'static', minWidth: 0, height: ROW, p: 0, m: 0, borderRadius: 0, font: 'inherit', letterSpacing: 0, color: 'inherit', whiteSpace: 'nowrap', justifyContent: 'flex-start',
   '@media (hover: hover)': { '&:hover': { color: theme.palette.text.primary } }, '&.Mui-focusVisible': { outline: `1px solid ${theme.palette.primary.main}` },

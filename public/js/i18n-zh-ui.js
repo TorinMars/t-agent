@@ -5946,7 +5946,6 @@ I18n.add({
   "don't ask on": "从不询问",
   "{1} background task: {2}": "{1} 个后台任务：{2}",
   "{1} background tasks: {2}": "{1} 个后台任务：{2}",
-  "event {1} ago": "{1}前有事件",
   "{1} background task running": "{1} 个后台任务在运行",
   "View changes": "查看改动",
   "1 file": "1 个文件",

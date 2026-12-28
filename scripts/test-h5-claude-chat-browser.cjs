@@ -212,11 +212,14 @@ async function selectorMenu(engine, page) {
   await page.keyboard.press('Escape');
   await gone();
   assert.deepEqual(sent(), []);
-  // A choice applies it and closes the whole menu. A model of More models is then also the last row of the first list.
+  // A choice applies it and leaves the menu open. A model of More models is then also the last row of the first list.
+  const done = async () => { await page.locator('#h5-chat-model-done').click(); await gone(); };
   await open();
   await page.locator('#h5-chat-more').click();
   await sub.locator('[data-model="claude-opus-4-6"]').click();
-  await gone();
+  await sub.locator('[data-model="claude-opus-4-6"][aria-checked="true"]').waitFor(WAIT);
+  assert.equal(await menu.count(), 1);
+  await done();
   await sub.waitFor({ state: 'detached', ...WAIT });
   await page.locator('.h5-chat-selector', { hasText: 'Opus 4.6' }).waitFor(WAIT);
   await open();
@@ -225,7 +228,8 @@ async function selectorMenu(engine, page) {
   await page.locator('#h5-chat-effort').click();
   assert.deepEqual(await sub.locator('[data-effort]').evaluateAll(nodes => nodes.map(node => node.dataset.effort)), ['low', 'medium', 'high', 'max']);
   await sub.locator('[data-effort="high"]').click();
-  await gone();
+  await sub.locator('[data-effort="high"][aria-checked="true"]').waitFor(WAIT);
+  await done();
   // The mode is a control of its own beside the model, with a short menu.
   await page.locator('#h5-chat-mode').click();
   const modes = page.locator('#h5-chat-mode-menu');
@@ -597,7 +601,7 @@ async function phone(browser, base, engine) {
   await page.locator('#h5-translate-input').fill('');
   await sendNowButton(page, engine, 'phone');
   await page.locator('#h5-chat-selector').tap();
-  // The sheet shows a row's list in place, under a back arrow; Back returns to the first list; a choice closes the sheet.
+  // The sheet shows a row's list in place, under a back arrow; Back returns to the first list; a choice leaves the sheet open, Done closes it.
   await page.locator('#h5-chat-effort').tap();
   await page.locator('#h5-chat-back').waitFor(WAIT);
   assert.equal(await page.locator('#h5-chat-model').count(), 0, 'in place of the first list');
@@ -611,6 +615,9 @@ async function phone(browser, base, engine) {
   await page.locator('#h5-chat-model').waitFor(WAIT);
   await page.locator('#h5-chat-effort').tap();
   await page.locator('#h5-chat-submenu [data-effort="high"]').tap();
+  await page.locator('#h5-chat-submenu [data-effort="high"][aria-checked="true"]').waitFor(WAIT);
+  assert.ok((await page.locator('#h5-chat-model-done').boundingBox()).height >= 44);
+  await page.locator('#h5-chat-model-done').tap();
   await page.locator('#h5-chat-settings').waitFor({ state: 'detached', ...WAIT });
   await page.locator('#h5-chat-mode').tap();
   await page.locator('#h5-chat-mode-menu').waitFor(WAIT);

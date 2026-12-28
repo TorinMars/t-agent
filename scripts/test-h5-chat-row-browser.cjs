@@ -187,6 +187,75 @@ const reach = (page, selector) => page.locator(selector).evaluate(node => {
   return { middle: own(x, y), width: run(-1, 0) + run(1, 0) - 1, height: run(0, -1) + run(0, 1) - 1 };
 });
 
+// What the bottom area looks like: every element's place and paint, to see that opening a menu changes none but the words that were pressed.
+const bottomLook = page => page.evaluate(() => [...document.querySelectorAll('#h5-bottom *')].filter(node => !node.closest('#h5-chat-selector, .MuiTouchRipple-root') && node.getClientRects().length && !node.closest('fieldset')).map(node => {
+  const b = node.getBoundingClientRect();
+  const s = getComputedStyle(node);
+  // A border that is not drawn has no colour; MUI's `Mui-focused` class says nothing about the look.
+  return [node.id || node.tagName, Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height), s.backgroundColor, s.opacity, parseFloat(s.borderTopWidth) && s.borderTopStyle !== 'none' ? s.borderTopColor : ''];
+}));
+// The animations running in the bottom area outside the pressed words (the spinner of a running turn goes on anyway).
+const bottomMoves = page => page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' && a.effect?.target?.closest?.('#h5-bottom') && !a.effect.target.closest('#h5-chat-selector, .MuiCircularProgress-root')).map(a => a.effect.target.getAttribute('class')));
+
+// The model's menu: opening it colours and moves nothing else; a model, then an effort, leave it open; Done, a press elsewhere and Escape close it.
+async function modelMenuStays(t, engine, view, name) {
+  const { page, touch } = t;
+  const chip = page.locator('#h5-chat-selector');
+  const menu = page.locator('#h5-chat-settings');
+  const gone = () => menu.waitFor({ state: 'detached', ...WAIT });
+  const open = async () => { await t.press(chip); await page.locator('#h5-chat-settings #h5-chat-effort').waitFor(WAIT); await settled(page); };
+  // The draft has the focus: the box is two rows, and stays so.
+  await page.locator('#h5-translate-input').click();
+  await rowsAre(page, true);
+  await page.mouse.move(2, 2);
+  await settled(page);
+  const before = await bottomLook(page);
+  await shot(page, `${name}-model-closed`);
+  if (!touch) { // held down: the press effect stays in the words' own box
+    const at = await rect(page, '#h5-chat-selector');
+    await page.mouse.move(at.left + 10, (at.top + at.bottom) / 2);
+    await page.mouse.down();
+    await chip.locator('.MuiTouchRipple-root').waitFor({ state: 'attached', ...WAIT });
+    const spread = await chip.evaluate(node => { const a = node.getBoundingClientRect(); const b = node.querySelector('.MuiTouchRipple-root').getBoundingClientRect(); return [b.width - a.width, b.height - a.height, b.left - a.left, b.top - a.top]; });
+    assert.ok(spread.every(value => Math.abs(value) < 1.5), `${name}: the ripple is the words' own ${spread}`);
+    assert.deepEqual(await bottomMoves(page), [], `${name}: nothing else animates on the press`);
+    await page.mouse.up();
+  } else await t.press(chip);
+  await page.locator('#h5-chat-settings #h5-chat-effort').waitFor(WAIT);
+  assert.deepEqual(await bottomMoves(page), [], `${name}: nothing else animates on opening`);
+  await settled(page);
+  await page.mouse.move(2, 2);
+  assert.deepEqual(await bottomLook(page), before, `${name}: opening changes nothing under the box`);
+  await shot(page, `${name}-model-menu`);
+  const foot = await rect(page, '#h5-chat-model-done');
+  assert.ok(foot.bottom <= view.height && (!touch || foot.height >= 44), `${name}: Done ${JSON.stringify(foot)}`);
+  assert.equal(await page.locator('#h5-chat-model-done').getAttribute('title'), view.zh ? '\u5b8c\u6210' : 'Done', name);
+  // A model, and the menu stays with the check on it; then an effort.
+  await t.press(page.locator('#h5-chat-settings [data-model="claude-opus-5-6"]'));
+  await until(() => calls(engine, '/settings').some(call => call.body.model === 'claude-opus-5-6'), 'the model');
+  await page.locator('#h5-chat-settings [data-model="claude-opus-5-6"][aria-checked="true"]').waitFor(WAIT);
+  await t.press(page.locator('#h5-chat-effort'));
+  await t.press(page.locator('#h5-chat-submenu [data-effort="high"]'));
+  await until(() => calls(engine, '/settings').some(call => call.body.effort === 'high'), 'the effort');
+  await page.locator('#h5-chat-submenu [data-effort="high"][aria-checked="true"]').waitFor(WAIT);
+  assert.equal(await menu.count(), 1, `${name}: still open`);
+  await settled(page);
+  await shot(page, `${name}-model-chosen`);
+  await t.press(page.locator('#h5-chat-model-done'));
+  await gone();
+  await page.locator('#h5-chat-submenu').waitFor({ state: 'detached', ...WAIT });
+  if (!touch) await rowsAre(page, true);
+  // A press elsewhere, and Escape.
+  await open();
+  if (touch) await page.touchscreen.tap(20, 20); else await page.mouse.click(view.width - 20, 80);
+  await gone();
+  await open();
+  await page.keyboard.press('Escape');
+  await gone();
+  setInfo(engine, { effort: 'medium' });
+  await page.locator('#h5-chat-selector', { hasText: view.zh ? '\u4e2d' : 'Medium' }).waitFor(WAIT);
+}
+
 async function look(browser, base, engine, view) {
   const { width, touch, zh } = view;
   const name = `${touch ? `phone-${width}` : width < 1200 ? 'computer-narrow' : 'computer'}${zh ? '-zh' : ''}`;
@@ -319,12 +388,7 @@ async function look(browser, base, engine, view) {
     await input.fill('');
   }
   // The model's menu and the mode's from the footer.
-  await t.press(page.locator('#h5-chat-selector'));
-  await page.locator('#h5-chat-settings #h5-chat-effort').waitFor(WAIT);
-  await shot(page, `${name}-model-menu`);
-  await t.press(page.locator('#h5-chat-settings [data-model="claude-opus-5-6"]'));
-  await until(() => calls(engine, '/settings').some(call => call.body.model === 'claude-opus-5-6'), 'the model');
-  await page.locator('#h5-chat-settings').waitFor({ state: 'detached', ...WAIT });
+  await modelMenuStays(t, engine, view, name);
   await page.locator('#h5-chat-selector', { hasText: 'Opus 5.6' }).waitFor(WAIT);
   await t.press(page.locator('#h5-chat-mode'));
   await page.locator('#h5-chat-mode-menu [data-mode="acceptEdits"]').waitFor(WAIT);

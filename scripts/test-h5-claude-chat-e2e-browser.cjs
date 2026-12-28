@@ -384,7 +384,7 @@ async function openChoices(view, row) {
   await view.press(view.page.locator(`#h5-chat-${row}`));
   await view.page.locator('#h5-chat-submenu').waitFor();
 }
-// A choice closes the whole menu.
+// A choice of the model menu leaves it open; Done closes it.
 async function pick(view, choice, picture) {
   if (/^\[data-mode=/.test(choice)) {
     await view.press(view.page.locator('#h5-chat-mode'));
@@ -397,6 +397,7 @@ async function pick(view, choice, picture) {
   const row = /^\[data-(effort)=/.exec(choice);
   if (row) await openChoices(view, row[1]);
   await view.press(view.page.locator(`${row ? '#h5-chat-submenu' : '#h5-chat-model'} ${choice}`));
+  await view.press(view.page.locator('#h5-chat-model-done'));
   await view.page.locator('#h5-chat-settings').waitFor({ state: 'detached' });
 }
 const selector = (view, words) => view.page.locator('.h5-chat-selector', { hasText: words }).waitFor();

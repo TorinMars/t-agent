@@ -28,6 +28,8 @@ const ENGINE_KINDS = Object.freeze({
   twin: { event: 's', reason: 's', profile: 's', code: 'n', proxy: 'b', ok: 'b', fallback: 'b' },
   profile: { quiet: 'b', sections: 'n' },
   dropped: { count: 'n' },
+  // Why a start or stop of the TUN core failed (services/vpn-core-tun.js); `message` is cleaned there.
+  tun: { event: ['start-failed', 'stop-failed'], error: 's', step: 's', number: 'n', message: 's' },
 });
 // Kinds the engine wrote while it tested the phone's nodes: no longer written, but lines of them may be in the files (kept 14 days), so the read route takes
 // them in its `kind` filter.

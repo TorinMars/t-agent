@@ -2,6 +2,7 @@
 // page asks again. "Engine proxy" in docs/design/apps-and-navigation.md. The real page is scripts/test-h5-engine-proxy-browser.cjs.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
@@ -110,6 +111,17 @@ test('the line of the chosen mode: the system proxy on, the TUN starting and rea
     const part = error.startsWith('TUN') ? { tun: { state: 'failed', error } } : { system_proxy: { state: 'failed', error } };
     assert.deepEqual(modeLine(make(error.startsWith('TUN') ? 'tun' : 'system', part)), { kind: 'text', text, error: true }, error);
   }
+});
+
+test('a failed TUN says the step and the AppleScript error number; unknown values and an older engine add nothing', async () => {
+  const { normalizeProxy, modeLine, TUN_STEP_TEXT } = await load();
+  const line = tun => modeLine(normalizeProxy({ proxy: status('ready', { enabled: true, mode: 'tun', tun: { state: 'failed', error: 'TUN_START_FAILED', ...tun } }) }));
+  assert.deepEqual(line({ step: 'script', number: 2 }), { kind: 'text', text: 'Could not start the VPN (TUN)', error: true, step: TUN_STEP_TEXT.script, number: 2 });
+  assert.equal(line({ step: 'port' }).number, null);
+  assert.equal(line({ step: '/etc/x', number: '2' }).step, undefined);
+  assert.equal(line({}).step, undefined);
+  const zh = fs.readFileSync(path.join(__dirname, '..', 'public/js/i18n-zh-ui.js'), 'utf8');
+  for (const text of Object.values(TUN_STEP_TEXT)) assert.ok(zh.includes(JSON.stringify(text)), text);
 });
 
 test('the subscription this engine uses: the default for an older engine, a bad id falls back, a deleted one has no name; a missing one is its own line', async () => {

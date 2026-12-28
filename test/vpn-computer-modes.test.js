@@ -265,10 +265,11 @@ test('the TUN core: starts through the administrator prompt once, with a root co
   assert.equal(h.world.prompts.length, 1);
   const script = h.world.prompts[0];
   assert.ok(script.includes(`'${h.program}' -d '${path.join(h.rootDir, 'home')}' -f '${h.config}'`), 'the root-owned copy of the program, its folder and config');
-  assert.ok(!script.includes(`nohup '${h.binary.path}'`), 'the user-writable original is never the program that runs');
+  assert.ok(!script.includes(`; '${h.binary.path}' -d`), 'the user-writable original is never the program that runs');
+  assert.doesNotMatch(script, /nohup/, 'nohup cannot run under the administrator prompt');
   assert.ok(script.includes(`/bin/cp '${h.binary.path}' '${h.program}.new'`), 'the pinned program is copied into the root-owned folder');
   assert.ok(script.includes(`'${'a'.repeat(64)}'`) && script.includes("'1234'"), 'its SHA-256 and size are checked there');
-  assert.ok(script.indexOf('TUN_CORE_VERIFY_FAILED') < script.indexOf('nohup'), 'the check comes before the core starts');
+  assert.ok(script.indexOf('TUN_CORE_VERIFY_FAILED') < script.indexOf("trap '' HUP"), 'the check comes before the core starts');
   assert.ok(script.includes('kill -0 4242'), 'a watch ends the core when this server is gone');
   assert.ok(/echo \$C$/.test(script));
   assert.ok(!/password/i.test(script));
@@ -417,7 +418,7 @@ test('the whole start script is valid for /bin/sh (a syntax error would run noth
   const base = fs.mkdtempSync(path.join(root, 'start-'));
   const has = name => spawnSync('/bin/sh', ['-c', `command -v ${name}`]).status === 0;
   const tools = { sha256: has('sha256sum') ? 'sha256sum' : 'shasum -a 256', size: process.platform === 'darwin' ? 'stat -f %z' : 'stat -c %s', chown: 'true' };
-  const body = '#!/bin/sh\necho core-said-this\necho started > marker\n';
+  const body = '#!/bin/sh\necho core-said-this\necho $$ > own-pid\necho started > marker\nexec sleep 30\n';
   const user = path.join(base, 'user home');
   fs.mkdirSync(path.join(user, 'rules'), { recursive: true });
   for (const name of ['geoip.metadb', 'rules/a.yaml', 'twin.yaml', 'cache.db', 'subscription']) fs.writeFileSync(path.join(user, name), `data of ${name}`);
@@ -431,13 +432,21 @@ test('the whole start script is valid for /bin/sh (a syntax error would run noth
   fs.writeFileSync(source, body);
   fs.writeFileSync(stage, text);
   const rootDir = path.join(base, "root dir's");
-  const script = startScript({ tools, source, program: path.join(rootDir, 'mihomo-1.0.0'), rootDir, home: path.join(rootDir, 'home'), config: path.join(rootDir, 'home', 'tun.yaml'), stage, binarySha: sha(body), binarySize: Buffer.byteLength(body), configSha: sha(text), owner: 'me', serverPid: 999999, seed, logFile: path.join(rootDir, 'core.log'), logOwner: 'me' });
+  const script = startScript({ tools, source, program: path.join(rootDir, 'mihomo-1.0.0'), rootDir, home: path.join(rootDir, 'home'), config: path.join(rootDir, 'home', 'tun.yaml'), stage, binarySha: sha(body), binarySize: Buffer.byteLength(body), configSha: sha(text), owner: 'me', serverPid: process.pid, seed, logFile: path.join(rootDir, 'core.log'), logOwner: 'me' });
   assert.equal(spawnSync('/bin/sh', ['-n', '-c', script]).status, 0);
   assert.equal(spawnSync('/bin/sh', ['-n', '-c', stopScript({ pid: 77001, command: 'a b' })]).status, 0);
-  assert.match(execFileSync('/bin/sh', ['-c', script], { encoding: 'utf8' }).trim(), /^\d+$/);
+  const printed = execFileSync('/bin/sh', ['-c', script], { encoding: 'utf8' }).trim();
+  assert.match(printed, /^\d+$/);
   const marker = path.join(rootDir, 'home', 'marker');
   for (let i = 0; i < 100 && !fs.existsSync(marker); i += 1) await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(fs.existsSync(marker), true, 'the program ran');
+  const pid = Number(printed);
+  try {
+    assert.equal(fs.readFileSync(path.join(rootDir, 'home', 'own-pid'), 'utf8').trim(), printed, 'the printed pid is the program');
+    process.kill(pid, 'SIGHUP');
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.doesNotThrow(() => process.kill(pid, 0), 'it outlives the shell and a HUP');
+  } finally { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
   for (const { rel } of seed) {
     assert.equal(fs.readFileSync(path.join(rootDir, 'home', rel), 'utf8'), `data of ${rel}`);
     assert.equal(fs.statSync(path.join(rootDir, 'home', rel)).mode & 0o777, 0o600);
@@ -529,7 +538,7 @@ test('what the core said: the last error line, only words of the list, never an 
 
 test('the TUN core: a core that ends says why in the status and the log; one look without its command line does not count as ended', async () => {
   let looks = 0;
-  const h = tunHarness({ options: { controller: async () => (looks > 3 ? { status: 200 } : null), commandOf: () => { looks += 1; return looks < 4 ? 'nohup x' : `${path.join(h.rootDir, 'mihomo-1.19.34')} -d ${path.join(h.rootDir, 'home')} -f ${h.config}`; } } });
+  const h = tunHarness({ options: { controller: async () => (looks > 3 ? { status: 200 } : null), commandOf: () => { looks += 1; return looks < 4 ? 'sh -c x' : `${path.join(h.rootDir, 'mihomo-1.19.34')} -d ${path.join(h.rootDir, 'home')} -f ${h.config}`; } } });
   h.tun.request();
   h.tun.sync({ wanted: true, profile });
   await h.tun.idle();

@@ -22,7 +22,7 @@ const { twinConfig } = require('./vpn-core-config');
 const ROOT_DIR = '/Library/Application Support/T-Agent/tun-core';
 const READY_MS = 60_000;
 const READY_POLL_MS = 500;
-// How many looks in a row must miss the core's command line before it counts as ended: right after the start the pid may still show `nohup`.
+// How many looks in a row must miss the core's command line before it counts as ended: right after the start the pid may still show the shell.
 const ENDED_MISSES = 6;
 // The root core's output (in ROOT_DIR, readable by the person only, replaced at each start, emptied by the watch above this size).
 const LOG_NAME = 'core.log';
@@ -163,7 +163,9 @@ function launchScript({ binary, home, config, serverPid, logFile = null, logOwne
   return [
     `cd ${shQuote(home)}`,
     ...(logFile ? [`/bin/rm -f ${shQuote(logFile)}`, `: >${shQuote(logFile)}`, `${t.chown} ${logOwner} ${shQuote(logFile)}`, `/bin/chmod 600 ${shQuote(logFile)}`] : []),
-    `nohup ${shQuote(binary)} -d ${shQuote(home)} -f ${shQuote(config)} ${out} </dev/null & C=$!`,
+    // Not `nohup`: under `do shell script` it has no console to leave and ends without running the program. An ignored HUP is inherited by both.
+    "trap '' HUP",
+    `${shQuote(binary)} -d ${shQuote(home)} -f ${shQuote(config)} ${out} </dev/null & C=$!`,
     // `&` already ends a command: a `;` after it is a syntax error, and the shell then runs nothing of the line. So the watch and the `echo` are one element.
     `( while kill -0 ${Number(serverPid)} 2>/dev/null && kill -0 $C 2>/dev/null; do sleep 2;${bound} done; if [ "$(ps -o command= -p $C)" = ${shQuote(command)} ]; then kill $C; fi ) >/dev/null 2>&1 </dev/null & echo $C`,
   ].join('; ');

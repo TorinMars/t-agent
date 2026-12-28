@@ -61,12 +61,15 @@ function createEngine() {
   const learn = createLearn({ db, timeZone: 'UTC', lookupPhonetic: () => '' });
   const isConfigured = () => state.model;
   const pick = createLearnPick({
-    db, learn, linked: null, isConfigured, owner: () => 'me', log: { warn() {}, info() {} }, lookupPhonetic: () => '',
+    db, learn, linked: null, readingCacheMs: 0, isConfigured, owner: () => 'me', log: { warn() {}, info() {} }, lookupPhonetic: () => '',
     chat: async (owner, system, user) => {
-      const { text } = JSON.parse(user);
-      state.marked.push(text);
+      const { sentences } = JSON.parse(user);
+      state.marked.push(sentences.map(item => item.text).join(' '));
       const words = [['consecutive', 'Sure. The job failed at 02:14 because the storage service rejected several consecutive requests.'], ['exceeded', UPLOAD], ['mitigate', 'I can add a longer delay between retries to mitigate this.']];
-      return JSON.stringify({ words: words.filter(([, sentence]) => text.includes(sentence)).map(([word, sentence]) => ({ word, sentence, zh: '\u8d85\u8fc7\u4e86' })) });
+      return JSON.stringify({ words: words.flatMap(([word, sentence]) => {
+        const found = sentences.find(item => sentence.includes(item.text.replace(/^[^A-Za-z]+/, '')) && item.text.includes(word));
+        return found ? [{ n: found.n, word, zh: '\u8d85\u8fc7\u4e86' }] : [];
+      }) });
     },
   });
   const writing = createLearnWriting({

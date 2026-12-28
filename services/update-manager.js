@@ -707,6 +707,7 @@ function publicState() {
     check_interval_seconds: config.updateCheckIntervalMs / 1000,
     log: recentLog(),
     update_when_idle: idleUpdate.publicState(),
+    idle: idleUpdate.idleNow(),
     restart_now: serverRestart.support().supported, // a linked engine's page may ask for the restart of code on disk (restartNow)
     ...preparation.publicState((localManifest && localManifest.app_version) || state.local_version),
   };

@@ -9,7 +9,8 @@ import { alpha } from '@mui/material/styles';
 import { named, t, tfill } from '../common.jsx';
 import { Icon } from '../Icons.jsx';
 import { TOUCH } from '../theme.mjs';
-import { translatable, translations } from './chat-translate.mjs';
+import { hasLines, translatable, translations } from './chat-translate.mjs';
+import { LineTranslation } from './LineTranslation.jsx';
 import { PRESSED } from './ReadingHelp.jsx';
 
 // The translation of one reply as the row needs it. `key` is null for an answer that has no actions.
@@ -17,9 +18,9 @@ export function useTranslation(key, source) {
   const entry = useSyncExternalStore(translations.subscribe, () => (key ? translations.get(key) : null));
   const can = useMemo(() => Boolean(key) && translatable(source), [key, source]);
   const busy = Boolean(entry && entry.status === 'busy');
-  const shown = Boolean(entry && entry.status === 'done' && entry.shown);
+  const shown = Boolean(entry && entry.shown && (entry.status === 'done' || (entry.status === 'failed' && hasLines(entry))));
   return {
-    can, entry, busy, shown,
+    key, can, entry, busy, shown,
     label: busy ? 'Translating\u2026' : shown ? 'Hide translation' : 'Whole translation',
     toggle: () => { void translations.toggle(key, source); },
     dismiss: () => translations.dismiss(key),
@@ -39,19 +40,10 @@ export function TranslateButton({ translation, size = 16, sx, label = translatio
 const LINE = { display: 'flex', alignItems: 'center', gap: 1, minHeight: 32, mt: 0.5, fontSize: 12, lineHeight: '20px', [TOUCH]: { minHeight: 44 } };
 const ACTION = { flex: '0 0 auto', minWidth: 0, [TOUCH]: { minWidth: 44, minHeight: 44 } };
 
-// Under the reply's text: the translation, that it runs, or why there is none.
-export function Translation({ translation, onSetup, Markdown }) {
+// Under the reply's text: the translation (as far as it has come), that it runs, or why there is none.
+export function Translation({ translation, onSetup, touch, Markdown }) {
   const { entry } = translation;
   if (!entry) return null;
-  if (entry.status === 'busy') return <Box className="h5-chat-translating" role="status" sx={{ ...LINE, color: 'text.disabled' }}>{t('Translating\u2026')}</Box>;
-  if (entry.status === 'failed') {
-    return (
-      <Box className="h5-chat-translate-failed" role="alert" sx={{ ...LINE, color: 'error.light' }}>
-        <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere' }}>{entry.message ? tfill('Translation failed: {1}', t(entry.message)) : t('Translation failed')}</Box>
-        <Button size="small" className="h5-chat-translate-retry" onClick={translation.toggle} sx={ACTION}>{t('Retry')}</Button>
-      </Box>
-    );
-  }
   if (entry.status === 'setup') {
     return (
       <Box className="h5-chat-translate-setup" role="status" sx={{ ...LINE, color: 'text.secondary' }}>
@@ -61,22 +53,26 @@ export function Translation({ translation, onSetup, Markdown }) {
       </Box>
     );
   }
-  if (!entry.shown) return null;
+  const lines = hasLines(entry);
+  if (lines && !entry.shown) return null;
   return (
-    <Box className="h5-chat-translation" sx={{ mt: 1, pl: 1.25, borderLeft: 2, borderColor: 'primary.main', minWidth: 0 }}>
-      <Box sx={{ mb: 0.5, typography: 'caption', color: 'text.disabled' }}>
-        <Box component="span" sx={{ color: 'primary.main' }}>{t('Chinese translation')}</Box>
-        {' \u00b7 '}<Box component="span">{t('Machine translation; the original counts')}</Box>
-      </Box>
-      {entry.parts.map((part, index) => (part.type === 'code' ? (
-        // eslint-disable-next-line react/no-array-index-key
-        <Box key={index} className="h5-chat-translation-code" sx={{ typography: 'caption', color: 'text.disabled', my: 0.5 }}>
-          {t('Code block not translated; see the original above')}{part.lang ? <Box component="span" translate="no">{` (${part.lang})`}</Box> : null}
+    <>
+      {lines ? (
+        <Box className="h5-chat-translation" sx={{ mt: 1, pl: 1.25, borderLeft: 2, borderColor: 'primary.main', minWidth: 0 }}>
+          <Box sx={{ mb: 0.5, typography: 'caption', color: 'text.disabled' }}>
+            <Box component="span" sx={{ color: 'primary.main' }}>{t('Chinese translation')}</Box>
+            {' \u00b7 '}<Box component="span">{t('Machine translation; the original counts')}</Box>
+          </Box>
+          <LineTranslation turn={translation.key} parts={entry.parts} touch={touch} Markdown={Markdown} />
         </Box>
-      ) : (
-        // eslint-disable-next-line react/no-array-index-key
-        <Box key={index} sx={{ mb: 1, '&:last-child': { mb: 0 } }}><Markdown text={part.text} /></Box>
-      )))}
-    </Box>
+      ) : null}
+      {entry.status === 'busy' && entry.shown ? <Box className="h5-chat-translating" role="status" sx={{ ...LINE, color: 'text.disabled' }}>{t('Translating\u2026')}</Box> : null}
+      {entry.status === 'failed' ? (
+        <Box className="h5-chat-translate-failed" role="alert" sx={{ ...LINE, color: 'error.light' }}>
+          <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere' }}>{entry.message ? tfill('Translation failed: {1}', t(entry.message)) : t('Translation failed')}</Box>
+          <Button size="small" className="h5-chat-translate-retry" onClick={translation.toggle} sx={ACTION}>{t('Retry')}</Button>
+        </Box>
+      ) : null}
+    </>
   );
 }

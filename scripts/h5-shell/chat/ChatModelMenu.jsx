@@ -1,8 +1,9 @@
 // The model and the permission mode in the footer rows under a Claude chat's input row, or in the status line of the classic composer (`line` false) ("The selector" in docs/design/claude-chat-page.md). The selector says
 // the model and the effort; its menu has one row per model family and the rows Effort and More models, each with a list of its own (a second surface
 // beside the row on a computer, in place in the phone's sheet). The mode is a control of its own beside it, with a short menu.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
 import Divider from '@mui/material/Divider';
 import IconButton from '@mui/material/IconButton';
@@ -12,7 +13,7 @@ import MenuList from '@mui/material/MenuList';
 import Paper from '@mui/material/Paper';
 import Popover from '@mui/material/Popover';
 import Popper from '@mui/material/Popper';
-import { keep, named, t } from '../common.jsx';
+import { keep, named, t, tfill } from '../common.jsx';
 import { BottomSheet } from '../BottomSheet.jsx';
 import { Icon } from '../Icons.jsx';
 import { TOUCH } from '../theme.mjs';
@@ -37,6 +38,10 @@ const PLAIN = {
   minWidth: 0, height: 28, px: 0.5, gap: 0.5, borderRadius: 1, fontSize: 12, whiteSpace: 'nowrap', [TOUCH]: { minWidth: 44, height: 44 },
   '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } }, '&[aria-expanded="true"]': { bgcolor: 'action.hover' },
 };
+// The model menu's one button, under the lists and in reach while they scroll. The paper's surface is behind it.
+const FOOT = { position: 'sticky', bottom: 0, zIndex: 1, display: 'flex', justifyContent: 'flex-end', px: 1, py: 0.5, background: 'inherit', borderTop: 1, borderColor: 'divider' };
+// A press leaves the focus where it is (the draft), so the input box keeps its shape and the menu gives the focus back to it.
+const keepFocus = event => event.preventDefault();
 const HOVER_OPEN_MS = 150;
 const HOVER_CLOSE_MS = 250;
 
@@ -63,6 +68,8 @@ export function Selector({ ui, chat, phone, short = false, bare = false, line = 
   const [view, setView] = useState(null); // the list a phone's sheet shows in place of the first one
   const timer = useRef(0);
   const panel = useRef(null);
+  const popover = useRef(null);
+  const popper = useRef(null);
   const info = chat.info || {};
   const { main, more, current } = modelMenu(info);
   const { levels, reason } = effortsOf(info);
@@ -76,7 +83,13 @@ export function Selector({ ui, chat, phone, short = false, bare = false, line = 
   const hold = () => clearTimeout(timer.current);
   useEffect(() => hold, []);
   const close = () => { hold(); setAnchor(null); setSub(null); };
-  const choose = change => { ui.actions.chatSettings(change); close(); };
+  // A choice leaves the menu open: the model first, then its effort. Done, a press elsewhere or Escape closes it.
+  const choose = change => { ui.actions.chatSettings(change); };
+  // Rows come and go with a choice while the menu is open: both surfaces keep their place above the words that opened it.
+  useLayoutEffect(() => {
+    popover.current?.updatePosition();
+    popper.current?.update();
+  }, [info.model, chat.running, more.length, levels.length]);
   // Closing the second surface never leaves the focus nowhere: it goes back to the row.
   const closeSub = back => {
     hold();
@@ -126,18 +139,26 @@ export function Selector({ ui, chat, phone, short = false, bare = false, line = 
     <MenuList
       id="h5-chat-model" autoFocusItem={autoFocus} aria-label={t('Model and effort')}
       onKeyDown={event => {
-        if (event.key === 'Tab') { event.preventDefault(); close(); }
         // Escape with the second surface open closes only that one.
-        else if (event.key === 'Escape' && sub) { event.preventDefault(); event.stopPropagation(); closeSub(true); }
+        if (event.key === 'Escape' && sub) { event.preventDefault(); event.stopPropagation(); closeSub(true); }
       }}
     >
       {first}
     </MenuList>
   );
 
+  // The button's own key: "Done" alone is also the state of a finished task, with other Chinese words.
+  const doneWords = tfill('Done{1}', '');
+  const done = (
+    <Box className="h5-chat-model-foot" sx={FOOT}>
+      <Button id="h5-chat-model-done" {...named(doneWords)} onClick={close}>{doneWords}</Button>
+    </Box>
+  );
+
   return (
     <>
       <ButtonBase id="h5-chat-selector" className="h5-chat-selector" aria-haspopup="dialog" aria-expanded={Boolean(anchor)} aria-label={`${t('Model and effort')}: ${label}`} title={limit ? `${label} \u00b7 ${t('Plan usage')}: ${limit.words}` : label} aria-description={limit ? `${t('Plan usage')}: ${limit.words}` : undefined}
+        onMouseDown={phone ? undefined : keepFocus}
         onClick={event => { setView(null); setSub(null); setAnchor(event.currentTarget); }} sx={line ? sx : [PLAIN, { flex: '0 1 auto', color: 'text.primary' }, sx || {}]}>
         <Box component="span" className="h5-chat-model-name" translate="no" sx={ELLIPSIS}>{short ? shortModel(info) || t('Model') : model}</Box>
         {line && effort ? <Box component="span" className="h5-chat-model-effort" sx={theme => ({ flex: '0 0 auto', whiteSpace: 'pre', color: theme.inputRow.effort })}>{` ${effort}`}</Box> : null}
@@ -156,7 +177,7 @@ export function Selector({ ui, chat, phone, short = false, bare = false, line = 
           }}
           slotProps={{ paper: { id: 'h5-chat-settings', 'aria-label': t('Model and effort'), sx: { maxHeight: '85dvh', overflowY: 'auto', backgroundImage: 'none' } } }}
         >
-          <Box className="h5-chat-settings-menu" sx={{ pb: 'env(safe-area-inset-bottom)' }}>
+          <Box className="h5-chat-settings-menu" sx={{ pb: 'env(safe-area-inset-bottom)', background: 'inherit' }}>
             {view ? (
               <>
                 <Box data-sheet-grip="" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, px: 0.5 }}>
@@ -166,17 +187,18 @@ export function Selector({ ui, chat, phone, short = false, bare = false, line = 
                 <MenuList id="h5-chat-submenu" aria-label={t(TITLES[view])}>{listOf(view)}</MenuList>
               </>
             ) : <>{quiet}{firstList(false)}</>}
+            {done}
           </Box>
         </BottomSheet>
       ) : (
         <>
           <Popover
-            open={Boolean(anchor)} anchorEl={anchor} onClose={close} disableEnforceFocus anchorOrigin={{ vertical: 'top', horizontal: side }} transformOrigin={{ vertical: 'bottom', horizontal: side }}
+            open={Boolean(anchor)} anchorEl={anchor} action={popover} onClose={close} disableEnforceFocus anchorOrigin={{ vertical: 'top', horizontal: side }} transformOrigin={{ vertical: 'bottom', horizontal: side }}
             slotProps={{ paper: { id: 'h5-chat-settings', role: 'dialog', 'aria-label': t('Model and effort'), sx: theme => ({ width: 300, maxHeight: '80vh', overflowY: 'auto', borderRadius: `${theme.chat.radius.card}px` }) } }}
           >
-            <Box className="h5-chat-settings-menu">{quiet}{firstList(Boolean(anchor) && !sub)}</Box>
+            <Box className="h5-chat-settings-menu" sx={{ background: 'inherit' }}>{quiet}{firstList(Boolean(anchor) && !sub)}{done}</Box>
           </Popover>
-          <Popper open={Boolean(anchor && sub)} anchorEl={sub && sub.row} placement="right-start" sx={{ zIndex: theme => theme.zIndex.modal + 1 }}>
+          <Popper open={Boolean(anchor && sub)} popperRef={popper} anchorEl={sub && sub.row} placement="right-start" sx={{ zIndex: theme => theme.zIndex.modal + 1 }}>
             {sub ? (
               <Paper ref={panel} elevation={8} onMouseEnter={hold} sx={theme => ({ width: 280, maxHeight: '80vh', overflowY: 'auto', borderRadius: `${theme.chat.radius.card}px` })}>
                 <MenuList
@@ -231,7 +253,7 @@ export function ModeControl({ ui, chat, phone, line = false, sx }) {
   const label = `${t('Permission mode')}: ${name}`;
   return (
     <>
-      <ButtonBase id="h5-chat-mode" aria-haspopup="menu" aria-expanded={Boolean(anchor)} aria-label={label} title={label} data-mode={mode} onClick={event => setAnchor(event.currentTarget)}
+      <ButtonBase id="h5-chat-mode" aria-haspopup="menu" aria-expanded={Boolean(anchor)} aria-label={label} title={label} data-mode={mode} onMouseDown={phone ? undefined : keepFocus} onClick={event => setAnchor(event.currentTarget)}
         sx={line ? sx : [PLAIN, { flex: '0 0 auto', color: mode === 'bypassPermissions' ? 'error.main' : 'text.secondary' }, sx || {}]}>
         {/* A line with no room shows the icon alone (`fitStatus`, ChatStatusRow.jsx); the label and the title keep the words. */}
         <Box component="span" className="h5-chat-mode-words">{line ? <><span aria-hidden="true">{`${modeLine(mode)[0]} `}</span>{t(modeLine(mode)[1])}</> : name}</Box>

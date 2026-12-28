@@ -90,6 +90,10 @@ function createEngine(entries = history()) {
     state.words.push(req.body);
     setTimeout(() => res.json({ word: req.body.word, base: 'burst', phonetic: '/b\u025c\u02d0rsts/', pos: 'n.', meaning: '\u7a81\u53d1\u7684\u4e00\u6279\u8bf7\u6c42' }), 150);
   });
+  app.post('/api/translate/zh-lines', (req, res) => {
+    state.whole += 1;
+    setTimeout(() => res.json({ blocks: [{ kind: 'paragraph', sentences: [{ en: S.fails, zh: ZH, pair: true }] }], translated: true }), 100);
+  });
   app.post('/api/translate/zh', (req, res) => {
     const single = !req.body.text.includes('\n');
     if (single) state.sentences.push(req.body.text); else state.whole += 1;

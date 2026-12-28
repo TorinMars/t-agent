@@ -446,18 +446,22 @@ function UserRow({ row, ctx }) {
   const item = row.item;
   const time = clockTime(item.at, typeof I18n !== 'undefined' && I18n.get() === 'zh' ? 'zh' : 'en');
   const [anchor, open, close] = useMessageMenu(ctx.touch);
+  // A view that embeds the chat may show a message as the person's own words ({ text, voice }, the steward's pane).
+  const own = ctx.words ? ctx.words(item.text) : null;
+  const text = own ? own.text : item.text;
   const menu = ctx.touch && item.text;
   const [done, setDone] = useState(false);
-  const copy = () => { void copyText(item.text).then(ok => { if (ok) { setDone(true); setTimeout(() => setDone(false), 1500); } }); };
+  const copy = () => { void copyText(text).then(ok => { if (ok) { setDone(true); setTimeout(() => setDone(false), 1500); } }); };
   return (
     <Box className="h5-chat-user" data-pending={item.pending || undefined} data-last={row.lastUser || undefined} sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'flex-end', minWidth: 0, ...SHOW_ACTS }}>
       {item.text ? (
         <Box className="h5-chat-acts" sx={{ ...ACTS, mr: 0.5 }}>
-          <IconButton size="small" className="h5-chat-edit" {...named(t('Edit'))} onClick={() => ctx.edit(item.text)} sx={SMALL}><Icon name="edit" size={14} /></IconButton>
-          <CopyButton className="h5-chat-copy-message" text={item.text} size={14} sx={SMALL} />
+          <IconButton size="small" className="h5-chat-edit" {...named(t('Edit'))} onClick={() => ctx.edit(text)} sx={SMALL}><Icon name="edit" size={14} /></IconButton>
+          <CopyButton className="h5-chat-copy-message" text={text} size={14} sx={SMALL} />
         </Box>
       ) : null}
       {done ? <Box component="span" role="status" sx={{ fontSize: 12, lineHeight: '28px', color: 'success.light', mr: 1, flex: '0 0 auto' }}>{t('Copied')}</Box> : null}
+      {own && own.voice ? <Box component="span" role="img" className="h5-chat-spoken" {...named(t('Spoken'))} sx={{ flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', height: 28, color: 'text.disabled', mr: 0.5 }}><Icon name="voice" size={12} /></Box> : null}
       {time ? <Box component="span" className="h5-chat-time" translate="no" sx={{ flex: '0 0 auto', fontSize: 12, lineHeight: '28px', color: 'text.disabled', mr: 1, whiteSpace: 'nowrap' }}>{time}</Box> : null}
       <Box className="h5-chat-bubble" {...(menu ? { role: 'button', tabIndex: 0, 'aria-haspopup': 'menu', onClick: open, onContextMenu: open, onKeyDown: event => { if (event.key === 'Enter' && event.target === event.currentTarget) open(event); } } : null)}
         sx={theme => ({
@@ -466,14 +470,14 @@ function UserRow({ row, ctx }) {
         })}>
         <Box component="span" translate="no" sx={{ display: 'block', ...WRAP, '& a': { color: 'primary.main', position: 'relative', zIndex: 1 } }}>
           {/* The person's own words are plain text; only a link to a T-Agent page is one here. */}
-          {splitAddresses(String(item.text || ''), { pagesOnly: true }).map((part, index) => (part.url
+          {splitAddresses(String(text || ''), { pagesOnly: true }).map((part, index) => (part.url
             // eslint-disable-next-line react/no-array-index-key
             ? <a key={index} href={part.url} target="_blank" rel="noopener noreferrer">{part.url}</a>
             : part.text))}
         </Box>
         {item.images ? <Box component="span" sx={{ display: 'block', color: 'text.secondary' }}>{tfill('{1} images', item.images)}</Box> : null}
       </Box>
-      <MessageMenu anchor={anchor} onClose={close} actions={[{ name: 'edit', label: 'Edit', icon: 'edit', run: () => ctx.edit(item.text) }, { name: 'copy', label: 'Copy', icon: 'copy', run: copy }]} />
+      <MessageMenu anchor={anchor} onClose={close} actions={[{ name: 'edit', label: 'Edit', icon: 'edit', run: () => ctx.edit(text) }, { name: 'copy', label: 'Copy', icon: 'copy', run: copy }]} />
     </Box>
   );
 }

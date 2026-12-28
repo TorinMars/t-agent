@@ -42,6 +42,7 @@
     ['h5-attention-collapsed', 'local', 'cache-of-shared-state', 'the collapsed T-Attention parents', false],
     ['h5-attention-add-on', 'local', 'cache-of-shared-state', 'the engine a new T-Attention task goes to', false],
     ['h5-attention-guide-open', 'local', 'cache-of-shared-state', 'the T-Attention setup guide in the panel is opened in place', false],
+    ['h5-attention-who', 'local', 'cache-of-shared-state', 'the folds of "Who is working" in the steward\'s pane of T-Attention', false],
     ['h5-attention-view', 'local', 'cache-of-shared-state', 'the T-Attention view: the desk, the list, the calendar or the updates', false],
     ['h5-attention-desk-to', 'local', 'cache-of-shared-state', 'who the capture box of the T-Attention desk hands to', false],
     ['h5-needs-tip', 'local', 'cache-of-shared-state', 'written by older pages only (the tip about the old phone bar); declared so that a value in the shared page state is still accepted', false],

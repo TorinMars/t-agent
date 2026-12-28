@@ -43,11 +43,11 @@ function freshItems() {
   ];
 }
 
-function createServer({ steward, offline = false } = {}) {
+function createServer({ steward, offline = false, assignees = ASSIGNEES, items = null, sessions = [] } = {}) {
   const chat = fx.createChatStub({ history: fx.historyMessages('/work/steward'), info: { ...fx.INFO, cwd: '/work/steward' } });
   const state = {
-    steward: steward || { set_up: false, session: null, enabled: true, tidy: true, brief: { enabled: true, time: '09:00' }, model: null, voice: { read: true }, state: 'stopped', home: 'i1' },
-    calls: [], items: freshItems(), events: {}, offline,
+    steward: steward || { set_up: false, session: null, enabled: true, tidy: true, brief: { enabled: true, time: '09:00' }, model: null, voice: { read: true }, permission_mode: 'default', bypass_blocked: null, state: 'stopped', home: 'i1' },
+    calls: [], items: items || freshItems(), events: {}, offline,
   };
   const app = express();
   app.get(['/', '/h5'], (req, res) => res.type('html').sendFile(path.join(root, 'public/h5.html')));
@@ -60,7 +60,8 @@ function createServer({ steward, offline = false } = {}) {
   app.get('/api/tasks', (req, res) => res.json([{ id: 1, title: 'T-Agent', status: 'doing', work_dir: '/work' }, { id: 50, title: 'T-Attention steward', status: 'doing', work_dir: '/work/steward' }]));
   app.get('/api/tasks/1/terminals', (req, res) => res.json([{ terminal_id: 't1', title: 'TAGENT', agent: 'claude' }]));
   app.get('/api/tasks/50/terminals', (req, res) => res.json([{ terminal_id: 'st1', title: 'Steward', agent: 'claude', ui: 'chat' }]));
-  app.get('/api/tasks/terminal-activity', (req, res) => res.json({}));
+  // The busy sessions of the list run in the page's activity too.
+  app.get('/api/tasks/terminal-activity', (req, res) => res.json(sessions.filter(entry => entry.state === 'busy').reduce((all, entry) => ({ ...all, [entry.task]: { ...all[entry.task], [entry.terminal]: 'running' } }), {})));
   app.get('/api/tasks/terminal-subagents', (req, res) => res.json({}));
   chat.mount(app, CHAT, express);
   const json = express.json();
@@ -68,14 +69,20 @@ function createServer({ steward, offline = false } = {}) {
   const run = { run: { run_id: 'run-1', state: 'sent' } };
   app.get('/api/attention', (req, res) => res.json({ items: state.items, host: 'T01', instance_id: 'i1' }));
   app.post('/api/attention', json, (req, res) => { note(req); res.status(201).json({ id: 9, title: req.body.title, status: 'todo', context: {} }); });
-  app.get('/api/attention/assignees', (req, res) => res.json({ assignees: ASSIGNEES, limits: {} }));
+  app.get('/api/attention/assignees', (req, res) => res.json({ assignees, limits: {} }));
+  app.get('/api/mindmap-sessions/sessions', (req, res) => res.json({ engines: [{ instance_id: 'i1', name: 'T01', online: true }], sessions }));
   app.get('/api/attention/steward', (req, res) => (state.offline ? res.status(503).json({ error: 'ATTENTION_MAIN_OFFLINE', message: 'The main engine cannot be reached' }) : res.json({ steward: state.steward })));
   app.post('/api/attention/steward/setup', json, (req, res) => {
     note(req);
-    state.steward = { ...state.steward, set_up: true, session: SESSION, state: 'idle', tidy: req.body.tidy, brief: req.body.brief, enabled: true };
+    state.steward = { ...state.steward, set_up: true, session: SESSION, state: 'idle', tidy: req.body.tidy, brief: req.body.brief, enabled: true, ...(req.body.permission_mode ? { permission_mode: req.body.permission_mode } : {}) };
     res.json({ steward: state.steward });
   });
-  app.patch('/api/attention/steward', json, (req, res) => { note(req); state.steward = { ...state.steward, ...req.body }; res.json({ steward: state.steward }); });
+  app.patch('/api/attention/steward', json, (req, res) => { note(req);
+    state.steward = { ...state.steward, ...req.body };
+    res.json({ steward: state.steward });
+    // As the server does: the mode goes to the session, which tells its pages.
+    if (req.body.permission_mode) { chat.info.permission_mode = req.body.permission_mode; chat.push({ type: 'info', info: chat.info }); }
+  });
   app.post('/api/attention/steward/auto', json, (req, res) => { note(req); res.status(202).json(run); });
   app.post('/api/attention/steward/messages', json, (req, res) => {
     note(req);
@@ -136,9 +143,10 @@ async function open(browser, engine, { phone = false, lang = 'en', clock = false
   await page.addInitScript(value => {
     if (value === 'zh') localStorage.setItem('ta-lang', 'zh');
     localStorage.setItem('h5-attention-guide-open', '0');
+    window.__streams = [];
     window.WebSocket = class { constructor() { this.readyState = 0; } send() {} close() {} };
     window.EventSource = class extends EventTarget {
-      constructor(address) { super(); this.url = address; this.readyState = 0; setTimeout(() => { this.readyState = 1; const event = new Event('open'); this.onopen?.(event); this.dispatchEvent(event); }, 50); }
+      constructor(address) { super(); window.__streams.push(this); this.url = address; this.readyState = 0; setTimeout(() => { this.readyState = 1; const event = new Event('open'); this.onopen?.(event); this.dispatchEvent(event); }, 50); }
       close() { this.readyState = 2; }
     };
   }, lang);
@@ -182,7 +190,7 @@ async function computer(browser, lang) {
   await shot(page, `${lang}-computer-not-set-up.png`);
   await page.locator('#h5-steward-start').click();
   await page.locator('#h5-steward-chat .h5-chat-answer').first().waitFor(WAIT);
-  assert.deepEqual(posted(engine, '/steward/setup')[0].body, { brief: { enabled: true, time: '09:00' }, tidy: true });
+  assert.deepEqual(posted(engine, '/steward/setup')[0].body, { brief: { enabled: true, time: '09:00' }, tidy: true, permission_mode: 'default' });
   assert.equal(await page.locator('#h5-steward').getAttribute('data-state'), 'idle');
   // A message goes out with the chat's own route; while a turn runs there is Stop.
   await page.locator('#h5-steward-input').fill('What is waiting for me?');
@@ -504,6 +512,9 @@ async function speaking(browser, { phone = false, lang = 'en' } = {}) {
 
   // The voice conversation: listening, thinking, speaking, listening; it reads whatever the setting says.
   const button = page.locator('#h5-steward-talk');
+  // The capsules of the held sends above are gone before the loop starts.
+  const given = page.getByText(zh ? '\u5df2\u4ea4\u7ed9\u603b\u7ba1' : 'Given to the steward');
+  await given.first().waitFor({ state: 'detached', timeout: 20000 });
   if (phone) assert.ok(await height(button) >= 43.99);
   await press(button);
   await phase(page, 'listening');
@@ -514,11 +525,17 @@ async function speaking(browser, { phone = false, lang = 'en' } = {}) {
   await shot(page, `${tag}-talk-listening.png`);
   await phase(page, 'thinking');
   await until(() => spokenSent(engine).length === 4, 'sent after the quiet time');
+  assert.equal(await page.locator('.h5-steward-talk-text').textContent(), zh ? zhText.asked : 'And the domain', 'while it thinks: the person\'s words');
+  assert.equal(await page.getByText(zh ? '\u5df2\u4ea4\u7ed9\u603b\u7ba1' : 'Given to the steward').count(), 0, 'the loop shows no capsule');
   assert.equal(spokenSent(engine)[3].via, 'voice');
   assert.equal(await listening(page), false);
   await shot(page, `${tag}-talk-thinking.png`);
   reply(engine, zh ? zhText.answer : 'It renews on Friday.');
   await phase(page, 'speaking');
+  assert.equal(await page.locator('.h5-steward-talk-text').textContent(), zh ? zhText.read : 'It renews on Friday.', 'while it reads: what is read');
+  const thread = await page.locator('#h5-steward-chat').innerText();
+  assert.ok(!thread.includes('[T-Attention'), 'no header line over the person\'s words');
+  assert.ok(await page.locator('#h5-steward-chat .h5-chat-spoken').count() >= 1);
   assert.equal(await listening(page), false, 'nothing is recorded while it is read');
   assert.equal((await spoken(page)).length, 3);
   if (phone) assert.ok(await height(page.locator('#h5-steward-talk-now')) >= 43.99);
@@ -611,6 +628,200 @@ async function mute(browser) {
   await t.close();
 }
 
+// ── Permissions and requests ──
+const option = (page, mode) => page.locator(`[role="option"][data-value="${mode}"]`);
+async function permissions(browser, lang) {
+  const zh = lang === 'zh';
+  const engine = createServer();
+  const t = await open(browser, engine, { lang });
+  const { page } = t;
+  await page.locator('#h5-steward').click();
+  const row = page.locator('#h5-steward-setup-mode');
+  await row.waitFor(WAIT);
+  // Full permission is asked about once; Cancel keeps the mode.
+  await row.click();
+  await option(page, 'bypassPermissions').click();
+  await page.locator('#h5-confirm').waitFor(WAIT);
+  assert.equal(await page.locator('#h5-confirm-title').textContent(), zh ? '\u7ed9\u603b\u7ba1\u5b8c\u5168\u6743\u9650\uff1f' : 'Give the steward full permission?');
+  if (zh) assert.ok(!/[A-Z][a-z]{3,} [a-z]{3,}/.test(await page.locator('#h5-confirm-body').innerText()), 'the dialog is Chinese');
+  await shot(page, `${lang}-computer-full-permission.png`);
+  await page.locator('#h5-confirm-cancel').click();
+  await page.locator('#h5-confirm').waitFor({ state: 'detached', timeout: 10000 });
+  assert.match(await row.textContent(), zh ? /\u9ed8\u8ba4/ : /Default/);
+  await row.click();
+  await option(page, 'acceptEdits').click();
+  await shot(page, `${lang}-computer-permission-setup.png`);
+  await page.locator('#h5-steward-start').click();
+  await page.locator('#h5-steward-chat .h5-chat-answer').first().waitFor(WAIT);
+  assert.equal(posted(engine, '/steward/setup')[0].body.permission_mode, 'acceptEdits');
+  // The chat's own control under the conversation; the words are the chat's.
+  engine.chat.info.permission_mode = 'acceptEdits';
+  engine.chat.push({ type: 'info', info: engine.chat.info });
+  const control = page.locator('#h5-steward-chat #h5-chat-mode[data-mode="acceptEdits"]');
+  await control.waitFor(WAIT);
+  await control.click();
+  assert.deepEqual(await page.locator('[role="menuitemradio"][data-mode]').evaluateAll(nodes => nodes.map(node => node.dataset.mode)), ['default', 'acceptEdits', 'auto', 'bypassPermissions'], 'no plan mode');
+  await page.locator('[role="menuitemradio"][data-mode="bypassPermissions"]').click();
+  await page.locator('#h5-confirm-accept').waitFor(WAIT);
+  assert.equal(patched(engine).length, 0, 'not before the answer');
+  await page.locator('#h5-confirm-accept').click();
+  await page.locator('#h5-steward-chat #h5-chat-mode[data-mode="bypassPermissions"]').waitFor(WAIT);
+  assert.deepEqual(patched(engine), [{ permission_mode: 'bypassPermissions' }]);
+  assert.equal(engine.chat.calls.filter(call => call.path.endsWith('/settings')).length, 0, 'the steward\'s own route, not the chat\'s');
+  // The settings row says the same; a mode that asks needs no confirmation.
+  await page.locator('#h5-steward-more').click();
+  await page.locator('#h5-steward-menu [data-action="settings"]').click();
+  const set = page.locator('#h5-steward-mode');
+  await set.waitFor(WAIT);
+  assert.match(await set.textContent(), zh ? /\u8df3\u8fc7\u6743\u9650\u786e\u8ba4/ : /Skip permissions/);
+  await set.click();
+  await option(page, 'default').click();
+  await until(() => patched(engine).length === 2, 'saved');
+  assert.equal(await page.locator('#h5-confirm').count(), 0);
+  await shot(page, `${lang}-computer-permission-settings.png`);
+  await page.locator('#h5-steward-back').click();
+  await page.locator('#h5-steward-chat .h5-chat-answer').first().waitFor(WAIT);
+  // A request is answered in the pane; while it waits the tile and the header say so.
+  const card = page.locator('#h5-steward-chat .h5-chat-request');
+  const answered = () => engine.chat.calls.filter(call => call.method === 'POST' && call.path.includes('/requests/')).map(call => call.body);
+  const ask = async () => { engine.chat.ask(fx.PERMISSION); engine.chat.setState('waiting'); await card.waitFor(WAIT); };
+  const gone = async () => { await card.waitFor({ state: 'detached', timeout: 10000 }); engine.chat.setState('idle'); };
+  await ask();
+  await page.locator('#h5-steward[data-state="needs you"]').waitFor(WAIT);
+  await page.locator('#h5-steward-pane', { hasText: zh ? '\u9700\u8981\u4f60' : 'needs you' }).waitFor(WAIT);
+  await shot(page, `${lang}-computer-request.png`);
+  await card.locator('.h5-chat-allow').click();
+  await gone();
+  await ask();
+  await card.locator('.h5-chat-deny').click();
+  await gone();
+  await ask();
+  await card.locator('.h5-chat-always').click();
+  await page.locator('.h5-chat-always-session').click();
+  await gone();
+  engine.chat.ask(fx.PLAN);
+  await card.locator('.h5-chat-approve-edits').click();
+  await gone();
+  assert.deepEqual(answered().map(body => [body.decision, body.remember, body.mode_after || '']), [['allow', 'no', ''], ['deny', 'no', ''], ['allow', 'session', ''], ['allow', 'no', 'acceptEdits']]);
+  await t.close();
+  // Where Claude Code does not skip permissions the choice is there, disabled, with the reason.
+  const blocked = createServer({ steward: { set_up: true, session: SESSION, enabled: true, tidy: true, brief: { enabled: true, time: '09:00' }, model: null, voice: { read: true }, permission_mode: 'default', bypass_blocked: 'root', state: 'idle' } });
+  const u = await open(browser, blocked, { lang });
+  await u.page.locator('#h5-steward').click();
+  await u.page.locator('#h5-steward-more').click();
+  await u.page.locator('#h5-steward-menu [data-action="settings"]').click();
+  await u.page.getByText('root', { exact: false }).first().waitFor(WAIT);
+  await u.page.locator('#h5-steward-mode').click();
+  assert.equal(await option(u.page, 'bypassPermissions').getAttribute('aria-disabled'), 'true');
+  await u.close();
+}
+
+// ── Who is working ──
+const NAMES = ['TAGENT', 'T-BROWSER', 'ANDROID', 'DOCS', 'OPS'];
+function whoServer(zh) {
+  const assignees = NAMES.map((name, i) => ({ id: `as_${i + 1}`, name, short: name.replace('-', '').slice(0, 3), session: { instance: 'i1', task: 1, terminal: `t${i + 1}` }, tags: [], order: i }));
+  const item = (id, title, status, assignee, extra = {}) => ({ id, title, status, priority: 'none', source: 'cli', updated_at: ago(30), created_at: ago(90), context: { assignee }, ...extra });
+  const items = [
+    item(1, zh ? '\u767b\u5f55\u9875\u4e00\u76f4\u8f6c\u5708' : 'Login page keeps spinning', 'working', 'as_1', { custom_status: zh ? '\u8fd0\u884c\u6d4b\u8bd5' : 'Running tests' }),
+    item(12, 'Renew the domain', 'todo', 'as_1'),
+    item(11, zh ? '\u4e0b\u8f7d\u5217\u8868' : 'A list of downloads', 'waiting_user', 'as_2', { context: { assignee: 'as_2', ask: { question: zh ? '\u4e0b\u8f7d\u653e\u54ea\u4e2a\u76ee\u5f55\uff1f' : 'Which folder should downloads go to?', at: ago(10), options: [] } } }),
+    item(13, zh ? '\u901a\u77e5\u680f\u5bf9\u8bdd' : 'Reply from the notification', 'working', 'as_3'),
+  ];
+  const session = (terminal, state, minutes) => ({ instance: 'i1', task: 1, terminal, task_title: 'T-Agent', title: terminal, state, asking: false, last_activity: ago(minutes), ui: 'terminal', engine: 'T01' });
+  const sessions = [session('t1', 'busy', 12), session('t2', 'idle', 10), session('t3', 'busy', 40), session('t4', 'idle', 90), session('t5', 'stopped', 200), { ...SESSION, task_title: 'T-Attention steward', title: 'Steward', state: 'idle', asking: false, last_activity: ago(1), ui: 'chat' }];
+  return createServer({ assignees, items, sessions, steward: { set_up: true, session: SESSION, enabled: true, tidy: true, brief: { enabled: true, time: '09:00' }, model: null, voice: { read: true }, permission_mode: 'default', bypass_blocked: null, state: 'idle' } });
+}
+// A change of one task, as the change feed sends it.
+const change = (page, item) => page.evaluate(next => {
+  for (const stream of window.__streams.filter(entry => String(entry.url).includes('/api/attention/stream'))) stream.dispatchEvent(new MessageEvent('change', { data: JSON.stringify({ kind: 'updated', item: next }) }));
+}, item);
+const ids = (page, scope) => page.locator(`${scope} .h5-who-row`).evaluateAll(nodes => nodes.map(node => node.dataset.assignee));
+const cell = (page, id, name, scope = '#h5-who') => page.locator(`${scope} .h5-who-row[data-assignee="${id}"] .h5-who-${name}`).textContent();
+
+async function who(browser, lang) {
+  const zh = lang === 'zh';
+  const engine = whoServer(zh);
+  const t = await open(browser, engine, { lang, clock: true });
+  const { page } = t;
+  await page.locator('#h5-steward').click();
+  await page.locator('#h5-who .h5-who-row[data-assignee="as_1"]').waitFor(WAIT);
+  await page.locator('#h5-steward-chat .h5-chat-answer').first().waitFor(WAIT);
+  // Those that wait first, then those at work by the longest; the rest in one line.
+  assert.deepEqual(await ids(page, '#h5-who'), ['as_2', 'as_3', 'as_1']);
+  assert.equal(await page.locator('#h5-who .h5-who-head').textContent(), zh ? '\u8c01\u5728\u5e72\u6d3b \u00b7 2 \u4e2a\u5728\u505a \u00b7 1 \u4e2a\u7b49\u4f60' : 'Who is working \u00b7 2 at work \u00b7 1 waits for you');
+  assert.equal(await page.locator('#h5-who .h5-who-rest').textContent(), zh ? '\u53e6\u6709 2 \u4e2a\u7a7a\u95f2\u6216\u5df2\u505c\u6b62' : '2 more idle or stopped');
+  assert.match(await cell(page, 'as_2', 'time'), zh ? /^\u7b49\u4e86 10 \u5206\u949f$/ : /^waited 10 min$/);
+  assert.equal(await cell(page, 'as_2', 'step'), zh ? '\u4e0b\u8f7d\u653e\u54ea\u4e2a\u76ee\u5f55\uff1f' : 'Which folder should downloads go to?');
+  assert.deepEqual([await cell(page, 'as_1', 'name'), await cell(page, 'as_1', 'step'), await cell(page, 'as_1', 'more'), await cell(page, 'as_1', 'time')], ['TAGENT', zh ? '\u8fd0\u884c\u6d4b\u8bd5' : 'Running tests', zh ? '\u53e6 1 \u9879' : '1 more task(s)', zh ? '12 \u5206\u949f' : '12 min']);
+  assert.ok((await cell(page, 'as_1', 'task')).startsWith('#1 '));
+  assert.equal(await cell(page, 'as_3', 'step'), '');
+  assert.equal(await height(page.locator('#h5-who .h5-who-row').first()), 32);
+  const [part, chat] = [await page.locator('#h5-who').boundingBox(), await page.locator('#h5-steward-chat').boundingBox()];
+  assert.ok(part.y + part.height <= chat.y + 1, 'above the conversation');
+  await shot(page, `${lang}-computer-who.png`);
+  // The idle and stopped ones open in place: a name and a state, not a button.
+  await page.locator('#h5-who .h5-who-rest').click();
+  assert.deepEqual(await ids(page, '#h5-who'), ['as_2', 'as_3', 'as_1', 'as_4', 'as_5']);
+  assert.deepEqual([await cell(page, 'as_4', 'word'), await cell(page, 'as_5', 'word'), await cell(page, 'as_4', 'task'), await cell(page, 'as_4', 'time')], [zh ? '\u7a7a\u95f2' : 'idle', zh ? '\u5df2\u505c\u6b62' : 'stopped', '', '']);
+  assert.equal(await page.locator('#h5-who .h5-who-row[data-assignee="as_4"]').evaluate(node => node.tagName), 'DIV');
+  await shot(page, `${lang}-computer-who-all.png`);
+  await page.locator('#h5-who .h5-who-rest').click();
+  // The minute counts.
+  await page.clock.fastForward('01:00');
+  await until(async () => (await cell(page, 'as_1', 'time')) === (zh ? '13 \u5206\u949f' : '13 min'), 'a minute later');
+  // Folded it is the heading alone, and stays so.
+  await page.locator('#h5-who .h5-who-head').click();
+  assert.equal(await page.locator('#h5-who .h5-who-row').count(), 0);
+  await shot(page, `${lang}-computer-who-folded.png`);
+  await page.locator('.h5-desk-row', { hasText: 'Renew the domain' }).locator('.h5-desk-open').click();
+  await page.locator('#h5-desk-pane .h5-desk-task').waitFor(WAIT);
+  await page.locator('#h5-steward').click();
+  await page.locator('#h5-who .h5-who-head[aria-expanded="false"]').click();
+  // A row opens its task on the desk.
+  await page.locator('#h5-who .h5-who-row[data-assignee="as_1"]').click();
+  await page.locator('#h5-desk-pane .h5-desk-task', { hasText: zh ? '\u767b\u5f55\u9875' : 'Login page' }).waitFor(WAIT);
+  await page.locator('#h5-steward').click();
+  await page.locator('#h5-who .h5-who-row[data-assignee="as_3"]').waitFor(WAIT);
+  // The change feed: the task is finished, its assignee is no longer at work on it.
+  await change(page, { ...engine.state.items.find(entry => entry.id === 13), status: 'done', updated_at: ago(0) });
+  await until(async () => (await cell(page, 'as_3', 'task')) === '', 'the row follows the feed');
+  await t.close();
+}
+
+async function whoPhone(browser, lang) {
+  const zh = lang === 'zh';
+  const engine = whoServer(zh);
+  const t = await open(browser, engine, { phone: true, lang });
+  const { page } = t;
+  await page.locator('#h5-steward').tap();
+  const line = page.locator('#h5-who-line');
+  await line.waitFor(WAIT);
+  await page.locator('#h5-steward-chat .h5-chat-answer').first().waitFor(WAIT);
+  await settled(page);
+  assert.equal(await line.locator('.h5-who-counts').textContent(), zh ? '2 \u4e2a\u5728\u505a \u00b7 1 \u4e2a\u7b49\u4f60' : '2 at work \u00b7 1 waits for you');
+  assert.equal(await line.locator('.h5-who-tile').count(), 3);
+  assert.ok(await height(line) >= 43.99);
+  await shot(page, `${lang}-phone-who-line.png`);
+  await line.tap();
+  const sheet = page.locator('#h5-who-sheet');
+  await sheet.locator('.h5-who-row').first().waitFor(WAIT);
+  await settled(page);
+  assert.deepEqual(await ids(page, '#h5-who-sheet'), ['as_2', 'as_3', 'as_1']);
+  for (const row of await sheet.locator('.h5-who-row').all()) assert.ok(await height(row) >= 43.99);
+  assert.ok(await height(sheet.locator('.h5-who-rest')) >= 43.99);
+  await shot(page, `${lang}-phone-who-sheet.png`);
+  await sheet.locator('.h5-who-rest').tap();
+  assert.equal(await sheet.locator('.h5-who-row').count(), 5);
+  await sheet.locator('.h5-who-row[data-assignee="as_1"]').tap();
+  await sheet.waitFor({ state: 'hidden', timeout: 10000 });
+  await page.locator('#h5-desk-page .h5-desk-task', { hasText: zh ? '\u767b\u5f55\u9875' : 'Login page' }).waitFor(WAIT);
+  await page.locator('#h5-desk-back').tap();
+  await line.waitFor(WAIT);
+  await page.locator('#h5-desk-back').tap();
+  await page.locator('#h5-desk-page').waitFor({ state: 'detached', timeout: 10000 });
+  await t.close();
+}
+
 (async () => {
   const browser = await chromium.launch();
   try {
@@ -624,6 +835,12 @@ async function mute(browser) {
     if (SHOTS) await speaking(browser, { lang: 'zh' });
     await silence(browser);
     await mute(browser);
+    await permissions(browser, 'en');
+    await permissions(browser, 'zh');
+    await who(browser, 'en');
+    await who(browser, 'zh');
+    await whoPhone(browser, 'en');
+    await whoPhone(browser, 'zh');
     assert.deepEqual(pageErrors, []);
     console.log('h5 attention steward: ok');
   } finally { await browser.close(); }

@@ -200,10 +200,15 @@ export function Selector({ ui, chat, phone, short = false, bare = false, line = 
 // The modes of the session, each with what it means: a sheet on a phone, a menu on a computer.
 export function ModeMenu({ ui, info, phone, anchor, onClose, side = 'right' }) {
   const mode = info.permission_mode || 'default';
-  const list = modesOf(info).map(([key, words]) => choice({
-    key, on: key === mode, first: t(words), second: t(MODE_NOTES[key]), color: key === 'bypassPermissions' ? 'error.main' : '',
-    onClick: () => { ui.actions.chatSettings({ permission_mode: key }); onClose(); }, 'data-mode': key,
-  }));
+  // A view that embeds the chat may offer modes of its own (the steward's pane): { list, blocked: { mode, reason } | null }.
+  const own = ui.chatModes ? ui.chatModes() : null;
+  const list = (own ? own.list : modesOf(info)).map(([key, words]) => {
+    const blocked = own && own.blocked && own.blocked.mode === key ? own.blocked.reason : '';
+    return choice({
+      key, on: key === mode, first: t(words), second: t(blocked || MODE_NOTES[key]), color: key === 'bypassPermissions' ? 'error.main' : '', disabled: Boolean(blocked),
+      onClick: () => { ui.actions.chatSettings({ permission_mode: key }); onClose(); }, 'data-mode': key,
+    });
+  });
   return phone ? (
     <BottomSheet open={Boolean(anchor)} onClose={onClose} slotProps={{ paper: { id: 'h5-chat-mode-menu', 'aria-label': t('Permission mode'), sx: { maxHeight: '85dvh', overflowY: 'auto', backgroundImage: 'none' } } }}>
       <Box data-sheet-grip="" component="h2" sx={{ m: 0, px: 2, py: 1, typography: 'subtitle1' }}>{t('Permission mode')}</Box>

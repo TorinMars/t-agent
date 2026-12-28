@@ -1073,3 +1073,29 @@ test('a link offer with two pages: one "no" leaves it open for the other, both "
   two.stop();
   assert.deepEqual(await offer(), { delivered: false, reason: 'no-viewer' });
 });
+
+test('a service of this server chooses a mode: applied to the running query, a new process where the allowance differs, never under a turn', async () => {
+  const changed = [];
+  const t = setup({ adapter: { modeChanged: (task, id, mode) => changed.push([id, mode]) } });
+  await t.say('hi');
+  const query = t.sdk.last();
+  query.init();
+  await until(() => t.host.snapshot(1, 'a').info.model, 'the info');
+  // A turn runs: full permission needs a new process, which waits.
+  await assert.rejects(t.host.choosePermission(1, 'a', 'bypassPermissions'), { message: 'CHAT_BUSY' });
+  await t.host.choosePermission(1, 'a', 'acceptEdits');
+  assert.deepEqual([query.calls.at(-1), t.calls.saved.at(-1).permission_mode, t.host.snapshot(1, 'a').info.permission_mode], [['setPermissionMode', 'acceptEdits'], 'acceptEdits', 'acceptEdits']);
+  assert.deepEqual(changed, [], 'its own choice is not told back');
+  // Claude Code changes it: told to the adapter.
+  query.emit({ type: 'system', subtype: 'status', status: null, permissionMode: 'auto' });
+  await until(() => changed.length === 1, 'the change');
+  assert.deepEqual(changed, [['a', 'auto']]);
+  query.emit({ type: 'result', subtype: 'success' });
+  query.emit({ type: 'system', subtype: 'session_state_changed', state: 'idle' });
+  await until(() => t.host.get(1, 'a').state === 'idle', 'the turn ends');
+  await t.host.choosePermission(1, 'a', 'bypassPermissions');
+  assert.equal(t.host.get(1, 'a').live, false, 'the process ended; the next message starts one with the allowance');
+  assert.equal(t.calls.saved.at(-1).permission_mode, 'bypassPermissions');
+  await assert.rejects(t.host.choosePermission(1, 'a', 'root'), { message: 'INVALID_CHAT_SETTINGS' });
+  t.host.dispose();
+});

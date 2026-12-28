@@ -81,7 +81,7 @@ if (process.env.TA_CHAT_CHECK === '1' && process.send) {
       if (!message) return;
       // What the stand-in was given (the end-to-end browser test asserts on it); never with a real Claude.
       if (message.type === 'record' && person) {
-        tell({ type: 'record', queries: person.queries.map(query => ({ hookUrl: query.options.env.TA_HOOK_URL || '', hookToken: query.options.env.TA_HOOK_TOKEN || '', cwd: query.options.cwd, attentionUrl: query.options.env.TA_ATTENTION_URL || '', attentionToken: query.options.env.TA_ATTENTION_TOKEN || '', closed: query.closed, calls: query.calls, answers: query.answers || [], received: query.received.map(item => item.message.content) })) });
+        tell({ type: 'record', queries: person.queries.map(query => ({ hookUrl: query.options.env.TA_HOOK_URL || '', hookToken: query.options.env.TA_HOOK_TOKEN || '', cwd: query.options.cwd, attentionUrl: query.options.env.TA_ATTENTION_URL || '', attentionToken: query.options.env.TA_ATTENTION_TOKEN || '', closed: query.closed, permissionMode: query.options.permissionMode, allowBypass: query.options.allowDangerouslySkipPermissions === true, calls: query.calls, answers: query.answers || [], received: query.received.map(item => item.message.content) })) });
       }
       // The fake shell of a terminal session (scripts/test-h5-view-switch-browser.cjs): what was typed into it; `foreground` names what holds it, and
       // `event` is a hook of the Claude in it.

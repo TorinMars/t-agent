@@ -70,7 +70,7 @@ function Folder({ ui, cwd, touch }) {
   );
 }
 
-export function ChatFooter({ ui, chat, view, phone, onPanel }) {
+export function ChatFooter({ ui, chat, view, phone, onPanel, onScreen }) {
   const wide = useStore(ui, state => state.wide);
   const touch = useStore(ui, state => state.input !== 'pointer');
   const line = useRef(null);
@@ -97,6 +97,7 @@ export function ChatFooter({ ui, chat, view, phone, onPanel }) {
   const limit = useFooterLimit(ui, chat);
   const now = activity(chat, view, Busy, true);
   const tap = now && !now.stopped && !now.error && (phone || now.tap);
+  const shellMode = useStore(ui, s => s.chatShell);
   const sayError = event => ui.notify(event.currentTarget.textContent, 'error', { wrap: true });
   const tasks = taskList(chat.items, chat.tasks);
   const beside = tasks.filter(inBackground);
@@ -105,6 +106,7 @@ export function ChatFooter({ ui, chat, view, phone, onPanel }) {
   const total = [tfill(beside.length === 1 ? '{1} background task: {2}' : '{1} background tasks: {2}', beside.length, taskCounts(beside).join(' \u00b7 ')), toldWords].filter(Boolean).join(' \u00b7 ');
   const chosen = { info, running: isActive(chat.state) };
   const mode = info.permission_mode || 'default';
+  const look = (info.mcp_servers || []).filter(server => server.status === 'failed' || server.status === 'needs-auth').length;
   const percent = contextPercent(info);
   const context = percent === null ? '' : tfill('{1} of the context used', `${percent}%`);
   const parts = [
@@ -122,6 +124,9 @@ export function ChatFooter({ ui, chat, view, phone, onPanel }) {
         {parts.map(([name, part], index) => <Box key={name} component="span" data-part={name} sx={index ? undefined : { ml: 'auto', pl: '2ch' }}>{index ? DOT : null}{part}</Box>)}
       </Box>
       <Box ref={state} className="h5-chat-footer-mode" sx={{ ...LINE, ...STATE_DROPS }}>
+        {shellMode ? (
+          <Box component="span" className="h5-chat-shell-hint" sx={[CUT, theme => ({ color: theme.chat.shell.mark })]}>{tfill(touch ? '! shell \u00b7 runs in {1} \u00b7 Send runs it' : '! shell \u00b7 runs in {1} \u00b7 Enter runs it', folderName(info.cwd || '') || '~')}</Box>
+        ) : (<>
         <ModeControl ui={ui} chat={chosen} phone={!wide} line sx={[control(false), { flex: '0 0 auto', '& > .h5-chat-mode-words': CUT }, theme => (theme.inputRow.mode[mode] ? { color: theme.inputRow.mode[mode], '@media (hover: hover)': { '&:hover': { color: theme.inputRow.mode[mode], textDecoration: 'underline', textUnderlineOffset: '2px' } } } : null)]} />
         {beside.length ? (
           <>
@@ -130,6 +135,15 @@ export function ChatFooter({ ui, chat, view, phone, onPanel }) {
               sx={[control(false), theme => ({ flex: '0 0 auto', color: theme.inputRow.tasks, '@media (hover: hover)': { '&:hover': { color: theme.inputRow.tasks, textDecoration: 'underline', textUnderlineOffset: '2px' } } })]}>
               <span translate="no">{taskCounts(beside).map((words, index) => <span key={words}>{index ? DOT : null}{words}</span>)}</span>
               {toldWords ? <span className="h5-chat-tasks-progress" translate="no">{DOT}{toldWords}</span> : null}
+            </ButtonBase>
+          </>
+        ) : null}
+        {look && onScreen ? (
+          <>
+            {DOT}
+            <ButtonBase id="h5-chat-mcp-look" className="h5-chat-mcp-look" aria-haspopup="dialog" data-count={look} onClick={() => onScreen('mcp')}
+              sx={[control(false), { flex: '0 1 auto', minWidth: 0, color: 'warning.main', '@media (hover: hover)': { '&:hover': { textDecoration: 'underline', textUnderlineOffset: '2px' } } }]}>
+              <Box component="span" sx={CUT}>{tfill(look === 1 ? '{1} MCP needs a look' : '{1} MCP need a look', look)}</Box>
             </ButtonBase>
           </>
         ) : null}
@@ -143,6 +157,7 @@ export function ChatFooter({ ui, chat, view, phone, onPanel }) {
             {now.stopped ? <>{DOT}<ButtonBase className="h5-chat-continue" onClick={() => document.getElementById('h5-translate-input')?.focus()} sx={[control(false), { color: 'primary.main' }]}><span>{t('Continue')}</span></ButtonBase></> : null}
           </>
         ) : null}
+        </>)}
       </Box>
     </Box>
   );

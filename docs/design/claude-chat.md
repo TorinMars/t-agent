@@ -183,6 +183,8 @@ list of a backend is kept (`system_state` `claude_chat_models_v1:<backend>`, thi
 the Official backend offers Fable, Opus, Sonnet and Haiku (Haiku without effort) and another provider none. `effort: null` in `POST settings` goes back to the
 model's own default (`applyFlagSettings({ effortLevel: null })`). A change made while the process is starting goes into its launch options.
 
+The routes for `!` commands, MCP servers and the command screens are in [claude-chat-commands.md](claude-chat-commands.md).
+
 The routes of phase 2 are in the sections below, each with its capability. Errors are `{ error: 'CODE', message? }`: `CHAT_NOT_CHAT` (409, the row is a terminal), `CHAT_LIMIT`, `CHAT_START_FAILED` (409 when a Claude terminal
 runs the conversation), `TASK_ARCHIVED`, `CHAT_MESSAGE_INVALID`, `CHAT_MESSAGE_TOO_LARGE`, `CHAT_QUEUE_FULL`, a missing provider key
 (`<ID>_KEY_MISSING`). A failed start or a missing sign-in of an accepted message shows as the state.
@@ -262,9 +264,18 @@ shows a dim note instead of it (also for an entry without an origin whose whole 
 compaction. Search and the Markdown export leave such text out; the JSON export keeps it with its `origin` (`notThePersons` in
 `lib/claude-transcript.js`).
 
+## Copies and links of a chat session
+
+A chat's processes have the clipboard and link shims of a terminal first in PATH and its hook token, but no controlling terminal. Links go to the page as
+in a terminal ("Links opened by programs" in docs/design/open-links.md). A copy (`pbcopy`, `xclip`, `xsel`, `wl-copy`) cannot go out as OSC 52, so the
+shim (`ta_copy_to_server` in `scripts/clipboard-shims/osc52-lib.sh`) posts the text to `POST /api/tcli/clipboard-copy` (`routes/clipboard-copy.js`: the
+terminal's hook token, only from this machine, UTF-8, at most 64 KiB, 10 in 10 s). The host sends `copy` `{ id, text, agent }` to the pages that read the
+session's stream; it is not kept in the log, so a page that connects later offers no old copy. The page shows the copy bar (Copy / Dismiss; the Mac app
+writes at once while the person uses the session). A linked engine passes the event through its stream. The real command still runs on the engine.
+
 ## Switching between terminal and chat
 
-Capability `terminal:claude-chat-switch`. `POST …/chat/switch { ui: 'terminal' | 'chat', force?: boolean }` on any Claude session row, whichever way it
+Capability `terminal:claude-chat-switch`. `POST …/chat/switch { ui: 'terminal' | 'chat', force?: boolean, command?: string }` (`command`: "Command screens" in [claude-chat-commands.md](claude-chat-commands.md)) on any Claude session row, whichever way it
 runs now -> `{ terminal_id, ui, changed, dropped, returned?, continued? }` (`changed: false` when it runs that way already; `dropped` counts waiting
 messages that were not sent, `returned` holds their texts, for the page to put back into the input box; `lost_attachments` counts those whose attachments are not kept). A busy
 refusal also carries `state` (`running`, `waiting`, `background` or null), `queued` and `attached` (waiting messages with attachments, which are refused
@@ -531,5 +542,4 @@ Playwright or its Chromium it says so and exits 4. Its browser contexts load as 
 ## Left out
 
 - Restore of idle processes after a restart.
-- Links that Claude opens and clipboard writes reach this computer, not the page.
 - `/resume` in a terminal on a conversation that a chat holds is not refused (above).

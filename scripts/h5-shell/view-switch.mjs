@@ -51,13 +51,13 @@ export function createViewSwitch(deps) {
   };
 
   // One request, only ever for the person.
-  async function run(target, to, { force = false } = {}) {
+  async function run(target, to, { force = false, command } = {}) {
     if (busy) return;
     // An engine that would switch a busy session anyway: only a session that is positively idle goes without the question.
     if (!force && !deps.gated(target.from)) {
       const status = deps.status(target);
       if (status !== 'idle') {
-        ask = { target, to, state: status, queued: 0, attached: 0 };
+        ask = { target, to, command, state: status, queued: 0, attached: 0 };
         publish();
         return;
       }
@@ -67,13 +67,13 @@ export function createViewSwitch(deps) {
     const timer = setTimeout(publish, BUSY_DELAY_MS);
     let answer;
     try {
-      answer = await deps.post(target, { ui: to, ...(force ? { force: true } : {}) });
+      answer = await deps.post(target, { ui: to, ...(force ? { force: true } : {}), ...(command ? { command } : {}) });
     } catch (error) {
       clearTimeout(timer);
       busy = null;
       const code = error && error.data && error.data.error;
       if (code === 'CHAT_SESSION_BUSY' && !force) {
-        ask = { target, to, state: error.data.state || null, queued: Number(error.data.queued) || 0, attached: Number(error.data.attached) || 0 };
+        ask = { target, to, command, state: error.data.state || null, queued: Number(error.data.queued) || 0, attached: Number(error.data.attached) || 0 };
       } else {
         ask = null;
         const message = (error && error.data && error.data.message) || (error && error.message) || '';
@@ -163,11 +163,12 @@ export function createViewSwitch(deps) {
       if (target && target.key === shownKey && switchableRow(target.row) && !busy) void arrive(target);
     },
     // The person's own switch: the only thing that changes a session's view. A bar stays until the session is switched.
-    request(target, to) {
+    // `command`: typed into Claude's input box once the terminal shows it (never sent).
+    request(target, to, command) {
       if (!target || !switchableRow(target.row) || viewOf(target.row) === to) return;
-      void run(target, to);
+      void run(target, to, { command });
     },
-    confirm() { if (ask && !busy) { const { target, to } = ask; void run(target, to, { force: true }); publish(); } },
+    confirm() { if (ask && !busy) { const { target, to, command } = ask; void run(target, to, { force: true, command }); publish(); } },
     cancel() { if (!busy) { ask = null; publish(); } },
     dismiss() {
       const target = deps.current();

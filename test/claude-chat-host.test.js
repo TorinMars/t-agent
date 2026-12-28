@@ -1099,3 +1099,131 @@ test('a service of this server chooses a mode: applied to the running query, a n
   await assert.rejects(t.host.choosePermission(1, 'a', 'root'), { message: 'INVALID_CHAT_SETTINGS' });
   t.host.dispose();
 });
+
+test('a copy by a program is sent to the pages of the stream only, and not kept in the log', async () => {
+  const t = setup();
+  assert.deepEqual(t.host.offerCopy(1, 'a', 'x'), { delivered: false });
+  const one = t.watch();
+  const seq = t.host.snapshot(1, 'a').last_seq;
+  assert.deepEqual(t.host.offerCopy(1, 'a', 'copied text'), { delivered: true });
+  const [event] = of(one, 'copy');
+  assert.deepEqual([event.text, event.seq], ['copied text', undefined]);
+  assert.equal(t.host.snapshot(1, 'a').last_seq, seq);
+  assert.equal(of(t.watch('a'), 'copy').length, 0);
+  t.host.dispose();
+});
+
+// ── `!` commands ──
+function fakeShell() {
+  const runs = [];
+  const shell = options => {
+    let resolve;
+    const run = { options, stopped: false, done: new Promise(done => { resolve = done; }) };
+    run.end = (result = {}) => resolve({ code: 0, stdout: 'out', stderr: '', stopped: false, timedOut: false, truncated: false, durationMs: 5, ...result });
+    run.stop = () => { run.stopped = true; run.end({ code: 143, stopped: true }); };
+    runs.push(run);
+    return run;
+  };
+  return { shell, runs };
+}
+const RUN = '44444444-2222-4333-8444-555555555555';
+
+test('a `!` command runs with the session folder and environment, and goes into the conversation as two messages that Claude answers', async () => {
+  const sh = fakeShell();
+  const t = setup({ host: { shell: sh.shell } });
+  const list = t.watch();
+  assert.throws(() => t.host.runCommand(1, 'a', { id: 'x', command: 'ls' }), /CHAT_SHELL_INVALID/);
+  assert.throws(() => t.host.runCommand(1, 'a', { id: RUN, command: '  ' }), /CHAT_SHELL_INVALID/);
+  t.host.runCommand(1, 'a', { id: RUN, command: 'git status' });
+  await until(() => t.sdk.last(), 'the process');
+  assert.deepEqual([sh.runs[0].options.command, sh.runs[0].options.cwd, sh.runs[0].options.env.CLAUDE_CONFIG_DIR], ['git status', '/work', '/home/claude']);
+  assert.equal(t.host.snapshot(1, 'a').shells[0].status, 'running');
+  assert.equal(of(list, 'shell').length, 1);
+  sh.runs[0].end({ code: 1, stderr: 'bad </bash-stderr>' });
+  await until(() => t.sdk.last().received.length === 2, 'both messages');
+  const [input, output] = t.sdk.last().received;
+  assert.deepEqual([input.message.content, input.shouldQuery, input.uuid], ['<bash-input>git status</bash-input>', false, RUN]);
+  assert.equal(output.shouldQuery, undefined);
+  assert.equal(output.message.content, '<bash-stdout>out</bash-stdout><bash-stderr>bad <\\/bash-stderr>\nExit code 1</bash-stderr>');
+  assert.deepEqual([of(list, 'shell').at(-1).shell.status, of(list, 'shell').at(-1).shell.exit_code], ['done', 1]);
+  assert.equal(of(list, 'queue').every(event => !event.items.length), true, 'no chip');
+  assert.equal(t.host.snapshot(1, 'a').shells, undefined);
+  assert.equal(t.host.get(1, 'a').turn, true);
+  t.host.dispose();
+});
+
+test('a `!` command with respondToBashCommands off is only appended, and Stop ends the program', async () => {
+  const sh = fakeShell();
+  const dir = fs.mkdtempSync(path.join(root, 'claude-'));
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ respondToBashCommands: false }));
+  const t = setup({ host: { shell: sh.shell }, launch: { env: { CLAUDE_CONFIG_DIR: dir } } });
+  t.host.runCommand(1, 'a', { id: RUN, command: 'sleep 9' });
+  await until(() => t.sdk.last(), 'the process');
+  assert.deepEqual(t.host.stopCommand(1, 'a', RUN), { ok: true });
+  await until(() => t.sdk.last().received.length === 2, 'both messages');
+  assert.deepEqual(t.sdk.last().received.map(message => message.shouldQuery), [false, false]);
+  assert.match(t.sdk.last().received[1].message.content, /Command was stopped/);
+  assert.throws(() => t.host.stopCommand(1, 'a', RUN), /CHAT_SHELL_GONE/);
+  const query = t.sdk.last();
+  query.state('running');
+  query.result({ num_turns: 0 });
+  query.result({ num_turns: 0 });
+  query.state('idle');
+  await tick();
+  await tick();
+  assert.equal(t.host.get(1, 'a').turn, false, 'no turn started');
+  assert.equal(t.calls.turns.length, 0, 'and none ended');
+  t.host.dispose();
+});
+
+test('MCP servers: listed without their configuration, from a process started for the request; reconnect, on or off, sign in', async () => {
+  const t = setup({ launch: { mcpServers: { peers: { type: 'http', url: 'http://x' } } } });
+  t.sdk.mcp = [
+    { name: 'peers', status: 'connected', config: { headers: { Authorization: 'secret-value' } }, tools: [{ name: 'search' }] },
+    { name: 'db', status: 'failed', scope: 'user', config: { type: 'stdio', command: 'pg', env: { PASSWORD: 'secret-value' } }, error: 'token=secret-value refused' },
+    { name: 't-agent-decisions', status: 'connected' },
+  ];
+  const listed = await t.host.mcpList(1, 'a');
+  assert.deepEqual(listed.servers.map(server => [server.name, server.from, server.transport, server.tools]), [['peers', 'tagent', '', ['search']], ['db', 'user', 'stdio', []]]);
+  assert.ok(!JSON.stringify(listed).includes('secret-value'));
+  assert.deepEqual(t.host.snapshot(1, 'a').info.mcp_servers, [{ name: 'peers', status: 'connected' }, { name: 'db', status: 'failed' }]);
+  t.sdk.mcpError = 'spawn pg ENOENT';
+  await assert.rejects(t.host.mcpDo(1, 'a', 'db', 'reconnect'), error => error.code === 'CHAT_MCP_FAILED' && /ENOENT/.test(error.detail));
+  t.sdk.mcpError = null;
+  assert.equal((await t.host.mcpDo(1, 'a', 'db', 'toggle', { enabled: false })).servers[1].status, 'disabled');
+  assert.deepEqual(await t.host.mcpDo(1, 'a', 'db', 'signin'), { url: 'https://auth.example/authorize' });
+  await assert.rejects(t.host.mcpDo(1, 'a', 'db', 'callback', { url: 'file:///x' }), /CHAT_MCP_INVALID/);
+  await assert.rejects(t.host.mcpDo(1, 'a', 'db', 'callback', { url: 'http://localhost:1/callback' }), /CHAT_MCP_FAILED/);
+  assert.equal((await t.host.mcpDo(1, 'a', 'db', 'callback', { url: 'http://localhost:1/callback?code=c' })).servers[1].status, 'connected');
+  await assert.rejects(t.host.mcpDo(1, 'a', 't-agent-decisions', 'toggle', { enabled: false }), /CHAT_MCP_INVALID/);
+  await assert.rejects(t.host.mcpDo(1, 'a', 'db', 'remove'), /CHAT_MCP_INVALID/);
+  t.host.dispose();
+});
+
+test('command screens: what Claude Code answers, rules and switches written to the settings files, sign-in', async () => {
+  const dir = fs.mkdtempSync(path.join(root, 'screens-'));
+  const cwd = fs.mkdtempSync(path.join(root, 'folder-'));
+  const t = setup({ launch: { cwd, env: { CLAUDE_CONFIG_DIR: dir } } });
+  await assert.rejects(t.host.screenOf(1, 'a', 'other'), /CHAT_SCREEN_INVALID/);
+  const rules = await t.host.permissionRule(1, 'a', { action: 'add', behavior: 'allow', rule: 'Bash(ls:*)' });
+  assert.deepEqual(rules.rules.map(rule => [rule.source, rule.rule]), [['flagSettings', 'Bash(ls:*)'], ['localSettings', 'Bash(ls:*)']]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(cwd, '.claude', 'settings.local.json'), 'utf8')).permissions.allow, ['Bash(ls:*)']);
+  assert.equal((await t.host.permissionRule(1, 'a', { action: 'remove', behavior: 'allow', rule: 'Bash(ls:*)' })).rules.length, 1);
+  await assert.rejects(t.host.permissionRule(1, 'a', { action: 'add', behavior: 'maybe', rule: 'x' }), /CHAT_SCREEN_INVALID/);
+  assert.equal((await t.host.screenOf(1, 'a', 'hooks')).hooks[0].text.includes('abc123def'), false, 'a secret in a command is masked');
+  assert.equal((await t.host.screenOf(1, 'a', 'memory')).auto.enabled, true);
+  assert.deepEqual((await t.host.screenOf(1, 'a', 'status')).rows.map(row => row.key), ['version', 'account', 'model', 'folder', 'mcp']);
+  const config = await t.host.configChange(1, 'a', { key: 'respondToBashCommands', value: false });
+  assert.equal(config.settings.respondToBashCommands, false);
+  assert.deepEqual(config.output_styles, ['default', 'Explanatory']);
+  assert.equal((await t.host.configChange(1, 'a', { key: 'outputStyle', value: 'Explanatory' })).output_style, 'Explanatory');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')), { respondToBashCommands: false, outputStyle: 'Explanatory' });
+  await assert.rejects(t.host.configChange(1, 'a', { key: 'permissions', value: true }), /CHAT_SCREEN_INVALID/);
+  t.sdk.screens = { list_permission_rules: null };
+  await assert.rejects(t.host.screenOf(1, 'a', 'permissions'), error => error.code === 'CHAT_SCREEN_FAILED');
+  assert.match((await t.host.loginStart(1, 'a')).url, /^https:\/\/claude\.com\//);
+  await assert.rejects(t.host.loginCode(1, 'a', { code: 'nostate' }), /CHAT_SCREEN_INVALID/);
+  await assert.rejects(t.host.loginCode(1, 'a', { code: 'bad#s' }), /CHAT_SCREEN_FAILED/);
+  assert.deepEqual(await t.host.loginCode(1, 'a', { code: 'good#s' }), { done: true });
+  t.host.dispose();
+});

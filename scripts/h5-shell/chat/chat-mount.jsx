@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client';
 import { PageTheme } from '../PageTheme.jsx';
 import { PartBoundary } from '../PartBoundary.jsx';
 import { ChatView } from './ChatView.jsx';
+import places from '../../../lib/chat-command-places.js';
 import { PRESENCE_MS, createAhead, createChatController, createId } from './chat-api.mjs';
 import { createChatCache } from './chat-cache.mjs';
 import { preloadMarkdown } from './chat-markdown.mjs';
@@ -24,11 +25,11 @@ const ahead = createAhead();
 export const prefetch = base => { void preloadMarkdown(); ahead.ask(base); };
 
 // `embedded`: the view stands inside another page's pane (T-Attention's steward, AttentionSteward.jsx), which has its own input box (ChatView.jsx).
-export function createChatView(host, { ui, base, onStatus, openFile, fileSource, openChange, openLink, offerLink, onGone, onSwitched, notify, edit, quote, embedded = false }) {
+export function createChatView(host, { ui, base, onStatus, openFile, fileSource, openChange, openLink, offerLink, offerCopy, onGone, onSwitched, notify, edit, quote, embedded = false }) {
   const kept = cache.get(base);
   // What the view keeps for itself: the lines that are open and the place in the conversation (ChatView.jsx, ChatList.jsx).
   const memory = { ...(kept && kept.view) };
-  const controller = createChatController({ base, client: CLIENT, onGone, onSwitched, notify, onOpenLink: offerLink, cached: kept && kept.state, ahead: ahead.take(base), atEnd: () => !memory.place || memory.place.follow, prepare: preloadMarkdown });
+  const controller = createChatController({ base, client: CLIENT, onGone, onSwitched, notify, onOpenLink: offerLink, onCopy: offerCopy, cached: kept && kept.state, ahead: ahead.take(base), atEnd: () => !memory.place || memory.place.follow, prepare: preloadMarkdown });
   // When the visit began, for the divider of an engine without `seen_at`.
   const since = memory.left || null;
   controller.notify = notify;
@@ -68,9 +69,14 @@ export function createChatView(host, { ui, base, onStatus, openFile, fileSource,
     get: () => shownPanel, focus: () => focused, subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
     toggle: () => setPanel(!shownPanel), open: () => setPanel(true), close: () => setPanel(false), show: key => { seq += 1; focused = { key, seq }; setPanel(true); },
   };
+  // The screen of a command that is shown ("Command screens" in docs/design/claude-chat-commands.md): its name, or null.
+  let screen = null;
+  const screenListeners = new Set();
+  const setScreen = next => { screen = next; for (const listener of [...screenListeners]) listener(); };
+  const screens = { get: () => screen, subscribe: listener => { screenListeners.add(listener); return () => screenListeners.delete(listener); }, open: name => setScreen(name), close: () => setScreen(null) };
   const root = createRoot(host);
   // Drawn now, not in a later turn of the event loop: a kept conversation is there in the frame of the click.
-  flushSync(() => root.render(<PageTheme><PartBoundary ui={ui} inline><ChatView ui={ui} controller={controller} openFile={openFile} fileSource={fileSource} openChange={openChange} openLink={openLink} onStatus={onStatus} edit={edit} quote={quote} panel={panel} memory={memory} since={since} embedded={embedded} /></PartBoundary></PageTheme>));
+  flushSync(() => root.render(<PageTheme><PartBoundary ui={ui} inline><ChatView ui={ui} controller={controller} openFile={openFile} fileSource={fileSource} openChange={openChange} openLink={openLink} onStatus={onStatus} edit={edit} quote={quote} panel={panel} screens={screens} memory={memory} since={since} embedded={embedded} /></PartBoundary></PageTheme>));
   // Presence: the notifiers send nothing for a session a page shows. Told when the value changes and again while visible (the server forgets it
   // after 50 s); `keepalive` when the page is left.
   let shown = null;
@@ -104,6 +110,27 @@ export function createChatView(host, { ui, base, onStatus, openFile, fileSource,
       return sent;
     },
     interrupt: () => controller.interrupt(),
+    runShell: command => controller.runShell(command),
+    // A slash command typed alone that the page answers itself (lib/chat-command-places.js). false: it goes to Claude as typed.
+    command(text) {
+      const name = places.commandName(text);
+      const place = name && places.placeOf(name);
+      if (!place) return false;
+      if (place === 'screen') screens.open(name);
+      else if (place === 'terminal') controller.terminalOnly(`/${name}`);
+      else if (name === 'model') document.getElementById('h5-chat-selector')?.click();
+      else if (name === 'plan') document.getElementById('h5-chat-mode')?.click();
+      else if (name === 'tasks') panel.open();
+      else if (name === 'resume') ui.actions.newSessionFromEmpty();
+      else if (name === 'skills') ui.actions.openSettings('claude');
+      else if (name === 'export') {
+        const link = Object.assign(document.createElement('a'), { href: `${base}/export?format=md`, download: '' });
+        document.body.append(link);
+        link.click();
+        link.remove();
+      }
+      return true;
+    },
     settings: change => controller.settings(change),
     takeBack: id => controller.takeBack(id),
     togglePanel: panel.toggle,

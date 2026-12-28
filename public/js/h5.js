@@ -3207,6 +3207,8 @@
     terminalHost.append(el);
     const mine = { key, source: from, taskId: current.id, terminalId: row.terminal_id, el, view: null, status: null, ready: null };
     chat = mine;
+    // A copy by a program of the session shows the copy bar, like a program's copy of a terminal.
+    if (typeof TerminalClipboard !== 'undefined') mine.copies = TerminalClipboard.source({ isActive: () => chat === mine, foreground: () => document.visibilityState === 'visible' && document.hasFocus() });
     // While the view's code is still on its way (a click right after the start on a slow line), the area says so only after a moment.
     const waiting = chatModule ? 0 : setTimeout(() => { if (chat === mine && !mine.view) el.classList.add('h5-chat-wait'); }, 300);
     refreshOwnAddresses();
@@ -3227,6 +3229,7 @@
         openChange: path => openChatChange(mine, path),
         openLink: (event, url) => ui.actions.openChatLink(event, url),
         offerLink: (message, answer) => void takeLink(mine, message, answer),
+        offerCopy: text => { if (chat === mine) mine.copies?.copy(text); },
         // "Edit" of an earlier message: its text goes into the box again; nothing of the conversation changes.
         edit: text => { if (chat !== mine) return; setBox(text); translateInput.focus({ preventScroll: true }); },
         // "Other…" of a question that waits: the quote is put before what is typed.
@@ -3319,7 +3322,7 @@
       } else showPeekChange(target);
     },
   });
-  ui.actions.viewSwitch = to => viewer.request(shownViewTarget(), to);
+  ui.actions.viewSwitch = (to, command) => viewer.request(shownViewTarget(), to, command);
   ui.actions.viewConfirm = () => viewer.confirm();
   ui.actions.viewCancel = () => viewer.cancel();
   ui.actions.viewDismiss = () => viewer.dismiss();
@@ -3350,6 +3353,7 @@
     if (!chat) return;
     const { view, el } = chat;
     dropLinks(chat); // its links waiting on the link bar go away with it
+    chat.copies?.dispose();
     chat = null;
     if (view) view.destroy();
     el.remove();
@@ -3365,6 +3369,9 @@
     if (!chat || document.visibilityState !== 'visible') return;
     api('POST', `${chat.source.tasksBase}/${chat.taskId}/terminal/ack`, { terminal_id: chat.terminalId }).catch(() => { /* an older Engine, or offline */ });
   }
+  // "Copy output" of a command of a chat: inside its tap, so the browser allows the write.
+  ui.actions.chatCommand = text => Boolean(chat && chat.view && chat.view.command(text));
+  ui.actions.chatCopy = text => { void TerminalClipboard.writeText(text).then(ok => tell(ok ? 'Copied' : 'Could not copy', ok ? 'success' : 'error')); };
   ui.actions.chatStop = () => { if (chat && chat.view) void chat.view.interrupt(); };
   ui.actions.chatSettings = change => { if (chat && chat.view) void chat.view.settings(change); };
   ui.actions.chatPanel = () => { if (chat && chat.view) chat.view.togglePanel(); };
@@ -3463,6 +3470,16 @@
     const view = await mine.ready;
     if (!view) throw new Error('Send failed');
     const images = chatImages.get(mine.key) || [];
+    // "!" runs a shell command in the session folder ("Shell commands" in docs/design/claude-chat-commands.md); it is not a message to Claude.
+    if (!translated && text.startsWith('!')) {
+      if (images.length) throw new Error('Images cannot go with a shell command');
+      const command = text.slice(1).trim();
+      if (!command) throw new Error('Type a command after !');
+      await view.runShell(command);
+      return;
+    }
+    // A command the page answers itself ("Command screens" in docs/design/claude-chat-commands.md).
+    if (!translated && !images.length && view.command(text)) return;
     await view.send({ text, images, translated });
     chatImages.set(mine.key, (chatImages.get(mine.key) || []).filter(image => !images.includes(image)));
     if (chat === mine) publishChatImages();
@@ -5698,6 +5715,9 @@
   }
   function autosize() {
     const input = translateInput;
+    // A chat's box that holds a command is in shell mode.
+    const shellMode = Boolean(chat) && input.value.startsWith('!');
+    if (Boolean(ui.get().chatShell) !== shellMode) ui.set({ chatShell: shellMode });
     publishDraft();
     // A chat's composer on a touch screen: whether the text takes two lines is measured in the one-row layout (the attribute off), so the wider layout
     // that follows cannot turn itself off again ("The composer" in docs/design/claude-chat-page.md). Its scroll is kept over the measuring.
@@ -5853,6 +5873,8 @@
     if (translating || (!text && !(mine && heldImages().length))) return;
     if (!text) translateFirst = false;
     const blocks = pastedBlocks(); // as they are now: the box may change while the translation runs
+    // A shell command is run as it is typed, never translated.
+    if (mine && typed.startsWith('!')) translateFirst = false;
     // A reviewed translation without Chinese in it: the Translate action sends the box as it is (the send arrow's path), it does not translate again.
     if (translateFirst && stillTranslation(typed) && !TerminalTranslate.hasChinese(typed)) {
       if (toBox === true) return; // asked for the translation in the box: it is there

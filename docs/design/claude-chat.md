@@ -269,6 +269,18 @@ without `force` even when no process runs). The answer comes after the old way h
   WebSocket is closed with **4011 `SWITCHED_TO_CHAT`** (the page shows the chat and does not reconnect), the shell ends the documented way of closing a
   terminal, and the switch waits until it and what ran in it are gone. Then `ui` is `chat`, with the conversation id the terminal last had; the next
   message resumes it. No process starts before that message.
+  **The chat goes on with the terminal's model, effort and permission mode** (`lib/terminal-session-settings.js`), read before the terminal is ended
+  and written into the chat's saved settings, so the footer shows them at once. Sources:
+  - Permission mode: the mode line under Claude Code's input box ("bypass permissions on", "manual mode on", ...), which follows Shift+Tab at once;
+    only the rows under the box count. Without it (a question instead of the box, a hint in its place, Claude gone), the transcript: the mode of the
+    newest message, or a later `permission-mode` line if that is more careful (one written as a process ends, or by a chat process, does not count:
+    it can say `auto` for a session in another mode). `bypassPermissions` is carried from the screen only.
+  - Model and effort: the newest answer of the main thread (`message.model`, `effort`), and a later `/model` or `/effort`. An alias or a `[1m]`
+    name the chat or the defaults of new sessions use is kept when it stands for that model. A provider backend carries the mode only.
+  - A terminal started from the chat remembers when (`terminal_at`): older records do not replace a value the chat already holds.
+  - What cannot be told stays as the chat had it, else as before (the settings files). Any error carries nothing.
+  - Not covered: a model or effort given only as a start flag of a terminal that has had no message; a change of model by the picker whose output
+    names no model (such as "Default"); a `[1m]` choice the transcript does not show.
 - **What counts as busy in a terminal.** `waiting` (a waiting request), `running` (the activity state, or Claude's own "esc to interrupt" on the screen,
   also when a silent turn's state went back to done), `background` (the turn is over, but sub-agents, background commands, tasks or monitors of the
   session still run: `runningBackground`, the count the lists show) or `unknown` (no activity tracker, or the terminal cannot be read). At the shell

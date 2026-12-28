@@ -1318,3 +1318,19 @@ for (const from of [31, 32]) {
     after.close();
   });
 }
+
+test('a schema 34 database gets the tables learn_checks and learn_sentence_chats (schema 35), with a copy taken first', t => {
+  const root = temp(t);
+  assert.equal(openDb({ TAGENT_HOME: root }).status, 0);
+  const file = path.join(root, 'db.sqlite');
+  const old = new Database(file);
+  old.exec('DROP TABLE learn_checks; DROP TABLE learn_sentence_chats');
+  old.pragma('user_version = 34');
+  old.close();
+  const result = openDb({ TAGENT_HOME: root });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, new RegExp(`schema 34 is migrated to ${CODE_SCHEMA}; a copy of the database before the migration is in `));
+  const after = new Database(file, { readonly: true });
+  for (const table of ['learn_checks', 'learn_sentence_chats']) assert.ok(after.prepare(`PRAGMA table_info(${table})`).all().length, table);
+  after.close();
+});

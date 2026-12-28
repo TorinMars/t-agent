@@ -14,7 +14,7 @@ const CODE = /^[A-Z0-9_]{1,64}$/;
 
 // What the main engine runs for another engine's page: the page's own routes of `/learn`, none of the sync routes and not the shared switch (it is a
 // core setting, "English learning switch" in docs/design/learn-english-page.md).
-const ROUTES = /^\/learn\/(?:summary|stats|queue|new-words|cards|meaning|reading-help|starter|mistakes|reports|settings|level|chats|speech|listen|coach)(?:\/[A-Za-z0-9_.:%-]+)*(?:\?[^#]*)?$/;
+const ROUTES = /^\/learn\/(?:summary|stats|queue|new-words|cards|meaning|reading-help|writing-check|sentence-ask|starter|mistakes|reports|settings|level|chats|speech|listen|coach)(?:\/[A-Za-z0-9_.:%-]+)*(?:\?[^#]*)?$/;
 function allowsHomeRequest(method, path) {
   if (typeof method !== 'string' || typeof path !== 'string' || path.length > 4096 || path.includes('..')) return false;
   if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) return false;
@@ -22,7 +22,7 @@ function allowsHomeRequest(method, path) {
 }
 
 // How long one request may run, on the page's engine and (the same number) on the main engine: asking a model takes minutes.
-const SLOW = /^\/learn\/(?:chats\/send|coach\/(?:send|practice-result)|cards\/\d+\/ask|reports|reading-help|level\/check|listen\/(?:make|cues)|speech|listen\/audio-part)(?:[?/]|$)/;
+const SLOW = /^\/learn\/(?:chats\/send|coach\/(?:send|practice-result)|cards\/\d+\/ask|reports|reading-help|writing-check|sentence-ask|level\/check|listen\/(?:make|cues)|speech|listen\/audio-part)(?:[?/]|$)/;
 const timeoutMs = (method, path) => (SLOW.test(path) ? 240_000 : 60_000);
 
 // The writes that wait in the outbox while the main engine is away: an answer and a new card (the page does not read their answer).

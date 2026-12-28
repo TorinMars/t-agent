@@ -5,13 +5,16 @@
 //
 // Which background command it is: Claude Code writes the output of each into `.../tasks/<task id>.output`, and the shell it starts keeps that file
 // as its standard output, also when the command itself sends its output elsewhere (`> log 2>&1`). So the nearest process up from this one that has such
-// a file open as its output or error names the task.
+// a file open as its output or error names the task. One thing more for dash (/bin/sh of Debian and Ubuntu): it redirects in the shell itself while a
+// command runs, and keeps the original output on a higher descriptor (10 and up). So of a shell every descriptor counts, after its 1 and 2; of another
+// program only 1 and 2, since Claude Code itself may hold the output files of other tasks open.
 const fs = require('node:fs');
 const http = require('node:http');
 const https = require('node:https');
 const { execFileSync } = require('node:child_process');
 
 const OUTPUT_FILE = /\/tasks\/([A-Za-z0-9_-]{4,64})\.output$/;
+const SHELL = /^-?(ba|da|z|k|a)?sh$/;
 const MAX_UP = 12;
 const TIMEOUT_MS = 3000;
 
@@ -33,24 +36,35 @@ function ancestors(pid, { exec = run } = {}) {
 }
 
 // -> the task id, or null.
-function taskIdOfProcess({ pid = process.pid, platform = process.platform, exec = run, readlink = fs.readlinkSync } = {}) {
+function taskIdOfProcess({ pid = process.pid, platform = process.platform, exec = run, readlink = fs.readlinkSync, readdir = fs.readdirSync, readFile = fs.readFileSync } = {}) {
   try {
     const chain = ancestors(pid, { exec });
-    const files = new Map();
+    const open = new Map(); // pid -> { name, files: [[fd, path]] }
+    const of = at => open.get(at) || open.set(at, { name: '', files: [] }).get(at);
     if (platform === 'linux') {
       for (const at of chain) {
-        for (const fd of [1, 2]) { try { files.set(at, [...(files.get(at) || []), readlink(`/proc/${at}/fd/${fd}`)]); } catch { /* not ours to see */ } }
+        try { of(at).name = String(readFile(`/proc/${at}/comm`, 'utf8')).trim(); } catch { /* gone */ }
+        let fds = ['1', '2'];
+        try { if (SHELL.test(of(at).name)) fds = readdir(`/proc/${at}/fd`); } catch { /* not ours to see */ }
+        for (const fd of fds) { try { of(at).files.push([Number(fd), readlink(`/proc/${at}/fd/${fd}`)]); } catch { /* closed, or not ours to see */ } }
       }
     } else {
       const lsof = fs.existsSync('/usr/sbin/lsof') ? '/usr/sbin/lsof' : 'lsof';
       let at = 0;
-      for (const line of exec(lsof, ['-a', '-p', chain.join(','), '-d', '1,2', '-F', 'pn']).split('\n')) {
-        if (line[0] === 'p') at = Number(line.slice(1));
-        else if (line[0] === 'n') files.set(at, [...(files.get(at) || []), line.slice(1)]);
+      let fd = 0;
+      for (const line of exec(lsof, ['-a', '-p', chain.join(','), '-d', '1-255', '-F', 'pcfn']).split('\n')) {
+        const value = line.slice(1);
+        if (line[0] === 'p') at = Number(value);
+        else if (line[0] === 'c') of(at).name = value;
+        else if (line[0] === 'f') fd = Number(value);
+        else if (line[0] === 'n') of(at).files.push([fd, value]);
       }
     }
     for (const at of chain) {
-      for (const file of files.get(at) || []) {
+      const { name, files } = open.get(at) || { name: '', files: [] };
+      const own = files.filter(([fd]) => fd === 1 || fd === 2);
+      const saved = SHELL.test(name) ? files.filter(([fd]) => fd > 2).sort((x, y) => x[0] - y[0]) : [];
+      for (const [, file] of [...own, ...saved]) {
         const found = OUTPUT_FILE.exec(file);
         if (found) return found[1];
       }

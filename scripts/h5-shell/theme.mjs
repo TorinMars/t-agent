@@ -384,7 +384,7 @@ const OPTIONS = {
   // "N more" and time; a phone's 44px line and the two-line 44px rows of its sheet with 28px tiles (prototypes pr-p2wczqs1i9 and pr-rxrdyrdo9x).
   whoWorks: Object.freeze({
     head: 32, row: 32, rest: 28, tile: 20, line: 44, sheetRow: 44, sheetTile: 28, maxHeight: '40vh',
-    columns: '20px 64px minmax(40px, max-content) minmax(0, 1fr) minmax(0, 128px) minmax(44px, max-content) minmax(76px, max-content)',
+    columns: '28px minmax(64px, max-content) minmax(40px, max-content) minmax(0, 1fr) minmax(0, 128px) minmax(44px, max-content) minmax(76px, max-content)',
   }),
   recentRow: RECENT_ROW,
   settingsFrame: SETTINGS_FRAME,

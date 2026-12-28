@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import { useTheme } from '@mui/material/styles';
-import { keep, named, t, tfill, useShared } from './common.jsx';
+import { named, t, tfill, useShared } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { BottomSheet } from './BottomSheet.jsx';
 import { TileState } from './SessionIndicator.jsx';
@@ -52,7 +52,7 @@ const counts = rows => [
 
 const timeText = (row, now) => {
   const text = waitedText(row.since, now);
-  return text && row.group === 'need' ? tfill('waited {1}', keep(text)) : text;
+  return text && row.group === 'need' ? tfill('waited {1}', text) : text;
 };
 const moreText = row => (row.more > 0 ? tfill('{1} more task(s)', row.more) : '');
 const askText = row => (row.ask ? (row.ask.translate ? t(row.ask.text) : row.ask.text) : '');
@@ -156,7 +156,7 @@ export function WhoIsWorking({ ui, page, items, steward, phone, onOpen }) {
         <ButtonBase id="h5-who-line" aria-haspopup="dialog" aria-expanded={sheet} {...named(heading)} onClick={() => setSheet(true)} sx={{ flex: '0 0 auto', width: '100%', minHeight: sizes.line, boxSizing: 'border-box', display: 'flex', gap: 1, px: 1.5, borderBottom: 1, borderColor: 'divider', justifyContent: 'flex-start', fontSize: 12, color: 'text.secondary' }}>
           <Box component="span" className="h5-who-counts" sx={{ ...CUT, flex: '1 1 auto', textAlign: 'left' }}>{counts(rows)}</Box>
           {busy.map(row => <Tile key={row.id} row={row} size={sizes.tile} />)}
-          <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex' }}><Icon name="chevronDown" size={14} /></Box>
+          <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', transform: 'rotate(180deg)' }}><Icon name="chevronDown" size={14} /></Box>
         </ButtonBase>
         <BottomSheet open={sheet} onClose={() => setSheet(false)} slotProps={{ paper: { id: 'h5-who-sheet', 'aria-label': t('Who is working'), sx: { maxHeight: '85dvh', overflowY: 'auto', backgroundImage: 'none' } } }}>
           <Box data-sheet-grip="" component="h2" sx={{ m: 0, px: 2, py: 1, typography: 'subtitle2' }}>{heading}</Box>

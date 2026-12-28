@@ -6530,6 +6530,7 @@ I18n.add({
   'Steward': '总管',
     'Who is working': '谁在干活',
     '{1} at work': '{1} 个在做',
+    'Idle and stopped': '空闲和已停止',
     '{1} more task(s)': '另 {1} 项',
     '{1} waits for you': '{1} 个等你',
     '{1} wait for you': '{1} 个等你',

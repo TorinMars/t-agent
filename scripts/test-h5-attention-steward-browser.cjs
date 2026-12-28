@@ -756,6 +756,8 @@ async function who(browser, lang) {
   assert.ok((await cell(page, 'as_1', 'task')).startsWith('#1 '));
   assert.equal(await cell(page, 'as_3', 'step'), '');
   assert.equal(await height(page.locator('#h5-who .h5-who-row').first()), 32);
+  const [tile, name] = [await page.locator('#h5-who .h5-who-tile').first().boundingBox(), await page.locator('#h5-who .h5-who-name').first().boundingBox()];
+  assert.ok(name.x - (tile.x + tile.width) >= 7.5, 'the name stands clear of the tile');
   const [part, chat] = [await page.locator('#h5-who').boundingBox(), await page.locator('#h5-steward-chat').boundingBox()];
   assert.ok(part.y + part.height <= chat.y + 1, 'above the conversation');
   await shot(page, `${lang}-computer-who.png`);
@@ -814,7 +816,8 @@ async function whoPhone(browser, lang) {
   assert.equal(await sheet.locator('.h5-who-row').count(), 5);
   await sheet.locator('.h5-who-row[data-assignee="as_1"]').tap();
   await sheet.waitFor({ state: 'hidden', timeout: 10000 });
-  await page.locator('#h5-desk-page .h5-desk-task', { hasText: zh ? '\u767b\u5f55\u9875' : 'Login page' }).waitFor(WAIT);
+  await page.locator('#h5-desk-page-title', { hasText: zh ? '\u767b\u5f55\u9875' : 'Login page' }).waitFor(WAIT);
+  await page.locator('#h5-desk-page .h5-desk-task').waitFor(WAIT);
   await page.locator('#h5-desk-back').tap();
   await line.waitFor(WAIT);
   await page.locator('#h5-desk-back').tap();

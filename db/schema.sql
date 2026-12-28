@@ -580,6 +580,41 @@ CREATE TABLE IF NOT EXISTS learn_chats (
 CREATE INDEX IF NOT EXISTS idx_learn_chats_card ON learn_chats (card_id, at);
 CREATE INDEX IF NOT EXISTS idx_learn_chats_seq ON learn_chats (owner, sync_seq);
 
+-- Schema 35: the check of a sentence the person wrote to Claude ("English learning mode" in docs/design/learn-english.md; services/learn-writing.js),
+-- made once and never changed, synced like the reports. The uid comes from the text (spaces collapsed): the same text is the same check everywhere.
+CREATE TABLE IF NOT EXISTS learn_checks (
+  owner    TEXT    NOT NULL,
+  uid      TEXT    NOT NULL,                     -- chk-<sha256 of the collapsed text, 32 hex>
+  text     TEXT    NOT NULL,                     -- what the person wrote, at most 2000 characters
+  lang     TEXT    NOT NULL DEFAULT 'zh',        -- zh | en: the language of the reasons
+  ok       INTEGER NOT NULL DEFAULT 0,           -- 1: correct and natural
+  better   TEXT    NOT NULL DEFAULT '',          -- the better form ('' when ok)
+  also     TEXT    NOT NULL DEFAULT '',          -- one more way to say it ('' unless ok)
+  changes  TEXT    NOT NULL DEFAULT '[]',        -- JSON [{ from, to, why }]
+  at       INTEGER NOT NULL,                     -- the hybrid clock (ms)
+  by       TEXT    NOT NULL DEFAULT '',
+  sync_seq INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (owner, uid)
+);
+CREATE INDEX IF NOT EXISTS idx_learn_checks_seq ON learn_checks (owner, sync_seq);
+
+-- Schema 35: the questions about one sentence and their answers (services/learn-ask.js). `thread`: mine:<check uid> for a sentence the person wrote,
+-- reply:<hash of the sentence> for a sentence of a reply. No card holds them (a sentence here may be longer than a card and may hold code). A union
+-- by uid; the newest 20 of a thread are kept (services/learn-sync-store.js pruneSentenceChats). Personal data like learn_chats.
+CREATE TABLE IF NOT EXISTS learn_sentence_chats (
+  owner    TEXT    NOT NULL,
+  uid      TEXT    NOT NULL,
+  thread   TEXT    NOT NULL,
+  role     TEXT    NOT NULL,                     -- user (at most 500 characters) | assistant (at most 2000)
+  text     TEXT    NOT NULL,
+  at       INTEGER NOT NULL,
+  by       TEXT    NOT NULL DEFAULT '',
+  sync_seq INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (owner, uid)
+);
+CREATE INDEX IF NOT EXISTS idx_learn_sentence_chats_thread ON learn_sentence_chats (owner, thread, at);
+CREATE INDEX IF NOT EXISTS idx_learn_sentence_chats_seq ON learn_sentence_chats (owner, sync_seq);
+
 -- Schema 21: the English chats ("English chat" in docs/design/learn-english-chat.md; services/learn-chat.js): the person's own conversations with the
 -- model about English, their journal entries and their learning habits. A chat and its messages are the same on every engine by their uids. Personal
 -- data like the answers: a company computer keeps none (its page asks its home). A deleted or pruned chat stays as a tombstone without its messages.

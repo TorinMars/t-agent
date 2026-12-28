@@ -29,6 +29,12 @@ import { DIVIDER_KEY, markNew, newestTime, withDivider } from './new-since.mjs';
 import { useStore } from '../use-store.mjs';
 import { BrowserAsk } from '../BrowserAsk.jsx';
 import { asksOfSession } from '../attention-browser-requests.mjs';
+import { useLearnMode } from '../learn-mode.mjs';
+import { ChatDiscuss } from './ChatDiscuss.jsx';
+import { readingHelp } from './ReadingHelp.jsx';
+import { translatable } from './chat-translate.mjs';
+import { FIND_MAX, checkText, newestFinished } from './learn-mode-model.mjs';
+import { checks, discussion } from './learn-mode-store.mjs';
 
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 
@@ -156,6 +162,31 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
   const chinese = waiting.some(decision => questionLang(decision.question) === 'zh');
   useEffect(() => { if (chinese && window.I18n && window.I18n.loadZh) void window.I18n.loadZh(); }, [chinese]);
   useEffect(() => { onStatus({ running, state: chat.state, info, unsupported: view.unsupported, empty, request, panel: panelOpen }); }, [running, chat.state, info, view.unsupported, empty, request, panelOpen, onStatus]);
+  // ── English learning mode (docs/design/claude-chat-page.md); not in a view that stands inside another page ──
+  const learn = useLearnMode(ui).on && !embedded;
+  const talk = useSyncExternalStore(discussion.subscribe, discussion.get);
+  const sheet = phone || embedded || touch;
+  // The newest finished reply is marked without a press, once, while the page is shown.
+  const newestReply = useMemo(() => (learn ? newestFinished(rows) : null), [learn, rows]);
+  const replyKey = newestReply && newestReply.key;
+  useEffect(() => {
+    if (!newestReply || !translatable(newestReply.source)) return undefined;
+    const run = () => { if (document.visibilityState === 'visible') void readingHelp.auto(newestReply.key, newestReply.source); };
+    run();
+    document.addEventListener('visibilitychange', run);
+    return () => document.removeEventListener('visibilitychange', run);
+  }, [replyKey]); // eslint-disable-line react-hooks/exhaustive-deps -- once per reply
+  // An opened conversation asks once for the stored checks of the person's newest messages.
+  const found = useRef(false);
+  useEffect(() => {
+    if (!learn) { found.current = false; return; }
+    if (found.current || !view.ready) return;
+    found.current = true;
+    void checks.find(chat.items.filter(item => item.kind === 'user').slice(-FIND_MAX).map(item => checkText((ui.chatUserWords && ui.chatUserWords(item.text)?.text) || item.text)));
+  }, [learn, view.ready, chat.items, ui]);
+  // One right panel at a time: the discussion takes the background tasks' place; a panel button pressed meanwhile gives the tasks back.
+  useEffect(() => panel.subscribe(() => { if (discussion.get() && !sheet) { discussion.close(); if (!panel.get()) panel.open(); } }), [panel, sheet]);
+  useEffect(() => { if (!learn) discussion.close(); }, [learn]);
   const toggle = useCallback(key => setOpen(was => { const next = new Set(was); if (!next.delete(key)) next.add(key); return next; }), []);
   const showMore = useCallback((key, part) => setMore(was => new Map(was).set(key, new Set([...(was.get(key) || []), part]))), []);
   const cwd = (info && info.cwd) || '';
@@ -190,7 +221,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
     };
   }, [controller, quote, edit, ui, open]);
   const canJump = useCallback(decision => Boolean(decision.tool_use_id) && (chat.items.some(item => item.id === decision.tool_use_id) || Boolean(chat.historyNext)), [chat.items, chat.historyNext]);
-  const ctx = useMemo(() => ({ open, more, toggle, showMore, cwd, openFile, pictureUrl: controller.api.picture, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch, waitingCall, decide, words: ui.chatUserWords, openTranslationSettings: () => ui.actions.openSettings('translation'), openLearn: ui.actions.openLearn && ui.get().learnEnabled !== false ? () => openApp(ui, { id: 'learn', opens: 'page' }) : null }), [open, more, toggle, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch, waitingCall, decide, ui]);
+  const ctx = useMemo(() => ({ open, more, toggle, showMore, cwd, openFile, pictureUrl: controller.api.picture, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch, waitingCall, decide, words: ui.chatUserWords, openTranslationSettings: () => ui.actions.openSettings('translation'), openLearn: ui.actions.openLearn && ui.get().learnEnabled !== false ? () => openApp(ui, { id: 'learn', opens: 'page' }) : null, learn, lang: () => (window.I18n && window.I18n.get() === 'zh' ? 'zh' : 'en'), notify: message => controller.notify(message) }), [open, more, toggle, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch, waitingCall, decide, ui, learn]);
   const files = useMemo(() => ({ source: fileSource, open: openFile, cwd }), [fileSource, openFile, cwd]);
   const stopTask = useCallback(id => { void controller.stopTask(id); }, [controller]);
   const output = useCallback(id => controller.api.output(id), [controller]);
@@ -223,7 +254,8 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
         {view.unsupported || view.failed ? null : <DecisionStrip open={waiting} request={request} sheet={phone || embedded} viewHeight={height} actions={decide} canJump={canJump} />}
         {askKey ? <BrowserAsk key={askKey} ui={ui} row={inRow} stacked={chat.pending.length > 0} /> : null}
         <ChatRequest row={inRow} pending={chat.pending} cwd={cwd} viewHeight={height} respond={(id, body) => controller.respond(id, body)} />
-        <ChatPanel open={panelOpen} takeFocus={panel.takeFocus} phone={phone || embedded} chat={chat} cwd={cwd} onClose={panel.close} focus={panelFocus} stopTask={stopTask} output={output} />
+        {embedded ? null : <ChatDiscuss ui={ui} sheet={sheet} />}
+        <ChatPanel open={panelOpen && !(talk && !sheet)} takeFocus={panel.takeFocus} phone={phone || embedded} chat={chat} cwd={cwd} onClose={panel.close} focus={panelFocus} stopTask={stopTask} output={output} />
       </Box>
     </ChatFilesContext.Provider>
   );

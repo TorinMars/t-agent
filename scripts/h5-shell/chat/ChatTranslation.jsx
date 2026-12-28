@@ -1,4 +1,4 @@
-// The whole translation under a reply and its button, the last step of reading help ("Reading help" in docs/design/claude-chat-page.md). `Markdown` is the chat's
+// The whole translation under a reply and its button, offered with reading help on or off ("Reading help" in docs/design/claude-chat-page.md). `Markdown` is the chat's
 // own (chat-rows.jsx), handed in so that the two files do not import each other.
 import { useMemo, useSyncExternalStore } from 'react';
 import Box from '@mui/material/Box';

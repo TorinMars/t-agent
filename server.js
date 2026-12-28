@@ -223,6 +223,9 @@ app.use('/api/tcli', require('./routes/remote-adb').createAdbRelayRouter());
 // The link relay (routes/open-link.js): a web link a program in a T-Agent terminal opens (the open / xdg-open / $BROWSER shims) goes to the page
 // that shows that terminal; same credential and this-machine rule.
 app.use('/api/tcli', require('./routes/open-link').createOpenLinkRelayRouter());
+// The progress relay (routes/tcli-progress.js, `tcli progress` and scripts/progress-report.js in a session): a background command says how far it is;
+// same credential and this-machine rule.
+app.use('/api/tcli', require('./routes/tcli-progress').createProgressRelayRouter());
 // The session relay (routes/tcli-session.js, `tcli session` in a T-Agent terminal): a message to another session of the person, opened when it is not running;
 // same credential and this-machine rule, its own body parser after the credential check.
 app.use('/api/tcli', require('./routes/tcli-session').createSessionRelayRouter());
@@ -1088,6 +1091,8 @@ server.listen(config.port, config.host, () => {
   require('./services/learn-prefill').getLearnPrefill().start();
   // The questions about a Learn card (services/learn-ask.js): made now, so a company computer's page can ask this engine through the sync at once.
   require('./services/learn-ask').getLearnAsk();
+  // The check of a sentence in English learning mode (services/learn-writing.js): made now, for a company computer's page too.
+  require('./services/learn-writing').getLearnWriting();
   // The English chats of Learn (services/learn-chat.js): made now too, for the same reason.
   require('./services/learn-chat').getLearnChat();
   // The English coach (services/learn-coach.js): made now too. Before, it was made when this engine's own page first asked, so a company computer's page asking

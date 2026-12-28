@@ -647,4 +647,7 @@ I18n.add({
   '{1} words saved to Learn': '已存 {1} 个单词到 Learn',
   'Tap a word you do not know \u00b7 {1} \u00b7 {2} marked': '点不认识的单词 · {1} · 已标 {2} 个',
   'No words above your level ({1}) \u00b7 tap any word': '没有超过你水平（{1}）的生词 · 可点任意单词',
+  // ---- English learning mode (chat/CheckBlock.jsx) ----
+  'Ask about it ({1})': '问一问 ({1})',
+  'Changes: {1}': '{1} 处修改',
 });

@@ -13,6 +13,7 @@ import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
+import Switch from '@mui/material/Switch';
 import Paper from '@mui/material/Paper';
 import Popper from '@mui/material/Popper';
 import { named, t, tfill } from './common.jsx';
@@ -26,6 +27,7 @@ import { ModeMenu } from './chat/ChatModelMenu.jsx';
 import { useBackSurface } from './use-back-surface.mjs';
 import { shallowEqual } from './store.mjs';
 import { useStore } from './use-store.mjs';
+import { setLearnMode, useLearnMode } from './learn-mode.mjs';
 
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 const TOOL = { flex: '0 0 auto', width: 36, height: 36, mb: '3px', color: 'text.secondary', [TOUCH]: { width: 44, height: 44, my: '-1px' } };
@@ -106,6 +108,7 @@ function ContextLine({ info }) {
 const MORE_PICK = state => ({ chat: state.chat, wide: state.wide, viewSwitch: state.viewSwitch, viewBusy: state.viewBusy, translating: state.translating });
 export function ChatMoreItems({ ui, onClose }) {
   const state = useStore(ui, MORE_PICK, shallowEqual);
+  const learn = useLearnMode(ui);
   if (!state.chat) return null;
   const info = state.chat.info || {};
   const statusRow = document.querySelector('.h5-chat-statusrow');
@@ -123,6 +126,13 @@ export function ChatMoreItems({ ui, onClose }) {
     statusRow && !state.wide && (info.permission_mode || 'default') === 'default' ? item('h5-more-chat-mode', 'shield', 'Permission mode', () => ui.actions.openChatMode?.(document.getElementById('h5-header-more')), { 'aria-haspopup': 'menu' }) : null,
     // The classic composer has no button for it (the input box has one on a touch screen); a keyboard also has Option/Alt+Enter.
     statusRow ? item('h5-more-chat-translate', 'send', 'Translate and send', () => ui.actions.translateDraft(), { disabled: state.translating }) : null,
+    // "English learning mode" (docs/design/claude-chat-page.md): a switch that takes effect at once; the menu stays open.
+    learn.available ? (
+      <MenuItem key="h5-more-learn-mode" id="h5-more-learn-mode" role="menuitemcheckbox" aria-checked={learn.on} sx={MORE_ITEM} onClick={() => setLearnMode(!learn.on)}>
+        <ListItemIcon><Icon name="learn" size={20} /></ListItemIcon><ListItemText>{t('English learning mode')}</ListItemText>
+        <Switch checked={learn.on} edge="end" sx={{ ml: 1, pointerEvents: 'none' }} slotProps={{ input: { tabIndex: -1, 'aria-hidden': true } }} />
+      </MenuItem>
+    ) : null,
     <ContextLine key="context" info={info} />,
     <Divider key="end" />,
   ];

@@ -16,8 +16,10 @@ import { useBackSurface } from '../use-back-surface.mjs';
 import { translatable, translations } from './chat-translate.mjs';
 import { createReadingHelp, placeItems, placePopover, sentenceAt, requests } from './reading-help.mjs';
 import { collect, rectsOf, skippedAt, wordAtPoint } from './reading-help-dom.mjs';
+import { SENTENCE_MAX, WORD_MAX, aroundText, questionCount } from './learn-mode-model.mjs';
+import { discussion, threadKey, threads } from './learn-mode-store.mjs';
 
-export const readingHelp = createReadingHelp(requests(), { onOff: key => translations.hide(key) });
+export const readingHelp = createReadingHelp(requests());
 const PRESS_MS = 600; // a longer or a moved press is the person selecting text
 const PRESS_MOVE = 8;
 
@@ -53,6 +55,7 @@ export function HelpIcon({ help, size = 16, sx }) {
 // The underlines and tints of one answer, drawn behind its text as boxes of its own: the answer's DOM is React's and is not touched, and nothing moves.
 export function Marks({ root, help }) {
   const pop = useSyncExternalStore(readingHelp.subscribe, () => { const open = readingHelp.pop(); return open && open.root === root ? open : null; });
+  const asked = useSyncExternalStore(discussion.subscribe, () => { const open = discussion.get(); return open && open.target.about === 'reply' && open.target.turn === help.key ? open.target : null; });
   const [boxes, setBoxes] = useState([]);
   const theme = useTheme();
   const { words, looked } = help.turn;
@@ -71,10 +74,15 @@ export function Marks({ root, help }) {
       if (pop.zhShown && place) add(place.from, place.to, 'sentence');
       add(pop.start, pop.end, 'current');
     }
+    // The sentence that is being discussed.
+    if (asked) {
+      const [place] = placeItems(found.text, [{ word: asked.word, sentence: asked.sentence, nth: asked.nth }]);
+      if (place) add(place.from, place.to, 'sentence');
+    }
     for (const place of dotted) add(place.start, place.end, 'dotted');
     for (const place of solid) add(place.start, place.end, 'solid');
     setBoxes(was => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
-  }, [root, words, looked, pop]);
+  }, [root, words, looked, pop, asked]);
   useLayoutEffect(() => {
     measure();
     const size = new ResizeObserver(measure);
@@ -115,7 +123,8 @@ export function useWordTap(help, root) {
       if (!hit) return false;
       const marked = placeItems(hit.found.text, help.turn.words, skippedAt(hit.found)).find(place => place.start === hit.start);
       const around = sentenceAt(hit.block.text, hit.block.offset, hit.word);
-      const spot = { root, start: hit.start, end: hit.end, word: hit.word, sentence: marked ? marked.item.sentence : around.sentence, nth: marked ? undefined : around.nth };
+      // `drawn` / `around`: the sentence and its paragraph as they are on the screen, for a discussion about it.
+      const spot = { root, start: hit.start, end: hit.end, word: hit.word, sentence: marked ? marked.item.sentence : around.sentence, nth: marked ? undefined : around.nth, drawn: around.sentence, drawnNth: around.nth, around: aroundText(hit.block.text, around.sentence) };
       void readingHelp.open(help.key, spot, marked ? marked.item : null);
       return true;
     },
@@ -169,13 +178,24 @@ export function HelpLine({ help, onSetup, onLearn }) {
 
 // ---- The popover ----
 // The popover of this answer, when it is the one that is open.
-export function WordPopover({ root }) {
+export function WordPopover({ root, ask = false }) {
   const pop = useSyncExternalStore(readingHelp.subscribe, () => { const open = readingHelp.pop(); return open && open.root === root ? open : null; });
   useEffect(() => () => { const open = readingHelp.pop(); if (open && open.root === root) readingHelp.close(); }, [root]);
-  return pop ? <Portal><Popover pop={pop} /></Portal> : null;
+  return pop ? <Portal><Popover pop={pop} ask={ask} /></Portal> : null;
 }
 const BUTTON = { alignSelf: 'flex-start', minWidth: 0, ml: -1, px: 1, fontSize: 12, fontWeight: 600, [TOUCH]: { minHeight: 44 } };
-function Popover({ pop }) {
+// "Ask" beside "Sentence in Chinese" (English learning mode): the discussion about the sentence, with the count of what was asked about it.
+function AskSentence({ pop, first }) {
+  const target = useMemo(() => ({ about: 'reply', sentence: pop.drawn.slice(0, SENTENCE_MAX).trim(), word: pop.word.slice(0, WORD_MAX), nth: pop.drawnNth, around: pop.around, turn: pop.turn }), [pop.drawn, pop.word, pop.drawnNth, pop.around, pop.turn]);
+  const key = threadKey(target);
+  const thread = useSyncExternalStore(threads.subscribe, () => threads.get(key));
+  useEffect(() => { void threads.load(target); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps -- once per popover
+  const count = questionCount(thread.messages);
+  return (
+    <Button size="small" className="h5-chat-word-ask" onClick={() => { readingHelp.close(); discussion.open(target); }} sx={{ ...BUTTON, ml: first ? -1 : 0 }}>{count ? tfill('Ask about it ({1})', count) : t('Ask about it')}</Button>
+  );
+}
+function Popover({ pop, ask }) {
   const theme = useTheme();
   const set = theme.chat.help;
   const paper = useRef(null);
@@ -255,7 +275,10 @@ function Popover({ pop }) {
         <>
           <Box className="h5-chat-word-meaning" translate="no" sx={{ fontSize: set.text, lineHeight: '20px', mt: 0.25 }}>{data.meaning}</Box>
           {base ? <Box className="h5-chat-word-base" sx={dim}>{t('Base form:')} <Box component="span" translate="no">{base}</Box></Box> : null}
-          {paired ? null : <Button size="small" className="h5-chat-word-sentence" aria-pressed={pop.zhShown} onClick={() => { void readingHelp.chinese(); }} sx={BUTTON}>{t('Sentence in Chinese')}</Button>}
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 1 }}>
+            {paired ? null : <Button size="small" className="h5-chat-word-sentence" aria-pressed={pop.zhShown} onClick={() => { void readingHelp.chinese(); }} sx={BUTTON}>{t('Sentence in Chinese')}</Button>}
+            {ask ? <AskSentence pop={pop} first={paired} /> : null}
+          </Box>
           {zh ? (
             <Box className="h5-chat-word-zh" sx={{ borderTop: 1, borderColor: 'divider', pt: 0.75, pb: 1 }}>
               {zh.status === 'loading' ? <Box role="status" sx={dim}>{t('Translating\u2026')}</Box> : null}

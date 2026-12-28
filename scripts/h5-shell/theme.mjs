@@ -245,7 +245,7 @@ const CHAT_BOX = {
 };
 const CHAT = {
   box: CHAT_BOX,
-  column: 760, side: 320, sideRoom: 640, gutter: 16, gutterTouch: GUTTER_TOUCH,
+  column: 760, side: 320, sideRoom: 640, progress: 4, gutter: 16, gutterTouch: GUTTER_TOUCH,
   code: '#1e1e1e', card: '#232323', bubble: '#2c2c2c', raised: '#333333', line: 'rgba(255, 255, 255, 0.16)', lineFocus: 'rgba(255, 255, 255, 0.32)',
   body: 'rgba(255, 255, 255, 0.9)', codeInline: '#c5ddf5', accent: blue[400], shadow: '0 2px 10px rgba(0, 0, 0, 0.35)',
   radius: { message: 8, composer: 14, composerTouch: 8, request: 16, card: 12, inner: 8, chip: 18 },
@@ -273,6 +273,15 @@ const CHAT = {
     line: 28, mark: blue[200], markWidth: 2, seenWidth: 1.5, under: 2, current: 'rgba(144, 202, 249, 0.26)', sentence: 'rgba(255, 255, 255, 0.09)', tintRadius: 3,
     width: 300, edge: 8, gap: 8, radius: 8, shadow: '0 5px 15px rgba(0, 0, 0, 0.6)', title: 14, text: 13, meta: 12, small: 11,
     pair: 'rgba(144, 202, 249, 0.18)', outOfView: { height: 22, text: 11, ground: 'rgba(18, 18, 18, 0.94)' },
+  },
+  // "English learning mode" ("English learning mode" in docs/design/claude-chat-page.md; the owner's request of 2026-12-28, prototypes
+  // pr-yx3trsiwtv and pr-xwd6zoryj4). The check under the person's message: `text` / `line` its type, `rule` / `inset` the 2px rule at its left and
+  // the room after it, `max` its width, `tint` / `tintWeight` the changed words, `button` / `buttonTouch` its text buttons (`pressedInset`: the tint
+  // of a pressed one inside that box). The discussion: `sheet` the height of a phone's sheet, `coach` its dim line, `question` the block of a
+  // question, `chip` / `chipRadius` the quick questions, `box` / `boxRadius` the input row.
+  learn: {
+    text: 12, line: 18, rule: 2, inset: 10, max: '92%', tintWeight: 600, button: 28, buttonTouch: 44, pressedRadius: 6, pressedInset: 11,
+    sheet: '70dvh', coach: 11, question: { radius: 8 }, chip: 28, chipRadius: 14, box: 44, boxRadius: 12,
   },
   step: 32, status: 28, // the height of a step row, and of the classic composer's status line (its 1px hairline is on top of it)
 };

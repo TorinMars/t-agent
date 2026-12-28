@@ -229,6 +229,48 @@ function chatFromPeer(raw, sender) {
 }
 const chatToPeer = (row, me) => ({ uid: row.uid, kind: row.kind, norm: row.norm, role: row.role, text: row.text, at: row.at, by: row.by || me });
 
+// ---- The checks of the sentences the person wrote, and the questions about a sentence (schema 35; "English learning mode" in
+// docs/design/learn-english.md) ----
+// A check is made once and never changed; its uid comes from its text (spaces collapsed), so two engines that check one text apart have the same uid.
+// Then the earlier one is kept everywhere (reportWins). A message of a sentence's thread is a union by uid, like a card's.
+const MAX_CHECK_TEXT = 2000;
+const MAX_CHECK_BETTER = 4000;
+const MAX_CHECK_CHANGES = 6;
+const MAX_CHECK_WHY = 80;
+const CHECK_UID = /^chk-[0-9a-f]{32}$/;
+const THREAD = /^(?:mine:chk-[0-9a-f]{32}|reply:[0-9a-f]{32})$/;
+const hash32 = value => require('crypto').createHash('sha256').update(collapseText(value)).digest('hex').slice(0, 32);
+const checkUid = text => `chk-${hash32(text)}`;
+const replyThread = sentence => `reply:${hash32(sentence)}`;
+
+// A check as a peer sent it, or null.
+function checkFromPeer(raw, sender) {
+  if (!raw || typeof raw !== 'object' || typeof raw.uid !== 'string' || !CHECK_UID.test(raw.uid) || !time(raw.at) || typeof raw.ok !== 'boolean') return null;
+  if (typeof raw.text !== 'string' || !raw.text || raw.text.length > MAX_CHECK_TEXT || raw.uid !== checkUid(raw.text)) return null;
+  if (![raw.better, raw.also].every(value => typeof value === 'string' && value.length <= MAX_CHECK_BETTER) || (raw.lang !== 'zh' && raw.lang !== 'en')) return null;
+  const changes = (Array.isArray(raw.changes) ? raw.changes : []).slice(0, MAX_CHECK_CHANGES)
+    .filter(item => item && ['from', 'to', 'why'].every(key => typeof item[key] === 'string' && item[key].length <= MAX_CHECK_BETTER))
+    .map(item => ({ from: item.from, to: item.to, why: item.why.slice(0, MAX_CHECK_WHY) }));
+  return {
+    uid: raw.uid, text: raw.text, lang: raw.lang, ok: raw.ok ? 1 : 0, better: raw.better, also: raw.also, changes, at: raw.at,
+    by: typeof raw.by === 'string' && INSTANCE_ID.test(raw.by) ? raw.by : sender,
+  };
+}
+const checkToPeer = (row, me) => {
+  let changes = [];
+  try { changes = JSON.parse(row.changes); } catch { changes = []; }
+  return { uid: row.uid, text: row.text, lang: row.lang, ok: Boolean(row.ok), better: row.better, also: row.also, changes, at: row.at, by: row.by || me };
+};
+function sentenceChatFromPeer(raw, sender) {
+  if (!raw || typeof raw !== 'object' || typeof raw.uid !== 'string' || !CHAT_UID.test(raw.uid) || typeof raw.thread !== 'string' || !THREAD.test(raw.thread)) return null;
+  if ((raw.role !== 'user' && raw.role !== 'assistant') || typeof raw.text !== 'string' || !raw.text.trim() || !time(raw.at)) return null;
+  return {
+    uid: raw.uid, thread: raw.thread, role: raw.role, text: raw.text.trim().slice(0, raw.role === 'user' ? MAX_QUESTION : MAX_CHAT_TEXT), at: raw.at,
+    by: typeof raw.by === 'string' && INSTANCE_ID.test(raw.by) ? raw.by : sender,
+  };
+}
+const sentenceChatToPeer = (row, me) => ({ uid: row.uid, thread: row.thread, role: row.role, text: row.text, at: row.at, by: row.by || me });
+
 // ---- The English chats (schema 21; "Sync" in docs/design/learn-english-chat.md) ----
 // A chat (learn_convos) has three parts with their own clocks: the title (the newer wins, a tie to the greater title), the journal flag (the person's
 // choice always wins over the model's, then the newer, then on), and the tombstone (the newer delete or prune). updated_at is the newest message,
@@ -638,6 +680,8 @@ function levelFromPeer(value) {
 module.exports = {
   later, mergeCard, cardFromPeer, cardToPeer, resolved, reviewFromPeer, reviewToPeer, moveFromPeer, moveToPeer, settingsFromPeer, levelFromPeer,
   reportBody, reportFromPeer, reportToPeer, reportWins, chatFromPeer, chatToPeer, MAX_QUESTION, MAX_CHAT_TEXT,
+  checkFromPeer, checkToPeer, sentenceChatFromPeer, sentenceChatToPeer, checkUid, replyThread, collapseText,
+  MAX_CHECK_TEXT, MAX_CHECK_BETTER, MAX_CHECK_CHANGES, MAX_CHECK_WHY,
   cleanMeta, convoTitle, convoDeleted, convoFromPeer, convoToPeer, mergeConvo, convoMessageFromPeer, convoMessageToPeer, parseMeta,
   MAX_CONVO_QUESTION, MAX_CONVO_ANSWER, MAX_CONVO_TITLE, MAX_META_CARDS, MAX_META_MISTAKES, MAX_MISTAKE_TAG,
   COACH_UID, COACH_SCREENS, READABLE_SCREENS, PROPOSAL_KINDS, PROPOSAL_STATES, PLAN_KINDS, OFFER_KINDS, STEP_MODES, WORD_METHODS, COACH_CHANGES, MAX_NOTE, MAX_SUMMARY, MAX_BATCH, cleanChanges, cleanPlan, cleanProposal, cleanPractice, cleanPracticeExamples,

@@ -77,7 +77,7 @@ function Tile({ notice }) {
 // Title, time and text of an event (the same in a banner and in a card). `clamp`: the lines of the text before it is cut; 0 shows it all.
 function EventText({ notice, now, clamp = 2, scroll = false }) {
   return (
-    <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
+    <Box sx={{ flex: notice.rows ? '1 1 0' : '1 1 auto', minWidth: 0 }}>
       <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
         <Typography className="h5-notice-title" variant="subtitle2" component="div" sx={{ flex: '1 1 auto', minWidth: 0, fontWeight: 600, lineHeight: 1.4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{notice.title}</Typography>
         <Typography className="h5-notice-time" variant="caption" component="div" color="text.secondary" sx={{ flex: '0 0 auto' }}>{timeText(notice.time, now, { now: words.now(), ago: words.ago })}</Typography>
@@ -89,6 +89,25 @@ function EventText({ notice, now, clamp = 2, scroll = false }) {
         }}>{notice.message}</Typography>
       ) : null}
     </Box>
+  );
+}
+
+// The list of a notice about several engines, and its status line. Names are the person's: never translated.
+const STATE_TONES = { ready: 'success.light', wait: 'warning.light', error: 'error.light', off: 'text.disabled', done: 'text.secondary' };
+function EngineRows({ notice }) {
+  return (
+    <>
+      <Box component="ul" className="h5-notice-engines" sx={theme => ({ listStyle: 'none', m: 0, mt: 1, p: 0, borderTop: `1px solid ${theme.notices.row}` })}>
+        {notice.rows.map(row => (
+          <Box component="li" key={row.key} data-engine={row.key} sx={{ display: 'flex', alignItems: 'baseline', gap: 1, minHeight: 28, pt: 0.5, typography: 'body2' }}>
+            <Box component="span" translate="no" sx={{ fontWeight: 600, flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.name}</Box>
+            <Box component="span" sx={{ flex: '1 1 0', minWidth: 0, typography: 'caption', color: 'text.secondary', overflowWrap: 'anywhere' }}>{row.note}</Box>
+            <Box component="span" className="h5-notice-engine-state" sx={{ flex: '0 0 auto', typography: 'caption', fontWeight: 600, color: STATE_TONES[row.tone] || 'text.secondary' }}>{row.state}</Box>
+          </Box>
+        ))}
+      </Box>
+      {notice.status ? <Typography className="h5-notice-status" variant="body2" component="div" sx={{ mt: 1, color: 'warning.light', overflowWrap: 'anywhere' }}>{notice.status}</Typography> : null}
+    </>
   );
 }
 
@@ -186,31 +205,37 @@ function Banner({ notice, now, expanded, leaving, role, axis, onOpen, onDismiss,
       onTouchEnd={event => { if (event.cancelable) event.preventDefault(); }}
       sx={theme => ({
         ...material(theme), pointerEvents: 'auto', position: 'relative', display: 'flex', gap: 1.5, alignItems: 'flex-start', p: 1.25, borderRadius: `${theme.notices.radius.banner}px`,
-        userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', cursor: 'default', overflow: 'hidden',
+        userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', cursor: 'default', overflow: 'hidden', flexWrap: notice.rows ? 'wrap' : 'nowrap', rowGap: 0,
         animation: `${slideDown} 0.32s cubic-bezier(0.2, 0.9, 0.3, 1)`, [REDUCED]: { animation: `${fade} 0.18s` },
         '&[data-leaving="true"]': { animation: `${fadeOut} ${LEAVE_MS}ms forwards`, pointerEvents: 'none' },
       })}
     >
       <Tile notice={notice} />
       <EventText notice={notice} now={now} clamp={expanded || notice.sticky ? 0 : 2} scroll={expanded} />
+      {notice.rows ? <Box sx={{ flex: '0 0 100%', minWidth: 0 }}><EngineRows notice={notice} /></Box> : null}
     </Box>
   );
 }
 
 // The actions of an expanded banner as a grouped list of rows (46px each); a row runs its action and sends the notice away.
-function ActionRows({ notice, onRun }) {
+function ActionRows({ notice, onRun, inside = false }) {
   const rows = notice.actions.length ? notice.actions : notice.open ? [{ label: 'Open', run: notice.open }] : [];
   if (!rows.length) return null;
   return (
-    <Box className="h5-notice-rows" {...keepFocus} sx={theme => ({ ...material(theme), pointerEvents: 'auto', mt: 1, borderRadius: `${theme.notices.radius.group}px`, overflow: 'hidden', animation: `${fade} 0.2s` })}>
+    <Box className="h5-notice-rows" {...keepFocus} sx={theme => ({ ...(inside ? { bgcolor: theme.notices.row } : material(theme)), pointerEvents: 'auto', mt: 1, borderRadius: `${theme.notices.radius.group}px`, overflow: 'hidden', animation: `${fade} 0.2s` })}>
       {rows.map((action, index) => (
         <ButtonBase
-          key={action.label} className="h5-notice-action-button" data-action={action.label} onClick={() => onRun(notice, action)}
+          key={action.id || action.label} className="h5-notice-action-button" data-action={action.id || action.label} onClick={event => { event.stopPropagation(); onRun(notice, action); }}
           sx={theme => ({
             display: 'flex', width: '100%', justifyContent: 'flex-start', minHeight: theme.notices.rowHeight, px: 2, typography: 'body1',
+            ...(notice.rows ? { flexDirection: 'column', justifyContent: 'center', alignItems: 'center', textAlign: 'center', py: 0.5, typography: inside ? 'body2' : 'body1' } : null),
+            ...(action.tone === 'primary' && notice.rows ? { color: 'primary.light', fontWeight: 600 } : null),
             ...(action.tone === 'danger' ? { color: 'error.light' } : null), borderTop: index ? `1px solid ${theme.notices.row}` : 0, '&:active': { bgcolor: theme.notices.row },
           })}
-        >{action.raw ? <span translate="no">{action.label}</span> : t(action.label)}</ButtonBase>
+        >
+          {action.raw ? <span translate="no">{action.label}</span> : t(action.label)}
+          {action.detail ? <Box component="span" className="h5-notice-action-detail" translate="no" sx={{ typography: 'caption', color: 'text.secondary', fontWeight: 400 }}>{action.detail}</Box> : null}
+        </ButtonBase>
       ))}
     </Box>
   );
@@ -236,9 +261,11 @@ function Card({ notice, now, leaving, role, onOpen, onDismiss, onRun }) {
     >
       <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start' }}>
         <Tile notice={notice} />
-        <EventText notice={notice} now={now} clamp={3} />
+        <EventText notice={notice} now={now} clamp={notice.rows ? 0 : 3} />
       </Box>
-      {actions.length ? (
+      {/* A notice about several engines lists them, and its choices are rows with a line under each, as on a phone. */}
+      {notice.rows ? <><EngineRows notice={notice} /><ActionRows notice={notice} onRun={onRun} inside /></> : null}
+      {actions.length && !notice.rows ? (
         <Box className="h5-notice-buttons" sx={{ display: 'flex', gap: 1, pl: 6.5 }}>
           {actions.map(action => {
             const primary = action.tone === 'primary';
@@ -516,7 +543,7 @@ export function Notice({ state, ui }) {
   const gone = id => { if (expandedId === id) setExpandedId(null); leave.current(id); };
   const dismiss = id => { if (!sticky(id)) gone(id); else if (expandedId === id) setExpandedId(null); };
   const open = notice => { if (notice.open) { dismiss(notice.id); notice.open(); } else if (touch) setExpandedId(notice.id); else dismiss(notice.id); };
-  const run = (notice, action) => { gone(notice.id); action.run(); };
+  const run = (notice, action) => { if (!notice.rows) gone(notice.id); action.run(); };
   // A capsule's holds (`why`: 'open', 'pointer', 'focus') belong to that notice and end with it (the timers forget a notice that left the list).
   const hold = (id, on, why = 'open') => { if (on) timers.current.hold(id, `capsule-${why}`); else timers.current.release(id, `capsule-${why}`); };
 

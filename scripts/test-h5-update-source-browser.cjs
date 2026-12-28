@@ -41,6 +41,10 @@ async function serve(w, route) {
   if (pathname === '/api/system/engine-name') return json(route, { name: 'Laptop', default_name: 'laptop', custom: true });
   if (pathname === '/api/remote-servers') return json(route, w.servers || []);
   if (/^\/api\/remote-servers\/\d+\/check-update$/.test(pathname)) { await w.holdMain; return json(route, w.mainCheck); }
+  if (pathname === '/api/system/restart-all') {
+    if (route.request().method() === 'POST') w.asked.push(JSON.parse(route.request().postData()));
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ target: '2.324.0', self: { id: 'local', name: 'Laptop', state: 'ready', busy: [], idle: true }, engines: [], multi: false, quiet_minutes: 10, request: null, is_update_admin: true }) });
+  }
   if (/update-when-idle$/.test(pathname) && method === 'POST') { w.asked.push(pathname); return json(route, { requested: true, state: 'waiting', waiting_for: [{ code: 'terminal_running', count: 1 }] }); }
   if (pathname === '/api/service-links') return json(route, { supported: true, links: [] });
   if (pathname === '/api/tasks') return json(route, [{ id: 1, title: 'Alpha', status: 'doing' }]);
@@ -234,7 +238,7 @@ async function githubAndFallback(browser, width) {
   assert.equal(/Waits for|Waiting for Home|\(after Home\)|first, then/.test(await page.locator('#h5-update-dialog [role="dialog"]').innerText()), false);
   await page.locator('#h5-update-all').click();
   await page.waitForFunction(() => !document.querySelector('.h5-update-linked-row[data-state="asking"]'));
-  assert.deepEqual([...w.asked].sort(), ['/api/remote-servers/3/update-when-idle', '/api/system/update-when-idle']);
+  assert.deepEqual(w.asked, [{ confirm: true, mode: 'idle', add: [3], skip: [] }], 'one request for both engines');
   await context.close();
 
   const fallen = await open(browser, world({ statusOver: { source: 'main', source_note: 'GITHUB_UNREADABLE', source_engine_id: 'home-id', version_url: null } }), width);

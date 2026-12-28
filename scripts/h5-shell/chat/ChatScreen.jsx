@@ -12,11 +12,15 @@ import { named, t } from '../common.jsx';
 import { Icon } from '../Icons.jsx';
 import { TOUCH } from '../theme.mjs';
 import { errorSentence } from './chat-api.mjs';
+import { ConfigScreen, HooksScreen, LoginScreen, MemoryScreen, PermissionsScreen, StatusScreen } from './ChatCommandScreens.jsx';
 import { McpScreen } from './ChatMcp.jsx';
 import { useOver, useSidePanelEscape } from './ChatPanel.jsx';
 
-const SCREENS = { mcp: ['MCP servers', McpScreen] };
-export const hasScreen = name => Object.hasOwn(SCREENS, name);
+// Read when a screen is drawn: the screens' files import the rows of this one.
+const screens = () => ({
+  mcp: ['MCP servers', McpScreen], permissions: ['Permissions', PermissionsScreen], hooks: ['Hooks', HooksScreen], memory: ['Memory', MemoryScreen],
+  status: ['Status', StatusScreen], config: ['Claude Code settings', ConfigScreen], login: ['Sign in to Claude', LoginScreen],
+});
 
 export const ROW = { display: 'flex', alignItems: 'center', gap: 1.25, width: '100%', minHeight: 32, px: 1.5, py: 0.5, boxSizing: 'border-box', textAlign: 'left', fontSize: 13, borderBottom: 1, borderColor: 'divider', [TOUCH]: { minHeight: 44 } };
 export const SUB = { display: 'block', fontSize: 11, lineHeight: '15px', color: 'text.disabled', overflowWrap: 'anywhere' };
@@ -67,7 +71,8 @@ const BODY = { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overscrollBeha
 
 export function ChatScreen({ screen, phone, onClose, ...props }) {
   const { side, sideRoom } = useTheme().chat;
-  const open = Boolean(screen && SCREENS[screen]);
+  const found = screen ? screens()[screen] : null;
+  const open = Boolean(found);
   const over = useOver(open && !phone, side, sideRoom);
   useSidePanelEscape(open && !phone, onClose, 'aside#h5-chat-screen');
   const beside = open && !phone && !over;
@@ -77,7 +82,7 @@ export function ChatScreen({ screen, phone, onClose, ...props }) {
     return () => document.documentElement.removeAttribute('data-chat-panel');
   }, [beside]);
   if (!open) return null;
-  const [title, Screen] = SCREENS[screen];
+  const [title, Screen] = found;
   const body = <Box className="h5-chat-screen-body" sx={BODY}><Screen key={screen} onClose={onClose} {...props} /></Box>;
   if (phone) {
     return (

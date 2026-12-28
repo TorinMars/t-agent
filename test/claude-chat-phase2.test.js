@@ -130,16 +130,18 @@ test('commands: from the session, then from its folder before Claude has run', a
   sdk.commands = [{ name: 'compact', description: 'Compact', argumentHint: '<what>', builtin: true }, { name: 'ship', description: 'Ship' }, { name: 'theme', builtin: true }, { name: 'kit:lint' }];
   const query = await say(id, 'hi');
   query.init({ terminal_slash_commands: ['theme'], skills: [] });
-  await until(() => host.commands(task.id, id).commands.length === 4 && !host.commands(task.id, id).commands[2].usable_in_chat, 'the list');
-  const { commands, known } = host.commands(task.id, id);
+  await until(() => host.commands(task.id, id).commands.slice(0, 4).length === 4 && host.commands(task.id, id).commands[2].name === 'theme' && !host.commands(task.id, id).commands[2].usable_in_chat, 'the list');
+  const { commands: all, known } = host.commands(task.id, id);
   assert.equal(known, 'session');
+  const commands = all.slice(0, 4); // what Claude Code reports; the ones T-Agent adds follow (lib/chat-command-places.js)
+  assert.ok(all.slice(4).every(item => item.place && item.source === 'builtin'));
   assert.deepEqual(commands.map(item => [item.name, item.source, item.usable_in_chat]), [['compact', 'builtin', true], ['ship', 'project', true], ['theme', 'builtin', false], ['kit:lint', 'plugin', true]]);
   assert.equal(commands[2].reason, 'terminal_only');
   await finish(query, id);
   host.stop(task.id, id);
   const count = sdk.queries.length;
   const later = newChat();
-  assert.deepEqual([host.commands(task.id, later).known, host.commands(task.id, later).commands.length], ['folder', 4]);
+  assert.deepEqual([host.commands(task.id, later).known, host.commands(task.id, later).commands.filter(item => !item.place || item.name === 'theme').length], ['folder', 4]);
   assert.equal(sdk.queries.length, count, 'no process for it');
 });
 

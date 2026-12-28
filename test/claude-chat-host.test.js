@@ -1199,3 +1199,31 @@ test('MCP servers: listed without their configuration, from a process started fo
   await assert.rejects(t.host.mcpDo(1, 'a', 'db', 'remove'), /CHAT_MCP_INVALID/);
   t.host.dispose();
 });
+
+test('command screens: what Claude Code answers, rules and switches written to the settings files, sign-in', async () => {
+  const dir = fs.mkdtempSync(path.join(root, 'screens-'));
+  const cwd = fs.mkdtempSync(path.join(root, 'folder-'));
+  const t = setup({ launch: { cwd, env: { CLAUDE_CONFIG_DIR: dir } } });
+  await assert.rejects(t.host.screenOf(1, 'a', 'other'), /CHAT_SCREEN_INVALID/);
+  const rules = await t.host.permissionRule(1, 'a', { action: 'add', behavior: 'allow', rule: 'Bash(ls:*)' });
+  assert.deepEqual(rules.rules.map(rule => [rule.source, rule.rule]), [['flagSettings', 'Bash(ls:*)'], ['localSettings', 'Bash(ls:*)']]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(cwd, '.claude', 'settings.local.json'), 'utf8')).permissions.allow, ['Bash(ls:*)']);
+  assert.equal((await t.host.permissionRule(1, 'a', { action: 'remove', behavior: 'allow', rule: 'Bash(ls:*)' })).rules.length, 1);
+  await assert.rejects(t.host.permissionRule(1, 'a', { action: 'add', behavior: 'maybe', rule: 'x' }), /CHAT_SCREEN_INVALID/);
+  assert.equal((await t.host.screenOf(1, 'a', 'hooks')).hooks[0].text.includes('abc123def'), false, 'a secret in a command is masked');
+  assert.equal((await t.host.screenOf(1, 'a', 'memory')).auto.enabled, true);
+  assert.deepEqual((await t.host.screenOf(1, 'a', 'status')).rows.map(row => row.key), ['version', 'account', 'model', 'folder', 'mcp']);
+  const config = await t.host.configChange(1, 'a', { key: 'respondToBashCommands', value: false });
+  assert.equal(config.settings.respondToBashCommands, false);
+  assert.deepEqual(config.output_styles, ['default', 'Explanatory']);
+  assert.equal((await t.host.configChange(1, 'a', { key: 'outputStyle', value: 'Explanatory' })).output_style, 'Explanatory');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')), { respondToBashCommands: false, outputStyle: 'Explanatory' });
+  await assert.rejects(t.host.configChange(1, 'a', { key: 'permissions', value: true }), /CHAT_SCREEN_INVALID/);
+  t.sdk.screens = { list_permission_rules: null };
+  await assert.rejects(t.host.screenOf(1, 'a', 'permissions'), error => error.code === 'CHAT_SCREEN_FAILED');
+  assert.match((await t.host.loginStart(1, 'a')).url, /^https:\/\/claude\.com\//);
+  await assert.rejects(t.host.loginCode(1, 'a', { code: 'nostate' }), /CHAT_SCREEN_INVALID/);
+  await assert.rejects(t.host.loginCode(1, 'a', { code: 'bad#s' }), /CHAT_SCREEN_FAILED/);
+  assert.deepEqual(await t.host.loginCode(1, 'a', { code: 'good#s' }), { done: true });
+  t.host.dispose();
+});

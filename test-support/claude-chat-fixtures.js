@@ -96,6 +96,13 @@ function createChatStub({ history = historyMessages(), info = INFO, state = 'idl
     // `history?fill=1` returns; 0: the parameter is ignored, as an older engine does), `replay` (the snapshot says the server's log holds every event).
     delay: 0, chunk: null, caughtUp: false, seenAt: null, fillSize: 0, replay: false,
     todos: [], tasks: [], usage: null, decisions: null,
+    screens: {
+      permissions: { rules: [{ behavior: 'allow', rule: 'Bash(npm run test:quick:*)', source: 'localSettings' }, { behavior: 'allow', rule: 'mcp__t-agent-decisions', source: 'session' }, { behavior: 'ask', rule: 'Bash(git push:*)', source: 'localSettings' }, { behavior: 'deny', rule: 'Read(./.env)', source: 'projectSettings' }] },
+      hooks: { hooks: [{ event: 'PreToolUse', matcher: 'AskUserQuestion', source: 'userSettings', text: '"$TA_ATTENTION_HOOK" ask' }, { event: 'Stop', matcher: '*', source: 'projectSettings', text: 'node .claude/hooks/check.js' }] },
+      memory: { files: [{ kind: 'user', name: 'CLAUDE.md', path: '/home/t/.claude/CLAUDE.md', exists: true }, { kind: 'project', name: 'CLAUDE.md', path: '/home/t/tasks/self/CLAUDE.md', exists: true }, { kind: 'other', name: 'AGENTS.md', path: '/home/t/tasks/self/AGENTS.md', exists: true }], auto: { enabled: true, toggleable: true }, index: '/home/t/.claude/projects/x/memory/MEMORY.md', notes: 27 },
+      status: { rows: [{ key: 'version', value: '2.1.358' }, { key: 'account', value: 'Claude Max' }, { key: 'model', value: 'claude-sonnet-5-6 \u00b7 medium' }, { key: 'folder', value: '/home/t/tasks/self' }, { key: 'mcp', value: { connected: 1, auth: 1, failed: 1 } }, { key: 'settings', value: 'User settings, Project local settings' }] },
+      config: { settings: { autoCompactEnabled: true, alwaysThinkingEnabled: true, respondToBashCommands: true, fileCheckpointingEnabled: true, awaySummaryEnabled: false }, output_style: 'default', output_styles: ['default', 'Proactive', 'Concise', 'Explanatory', 'Learning'] },
+    },
     mcp: [
       { name: 't-agent-peers', status: 'connected', from: 'tagent', transport: 'http', tools: ['list_engines', 'read_file'] },
       { name: 'github', status: 'needs-auth', from: 'project', transport: 'http', tools: [] },
@@ -217,6 +224,25 @@ function createChatStub({ history = historyMessages(), info = INFO, state = 'idl
         chat.push({ type: 'shell', shell: { id: req.body.id, command: req.body.command, status: 'running', at: Date.now(), cwd: chat.info.cwd } });
       });
       app.post(`${path}/shell/:run/stop`, json, (req, res) => { note(req); res.json({ ok: true }); });
+      // The screens of commands: `chat.screens`, changed by the calls.
+      app.get(`${path}/screen/:name`, (req, res) => { note(req); res.json(chat.screens[req.params.name]); });
+      app.post(`${path}/permissions`, json, (req, res) => {
+        note(req);
+        const { action, behavior, rule } = req.body;
+        const view = chat.screens.permissions;
+        view.rules = action === 'add' ? [...view.rules, { behavior, rule, source: 'localSettings' }] : view.rules.filter(entry => !(entry.rule === rule && entry.behavior === behavior && entry.source === 'localSettings'));
+        res.json(view);
+      });
+      app.post(`${path}/config`, json, (req, res) => {
+        note(req);
+        const view = chat.screens.config;
+        if (req.body.key === 'outputStyle') view.output_style = req.body.value;
+        else if (req.body.key === 'autoMemoryEnabled') chat.screens.memory.auto.enabled = req.body.value;
+        else view.settings[req.body.key] = req.body.value;
+        res.json(view);
+      });
+      app.post(`${path}/login`, json, (req, res) => { note(req); res.json({ url: 'https://claude.com/cai/oauth/authorize?x=1' }); });
+      app.post(`${path}/login/code`, json, (req, res) => { note(req); res.json({ done: true }); });
       // MCP servers: `chat.mcp`, changed by the calls as the server's list would be.
       app.get(`${path}/mcp`, (req, res) => { note(req); res.json({ servers: chat.mcp }); });
       app.post(`${path}/mcp/:name/:action`, json, (req, res) => {

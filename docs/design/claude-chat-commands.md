@@ -64,3 +64,45 @@ with a real server is not verified.
 **The page** (`ChatScreen.jsx`, `ChatMcp.jsx`): a panel at the right in the side panel's place on a computer, a bottom sheet on a phone. A row a
 server: state dot, name and origin, state, switch; a press opens its reason or tools with Reconnect, or Sign in. The classic composer (the input row
 switched off) has `/mcp` but not the count under the box.
+
+## Command screens
+
+A slash command typed alone is answered by the page when `lib/chat-command-places.js` gives it a place (read by the server for the lists and by the
+chat chunk); everything else goes to Claude as before.
+
+- `screen`: `/mcp`, `/permissions`, `/hooks`, `/memory`, `/status`, `/config`, `/login`.
+- `box`: `/model` and `/plan` open the menu under the box. `app`: `/export` (downloads the Markdown), `/resume` (New session), `/skills` (Settings,
+  Claude), `/tasks` (the side panel).
+- `terminal`: `/rewind`, `/theme`, `/plugin`, `/logout`, `/add-dir`, `/vim`, `/doctor`, `/color`, `/focus`, `/reload-plugins`: a line in the
+  conversation, "needs the terminal screen" with "Open in terminal view" (not stored; a reload of the history drops it).
+
+`GET /commands` gives each such command its `place` and adds those Claude Code does not report; the "/" list shows the place as a tag, and choosing
+one of them runs it at once.
+
+**Open in terminal view.** `POST /switch { ui: 'terminal', command }`: `command` must be a `terminal` one typed alone. After the switch T-Agent types
+it into Claude's empty input box once that is there, without Enter, and only there (given up after a minute; not when a cut turn is being continued).
+An engine older than this ignores `command`.
+
+**The screens** (capability `terminal:claude-chat-screens`; the requests need no message, the process is started when there is none):
+
+| Call | Body and answer |
+| --- | --- |
+| `GET /screen/permissions` | `{ rules: [{ behavior, source, rule }] }`; "only me" rules are read from `.claude/settings.local.json` itself |
+| `GET /screen/hooks` | `{ hooks: [{ event, matcher, source, text }] }`, secrets in a command masked |
+| `GET /screen/memory` | `{ files: [{ kind, name, path, exists }], auto: { enabled, toggleable }, index, notes }` |
+| `GET /screen/status` | `{ rows: [{ key, value }] }` |
+| `GET /screen/config` | `{ settings, output_style, output_styles }` |
+| `POST /permissions` | `{ action: 'add' \| 'remove', behavior, rule }` -> the rules; writes only the project's "only me" file |
+| `POST /config` | `{ key, value }` -> the config; writes the person's `settings.json` (for every session) |
+| `POST /login` | `{ url }`; 409 `CHAT_LOGIN_OTHER` for another provider |
+| `POST /login/code` | `{ code: 'code#state' }` -> `{ done: true }`; the idle process is closed, the next one has the new sign-in |
+
+Errors: `CHAT_SCREEN_INVALID` 400, `CHAT_SCREEN_FAILED` 502 (Claude Code refused), `CHAT_SCREEN_UNSUPPORTED` 501. `list_permission_rules`,
+`get_hooks_listing`, `get_memory_dialog`, `get_status`, `claudeAuthenticate` and `claudeOAuthCallback` are not in the SDK's type file (checked with
+2.1.358): a screen whose request fails shows the reason and nothing else. Settings, codes and sign-in addresses are never logged. A settings file that
+cannot be read as JSON is never written. `/logout` stays in the terminal. A sign-in with a real account is not verified.
+
+**The page** (`ChatCommandScreens.jsx` in the frame of `ChatScreen.jsx`): rows as described above; a removed rule has Undo.
+
+Tests: the screen cases of `test/claude-chat-host.test.js` and `claude-chat-routes.test.js`, `claude-chat-commands-places.test.js`,
+`claude-chat-view-switch.test.js` (the typed command) and `scripts/test-h5-chat-commands-browser.cjs`.

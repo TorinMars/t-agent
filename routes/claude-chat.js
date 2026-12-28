@@ -63,6 +63,12 @@ function createClaudeChatRouter({ service = null, terminal = null, authenticate 
   // MCP servers ("MCP servers" in docs/design/claude-chat-commands.md).
   router.get('/mcp', handle((taskId, id) => host().mcpList(taskId, id)));
   router.post('/mcp/:name/:action', small, handle((taskId, id, req) => host().mcpDo(taskId, id, req.params.name, req.params.action, req.body || {})));
+  // The screens of commands ("Command screens" in docs/design/claude-chat-commands.md).
+  router.get('/screen/:name', handle((taskId, id, req) => host().screenOf(taskId, id, req.params.name)));
+  router.post('/permissions', small, handle((taskId, id, req) => host().permissionRule(taskId, id, req.body || {})));
+  router.post('/config', small, handle((taskId, id, req) => host().configChange(taskId, id, req.body || {})));
+  router.post('/login', small, handle((taskId, id) => host().loginStart(taskId, id)));
+  router.post('/login/code', small, handle((taskId, id, req) => host().loginCode(taskId, id, req.body || {})));
   // Decisions that wait for the person (docs/design/claude-chat-decisions.md).
   router.post('/decisions/:decisionId/answer', small, handle((taskId, id, req) => host().answerDecision(taskId, id, req.params.decisionId, req.body || {}), 202));
   router.post('/decisions/:decisionId/drop', small, handle((taskId, id, req) => host().dropDecision(taskId, id, req.params.decisionId)));

@@ -27,10 +27,11 @@ const { lastMessageUuid } = require('../lib/claude-transcript');
 const { readAttachments, contentOf, fileView } = require('../lib/chat-attachments');
 const { createUsage, createTodos, createTasks } = require('../lib/chat-progress');
 const { readMonitorEvents } = require('../lib/chat-monitor-events');
-const { describeCommands } = require('../lib/chat-commands');
+const { describeCommands, withPlaces } = require('../lib/chat-commands');
 const { runInWorker } = require('../lib/chat-transcript-worker');
 const { pictureSize, pictureType } = require('../lib/picture-size');
 const { MAX_QUERY } = require('../lib/chat-search');
+const path = require('path');
 const { redactLine } = require('../lib/attention-run-log');
 const claudeSdk = require('../lib/claude-sdk');
 const chatShell = require('../lib/chat-shell');
@@ -87,7 +88,7 @@ const modelsOf = list => (Array.isArray(list) ? list : []).filter(model => model
 });
 const PRIORITIES = new Set(['next', 'later']);
 
-const SIGNED_OUT_MESSAGE = 'Claude is not signed in on this computer. Sign in from a Claude terminal, then send the message again.';
+const SIGNED_OUT_MESSAGE = 'Claude is not signed in on this computer. Type /login to sign in, then send the message again.';
 const START_FAILED_MESSAGE = 'Claude could not start.';
 const RESTARTED_MESSAGE = 'The server restarted.';
 const REQUEST_LOST_MESSAGE = 'The request was lost with the restart. The turn was stopped.';
@@ -1002,8 +1003,9 @@ function createClaudeChatHost({
     const row = rowOf(taskId, terminalId);
     const entry = entryFor(taskId, terminalId);
     ensureInfo(entry, row);
-    if (entry.commandList && entry.commandList.length) return { commands: described(entry), known: 'session' };
-    return adapter.commandsFor?.(entry.info.cwd || row.workDir) || { commands: [], known: 'none' };
+    if (entry.commandList && entry.commandList.length) return { commands: withPlaces(described(entry)), known: 'session' };
+    const kept = adapter.commandsFor?.(entry.info.cwd || row.workDir) || { commands: [], known: 'none' };
+    return { ...kept, commands: withPlaces(kept.commands) };
   }
 
   const transcript = (taskId, terminalId) => {
@@ -1174,6 +1176,131 @@ function createClaudeChatHost({
     } else if (action === 'callback') await mcpCall(entry, 'mcpSubmitOAuthCallbackUrl', name, body.url.trim());
     else throw fail('CHAT_MCP_INVALID', 400);
     return mcpView(entry);
+  }
+
+  // ---- the screens of commands ("Command screens" in docs/design/claude-chat-commands.md) ----
+  const claudeDirOf = entry => entry.launch.env.CLAUDE_CONFIG_DIR || path.join(entry.launch.env.HOME || '', '.claude');
+  const cwdOf = entry => entry.info.cwd || entry.launch.cwd;
+  const screenFail = error => fail('CHAT_SCREEN_FAILED', 502, shownError(error));
+  // Control requests Claude Code answers to its own screens; some are not in the SDK's types, so a version without one is told as that.
+  async function control(entry, subtype) {
+    const query = entry.query;
+    if (!query || typeof query.request !== 'function') throw fail('CHAT_SCREEN_UNSUPPORTED', 501, 'This Claude Code version cannot show this here.');
+    try { return (await query.request({ subtype })).response || {}; } catch (error) { throw screenFail(error); }
+  }
+  const settingOf = (entry, key) => claudeSettings.setting(claudeDirOf(entry), cwdOf(entry), key);
+  const CONFIG = { autoCompactEnabled: true, alwaysThinkingEnabled: true, respondToBashCommands: true, fileCheckpointingEnabled: true, awaySummaryEnabled: false };
+  const OUTPUT_STYLES = ['default', 'Proactive', 'Concise', 'Explanatory', 'Learning'];
+  const SKIPPED_STATUS = /^(session[ _-]?(id|kind)|peer[ _-]?address)$/i;
+
+  async function permissionsView(entry) {
+    const state = (await control(entry, 'list_permission_rules')).state || {};
+    const local = claudeSettings.read(claudeSettings.filesOf(null, cwdOf(entry)).local)?.permissions || {};
+    const others = (Array.isArray(state.rules) ? state.rules : []).filter(rule => rule.source !== 'localSettings')
+      .map(rule => ({ behavior: rule.behavior, source: String(rule.source || ''), rule: String(rule.rule) }));
+    // "Only me" is read from the file itself: a change shows at once, before the program has read it again.
+    const mine = claudeSettings.BEHAVIORS.flatMap(behavior => (Array.isArray(local[behavior]) ? local[behavior] : []).map(rule => ({ behavior, source: 'localSettings', rule: String(rule) })));
+    return { rules: [...others, ...mine] };
+  }
+  async function hooksView(entry) {
+    const listing = await control(entry, 'get_hooks_listing');
+    return { hooks: (Array.isArray(listing.hooks) ? listing.hooks : []).map(hook => ({ event: String(hook.event), matcher: String(hook.matcher || ''), source: String(hook.source || ''), text: redactLine(String(hook.displayText || hook.commandText || hook.type || '')).slice(0, 500) })) };
+  }
+  async function memoryView(entry) {
+    const dialog = await control(entry, 'get_memory_dialog');
+    const folder = (dialog.folders || []).find(item => item.kind === 'auto')?.path || '';
+    let notes = 0;
+    try { notes = folder ? fs.readdirSync(folder).filter(name => name.endsWith('.md') && name !== 'MEMORY.md').length : 0; } catch { /* no notes yet */ }
+    const chosen = settingOf(entry, 'autoMemoryEnabled');
+    return {
+      files: (dialog.files || []).map(file => ({ kind: String(file.kind), name: path.basename(String(file.path)), path: String(file.path), exists: Boolean(file.exists) })),
+      auto: { enabled: typeof chosen === 'boolean' ? chosen : Boolean(dialog.auto_memory?.enabled), toggleable: dialog.auto_memory?.toggleable !== false },
+      index: folder && fs.existsSync(path.join(folder, 'MEMORY.md')) ? path.join(folder, 'MEMORY.md') : '',
+      notes,
+    };
+  }
+  async function statusView(entry) {
+    const status = await control(entry, 'get_status');
+    const found = new Map((status.sections || []).flatMap(section => section.rows || []).filter(row => !SKIPPED_STATUS.test(row.key || row.label)).map(row => [row.label, String(row.value)]));
+    const rows = [];
+    const add = (key, value) => { if (value) rows.push({ key, value }); };
+    add('version', found.get('Version'));
+    let account = null;
+    try { account = await entry.query.accountInfo?.(); } catch { /* the row is left out */ }
+    if (account) add('account', account.subscriptionType || (account.apiKeySource && account.apiKeySource !== 'none' ? 'API key' : account.apiProvider !== 'firstParty' ? account.apiProvider : ''));
+    add('model', [found.get('Model') || entry.info.model, entry.info.effort].filter(Boolean).join(' \u00b7 '));
+    add('folder', cwdOf(entry));
+    add('url', redactLine(found.get('Anthropic base URL') || ''));
+    let servers = null;
+    try { servers = listedMcp(await entry.query.mcpServerStatus?.()); } catch { /* the row is left out */ }
+    if (servers && servers.length) rows.push({ key: 'mcp', value: { connected: servers.filter(s => s.status === 'connected').length, auth: servers.filter(s => s.status === 'needs-auth').length, failed: servers.filter(s => s.status === 'failed').length } });
+    add('settings', found.get('Setting sources'));
+    return { rows };
+  }
+  async function configView(entry) {
+    let styles = null;
+    try { styles = (await entry.query.initializationResult?.())?.available_output_styles; } catch { /* the usual ones */ }
+    return {
+      settings: Object.fromEntries(Object.entries(CONFIG).map(([key, usual]) => { const value = settingOf(entry, key); return [key, typeof value === 'boolean' ? value : usual]; })),
+      output_style: String(settingOf(entry, 'outputStyle') || 'default'),
+      output_styles: Array.isArray(styles) && styles.length ? styles.map(String) : OUTPUT_STYLES,
+    };
+  }
+  const VIEWS = { permissions: permissionsView, hooks: hooksView, memory: memoryView, status: statusView, config: configView };
+  async function screenOf(taskId, terminalId, name) {
+    if (!Object.hasOwn(VIEWS, name)) throw fail('CHAT_SCREEN_INVALID', 400);
+    const entry = await running(taskId, terminalId);
+    return VIEWS[name](entry);
+  }
+  // Adds or removes a rule of "this project, only me"; the other rules are only read.
+  async function permissionRule(taskId, terminalId, body = {}) {
+    const { action, behavior, rule } = body;
+    if (!['add', 'remove'].includes(action) || !claudeSettings.BEHAVIORS.includes(behavior) || typeof rule !== 'string' || !rule.trim() || rule.length > 1000 || /[\r\n]/.test(rule)) throw fail('CHAT_SCREEN_INVALID', 400);
+    const entry = await running(taskId, terminalId);
+    adapter.input(entry.taskId, entry.terminalId);
+    claudeSettings.changeRule(cwdOf(entry), { action, behavior, rule: action === 'add' ? rule.trim() : rule }, entry.launch.runAs || null);
+    return permissionsView(entry);
+  }
+  // One switch of the person's own settings (every session of theirs).
+  async function configChange(taskId, terminalId, body = {}) {
+    const { key, value } = body;
+    const style = key === 'outputStyle';
+    if (style ? typeof value !== 'string' || !/^[\w .-]{1,60}$/.test(value) : !(Object.hasOwn(CONFIG, key) || key === 'autoMemoryEnabled') || typeof value !== 'boolean') throw fail('CHAT_SCREEN_INVALID', 400);
+    const entry = await running(taskId, terminalId);
+    adapter.input(entry.taskId, entry.terminalId);
+    claudeSettings.update(claudeSettings.filesOf(claudeDirOf(entry), null).user, data => {
+      if (style && value === 'default') delete data.outputStyle; else data[key] = value;
+    }, entry.launch.runAs || null);
+    return configView(entry);
+  }
+  // Sign in to Claude: the page opens the address and brings back the code it shows. Neither is logged.
+  const within = (ms, work) => new Promise((resolve, reject) => {
+    const timer = later(ms, () => reject(new Error('Claude did not answer in time')));
+    work.then(value => { cancelTimer(timer); resolve(value); }, error => { cancelTimer(timer); reject(error); });
+  });
+  async function loginEntry(taskId, terminalId) {
+    const entry = await running(taskId, terminalId);
+    if (entry.launch.backend) throw fail('CHAT_LOGIN_OTHER', 409, 'This session uses another provider: there is nothing to sign in to here.');
+    if (typeof entry.query.claudeAuthenticate !== 'function' || typeof entry.query.claudeOAuthCallback !== 'function') throw fail('CHAT_SCREEN_UNSUPPORTED', 501, 'This Claude Code version cannot show this here.');
+    return entry;
+  }
+  async function loginStart(taskId, terminalId) {
+    const entry = await loginEntry(taskId, terminalId);
+    let answer;
+    try { answer = await within(30000, entry.query.claudeAuthenticate(true)); } catch (error) { throw screenFail(error); }
+    if (!/^https:\/\//i.test(answer?.manualUrl || '')) throw fail('CHAT_SCREEN_FAILED', 502, 'No sign-in page was offered.');
+    return { url: answer.manualUrl };
+  }
+  async function loginCode(taskId, terminalId, body = {}) {
+    const [code, state] = String(body.code || '').trim().split('#');
+    if (!code || !state || code.length + state.length > 4000) throw fail('CHAT_SCREEN_INVALID', 400, 'Paste the whole code, with the part after #.');
+    const entry = await loginEntry(taskId, terminalId);
+    adapter.input(entry.taskId, entry.terminalId);
+    try { await within(60000, entry.query.claudeOAuthCallback(code, state)); } catch (error) { throw screenFail(error); }
+    entry.signedOut = false;
+    // A process that was running keeps its old credentials: the next message starts a new one.
+    if (!busy(entry)) closeProcess(entry, 'idle');
+    return { done: true };
   }
 
   // ---- `!` commands ("Shell commands" in docs/design/claude-chat-commands.md) ----
@@ -1722,7 +1849,7 @@ function createClaudeChatHost({
   }
 
   return {
-    answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, offerCopy, linkResult, runCommand, stopCommand, mcpList, mcpDo, commands, search, picture, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, choosePermission, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
+    answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, offerCopy, linkResult, runCommand, stopCommand, mcpList, mcpDo, screenOf, permissionRule, configChange, loginStart, loginCode, commands, search, picture, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, choosePermission, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
     get: (taskId, terminalId) => {
       const entry = known(taskId, terminalId);
       const background = entry ? [...entry.background.values()] : [];

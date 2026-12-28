@@ -275,7 +275,7 @@ writes at once while the person uses the session). A linked engine passes the ev
 
 ## Switching between terminal and chat
 
-Capability `terminal:claude-chat-switch`. `POST …/chat/switch { ui: 'terminal' | 'chat', force?: boolean }` on any Claude session row, whichever way it
+Capability `terminal:claude-chat-switch`. `POST …/chat/switch { ui: 'terminal' | 'chat', force?: boolean, command?: string }` (`command`: "Command screens" in [claude-chat-commands.md](claude-chat-commands.md)) on any Claude session row, whichever way it
 runs now -> `{ terminal_id, ui, changed, dropped, returned?, continued? }` (`changed: false` when it runs that way already; `dropped` counts waiting
 messages that were not sent, `returned` holds their texts, for the page to put back into the input box; `lost_attachments` counts those whose attachments are not kept). A busy
 refusal also carries `state` (`running`, `waiting`, `background` or null), `queued` and `attached` (waiting messages with attachments, which are refused

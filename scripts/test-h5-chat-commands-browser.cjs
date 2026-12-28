@@ -3,6 +3,7 @@
 // - `!` commands: the box in shell mode, the running row with Stop, the output, "Show all", Copy;
 // - MCP servers: the count under the box, the screen (a panel on a computer, a sheet on a phone), reconnect, on or off, the sign-in with the
 //   pasted address;
+// - the screens of /permissions, /hooks, /memory, /status, /config and /login, the slash list's tags, and a command that needs the terminal;
 // - 1440x900 with a mouse and 390x844 with touch.
 // SCREENSHOTS=<dir> saves the pictures.
 const assert = require('node:assert/strict');
@@ -13,6 +14,7 @@ const { chromium } = require('playwright');
 const express = require('express');
 const { settled } = require('./browser-test-wait.cjs');
 const fx = require('../test-support/claude-chat-fixtures');
+const { withPlaces } = require('../lib/chat-commands');
 
 process.env.T_AGENT_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-chat-commands-'));
 const root = path.resolve(__dirname, '..');
@@ -22,6 +24,7 @@ const CWD = '/home/t/tasks/self';
 
 function createEngine() {
   const chat = fx.createChatStub({ history: fx.historyMessages(CWD), info: { ...fx.INFO, cwd: CWD }, pageSize: 2500 });
+  chat.commands = withPlaces(chat.commands); // as the server lists them
   const terminals = [{ terminal_id: 't1', title: 'Chat one', agent: 'claude', ui: 'chat', session_id: 'sess-1', work_dir: CWD }];
   const app = express();
   app.get(['/', '/h5'], (req, res) => res.type('html').sendFile(path.join(root, 'public/h5.html')));
@@ -33,6 +36,7 @@ function createEngine() {
   app.get('/api/system/version', (req, res) => res.json({ app_version: '0.0.0', boot_id: 'b1' }));
   app.all('/api/system/*', (req, res) => res.json({ status: 'current', is_update_admin: false }));
   app.get('/api/tasks/1/terminals', (req, res) => res.json(terminals));
+  app.post('/api/tasks/1/terminals/t1/chat/switch', express.json(), (req, res) => { chat.calls.push({ method: 'POST', path: req.path, body: req.body }); res.status(409).json({ error: 'CHAT_SWITCHING' }); });
   app.post('/api/tasks/1/terminal/ack', (req, res) => res.json({ success: true }));
   chat.mount(app, '/api/tasks/1/terminals/t1/chat', express);
   app.use((req, res) => res.status(404).json({ error: 'not mocked' }));
@@ -134,6 +138,70 @@ async function mcpScreen(engine, t, size) {
   await send(page, '/mcp');
   await screen.waitFor(WAIT);
   assert.equal(calls(engine, '/messages').length, 0, '/mcp is not sent to Claude');
+  await press(page.locator('#h5-chat-screen-close'));
+  await screen.waitFor({ state: 'detached', ...WAIT });
+}
+
+async function commandScreens(engine, t, size) {
+  const { page, wide } = t;
+  const press = locator => (wide ? locator.click() : locator.tap());
+  const screen = page.locator('#h5-chat-screen');
+  const close = async () => { await press(page.locator('#h5-chat-screen-close')); await screen.waitFor({ state: 'detached', ...WAIT }); };
+  const open = async name => { await send(page, `/${name}`); await page.locator(`#h5-chat-screen[data-screen="${name}"]`).waitFor(WAIT); };
+  await draft(page).fill('/');
+  await page.locator('#h5-chat-slash-suggest .h5-chat-suggest-tag').first().waitFor(WAIT);
+  await shot(page, `commands-slash-${size}.png`);
+  await draft(page).fill('');
+  await open('permissions');
+  await screen.locator('.h5-chat-rule-remove').first().waitFor(WAIT);
+  await shot(page, `commands-permissions-${size}.png`);
+  await press(screen.locator('.h5-chat-rule-remove').first());
+  await page.getByText('The rule was removed').first().waitFor(WAIT);
+  await screen.locator('.h5-chat-rule-input input').fill('Bash(ls:*)');
+  await press(screen.locator('.h5-chat-rule-deny'));
+  await until(() => calls(engine, '/permissions').length === 2, 'the rule is added');
+  assert.deepEqual(calls(engine, '/permissions')[1].body, { action: 'add', behavior: 'deny', rule: 'Bash(ls:*)' });
+  await close();
+  await open('hooks');
+  await screen.getByText('node .claude/hooks/check.js').waitFor(WAIT);
+  await shot(page, `commands-hooks-${size}.png`);
+  await close();
+  await open('memory');
+  await screen.getByText('27 notes').waitFor(WAIT);
+  await press(screen.locator('.h5-chat-automemory'));
+  await until(() => calls(engine, '/config').length === 1, 'the memory switch');
+  await shot(page, `commands-memory-${size}.png`);
+  await close();
+  await open('status');
+  await screen.getByText('1 connected · 1 needs sign-in · 1 failed').waitFor(WAIT);
+  await shot(page, `commands-status-${size}.png`);
+  await close();
+  await open('config');
+  await press(screen.locator('.h5-chat-screen-row[data-key="respondToBashCommands"] .h5-chat-config-switch'));
+  await until(() => calls(engine, '/config').length === 2, 'the switch');
+  assert.deepEqual(calls(engine, '/config')[1].body, { key: 'respondToBashCommands', value: false });
+  await press(screen.locator('.h5-chat-config-style'));
+  await press(page.locator('.h5-chat-style-option', { hasText: 'Concise' }));
+  await screen.locator('.h5-chat-config-style', { hasText: 'Concise' }).waitFor(WAIT);
+  await shot(page, `commands-config-${size}.png`);
+  await close();
+  await open('login');
+  await page.evaluate(() => { window.open = () => null; });
+  await press(screen.locator('.h5-chat-login-open'));
+  await screen.locator('.h5-chat-login-link').waitFor(WAIT);
+  await screen.locator('.h5-chat-login-code input').fill('abc#def');
+  await shot(page, `commands-login-${size}.png`);
+  await press(screen.locator('.h5-chat-login-go'));
+  await screen.locator('.h5-chat-login-done').waitFor(WAIT);
+  await close();
+  await send(page, '/theme');
+  const only = page.locator('.h5-chat-terminal-only');
+  await only.waitFor(WAIT);
+  await shot(page, `commands-terminal-${size}.png`);
+  await press(only.locator('.h5-chat-open-terminal'));
+  await until(() => calls(engine, '/switch').length === 1, 'the switch with the command');
+  assert.deepEqual(calls(engine, '/switch')[0].body, { ui: 'terminal', command: '/theme' });
+  assert.equal(calls(engine, '/messages').length, 0, 'no command went to Claude');
 }
 
 (async () => {
@@ -148,6 +216,7 @@ async function mcpScreen(engine, t, size) {
       const t = await openChat(browser, `http://127.0.0.1:${server.address().port}`, wide);
       await shellCommands(engine, t, wide ? 'computer' : 'phone');
       await mcpScreen(engine, t, wide ? 'computer' : 'phone');
+      await commandScreens(engine, t, wide ? 'computer' : 'phone');
       assert.deepEqual(t.errors, []);
       await t.context.close();
     }

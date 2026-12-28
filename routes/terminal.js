@@ -1475,6 +1475,7 @@ function chatSwitch() {
     // A continue prompt that still waits for the old shell (after a restart or an earlier switch) is not typed any more.
     cancelContinue(taskId, id) { const pending = continues.get(sessionKey(taskId, id)); if (pending) { pending.used = 'switched'; pending.handle?.cancel(); } },
     continueTurn: continueAfterSwitch,
+    typeCommand: typeIntoInputBox,
   });
   return chatSwitchService;
 }
@@ -3455,6 +3456,23 @@ function continueAfterSwitch(taskId, id, ui, text) {
     if (sessions.get(key) === s && pending.used !== 'turn') setContinueSkipped(s, true);
   } });
   return true;
+}
+// A command for the terminal screen, chosen in the chat: typed into Claude's empty input box once it is there, without Enter, and only there. Given up
+// after a minute.
+function typeIntoInputBox(taskId, id, text) {
+  const started = Date.now();
+  const timer = setInterval(() => {
+    const s = liveSession(taskId, id);
+    if (!s || Date.now() - started > 60000) { clearInterval(timer); return; }
+    let ready = false;
+    try { ready = claudeScreen(s).kind === 'input' && foregroundCommand(s.pty).includes('claude'); } catch { /* not readable yet */ }
+    if (!ready) return;
+    clearInterval(timer);
+    s.activity?.noteInput();
+    s.inputs += 1;
+    s.pty.write(text);
+  }, 500);
+  timer.unref?.();
 }
 // The cut turn of a switched session was not continued: its page shows this, also when it attaches later, until a turn starts.
 function setContinueSkipped(s, skipped) {

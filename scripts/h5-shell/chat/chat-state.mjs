@@ -406,6 +406,7 @@ export function reduce(state, action) {
       const next = applyEvent(state, event);
       return seq ? { ...next, lastSeq: seq } : next;
     }
+    case 'terminalOnly': return append(state, { kind: 'terminal-only', key: `to:${state.items.length}:${action.at}`, command: action.command, at: action.at });
     case 'send': {
       const item = { kind: 'user', key: `u:${action.id}`, id: action.id, text: action.text, images: action.images || 0, source: 'page', at: action.at || null, pending: true };
       if (action.pictures) item.pictures = action.pictures;

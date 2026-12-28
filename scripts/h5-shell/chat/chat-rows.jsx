@@ -20,7 +20,7 @@ import { Since } from './Since.jsx';
 import { AnswerFiles, ChatFilesContext } from './ChatFiles.jsx';
 import { useBackSurface } from '../use-back-surface.mjs';
 import { DecisionBlock } from './ChatDecisions.jsx';
-import { ShellRow } from './ChatShellRow.jsx';
+import { ShellRow, TerminalOnly } from './ChatShellRow.jsx';
 import { SentPictures, imageWords } from './SentPictures.jsx';
 import { TranslateButton, Translation, useTranslation } from './ChatTranslation.jsx';
 import { HelpIcon, HelpLine, Marks, WordPopover, useReadingHelp, useWordTap } from './ReadingHelp.jsx';
@@ -609,6 +609,7 @@ function RowBody({ row, ctx }) {
   switch (row.type) {
     case 'user': return <UserRow row={row} ctx={ctx} />;
     case 'text': return <AnswerRow row={row} ctx={ctx} />;
+    case 'terminal-only': return <TerminalOnly row={row} ctx={ctx} />;
     case 'shell': return <ShellRow row={row} ctx={ctx} />;
     case 'tool': return <ToolRow row={row} ctx={ctx} />;
     case 'fold': return <FoldRow row={row} ctx={ctx} />;

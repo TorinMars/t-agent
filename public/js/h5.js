@@ -3322,7 +3322,7 @@
       } else showPeekChange(target);
     },
   });
-  ui.actions.viewSwitch = to => viewer.request(shownViewTarget(), to);
+  ui.actions.viewSwitch = (to, command) => viewer.request(shownViewTarget(), to, command);
   ui.actions.viewConfirm = () => viewer.confirm();
   ui.actions.viewCancel = () => viewer.cancel();
   ui.actions.viewDismiss = () => viewer.dismiss();
@@ -3370,6 +3370,7 @@
     api('POST', `${chat.source.tasksBase}/${chat.taskId}/terminal/ack`, { terminal_id: chat.terminalId }).catch(() => { /* an older Engine, or offline */ });
   }
   // "Copy output" of a command of a chat: inside its tap, so the browser allows the write.
+  ui.actions.chatCommand = text => Boolean(chat && chat.view && chat.view.command(text));
   ui.actions.chatCopy = text => { void TerminalClipboard.writeText(text).then(ok => tell(ok ? 'Copied' : 'Could not copy', ok ? 'success' : 'error')); };
   ui.actions.chatStop = () => { if (chat && chat.view) void chat.view.interrupt(); };
   ui.actions.chatSettings = change => { if (chat && chat.view) void chat.view.settings(change); };
@@ -3477,8 +3478,8 @@
       await view.runShell(command);
       return;
     }
-    // A command that has a screen of its own here ("Command screens" in docs/design/claude-chat-commands.md).
-    if (!translated && !images.length && /^\/mcp\s*$/.test(text)) { view.openScreen('mcp'); return; }
+    // A command the page answers itself ("Command screens" in docs/design/claude-chat-commands.md).
+    if (!translated && !images.length && view.command(text)) return;
     await view.send({ text, images, translated });
     chatImages.set(mine.key, (chatImages.get(mine.key) || []).filter(image => !images.includes(image)));
     if (chat === mine) publishChatImages();

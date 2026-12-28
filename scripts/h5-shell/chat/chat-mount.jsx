@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client';
 import { PageTheme } from '../PageTheme.jsx';
 import { PartBoundary } from '../PartBoundary.jsx';
 import { ChatView } from './ChatView.jsx';
+import places from '../../../lib/chat-command-places.js';
 import { PRESENCE_MS, createAhead, createChatController, createId } from './chat-api.mjs';
 import { createChatCache } from './chat-cache.mjs';
 import { preloadMarkdown } from './chat-markdown.mjs';
@@ -110,7 +111,26 @@ export function createChatView(host, { ui, base, onStatus, openFile, fileSource,
     },
     interrupt: () => controller.interrupt(),
     runShell: command => controller.runShell(command),
-    openScreen: screens.open,
+    // A slash command typed alone that the page answers itself (lib/chat-command-places.js). false: it goes to Claude as typed.
+    command(text) {
+      const name = places.commandName(text);
+      const place = name && places.placeOf(name);
+      if (!place) return false;
+      if (place === 'screen') screens.open(name);
+      else if (place === 'terminal') controller.terminalOnly(`/${name}`);
+      else if (name === 'model') document.getElementById('h5-chat-selector')?.click();
+      else if (name === 'plan') document.getElementById('h5-chat-mode')?.click();
+      else if (name === 'tasks') panel.open();
+      else if (name === 'resume') ui.actions.newSessionFromEmpty();
+      else if (name === 'skills') ui.actions.openSettings('claude');
+      else if (name === 'export') {
+        const link = Object.assign(document.createElement('a'), { href: `${base}/export?format=md`, download: '' });
+        document.body.append(link);
+        link.click();
+        link.remove();
+      }
+      return true;
+    },
     settings: change => controller.settings(change),
     takeBack: id => controller.takeBack(id),
     togglePanel: panel.toggle,

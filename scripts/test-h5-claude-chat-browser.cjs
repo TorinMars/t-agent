@@ -481,7 +481,7 @@ async function computer(browser, base, engine) {
   assert.equal(await own.count(), 2);
   assert.ok((await saved.count()) > 0, 'the saved commands follow');
   await shot(page, 'chat-slash.png');
-  const first = await saved.first().locator('div').first().textContent();
+  const first = await saved.first().locator('span').first().textContent();
   await saved.first().click();
   await page.waitForFunction(value => document.getElementById('h5-translate-input').value === value, first, WAIT);
   await page.locator('#h5-translate-input').fill('');

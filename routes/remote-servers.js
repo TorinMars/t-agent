@@ -466,6 +466,11 @@ for (const [action, success] of [['answer', 202], ['drop', 200], ['reopen', 200]
   router.post(`${CHAT_ROUTE}/decisions/:decisionId/${action}`, smallBody,
     forwardChat(req => `${chatPath(req)}/decisions/${encodeURIComponent(req.params.decisionId)}/${action}`, { success, capability: 'terminal:claude-chat-decisions' }));
 }
+router.get(`${CHAT_ROUTE}/screen/:name`, forwardChat(req => `${chatPath(req)}/screen/${encodeURIComponent(req.params.name)}`, { capability: 'terminal:claude-chat-screens' }));
+router.post(`${CHAT_ROUTE}/permissions`, smallBody, forwardChat(req => `${chatPath(req)}/permissions`, { capability: 'terminal:claude-chat-screens' }));
+router.post(`${CHAT_ROUTE}/config`, smallBody, forwardChat(req => `${chatPath(req)}/config`, { capability: 'terminal:claude-chat-screens' }));
+router.post(`${CHAT_ROUTE}/login`, smallBody, forwardChat(req => `${chatPath(req)}/login`, { capability: 'terminal:claude-chat-screens' }));
+router.post(`${CHAT_ROUTE}/login/code`, smallBody, forwardChat(req => `${chatPath(req)}/login/code`, { capability: 'terminal:claude-chat-screens' }));
 router.get(`${CHAT_ROUTE}/mcp`, forwardChat(req => `${chatPath(req)}/mcp`, { capability: 'terminal:claude-chat-mcp' }));
 router.post(`${CHAT_ROUTE}/mcp/:name/:action`, smallBody, forwardChat(req => `${chatPath(req)}/mcp/${encodeURIComponent(req.params.name)}/${encodeURIComponent(req.params.action)}`, { capability: 'terminal:claude-chat-mcp' }));
 router.post(`${CHAT_ROUTE}/shell`, smallBody, forwardChat(req => `${chatPath(req)}/shell`, { success: 202, capability: 'terminal:claude-chat-shell' }));

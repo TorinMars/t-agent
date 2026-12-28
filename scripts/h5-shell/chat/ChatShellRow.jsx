@@ -5,7 +5,7 @@ import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
 import { named, t, tfill } from '../common.jsx';
 import { Icon } from '../Icons.jsx';
-import { TOUCH } from '../theme.mjs';
+import { CHAT_TEXT, TOUCH } from '../theme.mjs';
 import { duration } from './chat-format.mjs';
 import { Since } from './Since.jsx';
 
@@ -48,6 +48,17 @@ export function ShellRow({ row, ctx }) {
         </>
       ) : null}
       {item.truncated ? <Box sx={{ ml: 2.75, fontSize: 12, color: 'text.disabled' }}>{t('The output was cut')}</Box> : null}
+    </Box>
+  );
+}
+
+// A command that needs Claude Code's terminal screen ("Command screens" in docs/design/claude-chat-commands.md).
+export function TerminalOnly({ row, ctx }) {
+  const command = row.item.command;
+  return (
+    <Box className="h5-chat-terminal-only" sx={{ ...CHAT_TEXT, display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 0.5, py: 0.5, color: 'text.secondary' }}>
+      <span><Box component="code" translate="no" sx={{ typography: 'chatMono' }}>{command}</Box> {t('needs the terminal screen.')}</span>
+      <Button size="small" className="h5-chat-open-terminal" onClick={() => ctx.openTerminal(command)} sx={{ [TOUCH]: { minHeight: 44 } }}>{t('Open in terminal view')}</Button>
     </Box>
   );
 }

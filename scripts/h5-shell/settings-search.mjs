@@ -25,6 +25,7 @@ export const PART_INFO = {
   'agent-config': { title: 'Defaults for new sessions', hint: 'What a new Claude session starts with. A session you resume keeps what it had. \u201cClaude Code\u2019s default\u201d passes nothing, so Claude Code decides.', keywords: ['model', 'Fable', 'Opus', 'Sonnet', 'Haiku', 'Claude Code', 'thinking effort', 'approval level', 'permission mode', 'plan mode', 'new session'] },
   'browser-app': { title: 'T-Agent Browser', keywords: ['browser app', 'Electron', 'pair', 'pairing', 'code', 'this computer', 'tcli browser'] },
   'browser-app-default': { title: 'Agent sessions use', keywords: ['default browser', 'extension', 'T-Agent Browser', 'newest', 'tcli browser', 'this computer'] },
+  'browser-app-remote': { title: 'Other computers', keywords: ['linked computer', 'remote browser', 'T-Agent Browser', 'Let my other computers use this browser', 'tcli browser', 'this computer'] },
   'browser-app-profile': { title: 'T-Agent Browser data', keywords: ['profile', 'cookies', 'history', 'bookmarks', 'this computer'] },
   'browser-skill': { title: 'Browser skill', keywords: ['skill', 'Claude', 'tcli browser', 'browser', 'install'] },
   'browser-workflows': { title: 'Browser workflows', keywords: ['workflow', 'recording', 'tcli browser workflow', 'browser'] },

@@ -6,12 +6,12 @@ import Link from '@mui/material/Link';
 import Radio from '@mui/material/Radio';
 import RadioGroup from '@mui/material/RadioGroup';
 import Typography from '@mui/material/Typography';
-import { api, t } from './common.jsx';
-import { Feedback, Hint, Section, useFeedback } from './Form.jsx';
+import { api, keep, t, tfill } from './common.jsx';
+import { Feedback, Hint, Section, SwitchRow, useFeedback } from './Form.jsx';
 import { LocalOnly } from './DeviceTarget.jsx';
 import { copyText } from './copy-text.mjs';
 import { countdownText, secondsLeft } from './plugins-model.mjs';
-import { defaultBody, defaultChoice, newlyPaired, normalizeStatus, pairCodeText } from './browser-ext-model.mjs';
+import { agoText, defaultBody, defaultChoice, linkedChoices, newlyPaired, normalizeStatus, pairCodeText } from './browser-ext-model.mjs';
 import { BrowserRow, RemoveDialog, RenameDialog, readStatus, say } from './BrowserExtSettings.jsx';
 
 // "T-Agent Browser" in the page of the Browser app (item 2.7 of t-browser's docs/design/browser-app.md; "The settings of the app" in docs/design/browser-app-engine-connection.md): the app as a second kind
@@ -22,6 +22,8 @@ import { BrowserRow, RemoveDialog, RenameDialog, readStatus, say } from './Brows
 //   browser-app-default  "Agent sessions use": Chrome extension, T-Agent Browser or the newest that connected, saved at once (PUT /default, browser_default_v1)
 //   browser-app-profile  the app card: where its profile folder is, that it stays on this computer, and that the app is installed and updated from
 //                        its own repository (docs/design/browser-app-updates.md)
+//   browser-app-remote   "Other computers": the switch that lets linked computers use this computer's T-Agent Browser, and who used it last
+//                        (docs/design/browser-app-remote.md). "Agent sessions use" also lists those computers' browsers (GET /linked).
 // Each part reads GET /api/browser-ext when the page opens; an older server (404) shows nothing.
 const BASE = '/api/browser-ext';
 const REPOSITORY = 'https://github.com/TorinMars/t-browser';
@@ -137,16 +139,43 @@ function BrowserAppPart({ opened }) {
 const CHOICES = [
   ['extension', 'Chrome extension', null],
   ['app', 'T-Agent Browser', null],
-  ['newest', 'The newest one that connected', 'The default: the browser that connected last.'],
+  ['newest', 'The newest one that connected', 'The default: the browser of this computer that connected last.'],
 ];
+
+// One browser of a linked computer as a radio: its state at the right, and why it cannot be chosen.
+function LinkedChoice({ item, busy, chosen }) {
+  const refused = item.state === 'not_allowed';
+  return (
+    <FormControlLabel
+      value={item.value} disabled={busy || (refused && !chosen)} data-choice={item.value} data-state={item.state} control={<Radio />} sx={{ minHeight: 44, m: 0, '& .MuiFormControlLabel-label': { flex: 1, minWidth: 0 } }}
+      label={<Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+        <Box component="span" sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+          <Typography variant="body1" component="span" sx={{ overflowWrap: 'anywhere' }}>{tfill('T-Agent Browser on {1}', keep(item.computer))}</Typography>
+          {refused ? <Typography variant="caption" component="span" color="text.secondary">{tfill('Not allowed on {1}', keep(item.computer))}</Typography> : null}
+        </Box>
+        {refused ? null : <Typography variant="caption" component="span" sx={{ flexShrink: 0, color: item.state === 'online' ? 'success.main' : 'text.secondary' }}>{t(item.state === 'online' ? 'Online' : 'Offline')}</Typography>}
+      </Box>}
+    />
+  );
+}
 
 function BrowserAppDefaultPart({ opened }) {
   const { status, supported, load, feedback, sayLine } = useStatus(opened);
   const [busy, setBusy] = useState(false);
   const [value, setValue] = useState(null);
-  useEffect(() => { if (status) setValue(defaultChoice(status.defaultKind)); }, [status]);
+  const [computers, setComputers] = useState([]);
+  useEffect(() => { if (status) setValue(defaultChoice(status.defaultKind, status.defaultComputer)); }, [status]);
+  const ready = Boolean(status);
+  useEffect(() => {
+    // Asked only once the status answered, so a server without these routes gets one request. A server without /linked has no linked browsers.
+    if (!opened || !ready) return undefined;
+    let live = true;
+    api('GET', `${BASE}/linked`).then(answer => { if (live) setComputers((answer && answer.computers) || []); }, () => {});
+    return () => { live = false; };
+  }, [opened, ready]);
   if (!supported || !status) return <span id="h5-browser-app-default" hidden />;
-  if (!(status.appInstalled || status.browsers.some(browser => browser.kind === 'app'))) return <span id="h5-browser-app-default" hidden />;
+  const { choices, older } = linkedChoices(computers, status.defaultComputer);
+  if (!(status.appInstalled || choices.length || status.browsers.some(browser => browser.kind === 'app'))) return <span id="h5-browser-app-default" hidden />;
   const choose = async choice => {
     const before = value;
     setValue(choice); setBusy(true);
@@ -154,6 +183,10 @@ function BrowserAppDefaultPart({ opened }) {
     catch (failed) { setValue(before); sayLine(say(failed), true); }
     finally { setBusy(false); }
   };
+  // A browser of this computer says whether it is connected only when linked ones are listed beside it.
+  const stateOf = id => (choices.length && id !== 'newest' ? (status.browsers.some(browser => browser.kind === id && browser.online) ? 'Online' : 'Offline') : null);
+  const chosen = choices.find(item => item.value === value) || null;
+  const refused = choices.filter(item => item.state === 'not_allowed');
   return (
     <Section id="browser-app-default" title="Agent sessions use">
       <LocalOnly id="h5-browser-app-default-remote">
@@ -161,15 +194,54 @@ function BrowserAppDefaultPart({ opened }) {
         <RadioGroup id="h5-browser-app-default-group" aria-label={t('Agent sessions use')} value={value || 'newest'} onChange={event => void choose(event.target.value)} sx={{ gap: 0 }}>
           {CHOICES.map(([id, label, note]) => (
             <FormControlLabel
-              key={id} value={id} disabled={busy} data-choice={id} control={<Radio />} sx={{ minHeight: 44, m: 0 }}
-              label={<Box component="span" sx={{ display: 'inline-flex', flexDirection: 'column' }}>
-                <Typography variant="body1" component="span">{t(label)}</Typography>
-                {note ? <Typography variant="caption" component="span" color="text.secondary">{t(note)}</Typography> : null}
+              key={id} value={id} disabled={busy} data-choice={id} control={<Radio />} sx={{ minHeight: 44, m: 0, '& .MuiFormControlLabel-label': { flex: 1, minWidth: 0 } }}
+              label={<Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <Box component="span" sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+                  <Typography variant="body1" component="span">{t(label)}</Typography>
+                  {note ? <Typography variant="caption" component="span" color="text.secondary">{t(note)}</Typography> : null}
+                </Box>
+                {stateOf(id) ? <Typography variant="caption" component="span" sx={{ flexShrink: 0, color: stateOf(id) === 'Online' ? 'success.main' : 'text.secondary' }}>{t(stateOf(id))}</Typography> : null}
               </Box>}
             />
           ))}
+          {choices.map(item => <LinkedChoice key={item.value} item={item} busy={busy} chosen={item.value === value} />)}
         </RadioGroup>
+        {chosen && chosen.state === 'offline' ? <Typography id="h5-browser-app-default-unreachable" role="alert" variant="body2" color="error">{tfill('{1} cannot be reached. Browser commands in sessions fail; no other browser is used.', keep(chosen.computer))}</Typography> : null}
+        {chosen && chosen.state === 'online' ? <Hint id="h5-browser-app-default-across">{tfill('What needs your OK can be answered here and in the browser on {1}. Uploads, downloads, recordings and workflows do not work across computers.', keep(chosen.computer))}</Hint> : null}
+        {refused.map(item => <Hint key={item.value}>{tfill('To use it, open the settings page of {1} and turn on the switch in “Browser extension”, under “Other computers”.', keep(item.computer))}</Hint>)}
+        {older.map(name => <Hint key={name}>{tfill('{1} runs an older version of T-Agent: update it to use its browser here.', keep(name))}</Hint>)}
         <Feedback id="h5-browser-app-default-feedback" feedback={feedback} />
+      </LocalOnly>
+    </Section>
+  );
+}
+
+function BrowserAppRemotePart({ opened }) {
+  const { status, supported, load, feedback, sayLine } = useStatus(opened);
+  const [busy, setBusy] = useState(false);
+  if (!supported || !status || !status.remoteAccess) return <span id="h5-browser-app-remote" hidden />;
+  const { enabled, lastUse } = status.remoteAccess;
+  // Only a computer that has the app has something to share; a switch left on is always shown.
+  if (!(enabled || status.appInstalled || status.browsers.some(browser => browser.kind === 'app'))) return <span id="h5-browser-app-remote" hidden />;
+  const flip = async next => {
+    setBusy(true);
+    try { await api('PUT', `${BASE}/remote-access`, { enabled: next }); sayLine('Saved'); await load(); }
+    catch (failed) { sayLine(say(failed), true); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Section id="browser-app-remote" title="Other computers">
+      <LocalOnly id="h5-browser-app-remote-other">
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
+          <SwitchRow id="h5-browser-remote-row" inputId="h5-browser-remote-switch" label={t('Let my other computers use this browser')} checked={enabled} disabled={busy} onChange={next => void flip(next)} />
+          {enabled && lastUse ? (
+            <Typography id="h5-browser-remote-last" variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+              {tfill('Last used: {1} · session “{2}” · {3}', keep(lastUse.computer), keep(lastUse.session), agoText(lastUse.at, { t, tf: tfill }))}
+            </Typography>
+          ) : null}
+          <Hint>{t('Agent sessions on linked computers can open and act on pages in this browser, including sites you are signed in to.')}</Hint>
+          <Feedback id="h5-browser-app-remote-feedback" feedback={feedback} />
+        </Box>
       </LocalOnly>
     </Section>
   );
@@ -202,4 +274,5 @@ function BrowserAppProfilePart({ opened }) {
 
 export const BrowserAppSection = props => <BrowserAppPart {...props} />;
 export const BrowserAppDefaultSection = props => <BrowserAppDefaultPart {...props} />;
+export const BrowserAppRemoteSection = props => <BrowserAppRemotePart {...props} />;
 export const BrowserAppProfileSection = props => <BrowserAppProfilePart {...props} />;

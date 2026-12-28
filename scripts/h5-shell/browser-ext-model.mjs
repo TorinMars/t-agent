@@ -10,8 +10,31 @@ export const shortTime = value => (typeof value === 'string' && value.length >= 
 export const kindLabel = browser => (browser && browser.kind === 'app' ? 'T-Agent Browser' : 'Chrome extension');
 
 // The default choice as a radio value and back: 'extension', 'app', or 'newest' for the bridge's own rule (browser_default_v1 null).
-export const defaultChoice = kind => (kind === 'extension' || kind === 'app' ? kind : 'newest');
-export const defaultBody = choice => ({ default: choice === 'extension' || choice === 'app' ? choice : null });
+export const defaultChoice = (kind, computer = null) => (computer && computer.instance_id ? `linked:${computer.instance_id}` : kind === 'extension' || kind === 'app' ? kind : 'newest');
+export const defaultBody = choice => (String(choice).startsWith('linked:') ? { default: 'linked', computer: String(choice).slice(7) } : { default: choice === 'extension' || choice === 'app' ? choice : null });
+
+// The radios of linked computers' browsers in "Agent sessions use", from GET /api/browser-ext/linked, plus the chosen one when that list does not
+// have it (it shows as offline). { value, computer, state: 'online' | 'offline' | 'not_allowed' }; computers too old are named in `older`.
+export function linkedChoices(computers, chosen = null) {
+  const list = (Array.isArray(computers) ? computers : []).filter(item => item && typeof item.instance_id === 'string');
+  const choices = list.filter(item => item.state !== 'older').map(item => ({ value: `linked:${item.instance_id}`, computer: item.computer, state: item.state }));
+  const older = list.filter(item => item.state === 'older').map(item => item.computer);
+  if (chosen && chosen.instance_id && !choices.some(item => item.value === `linked:${chosen.instance_id}`)) {
+    choices.push({ value: `linked:${chosen.instance_id}`, computer: chosen.name, state: 'offline' });
+  }
+  return { choices, older };
+}
+
+// "3 minutes ago" for the last use of this browser by another computer. `tf(template, ...values)` translates.
+export function agoText(at, { t = text => text, tf, now = Date.now() } = {}) {
+  const minutes = Math.floor(Math.max(0, now - Number(at)) / 60000);
+  if (minutes < 1) return t('just now');
+  if (minutes < 60) return minutes === 1 ? t('1 minute ago') : tf('{1} minutes ago', minutes);
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours === 1 ? t('1 hour ago') : tf('{1} hours ago', hours);
+  const days = Math.floor(hours / 24);
+  return days === 1 ? t('1 day ago') : tf('{1} days ago', days);
+}
 
 // The line under a paired browser's name: the extension version, the browser, and when it was last seen (or that it is connected now).
 // `t` translates the fixed words.
@@ -50,6 +73,8 @@ export function normalizeStatus(data) {
     extensionPresent: Boolean(data && data.extension_present),
     serverUrl: data && typeof data.server_url === 'string' && data.server_url ? data.server_url : '',
     defaultKind: data && (data.default_kind === 'extension' || data.default_kind === 'app') ? data.default_kind : null,
+    defaultComputer: data && data.default_computer && typeof data.default_computer.instance_id === 'string' ? data.default_computer : null,
+    remoteAccess: data && data.remote_access ? { enabled: data.remote_access.enabled === true, lastUse: data.remote_access.last_use || null } : null,
     appInstalled: Boolean(data && data.app_installed),
     appProfileDir: data && typeof data.app_profile_dir === 'string' ? data.app_profile_dir : '',
   };

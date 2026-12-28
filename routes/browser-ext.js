@@ -23,6 +23,8 @@ const express = require('express');
 const { parseItemFilter, parseRequestOptions } = require('../lib/browser-recording-query');
 const { createBrowserWaits } = require('../lib/browser-waits');
 const { APP_ORIGIN } = require('../services/browser-bridge');
+const { INTERNAL } = require('../lib/internal-request');
+const remoteRules = require('../lib/browser-remote-rules');
 const { fromThisMachine, isTerminalRequest, verifyTerminalRequest, refusal } = require('../lib/terminal-relay-auth');
 
 const EXTENSION_DIR = path.resolve(__dirname, '..', 'extensions', 'chrome');
@@ -107,13 +109,20 @@ function createBrowserBookmarksRouter({ bridge, bookmarks, isLocal = fromThisMac
 }
 
 // ── The page (behind the login) ──
-function createBrowserPageRouter({ bridge, extensionDir = EXTENSION_DIR, localUrl = () => null, isLocal = fromThisMachine, appInfo = appFacts } = {}) {
+function createBrowserPageRouter({ bridge, extensionDir = EXTENSION_DIR, localUrl = () => null, isLocal = fromThisMachine, appInfo = appFacts,
+  // Another computer's browser: the switch's state (services/browser-remote-access.js) and the client of linked computers
+  // (services/browser-remote-client.js). server.js gives both; without them there is no such part.
+  access = null,
+  remote = null,
+} = {}) {
   const router = express.Router();
   router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   router.get('/', (req, res) => {
     const status = bridge().status();
+    const shared = access ? access().read() : null;
     res.json({
       ...status,
+      ...(shared ? { remote_access: { enabled: shared.enabled, last_use: shared.last_use } } : {}),
       extension_dir: extensionDir,
       extension_present: fs.existsSync(path.join(extensionDir, 'manifest.json')),
       server_url: localUrl(),
@@ -127,8 +136,29 @@ function createBrowserPageRouter({ bridge, extensionDir = EXTENSION_DIR, localUr
     try { res.json(bridge().createAppPairingFile()); } catch (error) { sendError(res, error); }
   });
   // 2.6: which kind of browser a session uses when both are online (browser_default_v1): { default: 'extension' | 'app' | null }.
-  router.put('/default', express.json({ limit: '1kb' }), (req, res) => {
-    try { res.json(bridge().setDefaultKind(req.body ? req.body.default : undefined)); } catch (error) { sendError(res, error); }
+  // Also the T-Agent Browser of a linked computer: { default: 'linked', computer: '<its instance id>' }.
+  router.put('/default', express.json({ limit: '1kb' }), async (req, res) => {
+    try {
+      const body = req.body || {};
+      if (body.default !== 'linked' || !remote) return res.json(bridge().setDefaultKind(body.default));
+      const found = (await remote().linked()).find(item => item.instance_id === body.computer);
+      if (!found) return res.status(400).json({ error: 'BAD_PARAMS', message: 'No linked computer with a browser has this id' });
+      return res.json(bridge().setDefaultKind('linked', { instance_id: found.instance_id, name: found.computer }));
+    } catch (error) { return sendError(res, error); }
+  });
+  // The browsers of linked computers (asks them; services/browser-remote-client.js).
+  router.get('/linked', async (req, res) => {
+    try { res.json({ computers: remote ? await remote().linked({ fresh: true }) : [] }); } catch (error) { sendError(res, error); }
+  });
+  // "Let my other computers use this browser". Only the signed-in person on this computer's own page: a route run for an agent session
+  // (lib/internal-request.js: `tcli settings`) and a request with a terminal's headers are refused, and no linked engine has a way to this path
+  // (it is not on the list of routes/device-settings.js).
+  router.put('/remote-access', express.json({ limit: '1kb' }), (req, res, next) => {
+    if (!access) return next();
+    const terminal = ['x-t-agent-task', 'x-t-agent-terminal', 'x-t-agent-token', 'x-t-agent-grant'].some(name => req.get(name) !== undefined);
+    if (req[INTERNAL] || terminal) return res.status(403).json({ error: 'PERSON_ONLY', message: 'Only the person changes this, on this computer’s own page' });
+    if (typeof (req.body && req.body.enabled) !== 'boolean') return res.status(400).json({ error: 'BAD_PARAMS', message: 'enabled must be true or false' });
+    return res.json(access().setEnabled(req.body.enabled));
   });
   router.post('/pair-code', (req, res) => {
     try { res.json(bridge().createPairCode()); } catch (error) { sendError(res, error); }
@@ -150,9 +180,27 @@ function createBrowserRelayRouter({
   verifyToken = (...args) => require('./terminal').verifyHookToken(...args),
   isLocal = fromThisMachine,
   grants = undefined,
+  remote = null,
 } = {}) {
   const router = express.Router();
   const waits = createBrowserWaits();
+  // The linked computer a command goes to ({ instance_id, name }), or null for a browser of this computer. A named browser goes where it is; with
+  // none named, the choice of "Agent sessions use".
+  async function routeOf(browserId) {
+    if (browserId === undefined || browserId === null || browserId === '') return bridge().defaultComputer ? bridge().defaultComputer() : null;
+    if ((bridge().status().browsers || []).some(item => item.browser_id === browserId)) return null;
+    return remote && typeof browserId === 'string' ? remote().ownerOf(browserId) : null;
+  }
+  // The same shape as bridge.command, on whichever computer.
+  async function run(method, params, options) {
+    const given = params === undefined || params === null ? {} : params;
+    const plain = typeof given === 'object' && !Array.isArray(given);
+    const target = plain ? await routeOf(given.browser_id) : null;
+    if (!target) return bridge().command(method, given, options);
+    const { workflow, ...rest } = options;
+    if (workflow) throw Object.assign(new Error(remoteRules.unsupportedMessage('Running a workflow', target.name)), { code: 'REMOTE_UNSUPPORTED', status: 400 });
+    return remote().command(target, method, given, rest);
+  }
   router.use((req, res, next) => {
     if (!isTerminalRequest(req, isLocal)) return next('router');
     const checked = verifyTerminalRequest(req, { db: db || require('../db'), verifyToken, relay: 'browser', scope: 'browser', grants });
@@ -170,7 +218,15 @@ function createBrowserRelayRouter({
     return next();
   });
 
-  router.get('/status', (req, res) => res.json(bridge().status()));
+  // With the browsers of linked computers; when one of those is the choice, `connected` says whether that one can be used now.
+  router.get('/status', async (req, res) => {
+    const status = bridge().status();
+    let linked = [];
+    try { linked = remote ? await remote().linked() : []; } catch { linked = []; }
+    const chosen = status.default_computer || null;
+    const target = chosen ? linked.find(item => item.instance_id === chosen.instance_id) : null;
+    res.json({ ...status, ...(chosen ? { connected: Boolean(target && target.state === 'online') } : {}), linked });
+  });
 
   router.post('/cmd', express.json({ limit: CMD_BODY_LIMIT }), async (req, res) => {
     const body = req.body || {};
@@ -179,7 +235,7 @@ function createBrowserRelayRouter({
     // Without accept_pending (an older tcli, or a caller that does not want the long wait) the request waits as it always did.
     if (body.accept_pending !== true) {
       try {
-        const result = await bridge().command(body.method, body.params === undefined ? {} : body.params, { timeoutMs, context: req.terminalContext });
+        const result = await run(body.method, body.params, { timeoutMs, context: req.terminalContext, workflow: body.workflow === true });
         return res.json(result);
       } catch (error) { return sendError(res, error); }
     }
@@ -187,8 +243,8 @@ function createBrowserRelayRouter({
     const owner = `${req.terminalContext.task_id}|${req.terminalContext.terminal_id}`;
     let answered = false;
     let wait = null;
-    const promise = bridge().command(body.method, body.params === undefined ? {} : body.params, {
-      timeoutMs, context: req.terminalContext,
+    const promise = run(body.method, body.params, {
+      timeoutMs, context: req.terminalContext, workflow: body.workflow === true,
       onHeld: held => {
         if (wait) { waits.setHeld(wait, held); return; }
         if (answered) return;
@@ -267,6 +323,17 @@ function createBrowserRelayRouter({
   });
 
   // Downloads of a session ("Downloads" in docs/design/browser-downloads.md).
+  // Downloads and workflow runs do not cross computers yet: refused before they could reach a browser here.
+  const hereOnly = word => async (req, res, next) => {
+    try {
+      const browser = (req.query && req.query.browser) || (req.body && req.body.browser_id);
+      const target = await routeOf(browser);
+      if (!target) return next();
+      return res.status(400).json({ error: 'REMOTE_UNSUPPORTED', message: remoteRules.unsupportedMessage(word, target.name) });
+    } catch (error) { return sendError(res, error); }
+  };
+  router.get('/downloads/:id/file', hereOnly('Downloads'));
+  router.post('/workflows/:id/runs', express.json({ limit: '256kb' }), hereOnly('Running a workflow'));
   require('./browser-downloads').mountDownloadRoutes(router, { bridge, sendError });
   require('./browser-workflows').mountWorkflowRelay(router, { bridge, recordings, sendError });
 

@@ -704,16 +704,16 @@ async function parts(browser, base, engine, wide, width = 390) {
   assert.equal(await page.locator('.h5-chat-spent').textContent(), 'Took 34s \u00b7 12.4k tokens \u00b7 $0.09');
   assert.equal(await page.locator('.h5-chat-foot').count(), 1, 'only the very last answer keeps a row');
   assert.equal(await page.locator('.h5-chat-foot .h5-chat-copy-answer').isVisible(), true, 'the last answer shows its actions');
-  // To touch Copy and Retry are 32 x 44px, the Copy icon on the text's edge, with "Reading help" between them; with a pointer they are the small icon buttons.
+  // To touch Copy, "Reading help" and Retry are 32 x 44px each, the Copy icon on the text's edge; with a pointer they are the small icon buttons.
   const foot = await page.locator('.h5-chat-foot').evaluate(node => {
     const box = element => element.getBoundingClientRect();
     const [copy, help, retry] = ['.h5-chat-copy-answer', '.h5-chat-help', '.h5-chat-retry'].map(name => node.querySelector(name));
     const text = box([...document.querySelectorAll('.h5-chat-answer')].pop().firstElementChild);
-    return { sizes: [copy, retry].map(button => [box(button).width, box(button).height]), order: box(copy).x < box(help).x && box(help).x < box(retry).x, edge: box(copy.querySelector('svg')).x - text.x, height: box(node).height };
+    return { sizes: [copy, help, retry].map(button => [box(button).width, box(button).height]), order: box(copy).x < box(help).x && box(help).x < box(retry).x, edge: box(copy.querySelector('svg')).x - text.x, height: box(node).height };
   });
   const { edge, ...measured } = foot;
   assert.ok(Math.abs(edge) <= 2, `the Copy icon is on the text's edge: ${edge}`);
-  assert.deepEqual(measured, wide ? { sizes: [[26, 26], [26, 26]], order: true, height: 32 } : { sizes: [[32, 44], [32, 44]], order: true, height: 36 });
+  assert.deepEqual(measured, wide ? { sizes: [[26, 26], [26, 26], [26, 26]], order: true, height: 32 } : { sizes: [[32, 44], [32, 44], [32, 44]], order: true, height: 36 });
   if (wide) {
     await page.locator('.h5-chat-answer').last().hover();
     await page.locator('.h5-chat-foot .h5-chat-copy-answer').click();

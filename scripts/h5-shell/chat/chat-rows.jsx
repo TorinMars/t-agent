@@ -22,7 +22,7 @@ import { useBackSurface } from '../use-back-surface.mjs';
 import { DecisionBlock } from './ChatDecisions.jsx';
 import { SentPictures, imageWords } from './SentPictures.jsx';
 import { TranslateButton, Translation, useTranslation } from './ChatTranslation.jsx';
-import { HelpIcon, HelpLine, Marks, RowButton, WordPopover, useReadingHelp, useWordTap } from './ReadingHelp.jsx';
+import { HelpIcon, HelpLine, Marks, WordPopover, useReadingHelp, useWordTap } from './ReadingHelp.jsx';
 import { CheckBlock, useCheck } from './CheckBlock.jsx';
 import { checkText } from './learn-mode-model.mjs';
 import { checks, discussion } from './learn-mode-store.mjs';
@@ -586,9 +586,9 @@ function AnswerRow({ row, ctx }) {
       {row.lastFoot ? (
         <Box className="h5-chat-foot" sx={[{ display: 'flex', alignItems: 'center', gap: 0.5, ml: -0.75, minHeight: 32, [TOUCH]: { ml: -1, minHeight: 32, gap: 0, '& .MuiIconButton-root': { my: -0.5 } } }, SIDE_BY_SIDE]}>
           <CopyButton className="h5-chat-copy-answer" text={row.foot} size={16} />
-          {help.can ? <RowButton className="h5-chat-help" label="Reading help" pressed={help.on} busy={help.busy} onClick={help.toggle} /> : null}
+          {help.can ? <HelpIcon help={help} /> : null}
           {row.retry ? <IconButton size="small" className="h5-chat-retry" {...named(t('Retry'))} onClick={() => ctx.retry(row.retry)} sx={{ color: 'text.secondary' }}><Icon name="reload" size={16} /></IconButton> : null}
-          {whole ? <RowButton className="h5-chat-translate" label="Whole translation" pressed={translation.shown} busy={translation.busy} onClick={translation.toggle} color="primary.main" /> : null}
+          {whole ? <TranslateButton translation={translation} label="Whole translation" /> : null}
           {row.spent ? <Box component="span" className="h5-chat-spent" sx={{ typography: 'caption', color: 'text.disabled', ml: 'auto', pl: 1, ...ELLIPSIS }}>{spentWords(row.spent)}</Box> : null}
         </Box>
       ) : null}

@@ -27,10 +27,20 @@ export const TEXT_MAX = 200000;
 
 // The server's codes as sentences for the person.
 export const ERROR_TEXT = {
+  CHAT_SHELL_INVALID: 'This command cannot be run',
+  CHAT_SHELL_BUSY: 'Several commands are running already. Wait for one or stop it.',
+  CHAT_SHELL_GONE: 'The command has ended already',
+  CHAT_SCREEN_INVALID: 'This request is not valid',
+  CHAT_SCREEN_FAILED: 'Claude Code could not do that',
+  CHAT_SCREEN_UNSUPPORTED: 'This Claude Code version cannot show this here.',
+  CHAT_LOGIN_OTHER: 'This session uses another provider: there is nothing to sign in to here.',
+  CHAT_MCP_INVALID: 'This request is not valid',
+  CHAT_MCP_FAILED: 'Claude Code could not do that',
+  CHAT_MCP_UNSUPPORTED: 'This Claude Code version cannot do that here.',
   CHAT_UNSUPPORTED: 'This engine needs an update for chat sessions',
   CHAT_NOT_CHAT: 'This session is a terminal session now',
   CHAT_LIMIT: 'Too many chat sessions are running on this engine. Close one and try again',
-  CHAT_SIGNED_OUT: 'Claude is signed out. Open a Claude terminal session and run /login',
+  CHAT_SIGNED_OUT: 'Claude is signed out. Type /login to sign in',
   CHAT_START_FAILED: 'Claude could not be started',
   CHAT_QUEUE_FULL: 'Too many messages are waiting',
   CHAT_MESSAGE_TOO_LARGE: 'The message is too long',
@@ -69,7 +79,16 @@ export function createChatApi(base, fetcher = (...args) => fetch(...args)) {
     takeBack: id => call('DELETE', `/queue/${encodeURIComponent(id)}`),
     sendNow: id => call('POST', `/queue/${encodeURIComponent(id)}/now`, {}),
     interrupt: () => call('POST', '/interrupt', {}),
+    shell: (id, command) => call('POST', '/shell', { id, command }),
+    stopShell: id => call('POST', `/shell/${encodeURIComponent(id)}/stop`, {}),
     commands: () => call('GET', '/commands'),
+    screen: name => call('GET', `/screen/${name}`),
+    permission: body => call('POST', '/permissions', body),
+    config: (key, value) => call('POST', '/config', { key, value }),
+    loginStart: () => call('POST', '/login', {}),
+    loginCode: code => call('POST', '/login/code', { code }),
+    mcp: () => call('GET', '/mcp'),
+    mcpDo: (name, action, body = {}) => call('POST', `/mcp/${encodeURIComponent(name)}/${action}`, body),
     stopTask: id => call('POST', `/tasks/${encodeURIComponent(id)}/stop`, {}),
     output: id => call('GET', `/tasks/${encodeURIComponent(id)}/output`),
     respond: (id, body) => call('POST', `/requests/${encodeURIComponent(id)}`, body),
@@ -196,7 +215,7 @@ export const keptState = state => ({ ...state, held: state.held.filter(item => !
 // `onGone`: the row is no longer there (or is a terminal now). `onSwitched`: the server is moving it to a terminal. `notify(message)`: a notice.
 // `cached`: the state this page kept of the session: it is drawn at once and brought up to date. `ahead`: a `readChat` asked before the view was
 // made (a promise). `atEnd()`: whether the person is at the newest message. `prepare()`: what the first draw waits for (the code of the answers).
-export function createChatController({ base, fetcher, client, onGone = () => {}, onSwitched = () => {}, notify = () => {}, onOpenLink = () => {}, now = () => Date.now(), retryMin = RETRY_MIN, awayMs = AWAY_MS, cached = null, ahead = null, atEnd = () => true, prepare = null }) {
+export function createChatController({ base, fetcher, client, onGone = () => {}, onSwitched = () => {}, notify = () => {}, onOpenLink = () => {}, onCopy = () => {}, now = () => Date.now(), retryMin = RETRY_MIN, awayMs = AWAY_MS, cached = null, ahead = null, atEnd = () => true, prepare = null }) {
   const api = createChatApi(base, fetcher);
   let state = cached || createChat();
   // `updating`: a kept conversation waits for what it missed. `stale`: it could not be brought up to date. `drawn`: how many times a whole
@@ -388,6 +407,8 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
           if (mine !== run || view.switched) return;
           // The session is a terminal from now on: this stream ends for good, and the page follows when the list says so.
           if (event.type === 'switched' && event.ui === 'terminal') { patch({ switched: true, connected: true }); abort.abort(); onSwitched(); return; }
+          // A copy by a program of the session: not replayed either; the page's copy bar offers it.
+          if (event.type === 'copy') { if (typeof event.text === 'string') onCopy(event.text); return; }
           // Not part of the conversation and not replayed (no `seq`): the page's own link handling takes it.
           if (event.type === 'open-link') {
             onOpenLink(event, shown => api.linkResult(event.id, shown).then(answer => Boolean(answer && answer.taken), () => false));
@@ -565,6 +586,15 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
         dropSent(id);
         throw new Error(errorSentence(error));
       }
+    },
+    // A `!` command: the server runs it and its `shell` events draw it. Rejects with the sentence for the person.
+    async runShell(command) {
+      try { await api.shell(createId(), command); } catch (error) { throw new Error(errorSentence(error)); }
+    },
+    // A command that needs the terminal screen: said in the conversation, with the way there.
+    terminalOnly(command) { dispatch({ type: 'terminalOnly', command, at: now() }); },
+    async stopShell(id) {
+      try { await api.stopShell(id); } catch (error) { notify(errorSentence(error)); }
     },
     async answerDecision(id, choice) {
       try { await answer(id, choice); return true; } catch (error) { notify(error.message); return false; }

@@ -238,7 +238,7 @@ function infoHandler(req, res) {
       'terminal:claude-chat',
       // Phase 2 of Claude chats (docs/design/claude-chat.md): .../chat/switch, /commands, /search, /export; attachments by `files`; usage, todos and
       // background tasks in the snapshot and as events.
-      'terminal:claude-chat-switch', 'terminal:claude-chat-commands', 'terminal:claude-chat-search', 'terminal:claude-chat-export',
+      'terminal:claude-chat-switch', 'terminal:claude-chat-commands', 'terminal:claude-chat-search', 'terminal:claude-chat-export', 'terminal:claude-chat-shell', 'terminal:claude-chat-mcp', 'terminal:claude-chat-screens',
       'terminal:claude-chat-files', 'terminal:claude-chat-progress',
       // .../chat/switch without `force` is refused for every busy session, background work and an unreadable state included; a page asks on its own
       // before it switches a session of an Engine without this.

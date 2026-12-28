@@ -12,6 +12,7 @@ import { Icon } from '../Icons.jsx';
 import { CHAT_TEXT, TOUCH } from '../theme.mjs';
 import { ChatList, column } from './ChatList.jsx';
 import { ChatPanel } from './ChatPanel.jsx';
+import { ChatScreen } from './ChatScreen.jsx';
 import { usePanelSwipe } from './panel-swipe.mjs';
 import { ChatRequest } from './ChatRequest.jsx';
 import { ChatRow } from './chat-rows.jsx';
@@ -112,11 +113,12 @@ function Queue({ items, takeBack, sendNowId, sendNow, hint, words = null }) {
 
 // `memory`: kept by chat-mount.jsx while the session is not shown (`open`, `more`, `place`). `embedded`: in another page's pane, without the page's input box
 // and its footer slot (the status line is the view's own) and with the activity panel as a phone has it, which stands over that page.
-export function ChatView({ ui, controller, openFile, fileSource, openChange, openLink, onStatus, edit, quote, panel, memory = {}, since = null, embedded = false }) {
+export function ChatView({ ui, controller, openFile, fileSource, openChange, openLink, onStatus, edit, quote, panel, screens, memory = {}, since = null, embedded = false }) {
   const touch = useStore(ui, state => state.input === 'touch');
   const view = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const panelOpen = useSyncExternalStore(panel.subscribe, panel.get);
   const panelFocus = useSyncExternalStore(panel.subscribe, panel.focus);
+  const screen = useSyncExternalStore(screens.subscribe, screens.get);
   const phone = !useMediaQuery('(min-width: 900px)', { noSsr: true });
   const { chat } = view;
   // The browser questions of the session shown (the page's chat only; another page's pane has no session of its own here).
@@ -225,7 +227,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
     };
   }, [controller, quote, edit, ui, open]);
   const canJump = useCallback(decision => Boolean(decision.tool_use_id) && (chat.items.some(item => item.id === decision.tool_use_id) || Boolean(chat.historyNext)), [chat.items, chat.historyNext]);
-  const ctx = useMemo(() => ({ open, more, toggle, toggleResult, showMore, cwd, openFile, pictureUrl: controller.api.picture, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch, waitingCall, decide, words: ui.chatUserWords, openTranslationSettings: () => ui.actions.openSettings('translation'), openLearn: ui.actions.openLearn && ui.get().learnEnabled !== false ? () => openApp(ui, { id: 'learn', opens: 'page' }) : null, learn, lang: () => (window.I18n && window.I18n.get() === 'zh' ? 'zh' : 'en'), notify: message => controller.notify(message) }), [open, more, toggle, toggleResult, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch, waitingCall, decide, ui, learn]);
+  const ctx = useMemo(() => ({ openTerminal: command => ui.actions.viewSwitch('terminal', command), stopShell: id => { void controller.stopShell(id); }, copy: text => ui.actions.chatCopy(text), open, more, toggle, toggleResult, showMore, cwd, openFile, pictureUrl: controller.api.picture, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch, waitingCall, decide, words: ui.chatUserWords, openTranslationSettings: () => ui.actions.openSettings('translation'), openLearn: ui.actions.openLearn && ui.get().learnEnabled !== false ? () => openApp(ui, { id: 'learn', opens: 'page' }) : null, learn, lang: () => (window.I18n && window.I18n.get() === 'zh' ? 'zh' : 'en'), notify: message => controller.notify(message) }), [open, more, toggle, toggleResult, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch, waitingCall, decide, ui, learn]);
   const files = useMemo(() => ({ source: fileSource, open: openFile, cwd }), [fileSource, openFile, cwd]);
   const stopTask = useCallback(id => { void controller.stopTask(id); }, [controller]);
   const output = useCallback(id => controller.api.output(id), [controller]);
@@ -253,13 +255,14 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
         {first ? <Box sx={{ flex: '1 1 0', minHeight: 48 }}><Loading view={view} retry={() => controller.retry()} /></Box> : empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onReachTop={older} onFill={fill} memory={memory} jump={jump} drawn={view.drawn} fresh={mark} visit={view.visit} onNew={toNew}
           updating={view.updating} stale={view.stale && view.away && !view.loading && !view.failed && !view.unsupported && !view.switched} retry={() => controller.refresh()} />}
         <Queue items={queued} words={ui.chatUserWords} takeBack={id => controller.takeBack(id)} sendNowId={sendNowId} sendNow={id => controller.sendNow(id)} hint={queueHint(chat)} />
-        {view.unsupported || view.failed ? null : footer ? createPortal(<ChatFooter ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />, footer)
+        {view.unsupported || view.failed ? null : footer ? createPortal(<ChatFooter ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} onScreen={screens.open} />, footer)
           : inRow ? null : <ChatStatusRow ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />}
         {view.unsupported || view.failed ? null : <DecisionStrip open={waiting} request={request} sheet={phone || embedded} viewHeight={height} actions={decide} canJump={canJump} />}
         {askKey ? <BrowserAsk key={askKey} ui={ui} row={inRow} stacked={chat.pending.length > 0} /> : null}
         <ChatRequest row={inRow} pending={chat.pending} cwd={cwd} viewHeight={height} respond={(id, body) => controller.respond(id, body)} />
         {embedded ? null : <ChatDiscuss ui={ui} sheet={sheet} />}
-        <ChatPanel open={panelOpen && !(talk && !sheet)} takeFocus={panel.takeFocus} phone={phone || embedded} chat={chat} cwd={cwd} onClose={panel.close} focus={panelFocus} stopTask={stopTask} output={output} />
+        <ChatPanel open={panelOpen && !screen && !(talk && !sheet)} takeFocus={panel.takeFocus} phone={phone || embedded} chat={chat} cwd={cwd} onClose={panel.close} focus={panelFocus} stopTask={stopTask} output={output} />
+        <ChatScreen screen={screen} ui={ui} controller={controller} phone={phone || embedded} cwd={cwd} openFile={openFile} onClose={screens.close} />
       </Box>
     </ChatFilesContext.Provider>
   );

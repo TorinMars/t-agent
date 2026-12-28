@@ -710,13 +710,16 @@ test('without an origin only a message that is as a whole the notice is one; wha
   assert.deepEqual(shown(h), [['bg', 'Agent "Count the files" finished'], ['user', mention], ['user', `${notice()}\nplease explain this`], ['user', typed], ['note', 'Interrupted']]);
 });
 
-test('terminal wrappers: a ! command reads as one, its output is left out, pasted text loses its tags', async () => {
+test('terminal wrappers: a ! command and its output read as one shell row, pasted text loses its tags', async () => {
   const h = await harness();
   h.do({ type: 'history', next: null, messages: [
     entry(1, 'user', '<bash-input>ls -a</bash-input>'), entry(2, 'user', '<bash-stdout>a</bash-stdout><bash-stderr></bash-stderr>'),
     entry(3, 'user', 'See <pasted_content id="1a2b">\nline one\n</pasted_content id="1a2b">', { origin: 'human' }),
   ] });
-  assert.deepEqual(shown(h), [['user', '! ls -a'], ['user', 'See \nline one']]);
+  assert.deepEqual(h.rows().map(row => row.item.kind), ['shell', 'user']);
+  assert.equal(h.rows()[0].item.command, 'ls -a');
+  assert.equal(h.rows()[0].item.stdout, 'a');
+  assert.equal(h.rows()[1].item.text, 'See \nline one');
 });
 
 test('live, a task that ends while no turn runs gives the note that history gives, once', async () => {
@@ -831,4 +834,20 @@ test('a browser question that ended is a row after the call that asked, else at 
   const folded = { ...state, items: [marker, tool('c', 160), text('z', 170), { kind: 'user', key: 'u', text: 'next', at: 500 }, text('w', 600)] };
   const rows = toRows({ ...folded, browserAnswers: [{ id: '5', after: 'c', at: 999 }] });
   assert.deepEqual(rows.slice(0, 3).map(row => row.type), ['bg', 'browser', 'user']);
+});
+
+test('a `!` command is one row: live, from the history, and not twice', async () => {
+  const h = await harness();
+  h.event({ type: 'shell', shell: { id: 'r1', command: 'ls', status: 'running', at: 1 } });
+  h.event({ type: 'shell', shell: { id: 'r1', command: 'ls', status: 'done', exit_code: 0, stdout: 'a\nb', stderr: '', duration_ms: 20 } });
+  assert.deepEqual(h.types(), ['shell']);
+  assert.equal(h.rows()[0].item.stdout, 'a\nb');
+  const user = (uuid, content) => ({ type: 'user', uuid, timestamp: '2026-12-29T10:00:00Z', message: { role: 'user', content } });
+  h.do({ type: 'history', messages: [
+    user('h1', '<bash-input>npm run nope</bash-input>'), user('h2', '<bash-stdout></bash-stdout><bash-stderr>Missing script <\\/bash-stderr>\nExit code 1</bash-stderr>'),
+    user('r1', '<bash-input>ls</bash-input>'), user('h3', '<bash-stdout>a</bash-stdout><bash-stderr></bash-stderr>'),
+  ], next: null });
+  const rows = h.rows();
+  assert.deepEqual(rows.map(row => [row.type, row.item.command, row.item.exitCode]), [['shell', 'npm run nope', 1], ['shell', 'ls', 0]]);
+  assert.equal(rows[0].item.stderr, 'Missing script </bash-stderr>');
 });

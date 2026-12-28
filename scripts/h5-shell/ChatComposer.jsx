@@ -155,9 +155,10 @@ function Commands({ ui, anchor, onClose }) {
         {list === null ? <Box sx={NOTE}>{t('Loading…')}</Box> : null}
         {list && !list.length ? <Box sx={NOTE}>{t('No commands')}</Box> : null}
         {(list || []).map(command => (
-          <MenuItem key={command.name} className="h5-chat-command" onClick={insert(`/${command.name} `)} sx={{ ...ITEM, display: 'block' }} translate="no">
+          <MenuItem key={command.name} className="h5-chat-command" sx={{ ...ITEM, display: 'block' }} translate="no"
+            onClick={command.place ? () => { onClose(); setTimeout(() => { if (!ui.actions.chatCommand(`/${command.name}`)) ui.actions.insertIntoDraft(`/${command.name} `); }, 0); } : insert(`/${command.name} `)}>
             <Box sx={{ typography: 'chatMono', ...ELLIPSIS }}>{`/${command.name}`}</Box>
-            {command.description ? <Box sx={{ fontSize: 12, color: 'text.secondary', ...ELLIPSIS }}>{command.description}</Box> : null}
+            {command.description ? <Box sx={{ fontSize: 12, color: 'text.secondary', ...ELLIPSIS }}>{command.place ? t(command.description) : command.description}</Box> : null}
           </MenuItem>
         ))}
       </Menu>
@@ -167,10 +168,11 @@ function Commands({ ui, anchor, onClose }) {
 
 const box = () => document.getElementById('h5-translate-input');
 const SLASH = /^\/\S*$/;
+const PLACE_TAGS = { screen: 'Screen', box: 'Under the box', app: 'T-Agent', terminal: 'Terminal' };
 // What "/" offers for the typed text: the session's commands, then the saved ones that are not already among them.
 function suggestions(list, typed) {
   const session = list.filter(command => `/${command.name}`.startsWith(typed))
-    .map(command => ({ key: `/${command.name}`, name: `/${command.name}`, note: command.description, text: `/${command.name} ` }));
+    .map(command => ({ key: `/${command.name}`, name: `/${command.name}`, note: command.place && command.description ? t(command.description) : command.description, text: `/${command.name} `, place: command.place }));
   const rest = typed.slice(1).toLowerCase();
   const presets = commandsFor('claude');
   const { used, rest: unused } = orderCommands(presets.commands, usesFor('claude'));
@@ -201,10 +203,12 @@ function SlashSuggest({ ui }) {
       setTyped(off.current ? null : value);
     };
     const leave = () => setTyped(null);
+    const form = input.closest('form');
+    form?.addEventListener('submit', leave);
     input.addEventListener('input', change);
     input.addEventListener('blur', leave);
     input.addEventListener('focus', change);
-    return () => { input.removeEventListener('input', change); input.removeEventListener('blur', leave); input.removeEventListener('focus', change); };
+    return () => { form?.removeEventListener('submit', leave); input.removeEventListener('input', change); input.removeEventListener('blur', leave); input.removeEventListener('focus', change); };
   }, [ui]);
   const found = typed === null || !list ? [] : suggestions(list, typed);
   const open = found.length > 0;
@@ -212,6 +216,8 @@ function SlashSuggest({ ui }) {
   const take = entry => {
     const input = box();
     input.setSelectionRange(0, input.value.length);
+    // A command the page answers itself runs at once, and the box is empty again.
+    if (entry.place && ui.actions.chatCommand(entry.name)) { ui.actions.insertIntoDraft(''); setTyped(null); return; }
     ui.actions.insertIntoDraft(entry.text);
     setTyped(null);
   };
@@ -223,6 +229,7 @@ function SlashSuggest({ ui }) {
       if (step) { moved.current = true; setMark(was => (was + step + found.length) % found.length); }
       else if ((event.key === 'Tab' && !event.shiftKey) || (event.key === 'Enter' && moved.current)) take(found[Math.min(mark, found.length - 1)]);
       else if (event.key === 'Escape') { off.current = true; setTyped(null); }
+      else if (event.key === 'Enter' && !event.shiftKey) { setTyped(null); return; } // the text goes as typed: the box is emptied without an input event
       else return;
       event.preventDefault();
       event.stopPropagation();
@@ -234,14 +241,15 @@ function SlashSuggest({ ui }) {
   if (!open) return null;
   return (
     <Popper open anchorEl={box().closest('#h5-bottom[data-block="chat"] .h5-composer') || box().closest('#h5-bottom[data-block] #h5-translate') || box().closest('.h5-composer')} placement="top-start" sx={{ zIndex: theme => theme.zIndex.modal }}>
-      <Paper id="h5-chat-slash-suggest" role="listbox" aria-label={t('Commands')} elevation={8} onMouseDown={event => event.preventDefault()} sx={theme => ({ width: 320, maxWidth: 'calc(100vw - 16px)', maxHeight: '40dvh', overflowY: 'auto', mb: 0.5, py: 0.5, borderRadius: `${theme.chat.radius.card}px` })}>
+      <Paper id="h5-chat-slash-suggest" role="listbox" aria-label={t('Commands')} elevation={8} onMouseDown={event => event.preventDefault()} sx={theme => ({ width: 320, maxWidth: 'calc(100vw - 16px)', maxHeight: 'min(340px, 40dvh)', overflowY: 'auto', mb: 0.5, py: 0.5, borderRadius: `${theme.chat.radius.card}px` })}>
         {found.map((entry, index) => (
           <Fragment key={entry.key}>
             {entry.saved && !(found[index - 1] || {}).saved ? <Box role="presentation" sx={{ ...NOTE, pt: 0.75 }}>{t('Saved commands')}</Box> : null}
             <ButtonBase role="option" aria-selected={index === mark} className="h5-chat-suggest" data-saved={entry.saved ? '' : undefined} translate="no" onClick={() => take(entry)}
-              sx={{ display: 'block', width: '100%', textAlign: 'left', px: 2, py: 0.5, minHeight: 36, bgcolor: index === mark ? 'action.selected' : 'transparent', [TOUCH]: { minHeight: 44 } }}>
-              <Box sx={{ typography: 'chatMono', ...ELLIPSIS }}>{entry.name}</Box>
-              {entry.note ? <Box sx={{ fontSize: 12, color: 'text.secondary', ...ELLIPSIS }}>{entry.note}</Box> : null}
+              sx={{ display: 'flex', alignItems: 'center', gap: 1, width: '100%', textAlign: 'left', px: 1.5, minHeight: 30, bgcolor: index === mark ? 'action.selected' : 'transparent', [TOUCH]: { minHeight: 44 } }}>
+              <Box component="span" sx={{ flex: '0 0 110px', typography: 'chatMono', ...ELLIPSIS }}>{entry.name}</Box>
+              <Box component="span" sx={{ flex: '1 1 auto', fontSize: 12, color: 'text.secondary', ...ELLIPSIS }}>{entry.note}</Box>
+              {entry.place ? <Box component="span" className="h5-chat-suggest-tag" sx={{ flex: '0 0 auto', fontSize: 11, color: entry.place === 'terminal' ? 'warning.main' : 'text.disabled' }}>{t(PLACE_TAGS[entry.place])}</Box> : null}
             </ButtonBase>
           </Fragment>
         ))}

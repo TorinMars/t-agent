@@ -145,6 +145,7 @@ export const initialState = () => ({
   viewAsk: null, // the question before a busy session is switched: { to, state, queued, busy }
   chat: null, // the Claude chat session shown: { key, state, running, info, unsupported } (h5.js publishChat)
   chatImages: [],
+  chatShell: false,
   sources: [{ key: 'local', label: 'This machine' }], // every connected service: { key, label, name, offline, hidden, listed, instanceId, capabilities }
   sourceKey: 'local', // the service of the shown task
   sourceLabel: '', // its name when it is not this machine (shown in the header)

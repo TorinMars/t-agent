@@ -223,6 +223,8 @@ app.use('/api/tcli', require('./routes/remote-adb').createAdbRelayRouter());
 // The link relay (routes/open-link.js): a web link a program in a T-Agent terminal opens (the open / xdg-open / $BROWSER shims) goes to the page
 // that shows that terminal; same credential and this-machine rule.
 app.use('/api/tcli', require('./routes/open-link').createOpenLinkRelayRouter());
+// The clipboard relay (routes/clipboard-copy.js): a copy by a program without a terminal (a chat session's commands) goes to the session's pages.
+app.use('/api/tcli', require('./routes/clipboard-copy').createClipboardCopyRelayRouter());
 // The progress relay (routes/tcli-progress.js, `tcli progress` and scripts/progress-report.js in a session): a background command says how far it is;
 // same credential and this-machine rule.
 app.use('/api/tcli', require('./routes/tcli-progress').createProgressRelayRouter());

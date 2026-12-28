@@ -27,12 +27,15 @@ const { lastMessageUuid } = require('../lib/claude-transcript');
 const { readAttachments, contentOf, fileView } = require('../lib/chat-attachments');
 const { createUsage, createTodos, createTasks, cleanProgress } = require('../lib/chat-progress');
 const { readMonitorEvents } = require('../lib/chat-monitor-events');
-const { describeCommands } = require('../lib/chat-commands');
+const { describeCommands, withPlaces } = require('../lib/chat-commands');
 const { runInWorker } = require('../lib/chat-transcript-worker');
 const { pictureSize, pictureType } = require('../lib/picture-size');
 const { MAX_QUERY } = require('../lib/chat-search');
+const path = require('path');
 const { redactLine } = require('../lib/attention-run-log');
 const claudeSdk = require('../lib/claude-sdk');
+const chatShell = require('../lib/chat-shell');
+const claudeSettings = require('../lib/claude-settings-files');
 const { readBranch } = require('../lib/git-branch');
 
 const { classifyUsageError, USAGE_SIGNED_OUT } = claudeSdk;
@@ -46,6 +49,7 @@ const DELTA_MS = 50;
 const MAX_LIVE = 8;
 const MAX_ENTRIES = 100;
 const MAX_QUEUE = 50;
+const MAX_SHELLS = 4; // `!` commands of one session that run at once
 const MAX_TEXT = 200000;
 const MAX_QUEUE_BYTES = 64 * 1024 * 1024;
 const LEAF_AFTER_MS = 1500;
@@ -84,7 +88,7 @@ const modelsOf = list => (Array.isArray(list) ? list : []).filter(model => model
 });
 const PRIORITIES = new Set(['next', 'later']);
 
-const SIGNED_OUT_MESSAGE = 'Claude is not signed in on this computer. Sign in from a Claude terminal, then send the message again.';
+const SIGNED_OUT_MESSAGE = 'Claude is not signed in on this computer. Type /login to sign in, then send the message again.';
 const START_FAILED_MESSAGE = 'Claude could not start.';
 const RESTARTED_MESSAGE = 'The server restarted.';
 const REQUEST_LOST_MESSAGE = 'The request was lost with the restart. The turn was stopped.';
@@ -176,7 +180,7 @@ const PICTURE_MS = 15000;
 
 function createClaudeChatHost({
   adapter, loadSdk = () => claudeSdk.loadSdk(), programVersion = claudeSdk.programVersion, now = Date.now, timers = { setTimeout, clearTimeout }, maxLive = () => MAX_LIVE, idleMs = IDLE_MS, deltaMs = DELTA_MS,
-  logLimits = {}, spawn = childProcess.spawn, log = console, monitorMs = MONITOR_MS, taskOutputMs = TASK_OUTPUT_MS,
+  logLimits = {}, spawn = childProcess.spawn, log = console, monitorMs = MONITOR_MS, taskOutputMs = TASK_OUTPUT_MS, shell = chatShell.runShell,
 }) {
   const entries = new Map(); // "task:terminal" -> entry
   let disposed = false;
@@ -213,7 +217,7 @@ function createClaudeChatHost({
       state: 'none', error: null, opened: false, turnStartedAt: null, turnActive: false, stateEvents: false,
       stderr: createStderrTail(), pending: new Map(), queue: [], sent: new Set(), sentQueue: '[]', calls: new Map(), sendNow: false, sendNowTimer: null, moving: null, background: new Map(), info: null, costBase: 0, resumable: false,
       records: new Set(), recycleTimer: null, delta: null, deltaTimer: null, messageIds: new Map(), lastActive: now(),
-      usage: null, todos: null, reportedWaiting: false, tasks: createTasks(now), commandInfo: { terminal: [], skills: [] }, commandList: null, child: null, leaf: null, leafTimer: null,
+      shells: new Map(), quiet: 0, usage: null, todos: null, reportedWaiting: false, tasks: createTasks(now), commandInfo: { terminal: [], skills: [] }, commandList: null, child: null, leaf: null, leafTimer: null,
     };
     // Messages that still waited when the server stopped.
     for (const item of adapter.loadQueue?.(entry.taskId, entry.terminalId) || []) { entry.queue.push(item); entry.sent.add(item.id); }
@@ -328,13 +332,15 @@ function createClaudeChatHost({
   }
 
   // ---- queue and turns ----
-  const queueView = entry => entry.queue.map(item => ({ id: item.id, text: item.text, images: item.images.length, priority: item.priority, ...(item.files?.length ? { files: fileView(item.files) } : {}) }));
+  // A finished `!` command waits in the queue like a message, but is not one: no chip, not kept over a restart, not returned to the box.
+  const isShell = item => item.source === 'shell';
+  const queueView = entry => entry.queue.filter(item => !isShell(item)).map(item => ({ id: item.id, text: item.text, images: item.images.length, priority: item.priority, ...(item.files?.length ? { files: fileView(item.files) } : {}) }));
   const queueEvent = entry => ({ type: 'queue', items: queueView(entry), send_now: entry.sendNow });
   function queueChanged(entry) {
     const text = JSON.stringify(queueView(entry));
     if (text === entry.sentQueue) return refreshSendNow(entry);
     entry.sentQueue = text;
-    try { adapter.saveQueue?.(entry.taskId, entry.terminalId, entry.queue); } catch (error) { log.warn(`[claude-chat] the waiting messages could not be kept: ${cleanMessage(error)}`); }
+    try { adapter.saveQueue?.(entry.taskId, entry.terminalId, entry.queue.filter(item => !isShell(item))); } catch (error) { log.warn(`[claude-chat] the waiting messages could not be kept: ${cleanMessage(error)}`); }
     entry.sendNow = offersSendNow(entry);
     emit(entry, queueEvent(entry));
   }
@@ -422,6 +428,7 @@ function createClaudeChatHost({
     adapter.turnEnded(entry.taskId, entry.terminalId);
     const read = withBranch(entry.info);
     if (read.branch !== entry.info.branch) { entry.info = read; emit(entry, { type: 'info', info: shownInfo(entry) }); }
+    ask(entry, gen, 'mcpServerStatus', list => setMcpStatus(entry, list));
     ask(entry, gen, 'getContextUsage', usage => {
       if (usage && Number.isFinite(usage.totalTokens) && Number.isFinite(usage.maxTokens)) { setInfo(entry, { context: { used: usage.totalTokens, total: usage.maxTokens } }); emitUsage(entry); }
     });
@@ -446,10 +453,21 @@ function createClaudeChatHost({
 
   // A queued message goes to Claude: now it is read and part of the conversation.
   function deliver(entry, item) {
+    if (isShell(item)) return deliverShell(entry, item);
     const content = contentOf(item);
     keepPictures(entry, item);
     emit(entry, { type: 'user', id: item.id, text: item.text, images: item.images.length, source: item.source, ...(item.images.length ? { pictures: item.images.map(image => pictureSize(image.data)) } : {}), ...(item.files?.length ? { files: fileView(item.files) } : {}) });
     entry.input.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, priority: item.priority, ...(UUID.test(item.id) ? { uuid: item.id } : {}) });
+  }
+  // A command and its output, as two messages of the conversation. Claude answers after it when `respondToBashCommands` says so; else it only reads it
+  // with the next message (`shouldQuery: false`). The first one's id is the run's, so the history names the same row.
+  function deliverShell(entry, item) {
+    const [input, output] = chatShell.messagesOf(item.command, item.result);
+    const message = (content, extra) => ({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, priority: item.priority, ...extra });
+    entry.input.push(message(input, { shouldQuery: false, ...(UUID.test(item.id) ? { uuid: item.id } : {}) }));
+    entry.input.push(message(output, item.respond ? {} : { shouldQuery: false }));
+    const shell = entry.shells.get(item.id);
+    if (shell) entry.shells.delete(item.id);
   }
   // 'idle' (no turn runs): all 'next' messages, else the first 'later' one. 'boundary' (a tool of the main thread just finished): the 'next' ones.
   function flushQueue(entry, when) {
@@ -461,13 +479,19 @@ function createClaudeChatHost({
     entry.queue = entry.queue.filter(item => !items.includes(item));
     cancelTimer(entry.recycleTimer);
     queueChanged(entry);
-    beginTurn(entry);
+    const talks = item => !isShell(item) || item.respond;
+    // Appended messages each get a result with no turn of their own; counted so it does not end or start one.
+    if (!entry.turnActive) entry.quiet += items.filter(isShell).reduce((total, item) => total + (item.respond ? 1 : 2), 0);
+    if (items.some(talks)) beginTurn(entry);
     for (const item of items) deliver(entry, item);
     setState(entry);
+    if (!entry.turnActive) armRecycle(entry);
   }
 
   // ---- the process ----
-  const busy = entry => entry.turnActive || entry.starting || entry.pending.size > 0 || entry.background.size > 0 || entry.queue.length > 0;
+  const runningShells = entry => [...entry.shells.values()].filter(shell => shell.run).length;
+  const stopShells = entry => { for (const shell of entry.shells.values()) shell.run?.stop(); };
+  const busy = entry => entry.turnActive || entry.starting || entry.pending.size > 0 || entry.background.size > 0 || entry.queue.length > 0 || runningShells(entry) > 0;
   // While a monitor runs, the transcript is read every few seconds for the time of its last event (lib/chat-monitor-events.js).
   function watchMonitors(entry) {
     if (!entry.query || !entry.tasks.monitors().length) {
@@ -525,6 +549,7 @@ function createClaudeChatHost({
     entry.turnActive = false;
     entry.turnStartedAt = null;
     entry.stateEvents = false;
+    entry.quiet = 0;
     entry.background = new Map();
     entry.calls.clear();
     refreshSendNow(entry);
@@ -783,6 +808,8 @@ function createClaudeChatHost({
         entry.usage.result(message);
         setInfo(entry, { cost_usd: entry.usage.view().session.cost_usd || 0 });
         emitUsage(entry);
+        // The answer to an appended `!` message: no turn ended.
+        if (message.num_turns === 0 && entry.quiet > 0 && !message.is_error) { entry.quiet -= 1; break; }
         const failed = message.is_error || message.subtype !== 'success';
         const text = failed ? [message.result, ...(Array.isArray(message.errors) ? message.errors : [])].filter(Boolean).join(' ') : '';
         if (entry.signedOut || (failed && text && classifyUsageError(text) === USAGE_SIGNED_OUT)) return signedOutNow(entry);
@@ -826,7 +853,7 @@ function createClaudeChatHost({
       }
       case 'session_state_changed':
         entry.stateEvents = true;
-        if (message.state === 'running') { if (!onlyBackground(entry)) beginTurn(entry); setState(entry); } else if (message.state === 'idle') endTurn(entry, gen);
+        if (message.state === 'running') { if (!onlyBackground(entry) && !(entry.quiet > 0 && !entry.turnActive)) beginTurn(entry); setState(entry); } else if (message.state === 'idle') { entry.quiet = 0; endTurn(entry, gen); }
         break;
       case 'status':
         if (message.permissionMode && message.permissionMode !== entry.info.permission_mode) {
@@ -999,8 +1026,9 @@ function createClaudeChatHost({
     const row = rowOf(taskId, terminalId);
     const entry = entryFor(taskId, terminalId);
     ensureInfo(entry, row);
-    if (entry.commandList && entry.commandList.length) return { commands: described(entry), known: 'session' };
-    return adapter.commandsFor?.(entry.info.cwd || row.workDir) || { commands: [], known: 'none' };
+    if (entry.commandList && entry.commandList.length) return { commands: withPlaces(described(entry)), known: 'session' };
+    const kept = adapter.commandsFor?.(entry.info.cwd || row.workDir) || { commands: [], known: 'none' };
+    return { ...kept, commands: withPlaces(kept.commands) };
   }
 
   const transcript = (taskId, terminalId) => {
@@ -1118,8 +1146,248 @@ function createClaudeChatHost({
       ...(decisions ? { decisions: decisions.list(entry.taskId, entry.terminalId) } : {}),
       ...(adapter.browserAnswers ? { browser_answers: browserAnswersOf(entry) } : {}),
       seen_at: adapter.seenAt?.(entry.taskId, entry.terminalId) ?? null,
+      ...(entry.shells.size ? { shells: [...entry.shells.values()].map(shell => shell.view) } : {}),
       first_seq: entry.log.firstSeq(), last_seq: entry.log.lastSeq(),
     };
+  }
+
+  // ---- control requests without a message ("MCP servers" in docs/design/claude-chat-commands.md) ----
+  // The session's process, for a request that needs no message: started when there is none.
+  async function running(taskId, terminalId) {
+    const row = rowOf(taskId, terminalId);
+    if (disposed) throw fail('CHAT_START_FAILED', 503);
+    if (row.archived) throw fail('TASK_ARCHIVED', 409);
+    if (adapter.switching?.(Number(taskId), String(terminalId))) throw fail('CHAT_SWITCHING', 409, 'This session is being switched.');
+    const entry = entryFor(taskId, terminalId);
+    ensureInfo(entry, row);
+    if (entry.query && !busy(entry) && (stale(entry) || adapter.busyElsewhere(entry.taskId, entry.terminalId, row.sessionId))) closeProcess(entry, 'idle');
+    if (!entry.query && !entry.starting) begin(entry, prepareStart(entry, row));
+    await entry.ready;
+    if (!entry.query) throw fail('CHAT_START_FAILED', 503);
+    entry.lastActive = now();
+    armRecycle(entry);
+    return entry;
+  }
+  // Never the server's configuration (it may hold secrets), only its name, state, origin and tool names.
+  const shownError = error => redactLine(cleanMessage(error)).slice(0, 300);
+  async function mcpCall(entry, method, ...args) {
+    const query = entry.query;
+    if (!query || typeof query[method] !== 'function') throw fail('CHAT_MCP_UNSUPPORTED', 501, 'This Claude Code version cannot do that here.');
+    try { return await query[method](...args); } catch (error) { throw fail('CHAT_MCP_FAILED', 502, shownError(error)); }
+  }
+  const listedMcp = list => (Array.isArray(list) ? list : []).filter(server => server && server.name && server.name !== chatDecisions.SERVER);
+  function setMcpStatus(entry, list) {
+    const servers = listedMcp(list).map(server => ({ name: server.name, status: server.status }));
+    if (JSON.stringify(servers) !== JSON.stringify(entry.info.mcp_servers)) setInfo(entry, { mcp_servers: servers });
+  }
+  async function mcpView(entry) {
+    const list = await mcpCall(entry, 'mcpServerStatus');
+    setMcpStatus(entry, list);
+    return {
+      servers: listedMcp(list).map(server => ({
+        name: String(server.name), status: String(server.status || ''),
+        from: entry.launch?.mcpServers?.[server.name] ? 'tagent' : String(server.scope || server.source || ''),
+        transport: String(server.transport || server.config?.type || (server.config?.command ? 'stdio' : '')),
+        tools: (Array.isArray(server.tools) ? server.tools : []).map(tool => String(tool.name || tool)).slice(0, 100),
+        ...(server.error ? { error: shownError(server.error) } : {}),
+      })),
+    };
+  }
+  async function mcpList(taskId, terminalId) { return mcpView(await running(taskId, terminalId)); }
+  // `action`: reconnect, toggle { enabled }, signin -> { url } or { done }, callback { url }.
+  async function mcpDo(taskId, terminalId, name, action, body = {}) {
+    if (typeof name !== 'string' || !name || name.length > 200 || name === chatDecisions.SERVER) throw fail('CHAT_MCP_INVALID', 400);
+    if (action === 'toggle' && typeof body.enabled !== 'boolean') throw fail('CHAT_MCP_INVALID', 400);
+    if (action === 'callback' && (typeof body.url !== 'string' || body.url.length > 4000 || !/^https?:\/\//i.test(body.url.trim()))) throw fail('CHAT_MCP_INVALID', 400, 'Paste the whole address, starting with http.');
+    const entry = await running(taskId, terminalId);
+    adapter.input(entry.taskId, entry.terminalId);
+    if (action === 'reconnect') await mcpCall(entry, 'reconnectMcpServer', name);
+    else if (action === 'toggle') await mcpCall(entry, 'toggleMcpServer', name, body.enabled);
+    else if (action === 'signin') {
+      const answer = await mcpCall(entry, 'mcpAuthenticate', name);
+      if (answer && answer.requiresUserAction === false) return { done: true, ...(await mcpView(entry)) };
+      if (!answer || !/^https?:\/\//i.test(answer.authUrl || '')) throw fail('CHAT_MCP_FAILED', 502, 'No sign-in page was offered.');
+      return { url: answer.authUrl };
+    } else if (action === 'callback') await mcpCall(entry, 'mcpSubmitOAuthCallbackUrl', name, body.url.trim());
+    else throw fail('CHAT_MCP_INVALID', 400);
+    return mcpView(entry);
+  }
+
+  // ---- the screens of commands ("Command screens" in docs/design/claude-chat-commands.md) ----
+  const claudeDirOf = entry => entry.launch.env.CLAUDE_CONFIG_DIR || path.join(entry.launch.env.HOME || '', '.claude');
+  const cwdOf = entry => entry.info.cwd || entry.launch.cwd;
+  const screenFail = error => fail('CHAT_SCREEN_FAILED', 502, shownError(error));
+  // Control requests Claude Code answers to its own screens; some are not in the SDK's types, so a version without one is told as that.
+  async function control(entry, subtype) {
+    const query = entry.query;
+    if (!query || typeof query.request !== 'function') throw fail('CHAT_SCREEN_UNSUPPORTED', 501, 'This Claude Code version cannot show this here.');
+    try { return (await query.request({ subtype })).response || {}; } catch (error) { throw screenFail(error); }
+  }
+  const settingOf = (entry, key) => claudeSettings.setting(claudeDirOf(entry), cwdOf(entry), key);
+  const CONFIG = { autoCompactEnabled: true, alwaysThinkingEnabled: true, respondToBashCommands: true, fileCheckpointingEnabled: true, awaySummaryEnabled: false };
+  const OUTPUT_STYLES = ['default', 'Proactive', 'Concise', 'Explanatory', 'Learning'];
+  const SKIPPED_STATUS = /^(session[ _-]?(id|kind)|peer[ _-]?address)$/i;
+
+  async function permissionsView(entry) {
+    const state = (await control(entry, 'list_permission_rules')).state || {};
+    const local = claudeSettings.read(claudeSettings.filesOf(null, cwdOf(entry)).local)?.permissions || {};
+    const others = (Array.isArray(state.rules) ? state.rules : []).filter(rule => rule.source !== 'localSettings')
+      .map(rule => ({ behavior: rule.behavior, source: String(rule.source || ''), rule: String(rule.rule) }));
+    // "Only me" is read from the file itself: a change shows at once, before the program has read it again.
+    const mine = claudeSettings.BEHAVIORS.flatMap(behavior => (Array.isArray(local[behavior]) ? local[behavior] : []).map(rule => ({ behavior, source: 'localSettings', rule: String(rule) })));
+    return { rules: [...others, ...mine] };
+  }
+  async function hooksView(entry) {
+    const listing = await control(entry, 'get_hooks_listing');
+    return { hooks: (Array.isArray(listing.hooks) ? listing.hooks : []).map(hook => ({ event: String(hook.event), matcher: String(hook.matcher || ''), source: String(hook.source || ''), text: redactLine(String(hook.displayText || hook.commandText || hook.type || '')).slice(0, 500) })) };
+  }
+  async function memoryView(entry) {
+    const dialog = await control(entry, 'get_memory_dialog');
+    const folder = (dialog.folders || []).find(item => item.kind === 'auto')?.path || '';
+    let notes = 0;
+    try { notes = folder ? fs.readdirSync(folder).filter(name => name.endsWith('.md') && name !== 'MEMORY.md').length : 0; } catch { /* no notes yet */ }
+    const chosen = settingOf(entry, 'autoMemoryEnabled');
+    return {
+      files: (dialog.files || []).map(file => ({ kind: String(file.kind), name: path.basename(String(file.path)), path: String(file.path), exists: Boolean(file.exists) })),
+      auto: { enabled: typeof chosen === 'boolean' ? chosen : Boolean(dialog.auto_memory?.enabled), toggleable: dialog.auto_memory?.toggleable !== false },
+      index: folder && fs.existsSync(path.join(folder, 'MEMORY.md')) ? path.join(folder, 'MEMORY.md') : '',
+      notes,
+    };
+  }
+  async function statusView(entry) {
+    const status = await control(entry, 'get_status');
+    const found = new Map((status.sections || []).flatMap(section => section.rows || []).filter(row => !SKIPPED_STATUS.test(row.key || row.label)).map(row => [row.label, String(row.value)]));
+    const rows = [];
+    const add = (key, value) => { if (value) rows.push({ key, value }); };
+    add('version', found.get('Version'));
+    let account = null;
+    try { account = await entry.query.accountInfo?.(); } catch { /* the row is left out */ }
+    if (account) add('account', account.subscriptionType || (account.apiKeySource && account.apiKeySource !== 'none' ? 'API key' : account.apiProvider !== 'firstParty' ? account.apiProvider : ''));
+    add('model', [found.get('Model') || entry.info.model, entry.info.effort].filter(Boolean).join(' \u00b7 '));
+    add('folder', cwdOf(entry));
+    add('url', redactLine(found.get('Anthropic base URL') || ''));
+    let servers = null;
+    try { servers = listedMcp(await entry.query.mcpServerStatus?.()); } catch { /* the row is left out */ }
+    if (servers && servers.length) rows.push({ key: 'mcp', value: { connected: servers.filter(s => s.status === 'connected').length, auth: servers.filter(s => s.status === 'needs-auth').length, failed: servers.filter(s => s.status === 'failed').length } });
+    add('settings', found.get('Setting sources'));
+    return { rows };
+  }
+  async function configView(entry) {
+    let styles = null;
+    try { styles = (await entry.query.initializationResult?.())?.available_output_styles; } catch { /* the usual ones */ }
+    return {
+      settings: Object.fromEntries(Object.entries(CONFIG).map(([key, usual]) => { const value = settingOf(entry, key); return [key, typeof value === 'boolean' ? value : usual]; })),
+      output_style: String(settingOf(entry, 'outputStyle') || 'default'),
+      output_styles: Array.isArray(styles) && styles.length ? styles.map(String) : OUTPUT_STYLES,
+    };
+  }
+  const VIEWS = { permissions: permissionsView, hooks: hooksView, memory: memoryView, status: statusView, config: configView };
+  async function screenOf(taskId, terminalId, name) {
+    if (!Object.hasOwn(VIEWS, name)) throw fail('CHAT_SCREEN_INVALID', 400);
+    const entry = await running(taskId, terminalId);
+    return VIEWS[name](entry);
+  }
+  // Adds or removes a rule of "this project, only me"; the other rules are only read.
+  async function permissionRule(taskId, terminalId, body = {}) {
+    const { action, behavior, rule } = body;
+    if (!['add', 'remove'].includes(action) || !claudeSettings.BEHAVIORS.includes(behavior) || typeof rule !== 'string' || !rule.trim() || rule.length > 1000 || /[\r\n]/.test(rule)) throw fail('CHAT_SCREEN_INVALID', 400);
+    const entry = await running(taskId, terminalId);
+    adapter.input(entry.taskId, entry.terminalId);
+    claudeSettings.changeRule(cwdOf(entry), { action, behavior, rule: action === 'add' ? rule.trim() : rule }, entry.launch.runAs || null);
+    return permissionsView(entry);
+  }
+  // One switch of the person's own settings (every session of theirs).
+  async function configChange(taskId, terminalId, body = {}) {
+    const { key, value } = body;
+    const style = key === 'outputStyle';
+    if (style ? typeof value !== 'string' || !/^[\w .-]{1,60}$/.test(value) : !(Object.hasOwn(CONFIG, key) || key === 'autoMemoryEnabled') || typeof value !== 'boolean') throw fail('CHAT_SCREEN_INVALID', 400);
+    const entry = await running(taskId, terminalId);
+    adapter.input(entry.taskId, entry.terminalId);
+    claudeSettings.update(claudeSettings.filesOf(claudeDirOf(entry), null).user, data => {
+      if (style && value === 'default') delete data.outputStyle; else data[key] = value;
+    }, entry.launch.runAs || null);
+    return configView(entry);
+  }
+  // Sign in to Claude: the page opens the address and brings back the code it shows. Neither is logged.
+  const within = (ms, work) => new Promise((resolve, reject) => {
+    const timer = later(ms, () => reject(new Error('Claude did not answer in time')));
+    work.then(value => { cancelTimer(timer); resolve(value); }, error => { cancelTimer(timer); reject(error); });
+  });
+  async function loginEntry(taskId, terminalId) {
+    const entry = await running(taskId, terminalId);
+    if (entry.launch.backend) throw fail('CHAT_LOGIN_OTHER', 409, 'This session uses another provider: there is nothing to sign in to here.');
+    if (typeof entry.query.claudeAuthenticate !== 'function' || typeof entry.query.claudeOAuthCallback !== 'function') throw fail('CHAT_SCREEN_UNSUPPORTED', 501, 'This Claude Code version cannot show this here.');
+    return entry;
+  }
+  async function loginStart(taskId, terminalId) {
+    const entry = await loginEntry(taskId, terminalId);
+    let answer;
+    try { answer = await within(30000, entry.query.claudeAuthenticate(true)); } catch (error) { throw screenFail(error); }
+    if (!/^https:\/\//i.test(answer?.manualUrl || '')) throw fail('CHAT_SCREEN_FAILED', 502, 'No sign-in page was offered.');
+    return { url: answer.manualUrl };
+  }
+  async function loginCode(taskId, terminalId, body = {}) {
+    const [code, state] = String(body.code || '').trim().split('#');
+    if (!code || !state || code.length + state.length > 4000) throw fail('CHAT_SCREEN_INVALID', 400, 'Paste the whole code, with the part after #.');
+    const entry = await loginEntry(taskId, terminalId);
+    adapter.input(entry.taskId, entry.terminalId);
+    try { await within(60000, entry.query.claudeOAuthCallback(code, state)); } catch (error) { throw screenFail(error); }
+    entry.signedOut = false;
+    // A process that was running keeps its old credentials: the next message starts a new one.
+    if (!busy(entry)) closeProcess(entry, 'idle');
+    return { done: true };
+  }
+
+  // ---- `!` commands ("Shell commands" in docs/design/claude-chat-commands.md) ----
+  // Starts the command at once, also while a turn runs, with the folder, environment and user of the session's process (which is started when there is
+  // none). Its result waits for the conversation like a message.
+  function runCommand(taskId, terminalId, body) {
+    const row = rowOf(taskId, terminalId);
+    if (disposed) throw fail('CHAT_START_FAILED', 503);
+    if (row.archived) throw fail('TASK_ARCHIVED', 409);
+    if (adapter.switching?.(Number(taskId), String(terminalId))) throw fail('CHAT_SWITCHING', 409, 'This session is being switched.');
+    const { id, command } = body && typeof body === 'object' ? body : {};
+    if (typeof id !== 'string' || !UUID.test(id) || typeof command !== 'string' || !command.trim() || command.length > chatShell.MAX_COMMAND) throw fail('CHAT_SHELL_INVALID', 400);
+    const entry = entryFor(taskId, terminalId);
+    ensureInfo(entry, row);
+    if (entry.sent.has(id)) return { id };
+    if (runningShells(entry) >= MAX_SHELLS) throw fail('CHAT_SHELL_BUSY', 409, 'Several commands are running already. Wait for one or stop it.');
+    if (entry.query && !busy(entry) && (stale(entry) || adapter.busyElsewhere(entry.taskId, entry.terminalId, row.sessionId))) closeProcess(entry, 'idle');
+    if (!entry.query && !entry.starting) begin(entry, prepareStart(entry, row));
+    const launch = entry.launch;
+    entry.sent.add(id);
+    entry.lastActive = now();
+    cancelTimer(entry.recycleTimer);
+    dropSuggestion(entry);
+    adapter.input(entry.taskId, entry.terminalId);
+    const view = { id, command, status: 'running', at: now(), cwd: launch.cwd };
+    const kept = { view, run: shell({ command, cwd: launch.cwd, env: launch.env, runAs: launch.runAs || null }) };
+    entry.shells.set(id, kept);
+    emit(entry, { type: 'shell', shell: view });
+    kept.run.done.then(result => finishCommand(entry, kept, result)).catch(error => log.warn(`[claude-chat] a shell command was lost: ${cleanMessage(error)}`));
+    return { id };
+  }
+  function finishCommand(entry, kept, result) {
+    // The row was closed or switched away meanwhile: the result goes nowhere.
+    if (disposed || entries.get(entry.key) !== entry || entry.shells.get(kept.view.id) !== kept) return;
+    kept.run = null;
+    const { code, stdout, stderr, stopped, timedOut, truncated, durationMs } = result;
+    kept.view = { ...kept.view, status: 'done', exit_code: code, stdout, stderr, stopped, timed_out: timedOut, truncated, duration_ms: durationMs };
+    emit(entry, { type: 'shell', shell: kept.view });
+    let respond = true;
+    try { respond = claudeSettings.setting(entry.launch?.env?.CLAUDE_CONFIG_DIR, kept.view.cwd, 'respondToBashCommands') !== false; } catch { /* the default */ }
+    entry.queue.push({ id: kept.view.id, source: 'shell', command: kept.view.command, result: { code, stdout, stderr, stopped, timedOut }, respond, priority: 'next', text: '', images: [], files: [], at: now() });
+    try {
+      if (!entry.query && !entry.starting) begin(entry, prepareStart(entry, rowOf(entry.taskId, entry.terminalId)));
+      else flushQueue(entry, 'idle');
+    } catch (error) { log.warn(`[claude-chat] a shell command's result waits: ${cleanMessage(error)}`); }
+  }
+  function stopCommand(taskId, terminalId, id) {
+    rowOf(taskId, terminalId);
+    const run = known(taskId, terminalId)?.shells.get(id)?.run;
+    if (!run) throw fail('CHAT_SHELL_GONE', 409, 'The command has ended already');
+    run.stop();
+    return { ok: true };
   }
 
   // ---- links opened by programs ("Links opened by programs" in docs/design/open-links.md; routes/terminal.js offerLink) ----
@@ -1147,6 +1415,15 @@ function createClaudeChatHost({
       flushDelta(entry);
       send(entry, JSON.stringify({ at: now(), type: 'open-link', id, url, agent: 'claude' }));
     });
+  }
+  // A copy by a program of the session ("Copies and links of a chat session" in docs/design/claude-chat.md): sent to the pages that read the stream, not kept in
+  // the log, so a page that connects later does not offer an old copy.
+  function offerCopy(taskId, terminalId, text) {
+    const entry = known(taskId, terminalId);
+    if (!entry || !entry.listeners.size) return { delivered: false };
+    flushDelta(entry);
+    send(entry, JSON.stringify({ at: now(), type: 'copy', id: crypto.randomBytes(8).toString('hex'), text: String(text), agent: 'claude' }));
+    return { delivered: true };
   }
   function linkResult(taskId, terminalId, body) {
     rowOf(taskId, terminalId);
@@ -1236,7 +1513,7 @@ function createClaudeChatHost({
     const read = withBranch(entry.info);
     if (read.branch !== entry.info.branch) { entry.info = read; emit(entry, { type: 'info', info: shownInfo(entry) }); }
     setState(entry);
-    start(entry, entry.launch, entry.gen).catch(error => startFailed(entry, error));
+    entry.ready = start(entry, entry.launch, entry.gen).catch(error => startFailed(entry, error));
   }
 
   // After a restart: the messages that still waited are sent, which starts the session. -> whether there were any.
@@ -1255,7 +1532,8 @@ function createClaudeChatHost({
     const row = rowOf(taskId, terminalId);
     const entry = entryFor(taskId, terminalId);
     ensureInfo(entry, row);
-    const dropped = entry.queue.length;
+    stopShells(entry);
+    const dropped = entry.queue.filter(item => !isShell(item)).length;
     // What the switch cuts off (the new view continues it), and the waiting messages that go back to the person (T-Agent's own continue prompts do not).
     const cut = entry.turnActive || entry.pending.size > 0 || entry.queue.some(internal);
     const returned = entry.queue.filter(item => !internal(item) && item.text).map(item => item.text);
@@ -1489,6 +1767,8 @@ function createClaudeChatHost({
     const entry = known(taskId, terminalId);
     if (!entry) return false;
     const had = Boolean(entry.query || entry.starting);
+    stopShells(entry);
+    entry.shells = new Map();
     answersLost(entry, entry.queue);
     entry.queue = [];
     queueChanged(entry);
@@ -1567,6 +1847,7 @@ function createClaudeChatHost({
   function dispose() {
     disposed = true;
     for (const entry of [...entries.values()]) {
+      stopShells(entry);
       entry.queue = [];
       if (entry.query || entry.starting) closeProcess(entry, 'stopped');
       cancelTimer(entry.recycleTimer);
@@ -1603,7 +1884,7 @@ function createClaudeChatHost({
   }
 
   return {
-    answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, linkResult, commands, search, picture, exportAs, taskOutput, taskProgress, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, choosePermission, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename, browserCall, browserAnswersChanged,
+    answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, offerCopy, linkResult, runCommand, stopCommand, mcpList, mcpDo, screenOf, permissionRule, configChange, loginStart, loginCode, commands, search, picture, exportAs, taskOutput, taskProgress, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, choosePermission, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename, browserCall, browserAnswersChanged,
     get: (taskId, terminalId) => {
       const entry = known(taskId, terminalId);
       const background = entry ? [...entry.background.values()] : [];

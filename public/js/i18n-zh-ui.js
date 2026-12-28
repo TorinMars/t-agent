@@ -6084,6 +6084,7 @@ I18n.add({
   "Has a reply": "有回复",
   "Replying…": "正在回复…",
   "1 new result": "1 条新结果",
+  "New background results": "新的后台结果",
   "{1} new results": "{1} 条新结果",
   "No sub-agent is running": "没有正在运行的子代理",
   "{1} finished sub-agents in this conversation": "本次对话里还有 {1} 个已完成的子代理",

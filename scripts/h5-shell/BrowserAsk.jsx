@@ -16,7 +16,7 @@ const END_MS = 3000;
 const LOW_MS = 60000;
 
 // The column the card stands in: the chat's reading column, or the floating spot of the terminal.
-const columnSx = (row, floating) => theme => (floating ? { width: '100%' } : {
+const columnSx = (row, floating) => theme => (floating ? { width: '100%', flex: '0 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' } : {
   width: '100%', maxWidth: theme.chat.column, mx: 'auto', flex: '0 1 auto', minHeight: 0, maxHeight: '75%', display: 'flex', flexDirection: 'column',
   px: row ? `${theme.chat.box.requestSide}px` : 0.75, [TOUCH]: { px: `${theme.chat.gutterTouch}px` }, [theme.breakpoints.up('sm')]: { px: '28px' },
 });
@@ -68,7 +68,8 @@ function Card({ request, count, busy, answer }) {
       </Box>
       {body ? <Box className="h5-ask-why" sx={{ typography: 'caption', display: 'block', color: 'text.disabled', mt: 0.5 }}>{body}</Box> : null}
       {answers.includes('allow_always') ? <Box className="h5-ask-rule" sx={{ typography: 'caption', display: 'block', color: 'text.disabled' }}>{t(RULE_NOTE)}</Box> : null}
-      <Box className="h5-ask-actions" sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 1, mt: 1 }}>
+      {/* The buttons stay in view when the card has to scroll (a low window). */}
+      <Box className="h5-ask-actions" sx={theme => ({ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 1, mt: 0.5, pt: 0.5, position: 'sticky', bottom: 0, bgcolor: theme.chat.card })}>
         {site ? button('take_back', 'Take back', { color: 'error', sx: { mr: 'auto' } }) : button('deny', 'Deny', { color: 'error', sx: { mr: 'auto' } })}
         {answers.includes('allow_always') ? button('allow_always', 'Always allow on this site', { variant: 'outlined', title: t(RULE_NOTE), sx: { borderColor: theme => theme.chat.line } }) : null}
         {button('allow_once', 'Allow once', { variant: 'contained' })}

@@ -111,7 +111,7 @@ function LostBanner({ link, ui }) {
 // With the input row (`#h5-bottom[data-block]`, "The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md) the bar floats over
 // the terminal and reserves nothing, so the card keeps clear of it by itself: 32px from the left edge (the handle is 20px wide, the terminal's gutter 24px; h5.css), and
 // above (or under) the open box (`useRequestPlace`, `requestPlace` in input-block.mjs), never behind it.
-const REQUEST_SPOT = { position: 'absolute', left: 8, right: 8, bottom: 8, mx: 'auto', maxWidth: 560, zIndex: LAYER.overHandle, display: 'flex', flexDirection: 'column', gap: 0.5 };
+const REQUEST_SPOT = { position: 'absolute', left: 8, right: 8, bottom: 8, mx: 'auto', maxWidth: 560, maxHeight: 'calc(100% - 16px)', zIndex: LAYER.overHandle, display: 'flex', flexDirection: 'column', gap: 0.5 };
 // Writes the card's bottom (and its layer, when the window leaves no room beside the box) straight to the element: it follows a dragged or growing box and a card that
 // changes height without drawing React again. Only an open input row has any effect; otherwise `bottom` stays 8px as in the style above.
 function useRequestPlace(spot, on) {

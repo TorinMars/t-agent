@@ -30,22 +30,7 @@ ta_link_candidate() {
 # --noproxy keeps the loopback call away from any proxy of the environment.
 ta_link_deliver() {
   command -v curl >/dev/null 2>&1 || return 1
-  _origin=$(printf '%s' "$TA_HOOK_URL" | sed -n 's#^\(http://[^/?]*\).*#\1#p')
-  [ -n "$_origin" ] || return 1
-  _task=
-  _term=
-  _rest=${TA_HOOK_URL#*\?}
-  while [ -n "$_rest" ]; do
-    _pair=${_rest%%&*}
-    case $_pair in
-      task=*) _task=${_pair#task=} ;;
-      terminal=*) _term=${_pair#terminal=} ;;
-    esac
-    [ "$_rest" != "$_pair" ] || break
-    _rest=${_rest#*&}
-  done
-  case $_task in ''|*[!0-9]*) return 1 ;; esac
-  case $_term in ''|*[!A-Za-z0-9_-]*) return 1 ;; esac
+  ta_hook_target || return 1
   _answer=$(printf 'header = "X-T-Agent-Token: %s"\n' "$TA_HOOK_TOKEN" | curl -q -s -m 6 --noproxy '*' -K - -X POST \
     -H "X-T-Agent-Task: $_task" -H "X-T-Agent-Terminal: $_term" -H 'Content-Type: application/json' \
     --data-binary "{\"url\":\"$1\"}" "$_origin/api/tcli/open-link" 2>/dev/null) || return 1

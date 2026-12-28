@@ -583,6 +583,24 @@ test("a link a chat's program opens: the shims and the hook token are in its env
   const open = url => call('POST', `${relay}/api/tcli/open-link`, { url }, headers);
   assert.deepEqual((await open('https://example.com/none')).body, { delivered: false, reason: 'no-viewer' });
 
+  // A copy by a program of the chat (no terminal) goes to the page on the stream; the token and the text are checked.
+  const copyApp = express();
+  copyApp.use('/api/tcli', require('../routes/clipboard-copy').createClipboardCopyRelayRouter({ db, verifyToken: terminal.verifyHookToken, offer: terminal.offerCopy }));
+  const copyUrl = `${await listen(copyApp)}/api/tcli/clipboard-copy`;
+  const copy = (body, more = {}) => fetch(copyUrl, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/octet-stream', ...more }, body }).then(async res => ({ status: res.status, body: await res.json() }));
+  assert.deepEqual((await copy('nobody')).body, { delivered: false });
+  for (const base of bases) {
+    const stream = await follow(`${base}/events?after=0`);
+    await waitFor(() => stream.list.length, 'the replay');
+    assert.deepEqual((await copy('to the page')).body, { delivered: true });
+    await waitFor(() => stream.list.some(event => event.type === 'copy' && event.text === 'to the page'), 'the copy');
+    stream.close();
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.equal((await copy('x', { 'X-T-Agent-Token': 'wrong' })).status, 403);
+  assert.equal((await copy(Buffer.from([0xff, 0xfe]))).body.error, 'INVALID_TEXT');
+  assert.equal((await copy('a'.repeat(70000))).status, 413);
+
   for (const base of bases) {
     const stream = await follow(`${base}/events?after=0`);
     await waitFor(() => stream.list.length, 'the replay');

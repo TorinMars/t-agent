@@ -1099,3 +1099,16 @@ test('a service of this server chooses a mode: applied to the running query, a n
   await assert.rejects(t.host.choosePermission(1, 'a', 'root'), { message: 'INVALID_CHAT_SETTINGS' });
   t.host.dispose();
 });
+
+test('a copy by a program is sent to the pages of the stream only, and not kept in the log', async () => {
+  const t = setup();
+  assert.deepEqual(t.host.offerCopy(1, 'a', 'x'), { delivered: false });
+  const one = t.watch();
+  const seq = t.host.snapshot(1, 'a').last_seq;
+  assert.deepEqual(t.host.offerCopy(1, 'a', 'copied text'), { delivered: true });
+  const [event] = of(one, 'copy');
+  assert.deepEqual([event.text, event.seq], ['copied text', undefined]);
+  assert.equal(t.host.snapshot(1, 'a').last_seq, seq);
+  assert.equal(of(t.watch('a'), 'copy').length, 0);
+  t.host.dispose();
+});

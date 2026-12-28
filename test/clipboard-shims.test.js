@@ -284,3 +284,26 @@ test('routes/terminal.js spawns every PTY with the shim folder first in PATH and
     db.close();
   }
 });
+
+test('without a controlling terminal the copy goes to the server with the hook token; with one, or outside a T-Agent terminal, nothing is sent', async () => {
+  const seen = [];
+  const server = require('node:http').createServer((req, res) => {
+    const chunks = [];
+    req.on('data', chunk => chunks.push(chunk));
+    req.on('end', () => { seen.push({ url: req.url, headers: req.headers, body: Buffer.concat(chunks).toString('utf8') }); res.end('{}'); });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const hook = `http://127.0.0.1:${server.address().port}/api/terminal/hook?task=3&terminal=t1`;
+  const env = baseEnv({ PATH: `${SHIM_DIR}:${fakeDir}:${toolDir}:/usr/bin`, TA_HOOK_URL: hook, TA_HOOK_TOKEN: 'secret-token' });
+  const done = await withoutTty('pbcopy', CHINESE, env);
+  assert.equal(done.code, 0, done.stderr);
+  assert.equal(record('pbcopy', 'data'), CHINESE, 'the real command still runs');
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].url, '/api/tcli/clipboard-copy');
+  assert.equal(seen[0].body, CHINESE);
+  assert.deepEqual([seen[0].headers['x-t-agent-task'], seen[0].headers['x-t-agent-terminal'], seen[0].headers['x-t-agent-token']], ['3', 't1', 'secret-token']);
+  await withoutTty('pbcopy', 'x', baseEnv({ TA_HOOK_URL: undefined, TA_HOOK_TOKEN: undefined }));
+  await inPty(`printf hi | pbcopy`, env);
+  assert.equal(seen.length, 1);
+  await new Promise(resolve => server.close(resolve));
+});

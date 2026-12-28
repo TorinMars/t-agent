@@ -24,11 +24,11 @@ const ahead = createAhead();
 export const prefetch = base => { void preloadMarkdown(); ahead.ask(base); };
 
 // `embedded`: the view stands inside another page's pane (T-Attention's steward, AttentionSteward.jsx), which has its own input box (ChatView.jsx).
-export function createChatView(host, { ui, base, onStatus, openFile, fileSource, openChange, openLink, offerLink, onGone, onSwitched, notify, edit, quote, embedded = false }) {
+export function createChatView(host, { ui, base, onStatus, openFile, fileSource, openChange, openLink, offerLink, offerCopy, onGone, onSwitched, notify, edit, quote, embedded = false }) {
   const kept = cache.get(base);
   // What the view keeps for itself: the lines that are open and the place in the conversation (ChatView.jsx, ChatList.jsx).
   const memory = { ...(kept && kept.view) };
-  const controller = createChatController({ base, client: CLIENT, onGone, onSwitched, notify, onOpenLink: offerLink, cached: kept && kept.state, ahead: ahead.take(base), atEnd: () => !memory.place || memory.place.follow, prepare: preloadMarkdown });
+  const controller = createChatController({ base, client: CLIENT, onGone, onSwitched, notify, onOpenLink: offerLink, onCopy: offerCopy, cached: kept && kept.state, ahead: ahead.take(base), atEnd: () => !memory.place || memory.place.follow, prepare: preloadMarkdown });
   // When the visit began, for the divider of an engine without `seen_at`.
   const since = memory.left || null;
   controller.notify = notify;

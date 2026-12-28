@@ -1113,6 +1113,15 @@ function createClaudeChatHost({
       send(entry, JSON.stringify({ at: now(), type: 'open-link', id, url, agent: 'claude' }));
     });
   }
+  // A copy by a program of the session ("Copies of a chat session" in docs/design/claude-chat.md): sent to the pages that read the stream, not kept in
+  // the log, so a page that connects later does not offer an old copy.
+  function offerCopy(taskId, terminalId, text) {
+    const entry = known(taskId, terminalId);
+    if (!entry || !entry.listeners.size) return { delivered: false };
+    flushDelta(entry);
+    send(entry, JSON.stringify({ at: now(), type: 'copy', id: crypto.randomBytes(8).toString('hex'), text: String(text), agent: 'claude' }));
+    return { delivered: true };
+  }
   function linkResult(taskId, terminalId, body) {
     rowOf(taskId, terminalId);
     const { id, shown } = body && typeof body === 'object' ? body : {};
@@ -1568,7 +1577,7 @@ function createClaudeChatHost({
   }
 
   return {
-    answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, linkResult, commands, search, picture, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, choosePermission, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
+    answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, offerCopy, linkResult, commands, search, picture, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, choosePermission, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
     get: (taskId, terminalId) => {
       const entry = known(taskId, terminalId);
       const background = entry ? [...entry.background.values()] : [];

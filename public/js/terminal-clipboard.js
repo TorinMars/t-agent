@@ -311,6 +311,21 @@ const TerminalClipboard = (() => {
       },
     };
   }
+  // Copies of a program that is not in a terminal of the page (a chat session's commands): no gesture of the person belongs to them, so the bar asks
+  // first, except in the Mac app while the person uses the session. `isActive`: whether the session is still the one shown.
+  function source({ isActive, foreground = () => false }) {
+    const item = { attached: true, isActive, foreground, lastText: null, lastAt: -Infinity };
+    return {
+      copy(text) {
+        if (typeof text !== 'string' || !text || countChars(text) > MAX_BYTES || !item.attached || !item.isActive()) return;
+        if (current && current.kind === 'ask' && text !== current.text) return;
+        if (duplicate(item, text)) return;
+        if (appCopyHandler() && item.foreground()) void write(item, text);
+        else offer(item, text, 'ask');
+      },
+      dispose() { item.attached = false; if (current && current.item === item) clear(); },
+    };
+  }
   function setHost(next) { host = next || null; }
 
   // ── Paste: reading the clipboard for the page's Paste action ──
@@ -344,5 +359,5 @@ const TerminalClipboard = (() => {
     } catch (error) { return Promise.resolve({ kind: 'denied', error }); } // a read that throws at once (no gesture, policy)
     return pending.catch(error => ({ kind: 'denied', error }));
   }
-  return { attach, setHost, confirm, cancel, hold, translate, confirmTranslation, readClipboard, pickClipboard, decodeOsc52, writeText, previewOf, GESTURE_WINDOW_MS, BAR_TTL_MS, RESULT_TTL_MS, DUPLICATE_WINDOW_MS, MAX_BYTES };
+  return { attach, source, setHost, confirm, cancel, hold, translate, confirmTranslation, readClipboard, pickClipboard, decodeOsc52, writeText, previewOf, GESTURE_WINDOW_MS, BAR_TTL_MS, RESULT_TTL_MS, DUPLICATE_WINDOW_MS, MAX_BYTES };
 })();

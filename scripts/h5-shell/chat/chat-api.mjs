@@ -196,7 +196,7 @@ export const keptState = state => ({ ...state, held: state.held.filter(item => !
 // `onGone`: the row is no longer there (or is a terminal now). `onSwitched`: the server is moving it to a terminal. `notify(message)`: a notice.
 // `cached`: the state this page kept of the session: it is drawn at once and brought up to date. `ahead`: a `readChat` asked before the view was
 // made (a promise). `atEnd()`: whether the person is at the newest message. `prepare()`: what the first draw waits for (the code of the answers).
-export function createChatController({ base, fetcher, client, onGone = () => {}, onSwitched = () => {}, notify = () => {}, onOpenLink = () => {}, now = () => Date.now(), retryMin = RETRY_MIN, awayMs = AWAY_MS, cached = null, ahead = null, atEnd = () => true, prepare = null }) {
+export function createChatController({ base, fetcher, client, onGone = () => {}, onSwitched = () => {}, notify = () => {}, onOpenLink = () => {}, onCopy = () => {}, now = () => Date.now(), retryMin = RETRY_MIN, awayMs = AWAY_MS, cached = null, ahead = null, atEnd = () => true, prepare = null }) {
   const api = createChatApi(base, fetcher);
   let state = cached || createChat();
   // `updating`: a kept conversation waits for what it missed. `stale`: it could not be brought up to date. `drawn`: how many times a whole
@@ -388,6 +388,8 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
           if (mine !== run || view.switched) return;
           // The session is a terminal from now on: this stream ends for good, and the page follows when the list says so.
           if (event.type === 'switched' && event.ui === 'terminal') { patch({ switched: true, connected: true }); abort.abort(); onSwitched(); return; }
+          // A copy by a program of the session: not replayed either; the page's copy bar offers it.
+          if (event.type === 'copy') { if (typeof event.text === 'string') onCopy(event.text); return; }
           // Not part of the conversation and not replayed (no `seq`): the page's own link handling takes it.
           if (event.type === 'open-link') {
             onOpenLink(event, shown => api.linkResult(event.id, shown).then(answer => Boolean(answer && answer.taken), () => false));

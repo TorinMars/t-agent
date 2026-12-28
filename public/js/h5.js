@@ -3207,6 +3207,8 @@
     terminalHost.append(el);
     const mine = { key, source: from, taskId: current.id, terminalId: row.terminal_id, el, view: null, status: null, ready: null };
     chat = mine;
+    // A copy by a program of the session shows the copy bar, like a program's copy of a terminal.
+    if (typeof TerminalClipboard !== 'undefined') mine.copies = TerminalClipboard.source({ isActive: () => chat === mine, foreground: () => document.visibilityState === 'visible' && document.hasFocus() });
     // While the view's code is still on its way (a click right after the start on a slow line), the area says so only after a moment.
     const waiting = chatModule ? 0 : setTimeout(() => { if (chat === mine && !mine.view) el.classList.add('h5-chat-wait'); }, 300);
     refreshOwnAddresses();
@@ -3227,6 +3229,7 @@
         openChange: path => openChatChange(mine, path),
         openLink: (event, url) => ui.actions.openChatLink(event, url),
         offerLink: (message, answer) => void takeLink(mine, message, answer),
+        offerCopy: text => { if (chat === mine) mine.copies?.copy(text); },
         // "Edit" of an earlier message: its text goes into the box again; nothing of the conversation changes.
         edit: text => { if (chat !== mine) return; setBox(text); translateInput.focus({ preventScroll: true }); },
         // "Other…" of a question that waits: the quote is put before what is typed.
@@ -3350,6 +3353,7 @@
     if (!chat) return;
     const { view, el } = chat;
     dropLinks(chat); // its links waiting on the link bar go away with it
+    chat.copies?.dispose();
     chat = null;
     if (view) view.destroy();
     el.remove();

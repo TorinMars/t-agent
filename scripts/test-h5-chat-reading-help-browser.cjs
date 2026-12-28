@@ -187,6 +187,10 @@ async function flow(browser, base, engine, wide) {
   assert.ok((await answer(page, 'All 38 tests').locator('.h5-chat-mark-dotted').count()) >= 2, 'every answer row of the turn');
   assert.equal(await foot.locator('.h5-chat-help').getAttribute('aria-pressed'), 'true');
   assert.equal(await foot.locator('.h5-chat-translate').count(), 1);
+  for (const [name, label] of [['help', 'Reading help'], ['translate', 'Whole translation']]) {
+    const button = foot.locator(`.h5-chat-${name}`);
+    assert.deepEqual([await button.getAttribute('aria-label'), await button.getAttribute('title'), (await button.textContent()).trim()], [label, label, ''], 'an icon button');
+  }
   await shot(t, 'marks');
 
   const word = await tapWord(t, 'nightly sync fails', 'intermittently');
@@ -241,6 +245,7 @@ async function flow(browser, base, engine, wide) {
   await press(t, foot.locator('.h5-chat-translate'));
   await page.locator('.h5-chat-translation', { hasText: ZH }).waitFor(WAIT);
   assert.equal(await foot.locator('.h5-chat-translate').getAttribute('aria-pressed'), 'true');
+  assert.equal(await foot.locator('.h5-chat-translate').getAttribute('aria-label'), 'Whole translation');
   await page.locator('.h5-chat-translation').scrollIntoViewIfNeeded();
   await shot(t, 'whole');
   const wholeAsked = state.whole + state.sentences.length;
@@ -319,8 +324,8 @@ async function chinese(browser, base, engine) {
   const t = await openChat(browser, base, false, { locale: 'zh-CN' });
   await press(t, t.page.locator('.h5-chat-foot .h5-chat-help'));
   await t.page.locator('.h5-chat-help-line', { hasText: '\u5df2\u6807 6 \u4e2a' }).waitFor(WAIT);
-  assert.equal((await t.page.locator('.h5-chat-foot .h5-chat-help').textContent()).trim(), '\u9605\u8bfb\u8f85\u52a9');
-  assert.equal((await t.page.locator('.h5-chat-foot .h5-chat-translate').textContent()).trim(), '\u5168\u6587\u7ffb\u8bd1');
+  assert.equal(await t.page.locator('.h5-chat-foot .h5-chat-help').getAttribute('aria-label'), '\u9605\u8bfb\u8f85\u52a9');
+  assert.equal(await t.page.locator('.h5-chat-foot .h5-chat-translate').getAttribute('aria-label'), '\u5168\u6587\u7ffb\u8bd1');
   await tapWord(t, 'nightly sync fails', 'intermittently');
   await t.page.locator('.h5-chat-word-kept', { hasText: '\u5df2\u5b58\u5230 Learn' }).waitFor(WAIT);
   assert.equal((await t.page.locator('.h5-chat-word-sentence').textContent()).trim(), '\u672c\u53e5\u4e2d\u6587');

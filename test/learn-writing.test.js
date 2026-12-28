@@ -14,6 +14,7 @@ const Database = require('better-sqlite3');
 const { createLearn } = require('../services/learn');
 const { createLearnRouter } = require('../routes/learn');
 const { createThroughHandler } = require('../routes/learn-main');
+const { createEngineLearnSyncRouter } = require('../routes/learn-sync');
 const { allowsHomeRequest, timeoutMs } = require('../services/learn-main');
 const { createLearnSync } = require('../services/learn-sync');
 const { createLearnAsk, sentencePrompt } = require('../services/learn-ask');
@@ -259,14 +260,14 @@ test('an engine that goes through the main engine forwards the calls, asks in on
 });
 
 // ---- Between engines ----
-function side(t, name, instanceId) {
+function side(t, name, instanceId, extra = {}) {
   const db = database(t);
   const clock = { now: NOW };
   const learn = createLearn({ db, timeZone: 'UTC', lookupPhonetic: () => '', now: () => clock.now });
   learn.saveSettings('me', { starter: null });
   const sync = createLearnSync({
     db, identity: () => ({ instance_id: instanceId, name }), owner: () => 'me', learn, now: () => clock.now, timeZone: 'UTC',
-    linkKeys: { publicKey: () => 'x', linkKey: () => Buffer.alloc(32) }, log: { warn() {}, info() {} }, intervalMs: 0,
+    linkKeys: { publicKey: () => 'x', linkKey: () => Buffer.alloc(32) }, log: { warn() {}, info() {} }, intervalMs: 0, ...extra,
   });
   return { ...setup(t, { db, clock, sync }), sync, instanceId };
 }
@@ -306,4 +307,28 @@ test('sync: the checks and the threads reach every normal engine, a union; one t
   const kept = [checks(B), messages(B)];
   B.sync.applyPage(older, A.instanceId);
   assert.deepEqual([checks(B), messages(B)], kept, 'a page of an older peer changes nothing here');
+});
+
+test('the home answers a company computer over the link routes, one JSON each, with the messages of its refusals', async t => {
+  const home = side(t, 'H', 'engine-h', { serviceLinks: { peers: () => [{ id: 'l', name: 'company', online: true }] } });
+  const app = express();
+  app.use(express.json());
+  app.use('/v1/learn-sync', createEngineLearnSyncRouter({
+    service: () => home.sync, serviceLinks: () => ({ linkForToken: () => ({ id: 'l' }) }), enabled: () => true,
+    requireEngineAuth: () => (req, res, next) => { req.engineAuth = { tokenId: 1 }; next(); },
+  }));
+  const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const call = async (method, route, body) => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/v1/learn-sync${route}`, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+    return { status: response.status, body: await response.json() };
+  };
+  const check = (await call('POST', '/writing-check', { text: TEXT })).body;
+  assert.equal(check.better, BETTER);
+  assert.equal((await call('POST', '/writing-check/find', { texts: [TEXT] })).body.checks.length, 1);
+  const asked = await call('POST', '/sentence-ask', { about: 'mine', uid: check.uid, question: 'Why?' });
+  assert.equal(asked.body.messages.length, 2);
+  assert.equal((await call('GET', `/sentence-ask?about=mine&uid=${check.uid}`)).body.messages.length, 2);
+  const missing = await call('GET', '/sentence-ask?about=mine&uid=chk-none');
+  assert.deepEqual([missing.status, missing.body.error], [404, 'Check not found']);
 });

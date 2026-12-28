@@ -540,7 +540,7 @@ const CHAT_CARD = theme => {
     position: 'relative', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', width: `calc(100% - ${2 * box.side}px)`, maxWidth: column, mx: 'auto', cursor: 'text',
     paddingTop: `${box.padY}px`, paddingBottom: `${box.padY}px`, paddingRight: `${box.padRight}px`, paddingLeft: inset(column, gutter, box.side),
     bgcolor: theme.chat.code, border: '1px solid', borderColor: theme.chat.line, borderRadius: `${radius.composer}px`, boxShadow: theme.chat.shadow,
-    '&:focus-within': { borderColor: theme.chat.lineFocus },
+    '&:focus-within, &[data-lit]': { borderColor: theme.chat.lineFocus },
     // Two rows (chat-box-rows.mjs): the field over the whole width, the controls in a row under it.
     '&[data-two][data-two] #h5-translate': {
       flexWrap: 'wrap', rowGap: `${box.rowsGap}px`, [TOUCH]: { rowGap: `${box.rowsGapTouch}px` },

@@ -92,6 +92,8 @@ export function UpdateButton({ ui }) {
       if (ui.actions.refresh) void ui.actions.refresh(); else location.reload();
     };
     const observe = next => {
+      // A "Restart all" that restarts this machine (asked here, on another page or before a reload): the page reloads after it.
+      if (next.restart_all && next.restart_all.self) reloadAfterRestart.current = true;
       if (!baseline) { baseline = { boot: next.boot_id, version: next.local_version }; return; }
       // Only after the person pressed "Update all" for this machine: a manual update has its own reload (the dialog), and a plain restart changes nothing here.
       if (target || manual.current || !reloadAfterRestart.current || !next.boot_id || !baseline.boot || next.boot_id === baseline.boot) return;
@@ -147,7 +149,7 @@ export function UpdateButton({ ui }) {
   // The "is ready" notice follows the state read here; while the dialog is open it is not shown on top of it.
   useEffect(() => { if (Boolean(ui.get().updateDialogOpen) !== open) ui.set({ updateDialogOpen: open }); }, [open, ui]);
   useEffect(() => {
-    if (status && (status.prepared || (ui.get().notices || []).some(notice => notice.key === 'update-ready'))) void showUpdateReady(ui, status);
+    if (status && (status.prepared || status.restart_all || (ui.get().notices || []).some(notice => notice.key === 'update-ready'))) void showUpdateReady(ui, status);
   }, [status, ui]);
   // The dot for the other Update buttons (state.updateDot), written only when it changes.
   useEffect(() => { if (Boolean(ui.get().updateDot) !== dot) ui.set({ updateDot: dot }); }, [dot, ui]);

@@ -41,11 +41,11 @@ function createEngine({ instanceId = '', linkedChat = false } = {}) {
   app.get('/api/system/own-addresses', (req, res) => { state.addressesAsked += 1; res.json({ port: 3000, urls: ['http://10.8.8.10:3000'], linked: [{ instance_id: 'vps-id', urls: ['http://10.8.8.7:3000'] }] }); });
   // Reading help ("Reading help" in docs/design/claude-chat-page.md; its own flow is scripts/test-h5-chat-reading-help-browser.cjs): no words here.
   app.post('/api/learn/reading-help', (req, res) => res.json({ level: 'B1', level_known: false, words: [], skipped: 0 }));
-  app.post('/api/translate/zh', express.json({ limit: '1mb' }), (req, res) => {
+  app.post('/api/translate/zh-lines', express.json({ limit: '1mb' }), (req, res) => {
     state.translated.push(req.body.text);
     if (state.translate === 'fail') return res.status(504).json({ error: 'Translation timed out; please retry' });
     if (state.translate === 'setup') return res.status(409).json({ error: 'Translation service not configured yet' });
-    setTimeout(() => res.json({ text: '\u8fd9\u662f\u8bd1\u6587\uff1a\u6392\u5e8f\u5df2\u4fee\u597d\u3002', translated: true }), 150);
+    setTimeout(() => res.json({ blocks: [{ kind: 'paragraph', sentences: [{ en: 'Done.', zh: '\u8fd9\u662f\u8bd1\u6587\uff1a\u6392\u5e8f\u5df2\u4fee\u597d\u3002', pair: true }] }], translated: true }), 150);
   });
   app.get('/auth/me', (req, res) => res.json({ effective_work_dir: '/home/t/tasks' }));
   app.get('/api/remote-servers', (req, res) => res.json([{ id: 7, name: 'VPS', status: 'online', base_url: 'http://10.0.0.7:14002', enabled: true, ...(instanceId ? { instance_id: instanceId } : {}) }]));
@@ -212,11 +212,14 @@ async function selectorMenu(engine, page) {
   await page.keyboard.press('Escape');
   await gone();
   assert.deepEqual(sent(), []);
-  // A choice applies it and closes the whole menu. A model of More models is then also the last row of the first list.
+  // A choice applies it and leaves the menu open. A model of More models is then also the last row of the first list.
+  const done = async () => { await page.locator('#h5-chat-model-done').click(); await gone(); };
   await open();
   await page.locator('#h5-chat-more').click();
   await sub.locator('[data-model="claude-opus-4-6"]').click();
-  await gone();
+  await sub.locator('[data-model="claude-opus-4-6"][aria-checked="true"]').waitFor(WAIT);
+  assert.equal(await menu.count(), 1);
+  await done();
   await sub.waitFor({ state: 'detached', ...WAIT });
   await page.locator('.h5-chat-selector', { hasText: 'Opus 4.6' }).waitFor(WAIT);
   await open();
@@ -225,7 +228,8 @@ async function selectorMenu(engine, page) {
   await page.locator('#h5-chat-effort').click();
   assert.deepEqual(await sub.locator('[data-effort]').evaluateAll(nodes => nodes.map(node => node.dataset.effort)), ['low', 'medium', 'high', 'max']);
   await sub.locator('[data-effort="high"]').click();
-  await gone();
+  await sub.locator('[data-effort="high"][aria-checked="true"]').waitFor(WAIT);
+  await done();
   // The mode is a control of its own beside the model, with a short menu.
   await page.locator('#h5-chat-mode').click();
   const modes = page.locator('#h5-chat-mode-menu');
@@ -597,7 +601,7 @@ async function phone(browser, base, engine) {
   await page.locator('#h5-translate-input').fill('');
   await sendNowButton(page, engine, 'phone');
   await page.locator('#h5-chat-selector').tap();
-  // The sheet shows a row's list in place, under a back arrow; Back returns to the first list; a choice closes the sheet.
+  // The sheet shows a row's list in place, under a back arrow; Back returns to the first list; a choice leaves the sheet open, Done closes it.
   await page.locator('#h5-chat-effort').tap();
   await page.locator('#h5-chat-back').waitFor(WAIT);
   assert.equal(await page.locator('#h5-chat-model').count(), 0, 'in place of the first list');
@@ -611,6 +615,9 @@ async function phone(browser, base, engine) {
   await page.locator('#h5-chat-model').waitFor(WAIT);
   await page.locator('#h5-chat-effort').tap();
   await page.locator('#h5-chat-submenu [data-effort="high"]').tap();
+  await page.locator('#h5-chat-submenu [data-effort="high"][aria-checked="true"]').waitFor(WAIT);
+  assert.ok((await page.locator('#h5-chat-model-done').boundingBox()).height >= 44);
+  await page.locator('#h5-chat-model-done').tap();
   await page.locator('#h5-chat-settings').waitFor({ state: 'detached', ...WAIT });
   await page.locator('#h5-chat-mode').tap();
   await page.locator('#h5-chat-mode-menu').waitFor(WAIT);

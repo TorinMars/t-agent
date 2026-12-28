@@ -20,14 +20,15 @@ const CUT = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSp
 const DOT = <Box component="span" className="h5-chat-dot" aria-hidden="true" sx={{ flex: '0 0 auto', whiteSpace: 'pre' }}>{' \u00b7 '}</Box>;
 const Busy = () => <CircularProgress size={10} thickness={6} color="inherit" aria-label={t('Running')} sx={{ flex: '0 0 auto' }} />;
 
-// A control of a row looks like its text. A finger gets at least 44px of width and the height there is (`::after`): the two rows stand close over each
+// A control of a row looks like its text, and is the box of its own press effect (`position: 'relative'`; without it the ripple, in the control's colour,
+// covers the whole bottom area). A finger gets at least 44px of width and the height there is (`::after`): the two rows stand close over each
 // other, so each has its own band, the first from the input box's bottom edge (`--h5-chat-gap`) to its own bottom, the second from its top to the bottom
 // of the page's area (`--h5-chat-foot`).
 const control = up => theme => ({
-  position: 'static', minWidth: 0, height: ROW, p: 0, m: 0, borderRadius: 0, font: 'inherit', letterSpacing: 0, color: 'inherit', whiteSpace: 'nowrap', justifyContent: 'flex-start',
+  position: 'relative', minWidth: 0, height: ROW, p: 0, m: 0, borderRadius: 0, font: 'inherit', letterSpacing: 0, color: 'inherit', whiteSpace: 'nowrap', justifyContent: 'flex-start',
   '@media (hover: hover)': { '&:hover': { color: theme.palette.text.primary } }, '&.Mui-focusVisible': { outline: `1px solid ${theme.palette.primary.main}` },
   [TOUCH]: {
-    position: 'relative', minHeight: 0, minWidth: 0, overflow: 'visible', '& > *': { position: 'relative', zIndex: 1 },
+    minHeight: 0, minWidth: 0, overflow: 'visible', '& > *': { position: 'relative', zIndex: 1 },
     '&::after': { content: '""', position: 'absolute', zIndex: 0, left: 0, right: 0, minWidth: 44, ...(up ? { top: 'calc(var(--h5-chat-gap, 4px) * -1)', bottom: 0 } : { top: 0, bottom: 'calc(var(--h5-chat-foot, 8px) * -1)' }) },
   },
 });

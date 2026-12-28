@@ -73,6 +73,9 @@ async function openPage(browser, base, { width, height, touch = false, zh = fals
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  // Keeps the file chooser intercepted for the page's whole life: switched on only by `waitForEvent`, it can lose the race with the key press that follows,
+  // and the chooser then opens unseen ("+" pressed with Enter).
+  page.on('filechooser', () => {});
   pages.push(page);
   await context.addInitScript(saved => {
     if (window !== window.top) return;

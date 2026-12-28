@@ -32,7 +32,7 @@ const ROOT = 'h5-tasks';
 const DRAWER_WIDTH = 320; // px: the drawer's width on a wide phone, min(320px, 100vw - 56px) in h5.css
 // The width the page gives the drawer, for the moments before its paper is drawn.
 const drawerWidth = () => Math.min(DRAWER_WIDTH, window.innerWidth - 56);
-const NO_EDGE = '#h5-mouse-handle, #h5-mouse-ball, #h5-recent-row, [data-no-edge-swipe]'; // the Recent row scrolls sideways and records
+const NO_EDGE = '#h5-mouse-handle, #h5-mouse-ball, #h5-recent-row, [data-no-edge-swipe]'; // the Recent row scrolls sideways and records; a notice is swept sideways
 const ROW_STARTS = '#h5-actions, .h5-chat-statusrow, #h5-chat-footer, #h5-bottom[data-block] #h5-translate, #h5-row-prompt, #h5-bottom[data-block="chat"] .h5-composer';
 
 // The drawer's root, paper and scrim, or null while none is drawn.

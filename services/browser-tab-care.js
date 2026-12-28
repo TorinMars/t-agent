@@ -25,8 +25,9 @@ const TOMB_MS = 10_000; // a tab that closed a moment ago can still turn out to 
 const MAX_TOMBS = 50;
 const RELEASED_MS = 10 * 60_000; // a tab the person used stays the terminal's "released last tab" for this long (the extension remembers it as long)
 
+// A terminal of a linked computer carries its instance id (`context.remote`), so two computers' ids cannot collide.
 const terminalKey = context => (context && context.task_id !== undefined && context.task_id !== null && context.terminal_id
-  ? `${Number(context.task_id)}:${String(context.terminal_id)}` : null);
+  ? `${context.remote ? `${context.remote.instance_id}/` : ''}${Number(context.task_id)}:${String(context.terminal_id)}` : null);
 
 function createTabCare({
   close, // (browserId, tabId) -> Promise; rejects with code BROWSER_NOT_CONNECTED / BROWSER_TIMEOUT when the browser cannot be reached
@@ -238,7 +239,7 @@ function createTabCare({
   // The terminal was closed, deleted or restarted: its tabs close now.
   function terminalEnded(context) {
     const terminal = terminalKey(context);
-    if (terminal) for (const key of [...lastTabs.keys()]) if (key.endsWith(`|${terminal}`)) lastTabs.delete(key);
+    if (terminal) for (const key of [...lastTabs.keys()]) if (key.slice(key.indexOf('|') + 1) === terminal) lastTabs.delete(key);
     for (const entry of ofTerminal(context)) if (!entry.keep) closeNow(entry, 'terminal closed');
   }
 

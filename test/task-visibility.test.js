@@ -242,7 +242,9 @@ const REVIEWED_ROUTES = new Set([
 // assets by their fixed names, and held browser app source archives by their SHA-256; no task or terminal ids. Link tokens only with scope `files:read`, and only while this engine is the main one.
 // /setting-requests: the person's answer from a linked engine's page to a waiting request (routes/setting-requests.js): link tokens only, and the route
 // itself refuses a request of a task hidden from the link.
-const REVIEWED_MOUNTS = new Set(['/update-source', '/clipboard', '/personal-home', '/linked-services', '/task-order', '/settings-sync', '/main-settings', '/learn-sync', '/usage-sync', '/usage-sync/time', '/attention-copy', '/mindmap-sync', '/page-state', '/updated-notice', '/device-settings', '/task-move', '/sign-in-handover', '/apps', '/agent-config', '/fs', '/peer-fs', '/exec', '/files', '/mindmaps', '/attention', '/attention/notify-relay', '/oss/files', '/agent-usage', '/browser/workflows', '/remote-adb', '/setting-requests']);
+// /browser-remote: names no task of this engine (a linked computer's own session ids, and interrupting one of its sessions only reaches a session that used
+// that link's browser).
+const REVIEWED_MOUNTS = new Set(['/update-source', '/clipboard', '/personal-home', '/linked-services', '/browser-remote', '/task-order', '/settings-sync', '/main-settings', '/learn-sync', '/usage-sync', '/usage-sync/time', '/attention-copy', '/mindmap-sync', '/page-state', '/updated-notice', '/device-settings', '/task-move', '/sign-in-handover', '/apps', '/agent-config', '/fs', '/peer-fs', '/exec', '/files', '/mindmaps', '/attention', '/attention/notify-relay', '/oss/files', '/agent-usage', '/browser/workflows', '/remote-adb', '/setting-requests']);
 const GUARDED = /^\/(tasks|terminal-sessions)\/:id(\/|$)/;
 
 test('every /v1 route has been reviewed, and the guard runs before all of them', () => {

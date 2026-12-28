@@ -179,7 +179,12 @@ app.use('/api/browser-ext/pair', browserExtRoutes.createBrowserPairRouter({ brid
 app.use('/api/browser-ext/bookmarks', browserExtRoutes.createBrowserBookmarksRouter({ bridge: () => browserBridge, bookmarks: () => require('./services/browser-bookmarks').getBrowserBookmarks() }));
 // `tcli browser diag` (routes/browser-diag.js): what T-Agent Browser recorded, read from the main engine; before the relay of `tcli browser`.
 app.use('/api/tcli', require('./routes/browser-diag').createBrowserDiagRelayRouter());
-app.use('/api/tcli/browser', browserExtRoutes.createBrowserRelayRouter({ bridge: () => browserBridge, recordings: () => browserRecordings }));
+// Another computer's browser (docs/design/browser-app-remote.md): the switch's state, and the client of linked computers' browsers.
+const browserRemote = {
+  access: () => require('./services/browser-remote-access').getBrowserRemoteAccess(),
+  remote: () => require('./services/browser-remote-client').getBrowserRemoteClient(),
+};
+app.use('/api/tcli/browser', browserExtRoutes.createBrowserRelayRouter({ bridge: () => browserBridge, recordings: () => browserRecordings, remote: browserRemote.remote }));
 // The tcli relay (routes/tcli.js, `tcli oss` in a T-Agent terminal): the same terminal credential and this-machine rule, before the body parsers too,
 // so an upload is streamed as it comes. A request without the X-T-Agent-* headers goes on.
 app.use('/api/tcli', require('./routes/tcli').createTcliRelayRouter());
@@ -231,7 +236,7 @@ app.use('/api/tcli', require('./routes/tcli-notebook').createNotebookRelayRouter
 // own bodies after the gates or the token check, with their own limits: a body this parser has read would make theirs do nothing. Every other route keeps
 // these parsers. Case-insensitive, like Express routing. The chat routes
 // (routes/claude-chat.js) read their own after the login, a message with its images being larger than the limit here.
-const OWN_PARSERS = /^\/(?:api\/speech\/voice|api\/mindmaps|api\/prototypes|api\/remote-servers\/[^/]+\/mindmaps|v1\/mindmaps|v1\/attention|v1\/linked-services|v1\/oss\/files|v1\/exec|v1\/files|api\/(?:remote-servers\/[^/]+\/)?tasks\/[^/]+\/terminals\/[^/]+\/chat|v1\/tasks\/[^/]+\/terminals\/[^/]+\/chat)(?:\/|$)/i;
+const OWN_PARSERS = /^\/(?:api\/speech\/voice|api\/mindmaps|api\/prototypes|api\/remote-servers\/[^/]+\/mindmaps|v1\/mindmaps|v1\/attention|v1\/linked-services|v1\/browser-remote|v1\/oss\/files|v1\/exec|v1\/files|api\/(?:remote-servers\/[^/]+\/)?tasks\/[^/]+\/terminals\/[^/]+\/chat|v1\/tasks\/[^/]+\/terminals\/[^/]+\/chat)(?:\/|$)/i;
 const exceptOwnParsers = parser => (req, res, next) => (OWN_PARSERS.test(req.path) ? next() : parser(req, res, next));
 app.use(exceptOwnParsers(express.json({ limit: '32mb' })));
 app.use(exceptOwnParsers(express.urlencoded({ extended: true })));
@@ -346,7 +351,7 @@ app.use('/api/engine-exec', engineExecRoutes.createEngineExecPageRouter());
 // The "Company computer" flag of this machine (GET / PUT /api/device-tier, routes/device-tier.js), behind the login like every setting.
 app.use('/api/device-tier', require('./routes/device-tier').createDeviceTierRouter());
 // Settings → Plugin market → Browser extension: paired browsers, pairing codes, rename and remove.
-app.use('/api/browser-ext', browserExtRoutes.createBrowserPageRouter({ bridge: () => browserBridge, localUrl: () => attentionLocalUrl }));
+app.use('/api/browser-ext', browserExtRoutes.createBrowserPageRouter({ bridge: () => browserBridge, localUrl: () => attentionLocalUrl, ...browserRemote }));
 // A base line of Release 2 (browser requests).
 app.use('/api/browser-approvals', require('./routes/browser-approvals').createBrowserApprovalsPageRouter());
 app.use('/api/task-groups', require('./routes/task-groups'));
@@ -566,7 +571,7 @@ require('./services/agent-settings').registerApp(require('./routes/tcli-settings
   ['/clipboard', require('./routes/clipboard').createClipboardRouter()],
   // Run only for a linked engine, through /v1/personal-home: there is no page route of the browser diagnostics.
   ['/browser-diag', require('./routes/browser-diag').createBrowserDiagHomeRouter()],
-  ['/browser-ext', require('./routes/browser-ext').createBrowserPageRouter({ bridge: () => browserBridge, localUrl: () => attentionLocalUrl })],
+  ['/browser-ext', require('./routes/browser-ext').createBrowserPageRouter({ bridge: () => browserBridge, localUrl: () => attentionLocalUrl, ...browserRemote })],
   ['/mail', require('./routes/mail').createMailRouter({ getBackend: () => require('./services/mail-home').getMailBackend() })],
   ['/public-address', require('./routes/public-address').createPublicAddressRouter()],
   ['/plugin-market', require('./routes/plugin-market').createPluginMarketRouter()],
@@ -1178,6 +1183,9 @@ server.listen(config.port, config.host, () => {
   // docs/design/browser-extension.md).
   terminal.onAgentTurnEnd((agent, where) => browserBridge.turnEnded(where));
   terminal.onTerminalEnded(where => browserBridge.terminalEnded(where));
+  // The same for the browser of a linked computer that such a session used (services/browser-remote-client.js).
+  terminal.onAgentTurnEnd((agent, where) => { void require('./services/browser-remote-client').getBrowserRemoteClient().turnEnded(where); });
+  terminal.onTerminalEnded(where => { void require('./services/browser-remote-client').getBrowserRemoteClient().terminalEnded(where); });
   // The terminals that were live before this start get their shells back, one by one, with no page open (docs/design/terminals.md "Sessions after a service restart").
   // The sessions the person deleted with Undo before this start: the due ones are deleted now, the others when their time is over (services/terminal-delete-later.js).
   require('./services/terminal-delete-later').getDeleteLater().resume();

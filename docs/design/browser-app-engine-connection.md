@@ -4,6 +4,8 @@
 
 The engine connection of the browser app: pairing, the wire, the permission gate drawn in the app, downloads and the tcli side. Overview, decisions and the phase plan are in t-browser. Paths of the app's own files below (`main/`, `ui/`, its tests) are t-browser's.
 
+A session on a linked computer using this computer's T-Agent Browser is in [browser-app-remote.md](browser-app-remote.md).
+
 ## Phase 2 in detail
 
 **Finding the engine.** The app reads the same `<data home>/app.json` the macOS shell app and the floating window already read (`lib/data-home.js`'s `TAGENT_HOME` → `T_AGENT_DATA_DIR` → `~/.tagent` order, with the same hidden-default override pattern as `apps/macos` — `defaults write local.t-agent.browser DataHome <path>` — for a person whose `TAGENT_HOME` is only in a shell profile the Finder-launched app never sees). This gives the loopback `url` and confirms a server is actually running (`GET /api/system/version`, the same cheap, login-optional probe `ServiceMonitor.swift` uses). **Decision:** no new discovery mechanism; this is the existing contract, read a second time by a second app. Nothing here needs an open network port or an unauthenticated listener: `app.json` already lives in a 0600 file on this machine only.

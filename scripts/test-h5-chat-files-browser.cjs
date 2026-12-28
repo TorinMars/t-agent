@@ -195,6 +195,11 @@ async function check(browser, base, wide) {
   await page.keyboard.press('Enter');
   await page.locator('#h5-viewer-count').waitFor(WAIT);
   assert.equal(await page.locator('#h5-viewer-count').textContent(), '2 / 3');
+  // The arrow keys go through the pictures.
+  await page.keyboard.press('ArrowRight');
+  await until(async () => (await page.locator('#h5-viewer-count').textContent()) === '3 / 3', 'ArrowRight shows the next picture', 3000);
+  await page.keyboard.press('ArrowLeft');
+  await until(async () => (await page.locator('#h5-viewer-count').textContent()) === '2 / 3', 'ArrowLeft shows the one before', 3000);
   await page.keyboard.press('Escape');
   await page.locator('#h5-viewer').waitFor({ state: 'detached', ...WAIT });
   // A tap on the video chip opens the file viewer on it.

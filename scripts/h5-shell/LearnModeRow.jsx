@@ -9,7 +9,7 @@ export function LearnModeRow({ ui, inputId }) {
   if (!available) return null;
   return (
     <SwitchRow
-      inputId={inputId} className="h5-learn-mode-row" label={t('English learning mode')} checked={on} onChange={setLearnMode}
+      inputId={inputId} className="h5-english-mode-row" label={t('English learning mode')} checked={on} onChange={setLearnMode}
       secondary={t('In a chat with Claude, the newest reply is marked for reading and the English you send is checked. An English coach answers, not Claude.')}
     />
   );

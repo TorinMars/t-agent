@@ -74,7 +74,7 @@ export function Part({ part, entry, ctx, onOpen }) {
       return (
         <InTab part={part}>
           <Section id="learn-settings" title="Learn settings">
-            <LearnModeRow ui={ui} inputId="h5-learn-mode-app" />
+            <LearnModeRow ui={ui} inputId="h5-english-mode-app" />
             <Hint>{t('Your level, the review plan, the coach and the voice are set on the Learn page.')}</Hint>
             <Actions>
               <Button id="h5-learn-settings-open" disabled={ui.get().learnEnabled === false} onClick={() => { ui.actions.closeSettings(); ui.actions.openLearn('settings'); }}>{t('Open')}</Button>

@@ -157,7 +157,7 @@ async function send(t, text) {
 const boxPlace = page => page.locator('.h5-composer').evaluate(node => { const box = node.getBoundingClientRect(); return [Math.round(box.x), Math.round(box.bottom), Math.round(box.width)]; });
 
 async function tapWord(t, word) {
-  const at = await t.page.evaluate(word => {
+  const measure = () => t.page.evaluate(word => {
     for (const box of document.querySelectorAll('.h5-chat-answer-text')) {
       const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -173,6 +173,15 @@ async function tapWord(t, word) {
     }
     throw new Error(`no ${word}`);
   }, word);
+  // The chat may still move to its newest message after the first scroll: tap where the word stays.
+  let at = await measure();
+  for (let tries = 0; tries < 20; tries += 1) {
+    await t.page.waitForTimeout(150);
+    const next = await measure();
+    const still = Math.abs(next.x - at.x) < 1 && Math.abs(next.y - at.y) < 1;
+    at = next;
+    if (still) break;
+  }
   await t.page.waitForTimeout(150);
   if (t.wide) await t.page.mouse.click(at.x, at.y); else await t.page.touchscreen.tap(at.x, at.y);
 }

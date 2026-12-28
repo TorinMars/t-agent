@@ -2715,7 +2715,7 @@ function SettingsView({ frame, ui, data, openTranslator, open, focus = '' }) {
     <ViewFrame {...frame}>
       {failed ? <Alert severity="error" id="h5-learn-settings-error" role="alert">{failed}</Alert> : null}
       {/* "English learning mode" of the Claude chat view (docs/design/claude-chat-page.md). */}
-      <Card sx={{ px: 2, py: 1, '&:not(:has(.h5-learn-mode-row))': { display: 'none' } }}><LearnModeRow ui={ui} inputId="h5-learn-mode" /></Card>
+      <Card sx={{ px: 2, py: 1, '&:not(:has(.h5-english-mode-row))': { display: 'none' } }}><LearnModeRow ui={ui} inputId="h5-english-mode" /></Card>
       <LevelSettings current={current} settings={settings} busy={busy} save={save} fail={fail} clearFailed={() => setFailed('')} openTranslator={openTranslator}
         openPicked={() => open({ kind: 'material', source: 'translation', parent: { kind: 'settings' } })} />
       {/* "Study while you wait": the settings of the study bubble of the mouse handle ("Study with the handle" in docs/design/study-spelling.md), their own card under the

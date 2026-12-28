@@ -26,9 +26,10 @@ export function useTranslation(key, source) {
   };
 }
 
-export function TranslateButton({ translation, size = 16, sx }) {
+// `label` is what the button is called; without one it says what a press does now.
+export function TranslateButton({ translation, size = 16, sx, label = translation.label }) {
   return (
-    <IconButton size="small" className="h5-chat-translate" aria-pressed={translation.shown} aria-busy={translation.busy || undefined} {...named(t(translation.label))}
+    <IconButton size="small" className="h5-chat-translate" aria-pressed={translation.shown} aria-busy={translation.busy || undefined} {...named(t(label))}
       onClick={translation.toggle} sx={[{ color: 'text.secondary' }, sx || null, translation.shown ? PRESSED : null]}>
       {translation.busy ? <CircularProgress size={size} thickness={5} /> : <Icon name="translate" size={size} />}
     </IconButton>

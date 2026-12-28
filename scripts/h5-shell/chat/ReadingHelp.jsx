@@ -40,16 +40,6 @@ export const PRESSED = theme => ({
   '&::after': { content: '""', position: 'absolute', inset: 2, borderRadius: '6px', backgroundColor: alpha(theme.palette.primary.main, 0.16), pointerEvents: 'none' },
   [TOUCH]: { '&::after': { inset: '10px 4px' } },
 });
-const TEXT = { minWidth: 0, px: 1, fontSize: 12, fontWeight: 600, lineHeight: '20px', whiteSpace: 'nowrap', flex: '0 0 auto', [TOUCH]: { height: 44, minWidth: 44, my: -0.5 } };
-// A text button of the last answer's row; while it works the words make room for a progress circle and keep their width.
-export function RowButton({ className, label, pressed, busy, onClick, color = 'text.secondary' }) {
-  return (
-    <Button size="small" className={className} aria-pressed={pressed} aria-busy={busy || undefined} onClick={onClick} sx={[TEXT, { color }, pressed ? PRESSED : null]}>
-      <Box component="span" sx={{ visibility: busy ? 'hidden' : 'visible' }}>{t(label)}</Box>
-      {busy ? <CircularProgress size={14} thickness={5} aria-label={t('Running')} sx={{ position: 'absolute' }} /> : null}
-    </Button>
-  );
-}
 export function HelpIcon({ help, size = 16, sx }) {
   return (
     <IconButton size="small" className="h5-chat-help" aria-pressed={help.on} aria-busy={help.busy || undefined} {...named(t('Reading help'))} onClick={help.toggle}

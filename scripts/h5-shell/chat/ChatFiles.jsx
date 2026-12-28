@@ -223,7 +223,7 @@ export function AnswerFiles({ root, html }) {
     <>
       {list.map(({ key, host, data }) => { const Part = TYPES[data.type]; return Part ? createPortal(<Part data={data} onOpen={open} />, host, key) : null; })}
       {viewer !== undefined ? (
-        <Box component="span" onClick={stop} onKeyDown={stop}>
+        <Box component="span" onClick={stop}>
           <ImageViewer items={viewer ? viewer.items : null} index={viewer ? viewer.index : 0} onIndex={index => setViewer(current => (current ? { ...current, index } : current))} onClose={() => setViewer(null)} />
         </Box>
       ) : null}

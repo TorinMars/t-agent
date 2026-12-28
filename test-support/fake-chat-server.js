@@ -21,7 +21,7 @@ async function until(check, what, ms = 20_000) {
   }
 }
 
-// Resolves { base, work, api, output, stop }; `stop` also removes the temporary folder.
+// Resolves { base, work, claude (the Claude home of its sessions), api, output, stop }; `stop` also removes the temporary folder.
 async function startChatServer(prefix) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const [data, claude, work, home] = ['data', 'claude-home', 'work', 'home'].map(name => path.join(temp, name));
@@ -57,7 +57,7 @@ async function startChatServer(prefix) {
     assert.ok(response.ok, `${method} ${url} answered ${response.status} ${text}`);
     return text ? JSON.parse(text) : null;
   };
-  return { base, work, api, output: () => output, stop };
+  return { base, work, claude, api, output: () => output, stop };
 }
 
 module.exports = { startChatServer, until };

@@ -175,7 +175,7 @@ async function phone(browser, base, { zh, viewport }) {
   assert.deepEqual(tiles.slice(1).map((item, index) => item.left - tiles[index].left), [40, 40, 40], 'no gap between the tap areas');
   assert.deepEqual(tiles.map(item => item.id), ['t1', 't2', 'a1', 's1'], 'most recently shown first');
   // Two sessions named Claude in one task: the task's "SE" for both, then "Ce" for both, then C1 and C2.
-  assert.deepEqual(tiles.map(item => item.text), ['Ch', 'C1', 'C2', 'zs']);
+  assert.deepEqual(tiles.map(item => item.text), ['Ch', 'C2', 'C1', 'zs']); // the numbers go by the session's key (a1 before t2), not by the place
   assert.equal(tiles[0].current, 'true');
   assert.match(tiles[0].label, /^Chat one, SELF-TAGENT, /);
   assert.ok(tiles[0].label.endsWith(zh ? '\u5f53\u524d' : 'Current'), tiles[0].label);
@@ -189,12 +189,12 @@ async function phone(browser, base, { zh, viewport }) {
   assert.equal(await page.locator(`${tile('a1')} .h5-ind`).evaluate(node => getComputedStyle(node).borderRadius), '50%', 'round rings');
   await shot(page, `states-${zh ? 'zh-' : ''}${viewport.width}.png`);
 
-  // A tap switches the session and gives its input the focus; the tiles keep their places.
+  // A tap switches the session and gives its input the focus; its tile comes to the front.
   await blur(page);
   await page.locator(tile('t2')).tap();
   await page.waitForFunction(() => window.H5UI.get().shownTarget?.terminalId === 't2', null, WAIT);
   await page.waitForFunction(() => document.activeElement?.id === 'h5-translate-input', null, WAIT);
-  assert.deepEqual(await page.locator('#h5-recent-row .h5-recent-tile').evaluateAll(nodes => nodes.map(n => n.dataset.terminal)), ['t1', 't2', 'a1', 's1'], 'a switch moves only the mark');
+  assert.deepEqual(await order(page), ['t2', 't1', 'a1', 's1'], 'the shown session first, then by use');
   assert.equal(await page.locator(tile('t2')).getAttribute('aria-current'), 'true');
   // The current tile: the focus only.
   await blur(page);
@@ -339,6 +339,184 @@ async function phone(browser, base, { zh, viewport }) {
   await t.context.close();
 }
 
+const order = page => page.locator('#h5-recent-row .h5-recent-tile').evaluateAll(nodes => nodes.map(n => n.dataset.terminal));
+const waitOrder = (page, want) => page.waitForFunction(ids => [...document.querySelectorAll('#h5-recent-row .h5-recent-tile')].map(n => n.dataset.terminal).join() === ids, want.join(), WAIT);
+// Samples the place of every tile (and of the rest of the page) once per frame from now on, until `record` is read.
+async function record(page) {
+  await page.evaluate(() => {
+    const out = window.__frames = [];
+    const start = performance.now();
+    const parts = () => [...document.querySelectorAll('.h5-header, #h5-bottom, #h5-recent-row, #h5-terminal')].map(n => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(); }).join(' ');
+    const step = () => {
+      const tiles = [...document.querySelectorAll('#h5-recent-row .h5-recent-tile')];
+      out.push({
+        at: performance.now() - start, parts: parts(),
+        x: Object.fromEntries(tiles.map(n => [n.dataset.terminal, n.getBoundingClientRect().left])),
+        bars: tiles.filter(n => getComputedStyle(n, '::after').height === '2px').map(n => n.dataset.terminal),
+        moving: document.getAnimations().filter(a => a.id === 'h5-motion:tile-move').length,
+        front: tiles.filter(n => n.hasAttribute('data-front')).map(n => n.dataset.terminal),
+        backing: tiles.filter(n => n.hasAttribute('data-front')).map(n => getComputedStyle(n.querySelector('.h5-recent-circle')).backgroundColor),
+      });
+      if (performance.now() - start < 900) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+}
+const recorded = async page => { await page.waitForFunction(() => window.__frames.at(-1)?.at >= 850, null, WAIT); return page.evaluate(() => window.__frames); };
+// Every tile goes one way, ends where it stands now, and has arrived under 400ms after the slide began.
+function smooth(frames, what, { still = false } = {}) {
+  const last = frames.at(-1);
+  const first = frames.findIndex(frame => frame.moving);
+  assert.ok(first >= 0, `${what}: something slides`);
+  const start = frames[first].at;
+  const end = frames.find((frame, index) => index > first && !frame.moving);
+  assert.ok(end && end.at - start < 400, `${what}: in place in under 400ms (${end && end.at - start})`);
+  let largest = 0;
+  for (const id of Object.keys(last.x)) {
+    const path = frames.map(frame => frame.x[id]).filter(x => x !== undefined);
+    const way = Math.sign(path.at(-1) - path[0]);
+    for (let i = 1; i < path.length; i += 1) {
+      const step = path[i] - path[i - 1];
+      largest = Math.max(largest, Math.abs(step));
+      if (way) assert.ok(step * way >= -0.5, `${what}: ${id} goes one way (${path.map(Math.round)})`);
+    }
+  }
+  assert.ok(frames.every(frame => frame.bars.length === 1), `${what}: one current bar`);
+  if (still) assert.equal(new Set(frames.map(frame => frame.parts)).size, 1, `${what}: nothing else moves`);
+  return { duration: Math.round(end.at - start), largest: Math.round(largest) };
+}
+
+async function motion(browser, base) {
+  const t = await openPage(browser, base, {});
+  const { page, cdp } = t;
+  const ids = ['t1', 't2', 'a1', 's1'];
+  for (const id of ['s1', 'a1', 't2', 't1']) await show(t, id);
+  await page.locator('#h5-recent-row').waitFor(WAIT);
+  // More sessions than the four of the engine, as another device would add them.
+  const extra = ['x1', 'x2', 'x3'];
+  await page.evaluate(list => window.H5UI.set({ recent: [...window.H5UI.get().recent, ...list.map((id, i) => ({ sourceKey: 'local', taskId: '1', terminalId: id, title: `Extra ${i}`, agent: null }))] }), extra);
+  await waitOrder(page, [...ids, ...extra]);
+  await page.waitForTimeout(600);
+  await blur(page);
+
+  // A tap on the 6th tile brings it to the front (the list's own change is made here, the engine has no such session).
+  await page.evaluate(() => { window.__open = window.H5UI.actions.openRow; window.H5UI.actions.openRow = (ref, row) => window.H5UI.set({ shownTarget: { sourceKey: 'local', taskId: 1, terminalId: row.id } }); });
+  await record(page);
+  await page.locator(tile('x2')).tap();
+  await waitOrder(page, ['x2', ...ids, 'x1', 'x3']);
+  const tapped = await recorded(page);
+  const measured = smooth(tapped, 'tap on the 6th');
+  console.log(`slide: ${measured.duration}ms, largest step ${measured.largest}px in a frame, ${tapped.filter(f => f.moving).length} frames`);
+  assert.ok(tapped.some(frame => frame.front.join() === 'x2'), 'it passes over the others');
+  assert.ok(tapped.flatMap(frame => frame.backing).every(color => color.startsWith('rgb(')), 'and nothing shows through it');
+  assert.equal(tapped.at(-1).front.length, 0);
+  assert.deepEqual(tapped.at(-1).bars, ['x2']);
+  await shot(page, `front-${t.width}.png`);
+
+  // From a scrolled row: one movement back to the start.
+  await page.setViewportSize({ width: 200, height: t.height });
+  await page.waitForTimeout(500);
+  const strip = page.locator('#h5-recent-row .h5-recent-strip');
+  await strip.evaluate(node => { node.scrollLeft = 100; });
+  await page.waitForTimeout(400);
+  assert.ok(await strip.evaluate(node => node.scrollLeft > 0));
+  await record(page);
+  await page.locator(tile('s1')).tap();
+  await page.waitForFunction(() => document.querySelector('#h5-recent-row .h5-recent-tile').dataset.terminal === 's1', null, WAIT);
+  smooth(await recorded(page), 'from a scrolled row');
+  assert.equal(await strip.evaluate(node => node.scrollLeft), 0, 'the row is back at its start');
+  // Another device, the row scrolled: the scroll stays.
+  await strip.evaluate(node => { node.scrollLeft = 100; });
+  await page.waitForTimeout(400);
+  const scrolled = await strip.evaluate(node => node.scrollLeft);
+  assert.ok(scrolled > 0);
+  const reorder = () => page.evaluate(() => { const list = window.H5UI.get().recent; window.H5UI.set({ recent: [...list.slice(0, 1), ...list.slice(1).reverse()] }); });
+  const before = await order(page);
+  await reorder();
+  await page.waitForTimeout(500);
+  assert.notDeepEqual(await order(page), before);
+  assert.equal(await strip.evaluate(node => node.scrollLeft), scrolled, 'the scroll stays');
+  await strip.evaluate(node => { node.scrollLeft = 0; });
+  await page.setViewportSize({ width: t.width, height: t.height });
+  await page.waitForTimeout(500);
+
+  // The row's own change (another device's) moves nothing else on the page.
+  await page.waitForTimeout(500);
+  await record(page);
+  await page.evaluate(() => { const list = window.H5UI.get().recent; window.H5UI.set({ recent: [...list.slice(0, 1), ...list.slice(1).reverse()] }); });
+  smooth(await recorded(page), 'another device', { still: true });
+
+  // A new session fades in at the left of the others, one that is gone fades out; neither stays behind.
+  const fading = () => page.evaluate(() => ({ kinds: document.getAnimations().map(a => a.id).filter(id => /tile-(enter|exit)/.test(id)).sort(), ghosts: document.querySelectorAll('#h5-recent-row [data-motion-ghost]').length }));
+  await page.evaluate(() => { const list = window.H5UI.get().recent; window.H5UI.set({ recent: [...list.filter(e => e.terminalId !== 'x3'), { sourceKey: 'local', taskId: '1', terminalId: 'x4', title: 'New', agent: null }] }); });
+  assert.deepEqual(await fading(), { kinds: ['h5-motion:tile-enter', 'h5-motion:tile-exit'], ghosts: 1 });
+  await page.waitForTimeout(500);
+  assert.deepEqual(await fading(), { kinds: [], ghosts: 0 });
+  assert.equal(await page.locator('#h5-recent-row .h5-recent-tile').count(), 7);
+
+  // While a finger is on the row the order waits, and is applied once after it has lifted.
+  const held = await order(page);
+  const at = await centre(page, tile(held[2]));
+  await touch(cdp, 'touchStart', at);
+  await reorder();
+  await page.waitForTimeout(250);
+  assert.deepEqual(await order(page), held, 'it waits under a finger');
+  await touch(cdp, 'touchMove', { x: at.x, y: at.y - 30 });
+  await touch(cdp, 'touchEnd');
+  await page.waitForTimeout(60);
+  assert.deepEqual(await order(page), held, 'about 150ms after the end');
+  await page.waitForFunction(ids => [...document.querySelectorAll('#h5-recent-row .h5-recent-tile')].map(n => n.dataset.terminal).join() !== ids, held.join(), WAIT);
+
+  // During a hold it waits, and the words go to the session the finger came down on.
+  await page.evaluate(() => { window.H5UI.actions.openRow = window.__open; });
+  await show(t, 't1');
+  await blur(page);
+  await page.waitForTimeout(500);
+  const count = sends.length;
+  const before2 = await order(page);
+  await hold(t, 't2');
+  await page.locator('#h5-recent-listening').waitFor(WAIT);
+  await reorder();
+  await page.waitForTimeout(300);
+  assert.deepEqual(await order(page), before2, 'it waits while the words are heard');
+  await touch(cdp, 'touchEnd');
+  await capsule(page, 'Sent to Claude');
+  assert.equal(sends.length, count + 1);
+  assert.equal(sends.at(-1).body.target, '1:t2');
+  await page.waitForFunction(ids => [...document.querySelectorAll('#h5-recent-row .h5-recent-tile')].map(n => n.dataset.terminal).join() !== ids, before2.join(), WAIT);
+  await clearNotices(page);
+
+  // A second tap during the slide goes to the tile seen under the finger, and the row goes on from where it is seen.
+  await page.waitForTimeout(500);
+  await page.evaluate(() => { window.H5UI.actions.openRow = (ref, row) => window.H5UI.set({ shownTarget: { sourceKey: 'local', taskId: 1, terminalId: row.id } }); });
+  const now = await order(page);
+  const second = await centre(page, tile(now[2]));
+  await record(page);
+  await page.locator(tile(now.at(-1))).tap();
+  await page.waitForTimeout(40);
+  const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y).closest('.h5-recent-tile')?.dataset.terminal, [second.x, second.y]);
+  await touch(cdp, 'touchStart', second);
+  await touch(cdp, 'touchEnd');
+  await page.waitForFunction(id => window.H5UI.get().shownTarget.terminalId === id, under, WAIT);
+  const twice = await recorded(page);
+  for (const id of Object.keys(twice.at(-1).x)) {
+    const path = twice.map(frame => frame.x[id]);
+    assert.ok(path.every((x, i) => !i || Math.abs(x - path[i - 1]) < 200), `no jump for ${id} (${path.map(Math.round)})`);
+  }
+  assert.equal((await order(page))[0], under);
+
+  // Reduced motion: in place at once, nothing slides.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForTimeout(400);
+  await record(page);
+  await page.locator(tile((await order(page))[3])).tap();
+  const calm = await recorded(page);
+  assert.ok(calm.every(frame => !frame.moving), 'no slide');
+  assert.equal(new Set(calm.map(frame => JSON.stringify(frame.x))).size, 2, 'the places change once');
+  assert.equal(await page.evaluate(() => document.getAnimations().filter(a => a.id.startsWith('h5-motion:tile')).length), 0, 'nothing runs when idle');
+  await t.context.close();
+}
+
 async function computer(browser, base) {
   const t = await openPage(browser, base, { wide: true });
   const { page } = t;
@@ -375,6 +553,8 @@ async function computer(browser, base) {
     console.log('recent row, 390x844 English: ok');
     await phone(browser, base, { zh: true, viewport: { width: 390, height: 844 } });
     console.log('recent row, 390x844 Chinese: ok');
+    await motion(browser, base);
+    console.log('recent row, motion: ok');
     await computer(browser, base);
     console.log('recent row, computer: ok');
     assert.deepEqual(errors, []);

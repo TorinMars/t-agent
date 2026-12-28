@@ -18,7 +18,7 @@ One conversation runs one way at a time: two writers of one transcript lose mess
   64 KiB, up to 8 MiB when a line is larger): the newest `user` or `assistant` entry of the main thread. Title, summary and system lines that Claude Code
   appends after a turn do not count, and the note is taken again 1.5 s after a turn. A newest message beyond 8 MiB from the end is taken as unchanged.
 
-**Reading transcripts.** A transcript can be tens of megabytes and one process serves every terminal, so whatever reads a whole one runs in a worker
+**Reading transcripts.** A transcript can be tens of megabytes and one process serves every terminal, so whatever reads one runs in a worker
 thread (`lib/chat-transcript-worker.js`): history, the to-do list of an existing conversation, search and export. One worker per file at a time, equal
 requests share it, and each has a time limit (history and to-do 20 s, search 10 s, export 30 s). The to-do list therefore arrives after the first
 snapshot, as a `todos` event.
@@ -163,9 +163,10 @@ On `/api/tasks`, `/v1/tasks` (token scope `terminal:execute`, the token's own ta
 
 | Call | Body and answer |
 | --- | --- |
-| `GET` | `{ ui: 'chat', session_id, live, state, error?, turn_started_at?, info, pending, queue, send_now, usage, todos, tasks, first_seq, last_seq }` |
+| `GET` | `{ ui: 'chat', pictures: true, session_id, live, state, error?, turn_started_at?, info, pending, queue, send_now, usage, todos, tasks, first_seq, last_seq, seen_at }` ("The snapshot"); compressed |
 | `GET /events?after=<seq>` | Server-Sent Events, each `data` one `{ seq, at, type, … }`; `: ping` every 20 s |
-| `GET /history?before=<uuid>&limit=<n>` | `{ messages: [{ uuid, type, message, parent_tool_use_id, timestamp, tool_use_result? }], next }`, limit 100 (at most 500) |
+| `GET /history?before=<uuid>&limit=<n>&fill=1` | `{ messages: [{ uuid, type, message, parent_tool_use_id, timestamp, tool_use_result? }], next }`, limit 100 (at most 500), `fill` optional ("History"); no picture data, the sizes of the person's pictures; compressed |
+| `GET /pictures/<message id>/<index>` | The bytes of one picture of the person's message ("Pictures of the person's messages"); 404 `CHAT_PICTURE_NOT_FOUND` |
 | `POST /messages` | `{ id, text, images?: [{ media_type, data }], files?: [{ name, media_type, data } \| { path }], priority?: 'next' \| 'later' }` -> 202 `{ id, queued }`; 200,000 characters, "Attachments", 50 queued and 64 MiB of attachments in the queue |
 | `DELETE /queue/<id>` | `{ ok: true }`, 409 `MESSAGE_NOT_QUEUED` |
 | `POST /queue/<id>/now` | `{ ok: true }`, "Send now"; 409 `MESSAGE_NOT_QUEUED` or `CHAT_NOTHING_TO_MOVE` (with `message`) |
@@ -186,6 +187,21 @@ The routes of phase 2 are in the sections below, each with its capability. Error
 runs the conversation), `TASK_ARCHIVED`, `CHAT_MESSAGE_INVALID`, `CHAT_MESSAGE_TOO_LARGE`, `CHAT_QUEUE_FULL`, a missing provider key
 (`<ID>_KEY_MISSING`). A failed start or a missing sign-in of an accepted message shows as the state.
 
+### The snapshot
+
+`seen_at` is the time (ms) until which a page last showed this session, or `null`: it was never shown, a page shows it now, or one did within the last
+10 s. The person is the same on every device, so the engine keeps it (`lib/chat-seen.js`), from the pages' presence reports (`POST /presence`). A visit
+goes from the first `visible: true` of any page to the moment the last one says `visible: false`; when the presence lapses instead (50 s without a
+report) its end is the last report. A visit that begins less than 10 s after the last one ended continues it. Opening a session must not move the value
+that is read at that moment: for the first 30 s of a visit the snapshot gives the end of the visit before it (a snapshot read before the presence, on
+pointer-down, gives that too). It is kept in the session's `claude_chat_v1:<task>:<terminal>` state, so it holds over a restart and goes with the row.
+
+### Compression
+
+`GET` and `GET /history` are compressed (the `compression` middleware, on these two routes of `routes/claude-chat.js` and of the forwarding in
+`routes/remote-servers.js`, never on the event stream). The forwarding asks the Engine without `Accept-Encoding`: a service link's tunnel refuses that
+header and passes no `Content-Encoding` back, so the answer crosses the link as it is and is compressed towards the browser.
+
 ### Events
 
 `sdk` (`message`: the SDK message unchanged, unknown types included), `delta` (`message_id`, `index`, `kind` text, thinking or tool_input, `text`,
@@ -194,7 +210,10 @@ runs the conversation), `TASK_ARCHIVED`, `CHAT_MESSAGE_INVALID`, `CHAT_MESSAGE_T
 (`reason`, `session_id`: drop everything, read the snapshot and the history again), `usage` (`usage`), `todos` (`todos`), `tasks` (`tasks`),
 `switched` (`ui`), `decisions` (`decisions`, [claude-chat-decisions.md](claude-chat-decisions.md)). Queue items have `files?` too.
 
-One event is not part of the log: `open-link` (`id`, `url`, `agent`, no `seq`), a web link a program of the session opened. It goes to the pages
+When the kept events have been written on connect, the stream writes `{ "type": "caught-up", "last_seq": <n> }`: no `seq`, not part of the log, not
+kept; `last_seq` is the newest event of the replay. An older Engine does not send it.
+
+Another event is not part of the log: `open-link` (`id`, `url`, `agent`, no `seq`), a web link a program of the session opened. It goes to the pages
 connected at that moment and is never replayed ("Links opened by programs" in [open-links.md](open-links.md)).
 
 The log is in memory, at most 5,000 events or 20 MB (the oldest go); deltas of a finished message are removed. Sequence numbers of a run start at the
@@ -203,13 +222,29 @@ After a reset all kept events follow it. `/clear` (`conversation_reset`) stores 
 `conversation_reset`.
 
 History is read from the transcript file of the session's Claude home by `lib/claude-transcript.js`: the chain of parents from the newest message, so
-rewound branches, sidechains, meta rows and compaction summaries are left out. What a sub-agent did is read from
-`<transcript without .jsonl>/subagents/agent-<agentId>.jsonl` (the `agentId` of the call's `toolUseResult`), its last 200 messages, with
-`parent_tool_use_id` set to the call. They are placed by their timestamps, after the call: a sub-agent in the background answers its call at once and
-writes later, so its messages can follow that result and other messages. A sub-agent whose call has no result yet, or whose file is gone, is not in the
-history; live events have `parent_tool_use_id` from the SDK. `limit` counts main-thread messages, the sub-agents' come with the ones they follow, and
-`next` stays a uuid of the main thread. The SDK's `getSessionMessages` is not used: it reads the Claude home of
+rewound branches, sidechains, meta rows and compaction summaries are left out. The SDK's `getSessionMessages` is not used: it reads the Claude home of
 the server process, not the session's.
+
+**A page is read from the end of the file.** `historyPage` reads parts from the end backwards, 256 KiB first and each twice the one before (at most
+16 MiB), cut at newlines on bytes so that no character is split, and follows the chain only as far as the page needs: for `before`, until that message
+and its page are found. A parent that is not in what was read is looked for further back, up to the whole file, so the result is that of a full read,
+and a transcript over 256 MiB still gives its pages. `next` stays a uuid of the main thread. `readConversation` (search, export) and the to-do list read
+everything, up to 256 MiB.
+
+**Sub-agents.** What a sub-agent did is read from `<transcript without .jsonl>/subagents/agent-<agentId>.jsonl` (the `agentId` of the call's
+`toolUseResult`), its last 200 messages, with `parent_tool_use_id` set to the call. A sub-agent whose call has no result yet, or whose file is gone, is
+not in the history; live events have `parent_tool_use_id` from the SDK. The rule: **a page holds the messages of the sub-agents whose calls it holds**,
+whenever they were written. Each is placed by time after the call (a sub-agent in the background answers its call at once and writes later), and what
+was written after the page's newest message stands at its end. The page draws them under their call, so they look the same whichever page they came in,
+and no page gives a message twice or holds one whose call it lacks. An answer whose call is nowhere in the conversation goes to the oldest page.
+`limit` counts main-thread messages.
+
+**`fill=1`.** The page goes on past `limit` until it shows 12 messages of text (the person's, or an answer with text; `FILL_TEXTS`), or holds 400
+main-thread messages (`FILL_MAX_MESSAGES`), or about 1.5 MiB (`FILL_MAX_BYTES`), whichever comes first. One request then fills a screen. An older Engine
+ignores it.
+
+**No picture data.** The history answer leaves out the data of `image` and `document` blocks (in what the person sent and in tool results) and the
+base64 data in `tool_use_result`; the blocks keep their place and media type, and the page only counts them. Export is unchanged.
 
 A `user` entry carries `origin` in the answer when Claude Code recorded one (`origin.kind`: `human`, `task-notification`, `peer`, ...). Only `human`, or no
 origin, is the person's message. When a background task ends, Claude Code writes a `user` entry that holds a `<task-notification>` element; the view
@@ -275,6 +310,21 @@ session's working folder (relative or absolute; a link out of it is not followed
 object storage), so nothing else is read by path. Images 5 MiB, PDF (`application/pdf`) 10 MiB, text (`text/*`, JSON, XML, or a file by path that
 is UTF-8 text) 1 MiB; 10 attachments and 30 MiB per message. They reach Claude as `image` and `document` blocks. 415 `CHAT_ATTACHMENT_UNSUPPORTED`,
 413 `CHAT_MESSAGE_TOO_LARGE`, 404 `CHAT_ATTACHMENT_NOT_FOUND`.
+
+## Pictures of the person's messages
+
+Capability `terminal:claude-chat-pictures` (a linked engine without it: the proxy answers 501 `CHAT_UNSUPPORTED`, and the page shows "1 image").
+An engine that has it says `pictures: true` in the snapshot, `pictures: [{ width, height } | null]` in the live `user` event of a message with
+images, and `size: { width, height } | null` on each image block of a `user` message in history (tool results excluded). The sizes are read from the
+header bytes of PNG, JPEG (with the EXIF turn), GIF and WebP (`lib/picture-size.js`, which the page uses too).
+
+`GET .../chat/pictures/<message id>/<index>` answers one picture's bytes; `index` counts the message's image blocks from 0. The id is the
+transcript's uuid (history) or the page's own id (the `user` event). The host answers from memory while the message waits or was just sent (8
+messages, 32 MiB of base64 for all sessions); else a worker reads the transcript from its end and parses only the lines that name the id: the
+`user` entry with that uuid, or the `queued_command` attachment with that `source_uuid` (a message handed over while a turn ran). Only PNG, JPEG,
+GIF and WebP by their signature, with that `Content-Type`, `X-Content-Type-Options: nosniff` and `Cache-Control: private, max-age=31536000,
+immutable`; the access checks of history; else 404 `CHAT_PICTURE_NOT_FOUND`. The `/v1` route and the forwarding (piped, not buffered, through the
+service link too) are the same.
 
 ## Context, cost, to-do list and background tasks
 

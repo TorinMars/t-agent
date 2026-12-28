@@ -91,6 +91,10 @@ const PLAN = { id: 'req-3', kind: 'plan', tool_name: 'ExitPlanMode', tool_use_id
 function createChatStub({ history = historyMessages(), info = INFO, state = 'idle', pageSize = 100 } = {}) {
   const chat = {
     seq: 0, events: [], streams: new Set(), calls: [], history, info: { ...info }, state, pending: [], queue: [], sendNow: false, refuseSendNow: false, opened: 0, unsupported: false, turnStartedAt: null,
+    // What a slow line and a newer engine add: `delay` (ms before the snapshot and a history page), `chunk` ({ size, delay }: the replay of the
+    // missed events in pieces), `caughtUp` (the stream says when the replay is done), `seenAt` (the snapshot's `seen_at`), `fillSize` (what
+    // `history?fill=1` returns; 0: the parameter is ignored, as an older engine does), `replay` (the snapshot says the server's log holds every event).
+    delay: 0, chunk: null, caughtUp: false, seenAt: null, fillSize: 0, replay: false,
     todos: [], tasks: [], usage: null, decisions: null, commands: [{ name: 'review', description: 'Review the change', argument_hint: '' }, { name: 'test', description: 'Run the tests', argument_hint: '' }],
     push(event) {
       const full = { seq: (chat.seq += 1), at: event.at || Date.now(), ...event };
@@ -123,23 +127,36 @@ function createChatStub({ history = historyMessages(), info = INFO, state = 'idl
     mount(app, path, express) {
       const json = express.json({ limit: '60mb' });
       const note = (req, extra) => chat.calls.push({ method: req.method, path: req.path, body: req.body, ...extra });
-      app.get(path, (req, res) => (chat.unsupported ? res.status(501).json({ error: 'CHAT_UNSUPPORTED' }) : res.json({ ui: 'chat', session_id: chat.info.session_id, live: true, state: chat.state, turn_started_at: chat.turnStartedAt, info: chat.info, pending: chat.pending, queue: chat.queue, send_now: chat.sendNow, todos: chat.todos, tasks: chat.tasks, usage: chat.usage, ...(chat.decisions ? { decisions: chat.decisions } : {}), first_seq: chat.seq + 1, last_seq: chat.seq })));
+      const later = work => (chat.delay ? setTimeout(work, chat.delay) : work());
+      app.get(path, (req, res) => later(() => (chat.unsupported ? res.status(501).json({ error: 'CHAT_UNSUPPORTED' }) : res.json({ ui: 'chat', session_id: chat.info.session_id, live: true, state: chat.state, turn_started_at: chat.turnStartedAt, info: chat.info, pending: chat.pending, queue: chat.queue, send_now: chat.sendNow, todos: chat.todos, tasks: chat.tasks, usage: chat.usage, ...(chat.decisions ? { decisions: chat.decisions } : {}), first_seq: chat.replay ? 1 : chat.seq + 1, last_seq: chat.seq, ...(chat.seenAt === null ? {} : { seen_at: chat.seenAt }) }))));
       app.get(`${path}/commands`, (req, res) => { note(req); res.json({ commands: chat.commands, known: 'session' }); });
       app.get(`${path}/history`, (req, res) => {
-        note(req, { before: req.query.before || null });
+        note(req, { before: req.query.before || null, ...(req.query.fill ? { fill: req.query.fill } : {}) });
+        const size = req.query.fill && chat.fillSize ? chat.fillSize : pageSize;
         const found = req.query.before ? chat.history.findIndex(entry => entry.uuid === req.query.before) : chat.history.length;
         const end = found < 0 ? 0 : found;
-        const start = Math.max(0, end - pageSize);
-        res.json({ messages: chat.history.slice(start, end), next: start > 0 ? chat.history[start].uuid : null });
+        const start = Math.max(0, end - size);
+        later(() => res.json({ messages: chat.history.slice(start, end), next: start > 0 ? chat.history[start].uuid : null }));
       });
       app.get(`${path}/events`, (req, res) => {
         chat.opened += 1;
         note(req, { after: Number(req.query.after) });
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
         res.write(': open\n\n');
-        for (const event of chat.events) if (event.seq > Number(req.query.after || 0)) res.write(`data: ${JSON.stringify(event)}\n\n`);
-        chat.streams.add(res);
-        req.on('close', () => chat.streams.delete(res));
+        const frame = event => `data: ${JSON.stringify(event)}\n\n`;
+        let closed = false;
+        let sent = Number(req.query.after || 0);
+        req.on('close', () => { closed = true; chat.streams.delete(res); });
+        const pieces = () => {
+          if (closed) return;
+          const missed = chat.events.filter(event => event.seq > sent);
+          const part = chat.chunk ? missed.slice(0, chat.chunk.size) : missed;
+          if (part.length) { sent = part[part.length - 1].seq; res.write(part.map(frame).join('')); }
+          if (part.length < missed.length) { setTimeout(pieces, chat.chunk.delay); return; }
+          if (chat.caughtUp) res.write(frame({ type: 'caught-up', last_seq: chat.seq }));
+          chat.streams.add(res);
+        };
+        pieces();
       });
       app.post(`${path}/messages`, json, (req, res) => {
         note(req);

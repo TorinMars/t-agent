@@ -5,7 +5,7 @@ import { RECORD_TOOL, decisionOfCall, decisionsOf, isDecisionTool } from './deci
 
 export function createChat() {
   return {
-    items: [], held: [], queue: [], sendNow: false, pending: [], orphans: {}, gone: [],
+    items: [], held: [], pictures: false, queue: [], sendNow: false, pending: [], orphans: {}, gone: [],
     state: 'none', error: null, turnStartedAt: null, info: null, sessionId: null,
     lastSeq: 0, historyNext: null, loaded: false, reset: 0,
     todos: [], tasks: [], usage: null, // the session's to-do list, background tasks and last turn (the server's `todos`, `tasks`, `usage`)
@@ -22,6 +22,11 @@ const textOf = content => {
   return content.map(block => (block && block.type === 'text' ? String(block.text || '') : '')).filter(Boolean).join('\n');
 };
 const imagesOf = content => (Array.isArray(content) ? content.filter(block => block && block.type === 'image').length : 0);
+// The sizes of the pictures of a user message of history, or null from an engine that sends none (the page then says "N images").
+const picturesOf = content => {
+  const images = Array.isArray(content) ? content.filter(block => block && block.type === 'image') : [];
+  return images.length && images.every(block => block.size !== undefined) ? images.map(block => block.size) : null;
+};
 const stamp = value => {
   const number = typeof value === 'number' ? value : Date.parse(value || '');
   return Number.isFinite(number) && number > 0 ? number : null;
@@ -143,10 +148,10 @@ function assistantBlock(state, message, block, ctx, n) {
     const kind = block.type === 'text' ? 'text' : 'thinking';
     const text = String((kind === 'text' ? block.text : block.thinking) || '');
     const streaming = state.items.findIndex(item => item.streaming && item.messageId === messageId && item.kind === kind);
-    if (streaming >= 0) return replaceAt(state, streaming, { text: text || state.items[streaming].text, streaming: false, doneAt: ctx.at, uuid: ctx.uuid });
+    if (streaming >= 0) return replaceAt(state, streaming, { text: text || state.items[streaming].text, streaming: false, doneAt: ctx.at, uuid: ctx.uuid, time: ctx.at });
     if (kind === 'text' && !text.trim()) return state;
     if (state.items.some(item => item.kind === kind && item.messageId === messageId && item.text === text)) return state;
-    return append(state, { kind, key: `a:${ctx.uuid || messageId}:${n}:${kind}`, messageId, text, streaming: false, parent: ctx.parent, at: ctx.startedAt || null, doneAt: ctx.startedAt ? ctx.at : null, uuid: ctx.uuid });
+    return append(state, { kind, key: `a:${ctx.uuid || messageId}:${n}:${kind}`, messageId, text, streaming: false, parent: ctx.parent, at: ctx.startedAt || null, doneAt: ctx.startedAt ? ctx.at : null, uuid: ctx.uuid, time: ctx.at });
   }
   if (block.type === 'tool_use' || block.type === 'server_tool_use' || block.type === 'mcp_tool_use') {
     const key = `t:${block.id}`;
@@ -190,7 +195,7 @@ function userMessage(state, message, ctx, extra, fromHistory, origin = null) {
   if (read.skip && !images) return state;
   if (read.note) return addNote(state, read.note);
   if (read.divider) return append(state, { kind: 'divider', key: `d:${ctx.uuid}`, text: read.divider });
-  return append(state, { kind: 'user', key: `u:${ctx.uuid}`, id: ctx.uuid, text: read.text || '', images, at: ctx.at, fromHistory: true });
+  return append(state, { kind: 'user', key: `u:${ctx.uuid}`, id: ctx.uuid, text: read.text || '', images, ...(picturesOf(content) ? { pictures: picturesOf(content) } : {}), at: ctx.at, fromHistory: true });
 }
 
 function delta(state, event) {
@@ -247,6 +252,7 @@ function userEvent(state, event) {
   if (state.gone.includes(event.id)) return state;
   const at = event.at || null;
   const item = { kind: 'user', key: `u:${event.id}`, id: event.id, text: String(event.text || ''), images: Number(event.images) || 0, source: event.source || 'page', at, pending: false };
+  if (Array.isArray(event.pictures)) item.pictures = event.pictures;
   const next = { ...state, held: state.held.filter(entry => entry.id !== event.id), queue: state.queue.filter(entry => entry.id !== event.id) };
   const index = indexOfKey(next.items, item.key);
   if (index >= 0) return replaceAt(next, index, { pending: false });
@@ -348,7 +354,7 @@ export function reduce(state, action) {
       const snap = action.snapshot || {};
       const tasks = Array.isArray(snap.tasks) ? snap.tasks : [];
       let next = setState({ ...state, tasks }, snap.state && typeof snap.state === 'object' ? snap.state : { state: snap.state, error: snap.error, turn_started_at: snap.turn_started_at });
-      next = { ...next, info: snap.info || next.info, sessionId: snap.session_id || next.sessionId, lastSeq: Number(snap.last_seq) || 0, pending: Array.isArray(snap.pending) ? snap.pending : [], todos: Array.isArray(snap.todos) ? snap.todos : [], usage: snap.usage || null, decisions: Array.isArray(snap.decisions) ? snap.decisions : null };
+      next = { ...next, pictures: Boolean(snap.pictures), info: snap.info || next.info, sessionId: snap.session_id || next.sessionId, lastSeq: Number(snap.last_seq) || 0, pending: Array.isArray(snap.pending) ? snap.pending : [], todos: Array.isArray(snap.todos) ? snap.todos : [], usage: snap.usage || null, decisions: Array.isArray(snap.decisions) ? snap.decisions : null };
       const queue = Array.isArray(snap.queue) ? snap.queue : [];
       return { ...next, queue, sendNow: Boolean(snap.send_now), held: queue.map(heldItem) };
     }
@@ -364,6 +370,7 @@ export function reduce(state, action) {
     }
     case 'send': {
       const item = { kind: 'user', key: `u:${action.id}`, id: action.id, text: action.text, images: action.images || 0, source: 'page', at: action.at || null, pending: true };
+      if (action.pictures) item.pictures = action.pictures;
       if (state.items.some(entry => entry.key === item.key) || state.held.some(entry => entry.id === item.id)) return state;
       return { ...state, held: [...state.held, item], sends: (state.sends || 0) + 1 }; // `sends`: the list goes to its end for each
     }

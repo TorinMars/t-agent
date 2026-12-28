@@ -252,11 +252,18 @@ const CHAT = {
   // A referenced file of an answer ("Files in an answer" in docs/design/claude-chat-page.md): the thumbnail's height and least width, the least height
   // of a very wide picture's frame, the least width of a caption, the space between files, and a file chip's height.
   file: { thumb: 120, thumbMin: 80, thumbLow: 24, captionMin: 120, gap: 8, chip: 32, chipTouch: 44 },
+  // A picture of the person's message ("Pictures of the person's messages" there): the thumbnail's height, the most and the least width (the least
+  // is the tap area) and the space between.
+  sent: { height: 80, width: 160, least: 44, gap: 8 },
   // Decisions that wait for the person ("The page" in docs/design/claude-chat-decisions.md; the owner's request of 2026-12-28, prototype
   // pr-n7acmc58ij, the strip of its variant A). `text`: the labels (the notice colour is too dark for text on the dark ground); `dot`: the strip's dot
   // and the block's rule; `button` / `stripButton`: the drawn height of an option, whose tap area is 44px in touch input mode; `strip`: the strip's
   // height; `list`: the most the list takes of the screen on a phone and in px on a computer.
   decision: { text: blue[200], dot: blue[400], label: 11, button: 28, stripButton: 24, stripButtonTouch: 26, strip: 32, stripTouch: 36, radius: 12, listPhone: '78dvh', list: 480 },
+  // What floats over the conversation and marks what is new (the owner's request, 2026-12-28; "Coming back to a session" in
+  // docs/design/claude-chat-page.md). `height`: "Jump to latest" and "N new messages" (44px in touch input mode); `edge`: from the top or bottom;
+  // `quiet`: the smaller "Updating…" capsule, `above` it while "Jump to latest" is there; `text`: the colour of the divider "New messages".
+  pill: { height: 36, edge: 12, quiet: 28, quietText: 11, above: 68, text: blue[200] },
   step: 32, status: 28, // the height of a step row, and of the classic composer's status line (its 1px hairline is on top of it)
   // The rows of the background tasks under the chat's two rows ("Background task rows" in docs/design/claude-chat-page.md): at most `limit`; the
   // mark's column and the mark; the type column's widest (`type`) and, when descriptions have under `least` px, narrowed width, in characters; the

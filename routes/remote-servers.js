@@ -1,4 +1,5 @@
 const express = require('express');
+const compression = require('compression');
 const db = require('../db');
 const config = require('../config');
 const requireAuth = require('../middleware/auth');
@@ -424,10 +425,13 @@ function busyOf(error) {
   return out;
 }
 const smallBody = express.json({ limit: '1mb' });
-router.get(CHAT_ROUTE, forwardChat(chatPath));
-router.get(`${CHAT_ROUTE}/history`, forwardChat(req => {
+// The snapshot and the history are compressed towards the browser. Towards the Engine no Accept-Encoding is sent (a service link's tunnel refuses the
+// header), so it answers as it is.
+const compressed = compression();
+router.get(CHAT_ROUTE, compressed, forwardChat(chatPath));
+router.get(`${CHAT_ROUTE}/history`, compressed, forwardChat(req => {
   const query = new URLSearchParams();
-  for (const name of ['before', 'limit']) if (typeof req.query[name] === 'string' && req.query[name]) query.set(name, req.query[name]);
+  for (const name of ['before', 'limit', 'fill']) if (typeof req.query[name] === 'string' && req.query[name]) query.set(name, req.query[name]);
   return `${chatPath(req)}/history${query.size ? `?${query}` : ''}`;
 }));
 router.get(`${CHAT_ROUTE}/events`, async (req, res) => {
@@ -435,6 +439,15 @@ router.get(`${CHAT_ROUTE}/events`, async (req, res) => {
   if (!target || req.destroyed) return;
   const after = typeof req.query.after === 'string' && /^\d{1,20}$/.test(req.query.after) ? `?after=${req.query.after}` : '';
   streamRemote(req, res, target.row.base_url, target.token, `${chatPath(req)}/events${after}`, { sse: true });
+});
+// A picture of a message: bytes, piped as they come, with the Engine's cache header.
+router.get(`${CHAT_ROUTE}/pictures/:messageId/:index`, async (req, res) => {
+  const { messageId, index } = req.params;
+  // Checked here too: they become parts of the path on the Engine.
+  if (!/^[\w-]{1,100}$/.test(messageId) || !/^\d{1,2}$/.test(index)) return res.status(404).json({ error: 'CHAT_PICTURE_NOT_FOUND' });
+  const target = await chatTarget(req, res, 'terminal:claude-chat-pictures');
+  if (!target || req.destroyed) return;
+  streamRemote(req, res, target.row.base_url, target.token, `${chatPath(req)}/pictures/${messageId}/${index}`, { sandbox: true, keep: ['cache-control'] });
 });
 router.post(`${CHAT_ROUTE}/messages`, express.json({ limit: '72mb' }), forwardChat(req => `${chatPath(req)}/messages`, { success: 202 }));
 router.delete(`${CHAT_ROUTE}/queue/:messageId`, forwardChat(req => `${chatPath(req)}/queue/${encodeURIComponent(req.params.messageId)}`));

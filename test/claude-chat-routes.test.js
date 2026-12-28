@@ -264,9 +264,10 @@ test('the first message starts Claude as a terminal would: its folder, environme
 
   // Reconnecting with the cursor replays what came after it; a cursor of another run resets.
   const last = one.list.at(-1).seq;
-  const again = await follow(`${base}/events?after=${one.list[0].seq}`);
+  const first = one.list.find(event => event.seq).seq;
+  const again = await follow(`${base}/events?after=${first}`);
   await waitFor(() => again.list.some(event => event.seq === last), 'the replay');
-  assert.ok(again.list.every(event => event.seq > one.list[0].seq));
+  assert.ok(again.list.filter(event => event.type !== 'caught-up').every(event => event.seq > first));
   const reset = await follow(`${base}/events?after=5`);
   await waitFor(() => reset.list.length, 'the reset');
   assert.deepEqual([reset.list[0].type, reset.list[0].reason], ['reset', 'restarted']);
@@ -598,4 +599,103 @@ test("a link a chat's program opens: the shims and the hook token are in its env
     await new Promise(resolve => setTimeout(resolve, 100)); // the server notices that the page left
   }
   query.state('idle');
+});
+
+test('opening a chat: history and snapshot compressed here and through a linked engine, fill, no picture data, seen_at, the end of the replay', async () => {
+  const task = newTask('Open quickly');
+  const chat = await newChat(task.id);
+  const id = chat.terminal_id;
+  const bases = [chatUrl(task.id, id), `${proxy}/api/remote-servers/${remoteId}/tasks/${task.id}/terminals/${id}/chat`];
+  const { session_id: sessionId } = (await call('GET', bases[0])).body;
+  const folder = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', task.work_dir.replace(/[^A-Za-z0-9]/g, '-'));
+  fs.mkdirSync(folder, { recursive: true });
+  const lines = Array.from({ length: 30 }, (_, i) => JSON.stringify({
+    uuid: `h${i}`, parentUuid: i ? `h${i - 1}` : null, type: i % 2 ? 'assistant' : 'user', cwd: task.work_dir, timestamp: '2026-01-01T00:00:00Z',
+    message: { role: i % 2 ? 'assistant' : 'user', content: i === 0 ? [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'QUFB'.repeat(1000) } }] : [{ type: 'text', text: `message ${i} ${'words '.repeat(100)}` }] },
+  }));
+  fs.writeFileSync(path.join(folder, `${sessionId}.jsonl`), `${lines.join('\n')}\n`);
+  const raw = (url, headers) => new Promise((resolve, reject) => {
+    require('node:http').get(url, { headers }, res => {
+      const chunks = [];
+      res.on('data', chunk => chunks.push(chunk));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+    }).on('error', reject);
+  });
+  const zlib = require('node:zlib');
+  for (const base of bases) {
+    for (const route of ['', '/history?limit=2']) {
+      const plain = await raw(`${base}${route}`, {});
+      assert.equal(plain.headers['content-encoding'], undefined, `${base}${route}`);
+      const packed = await raw(`${base}${route}`, { 'Accept-Encoding': 'gzip' });
+      assert.equal(packed.status, 200);
+      if (plain.body.length >= 1024) {
+        assert.equal(packed.headers['content-encoding'], 'gzip', `${base}${route}`);
+        assert.equal(packed.headers['content-length'], undefined);
+        assert.deepEqual(JSON.parse(zlib.gunzipSync(packed.body)), JSON.parse(plain.body));
+      }
+    }
+    assert.equal((await call('GET', `${base}/history?limit=2`)).body.messages.length, 2);
+    const filled = (await call('GET', `${base}/history?limit=2&fill=1`)).body;
+    assert.equal(filled.messages.length, 12);
+    assert.equal(filled.next, filled.messages[0].uuid);
+    const first = (await call('GET', `${base}/history?limit=100`)).body.messages[0];
+    assert.deepEqual(first.message.content, [{ type: 'image', source: { type: 'base64', media_type: 'image/png' }, size: null }]);
+    const stream = await follow(`${base}/events?after=0`);
+    await waitFor(() => stream.list.some(event => event.type === 'caught-up'), 'the end of the replay');
+    const caughtUp = stream.list.find(event => event.type === 'caught-up');
+    assert.equal(caughtUp.seq, undefined);
+    assert.equal(caughtUp.last_seq, (await call('GET', base)).body.last_seq);
+    stream.close();
+  }
+  // Events are never compressed.
+  const events = await new Promise((resolve, reject) => {
+    const request = require('node:http').get(`${bases[0]}/events`, { headers: { 'Accept-Encoding': 'gzip, br' } }, res => { resolve(res.headers); request.destroy(); });
+    request.on('error', reject);
+  });
+  assert.equal(events['content-encoding'], undefined);
+
+  assert.equal((await call('GET', bases[0])).body.seen_at, null);
+  const before = Date.now() - 3600_000;
+  db.prepare('INSERT OR REPLACE INTO system_state (key, value) VALUES (?, ?)').run(`claude_chat_v1:${task.id}:${id}`, JSON.stringify({ seen: { prior: null, start: before - 1000, last: before, left: true } }));
+  for (const base of bases) assert.equal((await call('GET', base)).body.seen_at, before);
+  await call('POST', `${bases[1]}/presence`, { visible: true, client: 'far' });
+  assert.equal((await call('GET', bases[0])).body.seen_at, before, 'the visit that begins does not move it');
+  await call('POST', `${bases[0]}/settings`, { effort: 'low' });
+  assert.equal((await call('GET', bases[0])).body.seen_at, before, 'a saved setting keeps it');
+  await call('POST', `${bases[1]}/presence`, { visible: false, client: 'far' });
+  assert.equal((await call('GET', bases[0])).body.seen_at, null, 'shown a moment ago');
+  assert.equal((await call('POST', `${api(task.id)}/terminal/control`, { action: 'delete', terminal_id: id })).status, 200);
+  assert.equal(db.prepare('SELECT 1 FROM system_state WHERE key = ?').get(`claude_chat_v1:${task.id}:${id}`), undefined);
+});
+
+test('a picture of a message: the bytes here, on the engine and through a linked server; a foreign task and an old engine are refused', async () => {
+  const { image } = require('../test-support/chat-pictures');
+  const task = newTask('Pictures');
+  const chat = await newChat(task.id);
+  const base = chatUrl(task.id, chat.terminal_id);
+  const pictures = [image(30, 20), image(20, 30, [10, 200, 10])];
+  const id = '10000000-0000-4000-8000-000000000001';
+  assert.equal((await call('POST', `${base}/messages`, { id, text: '', images: pictures })).status, 202);
+  const tail = `/tasks/${task.id}/terminals/${chat.terminal_id}/chat/pictures/${id}`;
+  for (const [url, headers] of [[`${local}/api${tail}`, {}], [`${engine}/v1${tail}`, auth], [`${proxy}/api/remote-servers/${remoteId}${tail}`, {}]]) {
+    for (const index of [0, 1]) {
+      const answer = await fetch(`${url}/${index}`, { headers });
+      assert.equal(answer.status, 200, url);
+      assert.equal(answer.headers.get('content-type'), 'image/png');
+      assert.equal(answer.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(answer.headers.get('cache-control'), 'private, max-age=31536000, immutable');
+      assert.equal(Buffer.from(await answer.arrayBuffer()).toString('base64'), pictures[index].data);
+    }
+    const missing = await fetch(`${url}/2`, { headers });
+    assert.deepEqual([missing.status, (await missing.json()).error], [404, 'CHAT_PICTURE_NOT_FOUND'], url);
+    assert.doesNotMatch(missing.headers.get('cache-control') || '', /immutable/);
+  }
+  const foreign = newTask('Foreign', 'somebody-else');
+  const other = await call('GET', `${local}/api/tasks/${foreign.id}/terminals/${chat.terminal_id}/chat/pictures/${id}/0`);
+  assert.deepEqual([other.status, other.body.error], [404, 'TASK_NOT_FOUND']);
+  assert.equal((await call('GET', `${engine}/v1${tail}/0`)).status, 401);
+  const old = await call('GET', `${proxy}/api/remote-servers/${oldRemoteId}${tail}/0`);
+  assert.deepEqual([old.status, old.body.error], [501, 'CHAT_UNSUPPORTED']);
+  assert.equal((await call('GET', `${proxy}/api/remote-servers/${remoteId}/tasks/${task.id}/terminals/${chat.terminal_id}/chat/pictures/%2E%2E/0`)).status, 404);
+  assert.ok((await call('GET', `${engine}/v1/info`, undefined, auth)).body.capabilities.includes('terminal:claude-chat-pictures'));
 });

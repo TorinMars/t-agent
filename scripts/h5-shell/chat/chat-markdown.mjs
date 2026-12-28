@@ -29,6 +29,9 @@ function load() {
   return loading;
 }
 
+// Asked for ahead of the first draw, so that an answer does not show as its source first. Resolves also when it cannot be loaded.
+export const preloadMarkdown = () => load().then(() => {}, () => {});
+
 const escapeHtml = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 const HTTP = /^https?:\/\//i;
 // An address shaped like a link to a T-Agent page (whether it is one of ours is decided at the click, by h5.js).

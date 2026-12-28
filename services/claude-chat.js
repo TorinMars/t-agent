@@ -11,6 +11,7 @@
 //   historyFile(taskId, terminalId)  the transcript file, or null
 //   busyElsewhere(taskId, terminalId, sessionId)  true when a Claude terminal runs this conversation now
 //   saveQueue(taskId, id, items), loadQueue(taskId, id)   the messages that wait, kept over a restart (optional)
+//   seenAt(taskId, id)               until when a page last showed the session, for the snapshot (optional; lib/chat-seen.js)
 //   decisions()                      the store of services/claude-chat-decisions.js (optional): without it, or with an SDK that has no in-process tools,
 //                                    Claude gets no decision tools and the snapshot has no `decisions` ("claude-chat-decisions.md")
 //   saveUsage(taskId, id, usage), savedUsage(taskId, id), saveCommands(workDir, commands), commandsFor(workDir), claudeHome()   (optional)
@@ -28,6 +29,7 @@ const { createUsage, createTodos, createTasks } = require('../lib/chat-progress'
 const { readMonitorEvents } = require('../lib/chat-monitor-events');
 const { describeCommands } = require('../lib/chat-commands');
 const { runInWorker } = require('../lib/chat-transcript-worker');
+const { pictureSize, pictureType } = require('../lib/picture-size');
 const { MAX_QUERY } = require('../lib/chat-search');
 const { redactLine } = require('../lib/attention-run-log');
 const claudeSdk = require('../lib/claude-sdk');
@@ -167,6 +169,10 @@ function readMessage(body, workDir = null) {
 const internal = item => item.source === 'restart' || item.source === 'switch';
 const hasAttachments = item => !internal(item) && item.images.length + (item.files?.length || 0) > 0;
 const bytesOf = item => [...item.images, ...(item.files || [])].reduce((total, part) => total + part.data.length, 0);
+// The pictures of the messages sent last stay in memory for the page that shows them before the transcript has them; base64 characters, all sessions.
+const RECENT_PICTURES = 32 * 1024 * 1024;
+const RECENT_MESSAGES = 8;
+const PICTURE_MS = 15000;
 
 function createClaudeChatHost({
   adapter, loadSdk = () => claudeSdk.loadSdk(), programVersion = claudeSdk.programVersion, now = Date.now, timers = { setTimeout, clearTimeout }, maxLive = () => MAX_LIVE, idleMs = IDLE_MS, deltaMs = DELTA_MS,
@@ -174,6 +180,20 @@ function createClaudeChatHost({
 }) {
   const entries = new Map(); // "task:terminal" -> entry
   let disposed = false;
+  const recentPictures = new Map(); // "task:terminal message" -> images, the oldest first
+  let recentSize = 0;
+  const sizeOfImages = images => images.reduce((total, image) => total + image.data.length, 0);
+  function keepPictures(entry, item) {
+    if (!item.images.length) return;
+    const key = `${entry.key} ${item.id}`;
+    recentPictures.set(key, item.images);
+    recentSize += sizeOfImages(item.images);
+    while (recentPictures.size > RECENT_MESSAGES || (recentSize > RECENT_PICTURES && recentPictures.size > 1)) {
+      const [oldest, images] = recentPictures.entries().next().value;
+      recentPictures.delete(oldest);
+      recentSize -= sizeOfImages(images);
+    }
+  }
 
   const keyOf = (taskId, terminalId) => `${Number(taskId)}:${terminalId}`;
   const later = (ms, run) => {
@@ -404,7 +424,8 @@ function createClaudeChatHost({
   // A queued message goes to Claude: now it is read and part of the conversation.
   function deliver(entry, item) {
     const content = contentOf(item);
-    emit(entry, { type: 'user', id: item.id, text: item.text, images: item.images.length, source: item.source, ...(item.files?.length ? { files: fileView(item.files) } : {}) });
+    keepPictures(entry, item);
+    emit(entry, { type: 'user', id: item.id, text: item.text, images: item.images.length, source: item.source, ...(item.images.length ? { pictures: item.images.map(image => pictureSize(image.data)) } : {}), ...(item.files?.length ? { files: fileView(item.files) } : {}) });
     entry.input.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, priority: item.priority, ...(UUID.test(item.id) ? { uuid: item.id } : {}) });
   }
   // 'idle' (no turn runs): all 'next' messages, else the first 'later' one. 'boundary' (a tool of the main thread just finished): the 'next' ones.
@@ -935,6 +956,22 @@ function createClaudeChatHost({
     const row = rowOf(taskId, terminalId);
     return { row, file: adapter.historyFile(Number(taskId), String(terminalId)) };
   };
+  // Picture `index` of the person's message `messageId`: of one that waits or was just sent from memory, else from the transcript
+  // -> { type, body }. Only the types a message may carry, by their signature.
+  async function picture(taskId, terminalId, messageId, index) {
+    const { file } = transcript(taskId, terminalId);
+    const missing = () => fail('CHAT_PICTURE_NOT_FOUND', 404);
+    if (!MESSAGE_ID.test(String(messageId)) || !/^\d{1,2}$/.test(String(index))) throw missing();
+    const at = Number(index);
+    const entry = known(taskId, terminalId);
+    const waiting = entry?.queue.find(item => item.id === messageId && !internal(item))?.images || recentPictures.get(`${keyOf(taskId, terminalId)} ${messageId}`);
+    const found = waiting ? waiting[at] : file ? await runInWorker('picture', file, { id: String(messageId), index: at }, PICTURE_MS) : null;
+    if (!found) throw missing();
+    const body = Buffer.from(found.data, 'base64');
+    const type = pictureType(body);
+    if (!type) throw missing();
+    return { type, body };
+  }
   async function search(taskId, terminalId, { q, limit, before = null } = {}) {
     const { file } = transcript(taskId, terminalId);
     if (typeof q !== 'string' || !q.trim() || q.length > MAX_QUERY) throw fail('CHAT_SEARCH_INVALID', 400);
@@ -1012,11 +1049,12 @@ function createClaudeChatHost({
     ensureInfo(entry, row);
     flushDelta(entry);
     return {
-      ui: 'chat', session_id: entry.info.session_id || row.sessionId, live: Boolean(entry.query || entry.starting), state: entry.state,
+      ui: 'chat', pictures: true, session_id: entry.info.session_id || row.sessionId, live: Boolean(entry.query || entry.starting), state: entry.state,
       ...(entry.error ? { error: entry.error } : {}), ...(entry.turnStartedAt ? { turn_started_at: entry.turnStartedAt } : {}),
       info: shownInfo(entry), pending: [...entry.pending.values()].map(item => item.request), queue: queueView(entry), send_now: entry.sendNow,
       usage: usageView(entry), todos: entry.todos.list(), tasks: entry.tasks.list(),
       ...(decisions ? { decisions: decisions.list(entry.taskId, entry.terminalId) } : {}),
+      seen_at: adapter.seenAt?.(entry.taskId, entry.terminalId) ?? null,
       first_seq: entry.log.firstSeq(), last_seq: entry.log.lastSeq(),
     };
   }
@@ -1059,7 +1097,7 @@ function createClaudeChatHost({
     return { taken: false };
   }
 
-  // `listener(text)` gets each event as its JSON text; `close()` is called when the host ends the stream. Returns { replay: [text], unsubscribe }.
+  // `listener(text)` gets each event as its JSON text; `close()` is called when the host ends the stream. Returns { replay: [text], lastSeq, unsubscribe }.
   function subscribe(taskId, terminalId, after, listener, close = () => {}) {
     const row = rowOf(taskId, terminalId);
     const entry = entryFor(taskId, terminalId);
@@ -1076,7 +1114,7 @@ function createClaudeChatHost({
       entry.opened = true;
       adapter.changed();
     }
-    return { replay, unsubscribe: () => { entry.closers.delete(close); entry.listeners.delete(listener); } };
+    return { replay, lastSeq: entry.log.lastSeq(), unsubscribe: () => { entry.closers.delete(close); entry.listeners.delete(listener); } };
   }
 
   // A message for the session, from the page or from T-Agent itself (`source`). Synchronous: what can be refused is thrown here, what fails at the
@@ -1375,10 +1413,10 @@ function createClaudeChatHost({
     catch (error) { log.warn(`[claude-chat] a mode change was not followed: ${cleanMessage(error)}`); }
   }
 
-  async function history(taskId, terminalId, { before = null, limit } = {}) {
+  async function history(taskId, terminalId, { before = null, limit, fill = false } = {}) {
     rowOf(taskId, terminalId);
     const file = adapter.historyFile(Number(taskId), String(terminalId));
-    return file ? runInWorker('history', file, { before, limit }, HISTORY_MS) : { messages: [], next: null };
+    return file ? runInWorker('history', file, { before, limit, fill }, HISTORY_MS) : { messages: [], next: null };
   }
 
   // The row was closed or restarted: the process ends, the log stays.
@@ -1500,7 +1538,7 @@ function createClaudeChatHost({
   }
 
   return {
-    answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, linkResult, commands, search, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, choosePermission, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
+    answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, linkResult, commands, search, picture, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, choosePermission, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
     get: (taskId, terminalId) => {
       const entry = known(taskId, terminalId);
       const background = entry ? [...entry.background.values()] : [];

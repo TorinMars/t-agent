@@ -64,10 +64,11 @@ const shot = async (page, name) => { if (process.env.H5_SHOT_DIR) await page.scr
 const clearAll = page => page.evaluate(() => window.H5UI.clearNotices());
 
 // A touch drag, finger by finger: CDP touch events make real pointer events.
-async function drag(page, cdp, from, to, { steps = 6, hold = 0 } = {}) {
+async function drag(page, cdp, from, to, { steps = 6, hold = 0, pace = 0 } = {}) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from.x, y: from.y }] });
   if (hold) await page.waitForTimeout(hold);
   for (let step = 1; step <= steps; step += 1) {
+    if (pace) await page.waitForTimeout(pace); // a slow finger: no flick
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x + ((to.x - from.x) * step) / steps, y: from.y + ((to.y - from.y) * step) / steps }] });
   }
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
@@ -349,6 +350,151 @@ async function phone(browser) {
   await feedback(page, 'Copied', 'success');
   assert.equal(await page.locator('.h5-notice-capsule').count(), 1);
   await context.close();
+}
+
+// A finger sweeps the notices away ("Phone (touch input)" in docs/design/toast.md): every capsule up, left or right, from its text or one of its buttons, and a
+// phone's banner sideways. The ones with an action stay 8 seconds, so "gone at once" is the sweep and not the timer.
+async function sweep(browser) {
+  const { context, page } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
+  const cdp = await context.newCDPSession(page);
+  const capsule = '.h5-notice-capsule';
+  const banner = '.h5-notice-banner';
+  const composer = '#h5-translate-input';
+  await page.waitForSelector(composer, { state: 'attached' });
+  await page.locator('.h5-task-item', { hasText: 'Fix login' }).tap();
+  await page.locator('#h5-tasks .h5-terminal-list[aria-label="Fix login"] .h5-terminal-main').first().tap();
+  await page.locator(composer).waitFor();
+  await page.waitForFunction(() => !document.getElementById('h5-app').inert, null, { timeout: 5000 });
+  await page.locator(composer).focus();
+  const focused = () => page.evaluate(() => document.activeElement && document.activeElement.id);
+  const shown = async selector => { await page.locator(selector).first().waitFor(); await settle(page); return rect(page, selector); };
+  const goneAtOnce = (what) => page.waitForFunction(() => window.H5UI.get().notices.length === 0, null, { timeout: 1500 }).catch(() => assert.fail(`${what}: the notice is not swept away`));
+  // From the middle of `selector`, by (dx, dy).
+  const swipe = async (selector, dx, dy, options) => {
+    const box = await rect(page, selector);
+    const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await drag(page, cdp, from, { x: from.x + dx, y: from.y + dy }, options);
+  };
+  const undo = () => feedback(page, 'Chat deleted', 'info', { undo: true });
+  const undone = () => page.evaluate(() => window.undone || 0);
+
+  // Up, left and right; on the text and on Undo, which does not run.
+  for (const [name, dx, dy] of [['up', 0, -60], ['left', -90, 0], ['right', 90, 0]]) {
+    for (const start of [`${capsule} .h5-notice-message`, `${capsule} .h5-notice-action-button`]) {
+      await undo();
+      await shown(capsule);
+      await swipe(start, dx, dy, { pace: 40 });
+      await goneAtOnce(`${name} from ${start}`);
+      await gone(page, capsule);
+      assert.equal(await undone(), 0, `${name}: a swipe does not run Undo`);
+      assert.equal(await focused(), 'h5-translate-input', `${name}: the draft box keeps the focus`);
+    }
+  }
+  // A quick flick of less distance.
+  await undo();
+  await shown(capsule);
+  await swipe(`${capsule} .h5-notice-message`, 30, 0, { steps: 1 });
+  await goneAtOnce('a flick');
+  await gone(page, capsule);
+  // A tap on Undo still runs it, a small wobble of the finger included.
+  await undo();
+  await shown(capsule);
+  await swipe(`${capsule} .h5-notice-action-button`, 3, 2, { steps: 1 });
+  await gone(page, capsule);
+  assert.equal(await undone(), 1, 'a tap runs Undo');
+  assert.equal(await focused(), 'h5-translate-input');
+
+  // A short slow drag (and a slow one downwards) springs back without running Undo; then the timer goes on.
+  for (const [dx, dy] of [[28, 0], [0, -20], [0, 80]]) {
+    await undo();
+    const at = await shown(capsule);
+    await swipe(`${capsule} .h5-notice-action-button`, dx, dy, { pace: 60 });
+    await page.waitForTimeout(500);
+    assert.equal(await page.locator(capsule).count(), 1, `(${dx}, ${dy}): it stays`);
+    const back = await rect(page, capsule);
+    assert.ok(Math.abs(back.x - at.x) < 2 && Math.abs(back.y - at.y) < 2, `(${dx}, ${dy}): it springs back`);
+    assert.equal(await undone(), 1, `(${dx}, ${dy}): no click after a drag`);
+    await page.clock.fastForward(8500);
+    await gone(page, capsule);
+  }
+  // It follows the finger along its first axis, and waits while the finger is on it.
+  await undo();
+  const at = await shown(capsule);
+  const middle = { x: at.x + at.width / 2, y: at.y + at.height / 2 };
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [middle] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: middle.x + 20, y: middle.y + 2 }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: middle.x + 30, y: middle.y + 25 }] });
+  await page.clock.fastForward(30000);
+  await page.waitForTimeout(100);
+  const held = await rect(page, capsule);
+  assert.ok(Math.abs(held.x - at.x - 30) < 2 && Math.abs(held.y - at.y) < 2, `it follows along the first axis: ${JSON.stringify([at, held])}`);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+  await page.clock.fastForward(8500);
+  await gone(page, capsule); // a cancelled touch ends the hold
+
+  // An error, one with two actions, a long text and the close button.
+  await feedback(page, 'Could not save the task: K01 did not answer in time.', 'error');
+  await shown('.h5-notice-error');
+  await swipe('.h5-notice-error .h5-notice-message', -90, 0, { pace: 40 });
+  await goneAtOnce('an error');
+  await gone(page, capsule);
+  await feedback(page, 'Could not save the task', 'error');
+  await shown('.h5-notice-error');
+  await swipe('.h5-notice-error .h5-notice-close', 0, -60, { pace: 40 });
+  await goneAtOnce('from the close button');
+  await gone(page, capsule);
+  await feedback(page, 'Rejected: Update the lock file', 'info', { two: true });
+  await shown(capsule);
+  await swipe(`${capsule} .h5-notice-action-button`, 90, 0, { pace: 40 });
+  await goneAtOnce('two actions');
+  await gone(page, capsule);
+  await feedback(page, LONG, 'info');
+  await shown(capsule);
+  await swipe(`${capsule} button[aria-expanded]`, 0, -60, { pace: 40 });
+  await goneAtOnce('a long text');
+  await gone(page, capsule);
+  assert.equal(await focused(), 'h5-translate-input');
+
+  // A banner goes sideways too, without opening; a sticky one springs back.
+  for (const dx of [-90, 90]) {
+    await event(page, 'Review · DOWN CODE MAIN', 'Finished');
+    await shown(banner);
+    await swipe(banner, dx, 0, { pace: 40 });
+    await goneAtOnce(`a banner by ${dx}`);
+    await gone(page, banner);
+  }
+  assert.deepEqual(await page.evaluate(() => window.opened || []), [], 'a swipe does not open');
+  assert.equal(await focused(), 'h5-translate-input');
+  await page.evaluate(() => window.H5UI.notifyEvent({ title: 'Update ready', message: 'Restart to use it', sticky: true, actions: [{ label: 'Open', run: () => {} }] }));
+  const still = await shown(banner);
+  for (const [dx, dy] of [[150, 0], [-150, 0], [0, -80]]) {
+    await swipe(banner, dx, dy);
+    await page.waitForTimeout(500);
+    assert.equal(await page.locator(banner).count(), 1, 'a sticky notice stays');
+    const back = await rect(page, banner);
+    assert.ok(Math.abs(back.x - still.x) < 2 && Math.abs(back.y - still.y) < 2, 'and springs back');
+  }
+  await context.close();
+
+  // Reduced motion: it follows the finger, then fades where it is instead of sliding out.
+  const calm = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true, reducedMotion: true });
+  const session = await calm.context.newCDPSession(calm.page);
+  await feedback(calm.page, 'Chat deleted', 'info', { undo: true });
+  await calm.page.locator(capsule).waitFor();
+  await settle(calm.page);
+  const box = await rect(calm.page, capsule);
+  await calm.page.evaluate(selector => {
+    window.left = [];
+    const node = document.querySelector(selector);
+    new MutationObserver(() => window.left.push([node.style.opacity, node.style.transform, node.style.transition])).observe(node, { attributes: true, attributeFilter: ['style'] });
+  }, capsule);
+  await drag(calm.page, session, { x: box.x + 30, y: box.y + 20 }, { x: box.x + 100, y: box.y + 20 }, { pace: 40 });
+  await gone(calm.page, capsule);
+  const last = (await calm.page.evaluate(() => window.left)).filter(([opacity]) => opacity === '0').pop();
+  assert.ok(last, 'it fades out');
+  assert.match(last[1], /^translate\(7\dpx(, 0px)?\)$/, `no slide: ${last[1]}`);
+  assert.match(last[2], /^opacity/);
+  await calm.context.close();
 }
 
 async function reduced(browser) {
@@ -661,7 +807,7 @@ async function drawer(browser) {
   if (process.env.H5_SHOT_DIR) fs.mkdirSync(process.env.H5_SHOT_DIR, { recursive: true });
   const browser = await chromium.launch();
   try {
-    for (const [name, run] of [['phone', phone], ['reduced motion', reduced], ['computer', computer], ['keyed notices and layers', keyed], ['the drawer of a phone', drawer]]) {
+    for (const [name, run] of [['phone', phone], ['sweeping notices away', sweep], ['reduced motion', reduced], ['computer', computer], ['keyed notices and layers', keyed], ['the drawer of a phone', drawer]]) {
       await run(browser);
       console.log(`ok ${name}`);
     }

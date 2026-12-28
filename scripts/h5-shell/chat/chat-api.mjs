@@ -27,6 +27,9 @@ export const TEXT_MAX = 200000;
 
 // The server's codes as sentences for the person.
 export const ERROR_TEXT = {
+  CHAT_SHELL_INVALID: 'This command cannot be run',
+  CHAT_SHELL_BUSY: 'Several commands are running already. Wait for one or stop it.',
+  CHAT_SHELL_GONE: 'The command has ended already',
   CHAT_UNSUPPORTED: 'This engine needs an update for chat sessions',
   CHAT_NOT_CHAT: 'This session is a terminal session now',
   CHAT_LIMIT: 'Too many chat sessions are running on this engine. Close one and try again',
@@ -69,6 +72,8 @@ export function createChatApi(base, fetcher = (...args) => fetch(...args)) {
     takeBack: id => call('DELETE', `/queue/${encodeURIComponent(id)}`),
     sendNow: id => call('POST', `/queue/${encodeURIComponent(id)}/now`, {}),
     interrupt: () => call('POST', '/interrupt', {}),
+    shell: (id, command) => call('POST', '/shell', { id, command }),
+    stopShell: id => call('POST', `/shell/${encodeURIComponent(id)}/stop`, {}),
     commands: () => call('GET', '/commands'),
     stopTask: id => call('POST', `/tasks/${encodeURIComponent(id)}/stop`, {}),
     output: id => call('GET', `/tasks/${encodeURIComponent(id)}/output`),
@@ -567,6 +572,13 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
         dropSent(id);
         throw new Error(errorSentence(error));
       }
+    },
+    // A `!` command: the server runs it and its `shell` events draw it. Rejects with the sentence for the person.
+    async runShell(command) {
+      try { await api.shell(createId(), command); } catch (error) { throw new Error(errorSentence(error)); }
+    },
+    async stopShell(id) {
+      try { await api.stopShell(id); } catch (error) { notify(errorSentence(error)); }
     },
     async answerDecision(id, choice) {
       try { await answer(id, choice); return true; } catch (error) { notify(error.message); return false; }

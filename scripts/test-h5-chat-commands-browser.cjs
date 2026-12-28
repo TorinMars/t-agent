@@ -1,0 +1,124 @@
+// What the Claude chat view does beyond messages ("Shell commands" in docs/design/claude-chat-commands.md), in real headless Chromium against a
+// stand-in engine (express on a free port) with the `/chat` routes of test-support/claude-chat-fixtures.js; Claude is never started.
+// - `!` commands: the box in shell mode, the running row with Stop, the output, "Show all", Copy;
+// - 1440x900 with a mouse and 390x844 with touch.
+// SCREENSHOTS=<dir> saves the pictures.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { chromium } = require('playwright');
+const express = require('express');
+const { settled } = require('./browser-test-wait.cjs');
+const fx = require('../test-support/claude-chat-fixtures');
+
+process.env.T_AGENT_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-chat-commands-'));
+const root = path.resolve(__dirname, '..');
+const SHOTS = process.env.SCREENSHOTS || '';
+const WAIT = { timeout: 10000 };
+const CWD = '/home/t/tasks/self';
+
+function createEngine() {
+  const chat = fx.createChatStub({ history: fx.historyMessages(CWD), info: { ...fx.INFO, cwd: CWD }, pageSize: 2500 });
+  const terminals = [{ terminal_id: 't1', title: 'Chat one', agent: 'claude', ui: 'chat', session_id: 'sess-1', work_dir: CWD }];
+  const app = express();
+  app.get(['/', '/h5'], (req, res) => res.type('html').sendFile(path.join(root, 'public/h5.html')));
+  app.use(express.static(path.join(root, 'public'), { index: false }));
+  app.get('/auth/me', (req, res) => res.json({ effective_work_dir: '/home/t/tasks' }));
+  app.get('/api/remote-servers', (req, res) => res.json([]));
+  app.get('/api/task-groups', (req, res) => res.json([{ key: 'doing', name: 'Doing', sort_order: 1 }]));
+  app.get('/api/tasks', (req, res) => res.json([{ id: 1, title: 'SELF-TAGENT', status: 'doing', work_dir: CWD }]));
+  app.get('/api/system/version', (req, res) => res.json({ app_version: '0.0.0', boot_id: 'b1' }));
+  app.all('/api/system/*', (req, res) => res.json({ status: 'current', is_update_admin: false }));
+  app.get('/api/tasks/1/terminals', (req, res) => res.json(terminals));
+  app.post('/api/tasks/1/terminal/ack', (req, res) => res.json({ success: true }));
+  chat.mount(app, '/api/tasks/1/terminals/t1/chat', express);
+  app.use((req, res) => res.status(404).json({ error: 'not mocked' }));
+  return { app, chat };
+}
+
+const pages = [];
+async function openChat(browser, base, wide) {
+  const context = await browser.newContext({ ...(wide ? { viewport: { width: 1440, height: 900 } } : { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }), ...(SHOTS ? { deviceScaleFactor: 2 } : {}) });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  pages.push(page);
+  await page.goto(`${base}/h5`);
+  const shown = page.locator('#h5-terminal .h5-chat-answer').first();
+  await page.waitForTimeout(300); // the start may open the session by itself
+  if (!(await shown.isVisible().catch(() => false))) {
+    if (!wide && !(await page.locator('#h5-tasks').isVisible())) await page.locator('#h5-open-tasks').tap();
+    const task = page.locator('#h5-tasks .h5-task-title:text-is("SELF-TAGENT")');
+    const row = page.locator('#h5-tasks .h5-terminal-row[data-session="t1"] .h5-terminal-main');
+    await task.waitFor(WAIT);
+    await settled(page);
+    if (!(await row.isVisible())) await (wide ? task.click() : task.tap());
+    await row.or(shown).first().waitFor(WAIT);
+    if (!(await shown.isVisible())) await (wide ? row.click() : row.tap());
+  }
+  await shown.waitFor(WAIT);
+  await settled(page);
+  return { context, page, errors, wide };
+}
+async function until(check, message, timeout = 10000) {
+  const end = Date.now() + timeout;
+  while (!(await check())) {
+    if (Date.now() > end) throw new Error(`Timed out: ${message}`);
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+}
+const shot = async (page, name) => { if (SHOTS) { await settled(page); await page.screenshot({ path: path.join(SHOTS, name) }); } };
+const calls = (engine, suffix, method = 'POST') => engine.chat.calls.filter(call => call.method === method && call.path.endsWith(suffix));
+const draft = page => page.locator('#h5-translate-input');
+const send = async (page, text) => { await draft(page).fill(text); await draft(page).press('Enter'); };
+const ended = (engine, run, more) => engine.chat.push({ type: 'shell', shell: { id: run.id, command: run.command, status: 'done', at: Date.now(), cwd: CWD, exit_code: 0, stdout: '', stderr: '', duration_ms: 200, ...more } });
+
+async function shellCommands(engine, t, size) {
+  const { page, wide } = t;
+  await draft(page).fill('!git status');
+  await page.locator('#h5-bottom[data-shell] .h5-chat-shell-hint').waitFor(WAIT);
+  assert.match(await page.locator('.h5-chat-shell-hint').textContent(), /! shell .* self /);
+  await shot(page, `commands-shell-draft-${size}.png`);
+  if (wide) await draft(page).press('Enter'); else await page.locator('#h5-translate-send').tap();
+  await until(() => calls(engine, '/shell').length === 1, 'the command goes to the shell route');
+  const run = calls(engine, '/shell')[0].body;
+  assert.equal(run.command, 'git status');
+  assert.equal(calls(engine, '/messages').length, 0, 'not a message');
+  const row = page.locator('.h5-chat-shell').last();
+  await row.locator('.h5-chat-shell-stop').waitFor(WAIT);
+  assert.equal(await draft(page).inputValue(), '');
+  await (wide ? row.locator('.h5-chat-shell-stop').click() : row.locator('.h5-chat-shell-stop').tap());
+  await until(() => calls(engine, `/shell/${run.id}/stop`).length === 1, 'Stop');
+  ended(engine, run, { stdout: ['one', 'two', 'three', 'four', 'five', 'six', 'seven'].join('\n'), exit_code: 1 });
+  await page.locator('.h5-chat-shell[data-state="failed"]').waitFor(WAIT);
+  assert.ok(!(await row.locator('.h5-chat-shell-output').textContent()).includes('six'));
+  assert.match(await row.textContent(), /exit 1/);
+  await shot(page, `commands-shell-output-${size}.png`);
+  await (wide ? row.locator('.h5-chat-shell-all').click() : row.locator('.h5-chat-shell-all').tap());
+  assert.match(await row.locator('.h5-chat-shell-output').textContent(), /seven/);
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  const servers = [];
+  try {
+    for (const wide of [true, false]) {
+      const engine = createEngine();
+      const server = engine.app.listen(0, '127.0.0.1');
+      servers.push(server);
+      await new Promise(resolve => server.once('listening', resolve));
+      const t = await openChat(browser, `http://127.0.0.1:${server.address().port}`, wide);
+      await shellCommands(engine, t, wide ? 'computer' : 'phone');
+      assert.deepEqual(t.errors, []);
+      await t.context.close();
+    }
+    console.log('Claude chat commands: OK');
+  } catch (error) {
+    if (SHOTS && pages.length) await pages[pages.length - 1].screenshot({ path: path.join(SHOTS, 'commands-failed.png') }).catch(() => {});
+    throw error;
+  } finally {
+    await browser.close();
+    for (const server of servers) { server.closeAllConnections(); server.close(); }
+  }
+})().catch(error => { console.error(error); process.exit(1); });

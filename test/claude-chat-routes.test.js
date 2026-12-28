@@ -564,6 +564,24 @@ test("a reply typed in the desktop window reaches the chat of its item as a mess
   events.close();
 });
 
+test('a `!` command of a chat runs on its engine, here and through a linked engine, and shows on the stream', async () => {
+  const task = newTask('Shell');
+  const chat = await newChat(task.id);
+  const id = chat.terminal_id;
+  let n = 0;
+  for (const base of [chatUrl(task.id, id), `${proxy}/api/remote-servers/${remoteId}/tasks/${task.id}/terminals/${id}/chat`]) {
+    const stream = await follow(`${base}/events?after=0`);
+    await waitFor(() => stream.list.length, 'the replay');
+    const run = `00000000-0000-4000-8000-00000000000${n += 1}`;
+    assert.equal((await call('POST', `${base}/shell`, { id: run, command: 'echo from-shell-$((1+1))' })).status, 202);
+    await waitFor(() => stream.list.some(event => event.type === 'shell' && event.shell.id === run && event.shell.status === 'done'), 'the end of the command');
+    assert.equal(stream.list.find(event => event.type === 'shell' && event.shell.id === run && event.shell.status === 'done').shell.stdout, 'from-shell-2');
+    assert.equal((await call('POST', `${base}/shell/${run}/stop`, {})).body.error, 'CHAT_SHELL_GONE');
+    assert.equal((await call('POST', `${base}/shell`, { id: 'no', command: 'ls' })).body.error, 'CHAT_SHELL_INVALID');
+    stream.close();
+  }
+});
+
 test("a link a chat's program opens: the shims and the hook token are in its environment, the relay offers it on the stream, here and through a linked engine", async () => {
   const task = newTask('Links');
   const chat = await newChat(task.id);

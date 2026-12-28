@@ -187,6 +187,8 @@ function userMessage(state, message, ctx, extra, fromHistory, origin = null) {
   if (!fromHistory || ctx.parent) return state;
   const said = textOf(content);
   const bare = said.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();
+  const shell = (!origin || origin === 'human') && shellHistory(state, bare, ctx);
+  if (shell) return shell;
   if (origin === 'task-notification' || (!origin && WHOLE_NOTICE.test(bare))) return historyNotices(state, bare, ctx);
   const read = userText(said, origin === 'human');
   const images = imagesOf(content);
@@ -209,6 +211,41 @@ function delta(state, event) {
   // A block that is already final (history read after the delta was made) is not built a second time.
   if (state.items.some(item => item.messageId === event.message_id && item.kind === event.kind && !item.streaming && item.text.startsWith(String(event.text || '')) && event.text)) return state;
   return append(state, { kind: event.kind, key, messageId: event.message_id, text: String(event.text || ''), streaming: true, parent: event.parent_tool_use_id || null, at: event.at || null, doneAt: null });
+}
+
+// ── `!` commands ──
+// The person's command and what it answered, as the server sends it live (`shell`) or as the transcript keeps it (two `user` messages).
+const SHELL_IN = /^<bash-input>([\s\S]*)<\/bash-input>$/;
+const SHELL_OUT = /^<bash-stdout>([\s\S]*?)<\/bash-stdout>\s*(?:<bash-stderr>([\s\S]*?)<\/bash-stderr>)?$/;
+const unsafe = text => String(text || '').replace(/<\\\/(bash-(?:stdout|stderr|input))>/g, '</$1>');
+function shellItem(run) {
+  return {
+    kind: 'shell', key: `sh:${run.id}`, id: run.id, command: String(run.command || ''), status: run.status === 'running' ? 'running' : 'done', at: run.at || null,
+    stdout: run.stdout || '', stderr: run.stderr || '', exitCode: run.exit_code || 0, stopped: Boolean(run.stopped), timedOut: Boolean(run.timed_out),
+    truncated: Boolean(run.truncated), durationMs: run.duration_ms ?? null,
+  };
+}
+function shellEvent(state, run) {
+  if (!run || !run.id) return state;
+  const item = shellItem(run);
+  const index = indexOfKey(state.items, item.key);
+  return index >= 0 ? replaceAt(state, index, { ...item, at: state.items[index].at || item.at }) : append(state, item);
+}
+// A history entry that is one of the two messages of a command; null when it is neither.
+function shellHistory(state, said, ctx) {
+  const input = SHELL_IN.exec(said);
+  if (input) return append(state, { ...shellItem({ id: ctx.uuid, command: unsafe(input[1]).trim(), at: ctx.at, status: 'done' }), waits: true });
+  const output = SHELL_OUT.exec(said);
+  if (!output) return null;
+  const index = findLastIndex(state.items, item => item.kind === 'shell' && item.waits);
+  if (index < 0) return state;
+  const stderr = unsafe(output[2]).split('\n');
+  const end = /^Exit code (\d+)$|^Command (was stopped|timed out)$/.exec(stderr[stderr.length - 1] || '');
+  if (end) stderr.pop();
+  return replaceAt(state, index, {
+    waits: false, stdout: unsafe(output[1]), stderr: stderr.join('\n'), exitCode: end && end[1] ? Number(end[1]) : end ? 1 : 0,
+    stopped: Boolean(end && end[2] === 'was stopped'), timedOut: Boolean(end && end[2] === 'timed out'),
+  });
 }
 
 // ── SDK messages ──
@@ -317,6 +354,7 @@ function applyEvent(state, event) {
       // A background sub-agent that ended after the turn takes its open calls with it.
       return isActive(out.state) ? out : finish(out);
     }
+    case 'shell': return shellEvent(state, event.shell);
     case 'usage': return { ...state, usage: event.usage || null };
     case 'decisions': return { ...state, decisions: Array.isArray(event.decisions) ? event.decisions : null };
     case 'info': return { ...state, info: { ...state.info, ...event.info }, sessionId: (event.info && event.info.session_id) || state.sessionId };
@@ -356,7 +394,7 @@ export function reduce(state, action) {
       let next = setState({ ...state, tasks }, snap.state && typeof snap.state === 'object' ? snap.state : { state: snap.state, error: snap.error, turn_started_at: snap.turn_started_at });
       next = { ...next, pictures: Boolean(snap.pictures), info: snap.info || next.info, sessionId: snap.session_id || next.sessionId, lastSeq: Number(snap.last_seq) || 0, pending: Array.isArray(snap.pending) ? snap.pending : [], todos: Array.isArray(snap.todos) ? snap.todos : [], usage: snap.usage || null, decisions: Array.isArray(snap.decisions) ? snap.decisions : null };
       const queue = Array.isArray(snap.queue) ? snap.queue : [];
-      return { ...next, queue, sendNow: Boolean(snap.send_now), held: queue.map(heldItem) };
+      return (Array.isArray(snap.shells) ? snap.shells : []).reduce(shellEvent, { ...next, queue, sendNow: Boolean(snap.send_now), held: queue.map(heldItem) });
     }
     case 'history': return history(state, action);
     case 'event': {
@@ -492,6 +530,7 @@ function feet(rows, state, live) {
   };
   rows.forEach((row, index) => {
     if (row.type === 'user') { close(false); prompt = row.item.text; }
+    else if (row.type === 'shell') { close(false); prompt = ''; }
     else if (row.type === 'text' && !row.depth) { texts.push(row.item.text); answers.push(row); at = index; }
   });
   close(true);

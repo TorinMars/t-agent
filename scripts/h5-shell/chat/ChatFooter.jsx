@@ -97,6 +97,7 @@ export function ChatFooter({ ui, chat, view, phone, onPanel }) {
   const limit = useFooterLimit(ui, chat);
   const now = activity(chat, view, Busy, true);
   const tap = now && !now.stopped && !now.error && (phone || now.tap);
+  const shellMode = useStore(ui, s => s.chatShell);
   const sayError = event => ui.notify(event.currentTarget.textContent, 'error', { wrap: true });
   const tasks = taskList(chat.items, chat.tasks);
   const beside = tasks.filter(inBackground);
@@ -120,6 +121,9 @@ export function ChatFooter({ ui, chat, view, phone, onPanel }) {
         {parts.map(([name, part], index) => <Box key={name} component="span" data-part={name} sx={index ? undefined : { ml: 'auto', pl: '2ch' }}>{index ? DOT : null}{part}</Box>)}
       </Box>
       <Box ref={state} className="h5-chat-footer-mode" sx={{ ...LINE, ...STATE_DROPS }}>
+        {shellMode ? (
+          <Box component="span" className="h5-chat-shell-hint" sx={[CUT, theme => ({ color: theme.chat.shell.mark })]}>{tfill(touch ? '! shell \u00b7 runs in {1} \u00b7 Send runs it' : '! shell \u00b7 runs in {1} \u00b7 Enter runs it', folderName(info.cwd || '') || '~')}</Box>
+        ) : (<>
         <ModeControl ui={ui} chat={chosen} phone={!wide} line sx={[control(false), { flex: '0 0 auto', '& > .h5-chat-mode-words': CUT }, theme => (theme.inputRow.mode[mode] ? { color: theme.inputRow.mode[mode], '@media (hover: hover)': { '&:hover': { color: theme.inputRow.mode[mode], textDecoration: 'underline', textUnderlineOffset: '2px' } } } : null)]} />
         {beside.length ? (
           <>
@@ -140,6 +144,7 @@ export function ChatFooter({ ui, chat, view, phone, onPanel }) {
             {now.stopped ? <>{DOT}<ButtonBase className="h5-chat-continue" onClick={() => document.getElementById('h5-translate-input')?.focus()} sx={[control(false), { color: 'primary.main' }]}><span>{t('Continue')}</span></ButtonBase></> : null}
           </>
         ) : null}
+        </>)}
       </Box>
     </Box>
   );

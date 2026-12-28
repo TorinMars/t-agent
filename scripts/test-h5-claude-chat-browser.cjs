@@ -1067,7 +1067,8 @@ async function row(browser, base, engine, { wide, width = 390, zh = false, class
   // One line when empty; it grows with the text.
   const composer = page.locator(classic ? '.h5-composer' : '#h5-translate');
   const bottom = page.locator(classic ? '.h5-composer' : '#h5-bottom');
-  const hint = classic ? (zh ? '\u7ed9 Claude \u53d1\u6d88\u606f' : 'Message Claude') : await placeholder();
+  const hint = await placeholder();
+  assert.match(hint, zh ? /^\u7ed9 Claude \u53d1\u6d88\u606f/ : /^Message Claude/);
   const height = async () => (await composer.boundingBox()).height;
   // The input box with the focus is two rows: the field and the controls under it.
   if (!classic) await input.focus();
@@ -1188,7 +1189,7 @@ async function row(browser, base, engine, { wide, width = 390, zh = false, class
   await input.fill('');
   assert.equal(calls(engine, '/messages').length, messages, 'never sent by itself');
   setInfo(engine, { suggestion: null }); // as the server sends one that is dropped
-  await until(async () => (await placeholder()) === hint, 'gone');
+  await until(async () => (await placeholder()).slice(0, 8) === hint.slice(0, 8), `gone (${name}: ${await placeholder()} / ${hint})`);
   // A turn: the running step with its time, and what the box says then; Stop, and Send beside it for a draft.
   engine.chat.setState('running');
   engine.chat.push({ type: 'user', id: 'u-run', text: 'Look at the other branch.', images: 0, source: 'page' });

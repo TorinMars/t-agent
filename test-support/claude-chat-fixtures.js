@@ -204,6 +204,13 @@ function createChatStub({ history = historyMessages(), info = INFO, state = 'idl
       });
       app.get(`${path}/tasks/:id/output`, (req, res) => { note(req); res.json({ id: req.params.id, output: 'line one\nline two\n', truncated: false }); });
       app.post(`${path}/open-link-result`, json, (req, res) => { note(req); res.json({ taken: req.body.shown && chat.taken }); });
+      // `!` commands: the running event at once; the check pushes the end itself.
+      app.post(`${path}/shell`, json, (req, res) => {
+        note(req);
+        res.status(202).json({ id: req.body.id });
+        chat.push({ type: 'shell', shell: { id: req.body.id, command: req.body.command, status: 'running', at: Date.now(), cwd: chat.info.cwd } });
+      });
+      app.post(`${path}/shell/:run/stop`, json, (req, res) => { note(req); res.json({ ok: true }); });
       app.post(`${path}/interrupt`, json, (req, res) => { note(req); res.json({ ok: true }); });
       app.post(`${path}/requests/:id`, json, (req, res) => {
         note(req);

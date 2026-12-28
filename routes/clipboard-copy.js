@@ -1,5 +1,5 @@
 'use strict';
-// The relay of the clipboard shims for a program that has no terminal ("Copies of a chat session" in docs/design/claude-chat.md): the commands of a
+// The relay of the clipboard shims for a program that has no terminal ("Copies and links of a chat session" in docs/design/claude-chat.md): the commands of a
 // Claude chat session have no /dev/tty, so the shim sends the copied text here (scripts/clipboard-shims/osc52-lib.sh ta_copy_to_server) and the pages
 // that show the session offer it in the copy bar.
 //  - POST /api/tcli/clipboard-copy <the text, UTF-8> -> 200 { delivered: true } when a page reads the session; 200 { delivered: false } otherwise

@@ -3369,6 +3369,8 @@
     if (!chat || document.visibilityState !== 'visible') return;
     api('POST', `${chat.source.tasksBase}/${chat.taskId}/terminal/ack`, { terminal_id: chat.terminalId }).catch(() => { /* an older Engine, or offline */ });
   }
+  // "Copy output" of a command of a chat: inside its tap, so the browser allows the write.
+  ui.actions.chatCopy = text => { void TerminalClipboard.writeText(text).then(ok => tell(ok ? 'Copied' : 'Could not copy', ok ? 'success' : 'error')); };
   ui.actions.chatStop = () => { if (chat && chat.view) void chat.view.interrupt(); };
   ui.actions.chatSettings = change => { if (chat && chat.view) void chat.view.settings(change); };
   ui.actions.chatPanel = () => { if (chat && chat.view) chat.view.togglePanel(); };
@@ -3467,6 +3469,14 @@
     const view = await mine.ready;
     if (!view) throw new Error('Send failed');
     const images = chatImages.get(mine.key) || [];
+    // "!" runs a shell command in the session folder ("Shell commands" in docs/design/claude-chat-commands.md); it is not a message to Claude.
+    if (!translated && text.startsWith('!')) {
+      if (images.length) throw new Error('Images cannot go with a shell command');
+      const command = text.slice(1).trim();
+      if (!command) throw new Error('Type a command after !');
+      await view.runShell(command);
+      return;
+    }
     await view.send({ text, images, translated });
     chatImages.set(mine.key, (chatImages.get(mine.key) || []).filter(image => !images.includes(image)));
     if (chat === mine) publishChatImages();
@@ -5702,6 +5712,9 @@
   }
   function autosize() {
     const input = translateInput;
+    // A chat's box that holds a command is in shell mode.
+    const shellMode = Boolean(chat) && input.value.startsWith('!');
+    if (Boolean(ui.get().chatShell) !== shellMode) ui.set({ chatShell: shellMode });
     publishDraft();
     // A chat's composer on a touch screen: whether the text takes two lines is measured in the one-row layout (the attribute off), so the wider layout
     // that follows cannot turn itself off again ("The composer" in docs/design/claude-chat-page.md). Its scroll is kept over the measuring.
@@ -5857,6 +5870,8 @@
     if (translating || (!text && !(mine && heldImages().length))) return;
     if (!text) translateFirst = false;
     const blocks = pastedBlocks(); // as they are now: the box may change while the translation runs
+    // A shell command is run as it is typed, never translated.
+    if (mine && typed.startsWith('!')) translateFirst = false;
     // A reviewed translation without Chinese in it: the Translate action sends the box as it is (the send arrow's path), it does not translate again.
     if (translateFirst && stillTranslation(typed) && !TerminalTranslate.hasChinese(typed)) {
       if (toBox === true) return; // asked for the translation in the box: it is there

@@ -44,7 +44,7 @@ const LABELS = {
   'h5-cal-undated-row': 'Task without a date', 'h5-cal-yday': 'nothing', 'h5-cal-ymonth': 'Month', 'h5-cal-ymonth-title': 'Month title', 'h5-catalog-elsewhere': 'Show in the other list',
   'h5-chat-allow': 'Allow once', 'h5-chat-always': 'Always allow', 'h5-chat-always-project': 'For this project', 'h5-chat-always-session': 'For this session',
   'h5-chat-approve': 'Approve', 'h5-chat-approve-edits': 'Approve and accept edits', 'h5-chat-back': 'Back', 'h5-chat-bubble': 'Your message', 'h5-chat-changed': 'Changed file',
-  'h5-chat-changes-head': 'View changes', 'h5-chat-continue': 'Continue', 'h5-chat-copy': 'Copy code', 'h5-chat-copy-answer': 'Copy answer', 'h5-chat-copy-message': 'Copy message',
+  'h5-chat-changes-head': 'View changes', 'h5-chat-shell-stop': 'Stop a command', 'h5-chat-shell-copy': 'Copy command output', 'h5-chat-shell-all': 'Show all output', 'h5-chat-continue': 'Continue', 'h5-chat-copy': 'Copy code', 'h5-chat-copy-answer': 'Copy answer', 'h5-chat-copy-message': 'Copy message',
   'h5-chat-decision-option': 'Answer option', 'h5-chat-decision-other': 'Other…', 'h5-chat-decision-drop': 'Not needed', 'h5-chat-decision-jump': 'Jump to the question',
   'h5-chat-decisions-close': 'Close', 'h5-chat-strip-open': 'Show the open questions', 'h5-chat-strip-list': 'Show the open questions',
   'h5-chat-deny': 'Deny', 'h5-chat-deny-message': 'Add message', 'h5-chat-detail-toggle': 'Details', 'h5-chat-edit': 'Edit', 'h5-chat-empty': 'Empty chat', 'h5-chat-file': 'File in an answer', 'h5-chat-fold': 'Fold or unfold steps',

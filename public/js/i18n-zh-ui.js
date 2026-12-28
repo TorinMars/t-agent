@@ -6805,3 +6805,21 @@ I18n.add({
   'Quick question': '快捷问题',
   'Close the discussion': '关闭讨论',
 });
+I18n.add({
+  'The output was cut': '输出有删减',
+  '! shell · runs in {1} · Enter runs it': '! 命令 · 在 {1} 里运行 · 按回车执行',
+  '! shell · runs in {1} · Send runs it': '! 命令 · 在 {1} 里运行 · 按发送执行',
+  'This command cannot be run': '这个命令无法运行',
+  'Several commands are running already. Wait for one or stop it.': '已经有几个命令在运行。请等其中一个结束或停掉它。',
+  'The command has ended already': '命令已经结束',
+  'Images cannot go with a shell command': '命令不能带图片',
+  'Type a command after !': '请在 ! 后面输入命令',
+});
+I18n.add({
+  'Stop a command': '停止命令',
+  'Copy command output': '复制命令输出',
+  'Show all output': '显示全部输出',
+});
+I18n.add({
+  'Message Claude · ! shell · / commands': '给 Claude 发消息 · ! 命令行 · / 指令',
+});

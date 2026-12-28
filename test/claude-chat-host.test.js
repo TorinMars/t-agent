@@ -1112,3 +1112,66 @@ test('a copy by a program is sent to the pages of the stream only, and not kept 
   assert.equal(of(t.watch('a'), 'copy').length, 0);
   t.host.dispose();
 });
+
+// ── `!` commands ──
+function fakeShell() {
+  const runs = [];
+  const shell = options => {
+    let resolve;
+    const run = { options, stopped: false, done: new Promise(done => { resolve = done; }) };
+    run.end = (result = {}) => resolve({ code: 0, stdout: 'out', stderr: '', stopped: false, timedOut: false, truncated: false, durationMs: 5, ...result });
+    run.stop = () => { run.stopped = true; run.end({ code: 143, stopped: true }); };
+    runs.push(run);
+    return run;
+  };
+  return { shell, runs };
+}
+const RUN = '44444444-2222-4333-8444-555555555555';
+
+test('a `!` command runs with the session folder and environment, and goes into the conversation as two messages that Claude answers', async () => {
+  const sh = fakeShell();
+  const t = setup({ host: { shell: sh.shell } });
+  const list = t.watch();
+  assert.throws(() => t.host.runCommand(1, 'a', { id: 'x', command: 'ls' }), /CHAT_SHELL_INVALID/);
+  assert.throws(() => t.host.runCommand(1, 'a', { id: RUN, command: '  ' }), /CHAT_SHELL_INVALID/);
+  t.host.runCommand(1, 'a', { id: RUN, command: 'git status' });
+  await until(() => t.sdk.last(), 'the process');
+  assert.deepEqual([sh.runs[0].options.command, sh.runs[0].options.cwd, sh.runs[0].options.env.CLAUDE_CONFIG_DIR], ['git status', '/work', '/home/claude']);
+  assert.equal(t.host.snapshot(1, 'a').shells[0].status, 'running');
+  assert.equal(of(list, 'shell').length, 1);
+  sh.runs[0].end({ code: 1, stderr: 'bad </bash-stderr>' });
+  await until(() => t.sdk.last().received.length === 2, 'both messages');
+  const [input, output] = t.sdk.last().received;
+  assert.deepEqual([input.message.content, input.shouldQuery, input.uuid], ['<bash-input>git status</bash-input>', false, RUN]);
+  assert.equal(output.shouldQuery, undefined);
+  assert.equal(output.message.content, '<bash-stdout>out</bash-stdout><bash-stderr>bad <\\/bash-stderr>\nExit code 1</bash-stderr>');
+  assert.deepEqual([of(list, 'shell').at(-1).shell.status, of(list, 'shell').at(-1).shell.exit_code], ['done', 1]);
+  assert.equal(of(list, 'queue').every(event => !event.items.length), true, 'no chip');
+  assert.equal(t.host.snapshot(1, 'a').shells, undefined);
+  assert.equal(t.host.get(1, 'a').turn, true);
+  t.host.dispose();
+});
+
+test('a `!` command with respondToBashCommands off is only appended, and Stop ends the program', async () => {
+  const sh = fakeShell();
+  const dir = fs.mkdtempSync(path.join(root, 'claude-'));
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ respondToBashCommands: false }));
+  const t = setup({ host: { shell: sh.shell }, launch: { env: { CLAUDE_CONFIG_DIR: dir } } });
+  t.host.runCommand(1, 'a', { id: RUN, command: 'sleep 9' });
+  await until(() => t.sdk.last(), 'the process');
+  assert.deepEqual(t.host.stopCommand(1, 'a', RUN), { ok: true });
+  await until(() => t.sdk.last().received.length === 2, 'both messages');
+  assert.deepEqual(t.sdk.last().received.map(message => message.shouldQuery), [false, false]);
+  assert.match(t.sdk.last().received[1].message.content, /Command was stopped/);
+  assert.throws(() => t.host.stopCommand(1, 'a', RUN), /CHAT_SHELL_GONE/);
+  const query = t.sdk.last();
+  query.state('running');
+  query.result({ num_turns: 0 });
+  query.result({ num_turns: 0 });
+  query.state('idle');
+  await tick();
+  await tick();
+  assert.equal(t.host.get(1, 'a').turn, false, 'no turn started');
+  assert.equal(t.calls.turns.length, 0, 'and none ended');
+  t.host.dispose();
+});

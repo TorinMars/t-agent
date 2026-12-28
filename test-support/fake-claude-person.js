@@ -130,6 +130,8 @@ function createFakePerson() {
 
   async function reply(query, text, sent = {}) {
     const me = state.get(query);
+    // What a `!` command of the chat answered: Claude reads it and says something.
+    if (text.startsWith('<bash-stdout>')) { record(query, 'user', text); return say(query, 'I see the output.'); }
     if (text === '/compact') return emit(query, { type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual', pre_tokens: 100 } });
     if (text === '/clear') {
       const next = crypto.randomUUID();
@@ -309,6 +311,15 @@ function createFakePerson() {
       query.setPermissionMode = async mode => { await setPermissionMode(mode); emit(query, { type: 'system', subtype: 'status', status: null, permissionMode: mode }); };
     }
     // "By the way ..." during a turn is taken into that turn; anything else waits for its own.
+    // An appended message (`shouldQuery: false`) is written down and gets a result without a turn.
+    if (message.shouldQuery === false) {
+      me.chain = me.chain.then(() => {
+        record(query, 'user', message.message.content, message.uuid ? { uuid: message.uuid } : {});
+        if (message.uuid) me.last = message.uuid;
+        query.result({ session_id: me.id, num_turns: 0, total_cost_usd: 0 });
+      });
+      return;
+    }
     if (me.busy && JSON.stringify(message.message.content).includes('By the way')) { recordQueued(query, message); return; }
     me.chain = me.chain.then(async () => { me.busy = true; try { await turn(query, message); } finally { me.busy = false; } }).catch(error => console.warn(`[fake claude] ${error.message}`));
   };

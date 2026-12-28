@@ -33,6 +33,8 @@ const { pictureSize, pictureType } = require('../lib/picture-size');
 const { MAX_QUERY } = require('../lib/chat-search');
 const { redactLine } = require('../lib/attention-run-log');
 const claudeSdk = require('../lib/claude-sdk');
+const chatShell = require('../lib/chat-shell');
+const claudeSettings = require('../lib/claude-settings-files');
 const { readBranch } = require('../lib/git-branch');
 
 const { classifyUsageError, USAGE_SIGNED_OUT } = claudeSdk;
@@ -46,6 +48,7 @@ const DELTA_MS = 50;
 const MAX_LIVE = 8;
 const MAX_ENTRIES = 100;
 const MAX_QUEUE = 50;
+const MAX_SHELLS = 4; // `!` commands of one session that run at once
 const MAX_TEXT = 200000;
 const MAX_QUEUE_BYTES = 64 * 1024 * 1024;
 const LEAF_AFTER_MS = 1500;
@@ -176,7 +179,7 @@ const PICTURE_MS = 15000;
 
 function createClaudeChatHost({
   adapter, loadSdk = () => claudeSdk.loadSdk(), programVersion = claudeSdk.programVersion, now = Date.now, timers = { setTimeout, clearTimeout }, maxLive = () => MAX_LIVE, idleMs = IDLE_MS, deltaMs = DELTA_MS,
-  logLimits = {}, spawn = childProcess.spawn, log = console, monitorMs = MONITOR_MS, taskOutputMs = TASK_OUTPUT_MS,
+  logLimits = {}, spawn = childProcess.spawn, log = console, monitorMs = MONITOR_MS, taskOutputMs = TASK_OUTPUT_MS, shell = chatShell.runShell,
 }) {
   const entries = new Map(); // "task:terminal" -> entry
   let disposed = false;
@@ -213,7 +216,7 @@ function createClaudeChatHost({
       state: 'none', error: null, opened: false, turnStartedAt: null, turnActive: false, stateEvents: false,
       stderr: createStderrTail(), pending: new Map(), queue: [], sent: new Set(), sentQueue: '[]', calls: new Map(), sendNow: false, sendNowTimer: null, moving: null, background: new Map(), info: null, costBase: 0, resumable: false,
       records: new Set(), recycleTimer: null, delta: null, deltaTimer: null, messageIds: new Map(), lastActive: now(),
-      usage: null, todos: null, reportedWaiting: false, tasks: createTasks(now), commandInfo: { terminal: [], skills: [] }, commandList: null, child: null, leaf: null, leafTimer: null,
+      shells: new Map(), quiet: 0, usage: null, todos: null, reportedWaiting: false, tasks: createTasks(now), commandInfo: { terminal: [], skills: [] }, commandList: null, child: null, leaf: null, leafTimer: null,
     };
     // Messages that still waited when the server stopped.
     for (const item of adapter.loadQueue?.(entry.taskId, entry.terminalId) || []) { entry.queue.push(item); entry.sent.add(item.id); }
@@ -328,13 +331,15 @@ function createClaudeChatHost({
   }
 
   // ---- queue and turns ----
-  const queueView = entry => entry.queue.map(item => ({ id: item.id, text: item.text, images: item.images.length, priority: item.priority, ...(item.files?.length ? { files: fileView(item.files) } : {}) }));
+  // A finished `!` command waits in the queue like a message, but is not one: no chip, not kept over a restart, not returned to the box.
+  const isShell = item => item.source === 'shell';
+  const queueView = entry => entry.queue.filter(item => !isShell(item)).map(item => ({ id: item.id, text: item.text, images: item.images.length, priority: item.priority, ...(item.files?.length ? { files: fileView(item.files) } : {}) }));
   const queueEvent = entry => ({ type: 'queue', items: queueView(entry), send_now: entry.sendNow });
   function queueChanged(entry) {
     const text = JSON.stringify(queueView(entry));
     if (text === entry.sentQueue) return refreshSendNow(entry);
     entry.sentQueue = text;
-    try { adapter.saveQueue?.(entry.taskId, entry.terminalId, entry.queue); } catch (error) { log.warn(`[claude-chat] the waiting messages could not be kept: ${cleanMessage(error)}`); }
+    try { adapter.saveQueue?.(entry.taskId, entry.terminalId, entry.queue.filter(item => !isShell(item))); } catch (error) { log.warn(`[claude-chat] the waiting messages could not be kept: ${cleanMessage(error)}`); }
     entry.sendNow = offersSendNow(entry);
     emit(entry, queueEvent(entry));
   }
@@ -423,10 +428,21 @@ function createClaudeChatHost({
 
   // A queued message goes to Claude: now it is read and part of the conversation.
   function deliver(entry, item) {
+    if (isShell(item)) return deliverShell(entry, item);
     const content = contentOf(item);
     keepPictures(entry, item);
     emit(entry, { type: 'user', id: item.id, text: item.text, images: item.images.length, source: item.source, ...(item.images.length ? { pictures: item.images.map(image => pictureSize(image.data)) } : {}), ...(item.files?.length ? { files: fileView(item.files) } : {}) });
     entry.input.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, priority: item.priority, ...(UUID.test(item.id) ? { uuid: item.id } : {}) });
+  }
+  // A command and its output, as two messages of the conversation. Claude answers after it when `respondToBashCommands` says so; else it only reads it
+  // with the next message (`shouldQuery: false`). The first one's id is the run's, so the history names the same row.
+  function deliverShell(entry, item) {
+    const [input, output] = chatShell.messagesOf(item.command, item.result);
+    const message = (content, extra) => ({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, priority: item.priority, ...extra });
+    entry.input.push(message(input, { shouldQuery: false, ...(UUID.test(item.id) ? { uuid: item.id } : {}) }));
+    entry.input.push(message(output, item.respond ? {} : { shouldQuery: false }));
+    const shell = entry.shells.get(item.id);
+    if (shell) entry.shells.delete(item.id);
   }
   // 'idle' (no turn runs): all 'next' messages, else the first 'later' one. 'boundary' (a tool of the main thread just finished): the 'next' ones.
   function flushQueue(entry, when) {
@@ -438,13 +454,19 @@ function createClaudeChatHost({
     entry.queue = entry.queue.filter(item => !items.includes(item));
     cancelTimer(entry.recycleTimer);
     queueChanged(entry);
-    beginTurn(entry);
+    const talks = item => !isShell(item) || item.respond;
+    // Appended messages each get a result with no turn of their own; counted so it does not end or start one.
+    if (!entry.turnActive) entry.quiet += items.filter(isShell).reduce((total, item) => total + (item.respond ? 1 : 2), 0);
+    if (items.some(talks)) beginTurn(entry);
     for (const item of items) deliver(entry, item);
     setState(entry);
+    if (!entry.turnActive) armRecycle(entry);
   }
 
   // ---- the process ----
-  const busy = entry => entry.turnActive || entry.starting || entry.pending.size > 0 || entry.background.size > 0 || entry.queue.length > 0;
+  const runningShells = entry => [...entry.shells.values()].filter(shell => shell.run).length;
+  const stopShells = entry => { for (const shell of entry.shells.values()) shell.run?.stop(); };
+  const busy = entry => entry.turnActive || entry.starting || entry.pending.size > 0 || entry.background.size > 0 || entry.queue.length > 0 || runningShells(entry) > 0;
   // While a monitor runs, the transcript is read every few seconds for the time of its last event (lib/chat-monitor-events.js).
   function watchMonitors(entry) {
     if (!entry.query || !entry.tasks.monitors().length) {
@@ -502,6 +524,7 @@ function createClaudeChatHost({
     entry.turnActive = false;
     entry.turnStartedAt = null;
     entry.stateEvents = false;
+    entry.quiet = 0;
     entry.background = new Map();
     entry.calls.clear();
     refreshSendNow(entry);
@@ -760,6 +783,8 @@ function createClaudeChatHost({
         entry.usage.result(message);
         setInfo(entry, { cost_usd: entry.usage.view().session.cost_usd || 0 });
         emitUsage(entry);
+        // The answer to an appended `!` message: no turn ended.
+        if (message.num_turns === 0 && entry.quiet > 0 && !message.is_error) { entry.quiet -= 1; break; }
         const failed = message.is_error || message.subtype !== 'success';
         const text = failed ? [message.result, ...(Array.isArray(message.errors) ? message.errors : [])].filter(Boolean).join(' ') : '';
         if (entry.signedOut || (failed && text && classifyUsageError(text) === USAGE_SIGNED_OUT)) return signedOutNow(entry);
@@ -803,7 +828,7 @@ function createClaudeChatHost({
       }
       case 'session_state_changed':
         entry.stateEvents = true;
-        if (message.state === 'running') { if (!onlyBackground(entry)) beginTurn(entry); setState(entry); } else if (message.state === 'idle') endTurn(entry, gen);
+        if (message.state === 'running') { if (!onlyBackground(entry) && !(entry.quiet > 0 && !entry.turnActive)) beginTurn(entry); setState(entry); } else if (message.state === 'idle') { entry.quiet = 0; endTurn(entry, gen); }
         break;
       case 'status':
         if (message.permissionMode && message.permissionMode !== entry.info.permission_mode) {
@@ -1083,8 +1108,61 @@ function createClaudeChatHost({
       usage: usageView(entry), todos: entry.todos.list(), tasks: entry.tasks.list(),
       ...(decisions ? { decisions: decisions.list(entry.taskId, entry.terminalId) } : {}),
       seen_at: adapter.seenAt?.(entry.taskId, entry.terminalId) ?? null,
+      ...(entry.shells.size ? { shells: [...entry.shells.values()].map(shell => shell.view) } : {}),
       first_seq: entry.log.firstSeq(), last_seq: entry.log.lastSeq(),
     };
+  }
+
+  // ---- `!` commands ("Shell commands" in docs/design/claude-chat-commands.md) ----
+  // Starts the command at once, also while a turn runs, with the folder, environment and user of the session's process (which is started when there is
+  // none). Its result waits for the conversation like a message.
+  function runCommand(taskId, terminalId, body) {
+    const row = rowOf(taskId, terminalId);
+    if (disposed) throw fail('CHAT_START_FAILED', 503);
+    if (row.archived) throw fail('TASK_ARCHIVED', 409);
+    if (adapter.switching?.(Number(taskId), String(terminalId))) throw fail('CHAT_SWITCHING', 409, 'This session is being switched.');
+    const { id, command } = body && typeof body === 'object' ? body : {};
+    if (typeof id !== 'string' || !UUID.test(id) || typeof command !== 'string' || !command.trim() || command.length > chatShell.MAX_COMMAND) throw fail('CHAT_SHELL_INVALID', 400);
+    const entry = entryFor(taskId, terminalId);
+    ensureInfo(entry, row);
+    if (entry.sent.has(id)) return { id };
+    if (runningShells(entry) >= MAX_SHELLS) throw fail('CHAT_SHELL_BUSY', 409, 'Several commands are running already. Wait for one or stop it.');
+    if (entry.query && !busy(entry) && (stale(entry) || adapter.busyElsewhere(entry.taskId, entry.terminalId, row.sessionId))) closeProcess(entry, 'idle');
+    if (!entry.query && !entry.starting) begin(entry, prepareStart(entry, row));
+    const launch = entry.launch;
+    entry.sent.add(id);
+    entry.lastActive = now();
+    cancelTimer(entry.recycleTimer);
+    dropSuggestion(entry);
+    adapter.input(entry.taskId, entry.terminalId);
+    const view = { id, command, status: 'running', at: now(), cwd: launch.cwd };
+    const kept = { view, run: shell({ command, cwd: launch.cwd, env: launch.env, runAs: launch.runAs || null }) };
+    entry.shells.set(id, kept);
+    emit(entry, { type: 'shell', shell: view });
+    kept.run.done.then(result => finishCommand(entry, kept, result)).catch(error => log.warn(`[claude-chat] a shell command was lost: ${cleanMessage(error)}`));
+    return { id };
+  }
+  function finishCommand(entry, kept, result) {
+    // The row was closed or switched away meanwhile: the result goes nowhere.
+    if (disposed || entries.get(entry.key) !== entry || entry.shells.get(kept.view.id) !== kept) return;
+    kept.run = null;
+    const { code, stdout, stderr, stopped, timedOut, truncated, durationMs } = result;
+    kept.view = { ...kept.view, status: 'done', exit_code: code, stdout, stderr, stopped, timed_out: timedOut, truncated, duration_ms: durationMs };
+    emit(entry, { type: 'shell', shell: kept.view });
+    let respond = true;
+    try { respond = claudeSettings.setting(entry.launch?.env?.CLAUDE_CONFIG_DIR, kept.view.cwd, 'respondToBashCommands') !== false; } catch { /* the default */ }
+    entry.queue.push({ id: kept.view.id, source: 'shell', command: kept.view.command, result: { code, stdout, stderr, stopped, timedOut }, respond, priority: 'next', text: '', images: [], files: [], at: now() });
+    try {
+      if (!entry.query && !entry.starting) begin(entry, prepareStart(entry, rowOf(entry.taskId, entry.terminalId)));
+      else flushQueue(entry, 'idle');
+    } catch (error) { log.warn(`[claude-chat] a shell command's result waits: ${cleanMessage(error)}`); }
+  }
+  function stopCommand(taskId, terminalId, id) {
+    rowOf(taskId, terminalId);
+    const run = known(taskId, terminalId)?.shells.get(id)?.run;
+    if (!run) throw fail('CHAT_SHELL_GONE', 409, 'The command has ended already');
+    run.stop();
+    return { ok: true };
   }
 
   // ---- links opened by programs ("Links opened by programs" in docs/design/open-links.md; routes/terminal.js offerLink) ----
@@ -1113,7 +1191,7 @@ function createClaudeChatHost({
       send(entry, JSON.stringify({ at: now(), type: 'open-link', id, url, agent: 'claude' }));
     });
   }
-  // A copy by a program of the session ("Copies of a chat session" in docs/design/claude-chat.md): sent to the pages that read the stream, not kept in
+  // A copy by a program of the session ("Copies and links of a chat session" in docs/design/claude-chat.md): sent to the pages that read the stream, not kept in
   // the log, so a page that connects later does not offer an old copy.
   function offerCopy(taskId, terminalId, text) {
     const entry = known(taskId, terminalId);
@@ -1229,7 +1307,8 @@ function createClaudeChatHost({
     const row = rowOf(taskId, terminalId);
     const entry = entryFor(taskId, terminalId);
     ensureInfo(entry, row);
-    const dropped = entry.queue.length;
+    stopShells(entry);
+    const dropped = entry.queue.filter(item => !isShell(item)).length;
     // What the switch cuts off (the new view continues it), and the waiting messages that go back to the person (T-Agent's own continue prompts do not).
     const cut = entry.turnActive || entry.pending.size > 0 || entry.queue.some(internal);
     const returned = entry.queue.filter(item => !internal(item) && item.text).map(item => item.text);
@@ -1463,6 +1542,8 @@ function createClaudeChatHost({
     const entry = known(taskId, terminalId);
     if (!entry) return false;
     const had = Boolean(entry.query || entry.starting);
+    stopShells(entry);
+    entry.shells = new Map();
     answersLost(entry, entry.queue);
     entry.queue = [];
     queueChanged(entry);
@@ -1541,6 +1622,7 @@ function createClaudeChatHost({
   function dispose() {
     disposed = true;
     for (const entry of [...entries.values()]) {
+      stopShells(entry);
       entry.queue = [];
       if (entry.query || entry.starting) closeProcess(entry, 'stopped');
       cancelTimer(entry.recycleTimer);
@@ -1577,7 +1659,7 @@ function createClaudeChatHost({
   }
 
   return {
-    answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, offerCopy, linkResult, commands, search, picture, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, choosePermission, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
+    answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, offerCopy, linkResult, runCommand, stopCommand, commands, search, picture, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, choosePermission, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
     get: (taskId, terminalId) => {
       const entry = known(taskId, terminalId);
       const background = entry ? [...entry.background.values()] : [];

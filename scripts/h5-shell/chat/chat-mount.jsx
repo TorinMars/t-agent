@@ -104,6 +104,7 @@ export function createChatView(host, { ui, base, onStatus, openFile, fileSource,
       return sent;
     },
     interrupt: () => controller.interrupt(),
+    runShell: command => controller.runShell(command),
     settings: change => controller.settings(change),
     takeBack: id => controller.takeBack(id),
     togglePanel: panel.toggle,

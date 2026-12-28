@@ -194,13 +194,15 @@ function createTranslator({ db, sessionSecret, fetchImpl = (...args) => fetch(..
 
   // One call of the provider's chat endpoint with these messages (after the system message). Answers the response when it is ok; every failure is a
   // TranslatorError with the provider's own reason. `signal` aborts the call (a timeout or the caller); the caller maps the abort.
-  async function post({ all, config, label }, system, messages, { temperature, json = false, stream = false, maxTokens = 0, tools = null, toolChoice = null }, signal) {
+  async function post({ all, config, label }, system, messages, { temperature, json = false, stream = false, maxTokens = 0, thinking = true, tools = null, toolChoice = null }, signal) {
     const response = await fetchImpl(`${config.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
       body: JSON.stringify({
         model: config.model, temperature, stream,
         ...glmReasoning(all.provider, config.model),
+        // DeepSeek thinks by default; a short lookup does not need it. GLM's switch is glmReasoning, for every call.
+        ...(!thinking && all.provider === 'deepseek' ? { thinking: { type: 'disabled' } } : {}),
         ...(json ? { response_format: { type: 'json_object' } } : {}),
         ...(maxTokens > 0 ? { max_tokens: maxTokens } : {}),
         ...(tools ? { tools, ...(toolChoice ? { tool_choice: toolChoice } : {}), ...(stream ? { stream_options: { include_usage: true } } : {}) } : {}),
@@ -237,13 +239,13 @@ function createTranslator({ db, sessionSecret, fetchImpl = (...args) => fetch(..
 
   // Sends one system + user message to the chosen provider and returns the text of its answer. Every failure is a TranslatorError with the provider's own reason.
   // `options` (the Learn mistake analysis): `timeoutMs` instead of TIMEOUT_MS, `json` asks for a JSON object (response_format, which DeepSeek and GLM
-  // both take), `temperature`.
-  async function complete(owner, system, user, { timeoutMs = TIMEOUT_MS, json = false, temperature = 0 } = {}) {
+  // both take), `temperature`, `maxTokens`, `thinking: false` (no reasoning before the answer, where the provider can switch it off).
+  async function complete(owner, system, user, { timeoutMs = TIMEOUT_MS, json = false, temperature = 0, maxTokens = 0, thinking = true } = {}) {
     const provider = activeProvider(owner);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const response = await post(provider, system, [{ role: 'user', content: user }], { temperature, json }, controller.signal);
+      const response = await post(provider, system, [{ role: 'user', content: user }], { temperature, json, maxTokens, thinking }, controller.signal);
       const output = text(contentOf(await response.json())).replace(/^```[a-z]*\n?|\n?```$/gi, '').trim();
       if (!output) throw new TranslatorError('Translation result is empty', 502);
       return output;

@@ -1124,7 +1124,7 @@ async function progress(browser, base, engine, view) {
   const panel = page.locator('#h5-chat-panel');
   const card = panel.locator('.h5-chat-panel-card[data-state="running"]').first();
   await card.locator('.h5-chat-progress-line').waitFor(WAIT);
-  assert.equal(await card.locator('[role="progressbar"]').getAttribute('aria-valuenow'), '41', name);
+  assert.equal(await card.locator('.MuiLinearProgress-root').getAttribute('aria-valuenow'), '41', name);
   assert.equal(await card.locator('.h5-chat-progress-line').textContent(), zh ? '363 / 875 \u00b7 \u5931\u8d25 1 \u00b7 \u7ea6\u5269 6 \u5206\u949f' : '363 / 875 \u00b7 1 of them failed \u00b7 About 6 min left', name);
   await t.press(card.locator('.h5-chat-panel-name'));
   await card.locator('.h5-chat-panel-fails', { hasText: 'chat-task-rows' }).waitFor(WAIT);
@@ -1135,7 +1135,8 @@ async function progress(browser, base, engine, view) {
   setTasks(engine, [run({ progress: { ...said41, at: Date.now() - 5 * 60_000 - 2000 } })]);
   await card.locator('[data-part="stale"]').waitFor(WAIT);
   assert.match(await card.locator('[data-part="stale"]').textContent(), zh ? /5 \u5206\u949f\u6ca1\u66f4\u65b0/ : /No update for 5 min/, name);
-  assert.equal(await card.locator('[role="progressbar"]').count(), 1, name);
+  assert.equal(await card.locator('.MuiLinearProgress-root').count(), 1, name);
+  assert.ok(await card.locator('.h5-chat-progress-line [data-part]').evaluateAll(nodes => nodes.every(node => node.getBoundingClientRect().right <= node.closest('.h5-chat-panel-card').getBoundingClientRect().right + 0.5)), `${name}: no part of the line is cut`);
   await shot(page, `${name}-stale`);
   const ended = (status, failed, fails) => run({ status, ended_at: Date.now(), progress: { done: 875, total: 875, failed, ...(fails ? { fails } : {}), at: Date.now() } });
   setTasks(engine, [ended('failed', 2, ['test/a.test.js', 'scripts/test-b-browser.cjs'])]);

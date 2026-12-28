@@ -62,8 +62,14 @@ function ProgressLine({ progress, state, sx }) {
   }, [state]);
   const parts = progressParts(progress, { state, now: Date.now(), tr: (words, value) => (value === undefined ? t(words) : tfill(words, value)) });
   return (
-    <Box component="span" className="h5-chat-progress-line" sx={{ display: 'block', minWidth: 0, fontSize: 12, fontVariantNumeric: 'tabular-nums', ...ELLIPSIS, ...sx }}>
-      {parts.map((part, index) => <Box key={part.key} component="span" data-part={part.key} sx={part.bad ? { color: 'error.main' } : undefined}>{index ? ' \u00b7 ' : ''}{part.text}</Box>)}
+    <Box component="span" className="h5-chat-progress-line" sx={{ display: 'block', minWidth: 0, fontSize: 12, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere', ...sx }}>
+      {/* A narrow panel wraps between the parts: none of them is cut. */}
+      {parts.map((part, index) => (
+        <Box key={part.key} component="span">
+          {index ? ' \u00b7 ' : ''}
+          <Box component="span" data-part={part.key} sx={{ whiteSpace: 'nowrap', ...(part.bad ? { color: 'error.main' } : null) }}>{part.text}</Box>
+        </Box>
+      ))}
     </Box>
   );
 }
@@ -72,7 +78,7 @@ function ProgressLine({ progress, state, sx }) {
 function Progress({ progress }) {
   return (
     <Box component="span" className="h5-chat-progress" sx={{ gridColumn: '2 / 4', display: 'block', minWidth: 0, pt: '5px' }}>
-      <LinearProgress variant="determinate" value={(progress.done / progress.total) * 100} aria-label={progress.label ? t(progress.label) : t('Progress')} sx={theme => ({ height: theme.chat.progress })} />
+      <LinearProgress variant="determinate" value={Math.floor((progress.done / progress.total) * 100)} aria-label={progress.label ? t(progress.label) : t('Progress')} sx={theme => ({ height: theme.chat.progress })} />
       <ProgressLine progress={progress} state="running" sx={{ color: 'text.secondary', mt: '3px' }} />
     </Box>
   );

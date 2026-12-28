@@ -257,6 +257,8 @@ text-to-speech engine, so a small bridge, `tagentSpeech` ("The page and the app"
   installed engines (`com.google.android.tts` and the like) without `QUERY_ALL_PACKAGES`. No new permission is declared; the engine itself asks none beyond what Android's text-to-speech API already needs.
 - **Logging never carries spoken text.** Every status, speak and event is logged under the tag `TAgentSpeech`, naming only the text's length, never its characters (`test/android-app.test.js` checks the
   log line's shape).
+- **Chinese on the same emulator** (2026-12-28, the debug build): `status` with `zh-CN` answered `available` with the voice `zh-CN-language`, a `speak` of mixed Chinese and English gave `start` and `end`, an
+  English reading after it too, and the status without `lang` named `en-US-language` again. Not verified: how it sounds, a real phone, an engine without a Chinese voice (covered by the JVM tests only).
 - **Verified on an Android 15 emulator** (`tagent-api35`, the debug build, `com.google.android.tts` present): `status` answered `available=true reason= voice=en-US-language` once an English voice was
   installed in the engine's own settings; a real `speak` from the Learn page's dictation screen (Tap to play) produced `speak id=… lang=en-US rate=1.0` then `event … start` and `event … end` in logcat
   (confirmed again at `rate=0.7` for Slowly); with the engine's package disabled (`pm disable-user com.google.android.tts`) and the app restarted, `status` answered `available=false reason=no-engine`

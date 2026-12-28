@@ -73,9 +73,8 @@ function fake({ save = 'saved', mark } = {}) {
 
 test('what was fetched is kept: marks, meanings, sentences, and a word is posted once', async () => {
   const { createReadingHelp } = await load();
-  const off = [];
   const { api, calls } = fake();
-  const help = createReadingHelp(api, { onOff: key => off.push(key) });
+  const help = createReadingHelp(api);
   await help.toggle('k', 'I verify it. Small bursts come.');
   assert.equal(help.turn('k').status, 'done');
   await help.open('k', { word: 'verify', sentence: 'I verify it.' }, help.turn('k').words[0]);
@@ -91,7 +90,7 @@ test('what was fetched is kept: marks, meanings, sentences, and a word is posted
   assert.equal(help.turn('k').saved, 2);
   assert.equal(help.turn('k').looked.length, 2);
   await help.toggle('k', '');
-  assert.deepEqual([help.turn('k').on, help.pop(), off], [false, null, ['k']]);
+  assert.deepEqual([help.turn('k').on, help.pop()], [false, null]);
   await help.toggle('k', '');
   await help.open('k', { word: 'verify', sentence: 'I verify it.' });
   await help.chinese();

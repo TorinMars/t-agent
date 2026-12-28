@@ -125,7 +125,7 @@ export function ChatFooter({ ui, chat, view, phone, onPanel, onScreen }) {
       </Box>
       <Box ref={state} className="h5-chat-footer-mode" sx={{ ...LINE, ...STATE_DROPS }}>
         {shellMode ? (
-          <Box component="span" className="h5-chat-shell-hint" sx={[CUT, theme => ({ color: theme.chat.shell.mark })]}>{tfill(touch ? '! shell \u00b7 runs in {1} \u00b7 Send runs it' : '! shell \u00b7 runs in {1} \u00b7 Enter runs it', folderName(info.cwd || '') || '~')}</Box>
+          <Box component="span" className="h5-chat-shell-hint" sx={[CUT, theme => ({ color: theme.chat.shell.mark })]}>{tfill(touch ? '! shell \u00b7 runs in {1} \u00b7 Send runs it' : '! shell \u00b7 runs in {1} \u00b7 Enter runs it', keep(folderName(info.cwd || '') || '~'))}</Box>
         ) : (<>
         <ModeControl ui={ui} chat={chosen} phone={!wide} line sx={[control(false), { flex: '0 0 auto', '& > .h5-chat-mode-words': CUT }, theme => (theme.inputRow.mode[mode] ? { color: theme.inputRow.mode[mode], '@media (hover: hover)': { '&:hover': { color: theme.inputRow.mode[mode], textDecoration: 'underline', textUnderlineOffset: '2px' } } } : null)]} />
         {beside.length ? (

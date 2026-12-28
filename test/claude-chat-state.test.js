@@ -818,6 +818,24 @@ test('a message with pictures that waits while Claude starts is in one place at 
   assert.deepEqual(where(), { list: [{ images: 2, pictures: sizes }], waiting: [] });
 });
 
+test('a browser question that ended is a row after the call that asked, else at its time', async () => {
+  const { createChat, toRows, reduce } = await import('../scripts/h5-shell/chat/chat-state.mjs');
+  const tool = (id, at) => ({ kind: 'tool', key: `t:${id}`, id, name: 'Bash', input: {}, status: 'done', startedAt: at });
+  const text = (key, at) => ({ kind: 'text', key, text: 'ok', at });
+  const state = { ...createChat(), loaded: true, items: [tool('a', 100), text('x', 200), tool('b', 300), text('y', 400)] };
+  const keys = list => toRows({ ...state, browserAnswers: list }).map(row => row.key).filter(key => !key.startsWith('foot'));
+  assert.deepEqual(keys([{ id: '1', after: 'a', at: 999 }]).slice(0, 3), ['t:a', 'browser:1', 'x']);
+  assert.deepEqual(keys([{ id: '2', after: null, at: 350 }]).slice(0, 4), ['t:a', 'x', 't:b', 'browser:2']);
+  const more = { ...state, historyNext: 'older' };
+  assert.equal(toRows({ ...more, browserAnswers: [{ id: '3', at: 50 }] }).some(row => row.type === 'browser'), false, 'it waits for the older page');
+  assert.deepEqual(reduce(state, { type: 'event', event: { seq: 1, type: 'browser_answers', browser_answers: [{ id: '4' }] } }).browserAnswers, [{ id: '4' }]);
+  // A call inside a shut background line: its row stands after the line, not at the end of the conversation.
+  const marker = { kind: 'note', key: 'bg1', task: 't1', at: 150, text: 'Finished' };
+  const folded = { ...state, items: [marker, tool('c', 160), text('z', 170), { kind: 'user', key: 'u', text: 'next', at: 500 }, text('w', 600)] };
+  const rows = toRows({ ...folded, browserAnswers: [{ id: '5', after: 'c', at: 999 }] });
+  assert.deepEqual(rows.slice(0, 3).map(row => row.type), ['bg', 'browser', 'user']);
+});
+
 test('a `!` command is one row: live, from the history, and not twice', async () => {
   const h = await harness();
   h.event({ type: 'shell', shell: { id: 'r1', command: 'ls', status: 'running', at: 1 } });

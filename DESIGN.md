@@ -208,9 +208,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.378.1 Mac app screenshots: Option+A captures by default, and Shortcuts > Custom records your own keys for capture, pin and hide or show pins
-> v2.379.0 The T-Attention steward may approve permission requests of other chat sessions (off by default, the server enforces the limits), and a task's links stay shown after switching sessions
-> v2.379.1 The Mac app signs with its own certificate on macOS 26 too, so the Screen Recording permission is kept across rebuilds
 > v2.380.0 Claude chat: a Translate button shows a reply in Chinese below it, and background tasks are listed in the right panel (a panel from the right on a phone), so the input box no longer moves
 > v2.380.1 Mac app: building with install no longer leaves a second T-Agent.app in the source folder
 > v2.381.0 Claude sessions open in chat by default: new ones, and existing idle ones the first time they are opened; a session you switch back stays in the terminal
@@ -228,3 +225,6 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.387.1 The progress bar finds the task of a redirected command on Linux too.
 > v2.388.0 A background result in a Claude chat is one line that does not move the view; reading help and translation stay on your reply; no more stray rows for commands.
 > v2.389.0 Claude chat gets ! shell commands, an MCP screen, screens for /permissions, /hooks, /memory, /status, /config and /login, Open in terminal view, and copied text reaches your device.
+> v2.389.1 The shell hint keeps a folder's name untranslated.
+> v2.390.0 A browser approval can be answered inside its session, in chat and terminal views, and the session shows Needs you.
+> v2.391.0 All bookmarks of T-Agent Browser sync through T-Agent between computers (up to 200,000).

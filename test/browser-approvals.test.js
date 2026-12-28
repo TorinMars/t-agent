@@ -35,13 +35,14 @@ const site = (over = {}) => ({
   ...over,
 });
 
-async function setup({ features = FEATURES, describe = () => LABELS, liveSessions, now = () => CLOCK, confirmMs, schedule, scheduleIds } = {}) {
+async function setup({ features = FEATURES, callOf = () => null, describe = () => LABELS, liveSessions, now = () => CLOCK, confirmMs, schedule, scheduleIds } = {}) {
   const env = await bridgeServer({ bridgeOptions: { engine: () => ENGINE } });
   const paired = env.bridge.pair({ code: env.bridge.createPairCode().code, name: 'Chrome', version: '1.2.0' });
   let notified = 0;
   const approvals = createBrowserApprovals({
     db: env.db,
     now,
+    callOf,
     ...(describe ? { describe } : {}),
     ...(liveSessions ? { liveSessions } : {}),
     ...(schedule ? { schedule } : {}),
@@ -81,15 +82,15 @@ test('an action and a site request reach the list of their task in the page shap
       {
         id: 'ap_k3f9x2m1q8', engine_id: 'eng', kind: 'action', risk: 'send', task_id: '21', terminal_id: 'term-b',
         session: { name: 'claude-1', task_title: 'Fix login redirect', agent: 'claude' },
-        action: { verb: 'click', name: 'Send invoice', n: null, http_method: null, why: 'text' },
-        site: 'acme.example', to_site: null, cause: null,
+        action: { verb: 'click', name: 'Send invoice', n: null, http_method: null, why: 'text', element: 'button' },
+        site: 'acme.example', to_site: null, cause: null, browser: 'extension', intent: null, after: null,
         created_at: 1764600000000, expires_at: 1764600300000,
         answers: ['deny', 'allow_once', 'allow_always'],
       },
       {
         id: 'ap_p7d2q9w8e1', engine_id: 'eng', kind: 'site', risk: null, task_id: '21', terminal_id: 'term-b',
         session: { name: 'claude-1', task_title: 'Fix login redirect', agent: 'claude' },
-        action: null, site: 'acme.example', to_site: 'partner.example', cause: 'page',
+        action: null, site: 'acme.example', to_site: 'partner.example', cause: 'page', browser: 'extension', intent: null, after: null,
         created_at: 1764600001000, expires_at: null,
         answers: ['take_back', 'allow_once'],
       },
@@ -471,5 +472,43 @@ test('a schedule is one session: its rule is kept under the schedule key, named 
     assert.deepEqual(listed.rules.map(rule => [rule.session_key, rule.session.name, rule.live]), [[SCHEDULE_KEY, 'Nightly report', true]]);
     ids = [];
     assert.equal((await env.ask('rules.list')).result.rules[0].live, false, 'the schedule is gone: its rule is no longer live');
+  } finally { await teardown(env); }
+});
+
+test('the request says what the session is doing and what kind of control it is about, and keeps no text of the element', async () => {
+  const env = await setup({ callOf: (task, terminal) => (task === '21' && terminal === 'term-b' ? { after: 'toolu_1', intent: 'Submit the report' } : null) });
+  try {
+    env.ext.event('approval.requested', action({ target: { tag: 'input', type: 'submit', name: 'Go', context: 'SECRET TEXT' } }));
+    await waitFor(() => env.approvals.list([21]).length === 1);
+    const [request] = env.approvals.list([21]);
+    assert.equal(request.action.element, 'button');
+    assert.equal(request.intent, 'Submit the report');
+    assert.equal(request.after, 'toolu_1');
+    assert.ok(!JSON.stringify(request).includes('SECRET'));
+  } finally { await teardown(env); }
+});
+
+test('how a question ends is kept in the database: the recent ones for the pages, all of a session for its chat', async () => {
+  let at = CLOCK;
+  const env = await setup({ now: () => at, callOf: () => ({ after: 'toolu_9', intent: '' }) });
+  try {
+    env.ext.event('approval.requested', action());
+    env.ext.event('approval.requested', site());
+    await waitFor(() => env.approvals.list([21]).length === 2);
+    env.ext.event('approval.resolved', resolvedEvent('ap_k3f9x2m1q8', { by: 'panel', resolved_at: CLOCK }));
+    env.ext.event('approval.resolved', resolvedEvent('ap_p7d2q9w8e1', { outcome: 'expired', scope: null, by: 'timer', resolved_at: CLOCK + 1 }));
+    await waitFor(() => env.approvals.sessionAnswers(21, 'term-b').length === 2);
+    assert.deepEqual(env.approvals.sessionAnswers(21, 'term-b').map(item => [item.id, item.outcome, item.by, item.verb, item.name, item.site, item.after]), [
+      ['ap_k3f9x2m1q8', 'allowed', 'panel', 'click', 'Send invoice', 'acme.example', 'toolu_9'],
+      ['ap_p7d2q9w8e1', 'expired', 'timer', null, null, 'partner.example', 'toolu_9'],
+    ]);
+    assert.equal(env.approvals.recentAnswers([21]).length, 2);
+    assert.deepEqual(env.approvals.recentAnswers([22]), []);
+    assert.deepEqual(env.approvals.sessionAnswers(21, 'other'), []);
+    at = CLOCK + 11 * 60_000;
+    assert.deepEqual(env.approvals.recentAnswers([21]), [], 'not news after ten minutes');
+    assert.equal(env.approvals.sessionAnswers(21, 'term-b').length, 2, 'the chat keeps its rows');
+    const again = createBrowserApprovals({ db: env.db });
+    assert.equal(again.sessionAnswers(21, 'term-b').length, 2, 'after a restart of the server');
   } finally { await teardown(env); }
 });

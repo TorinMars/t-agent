@@ -198,6 +198,7 @@ export const initialState = () => ({
   // each with `source`, `engine_name` and `answer_base`): the cards at the top of "Needs you" and their notices ("Browser requests" in
   // docs/design/page-attention.md; attention-browser-requests.mjs).
   browserRequests: [],
+  browserAnswers: [],
   attentionLater: null, // the Later menu of a due reminder: { key, x, y, align, nonce } (AttentionLater.jsx)
   // Plan usage (plan-usage-feed.mjs, PlanUsage.jsx): the last reading of each engine { status: 'ok' | 'offline' | 'missing', answer, fetchedAt }, by
   // its key; `open`: the details are shown; `refreshing`: a Refresh is on its way.

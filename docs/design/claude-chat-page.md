@@ -301,6 +301,10 @@ A request is a card that sits on the top edge of the composer, with a dot in the
 - Question: the question, then one row per option (radio or checkbox, label and description) and "Other", whose field opens when it is chosen. Submit sends `answers`; "Do not answer" denies. With several questions each says which it is ("1 of 2"), and the line under the buttons says what is missing ("Answer question 2") while Submit is disabled. The list fades at its lower edge while there is more below. With a pointer the option rows have the dense row height and the card may take up to 60% of the view's height (touch: 45%), never over the header.
 - Plan: the plan as Markdown in an area of at most half the view; Keep planning (with a message), Approve and accept edits, Approve.
 
+## Browser requests
+
+A browser question of the session is the request card on the input box (`BrowserAsk.jsx`; "In the session" in [page-attention.md](page-attention.md)), and the running command's step says "waiting for you". Each question that ended is a step row after the call that asked (else at its time; one older than the loaded conversation waits for that page): what was asked and how it ended, from `browser_answers` (`browserRows` in `chat-state.mjs`, `stepOf`). Test: `scripts/test-h5-chat-browser-approval-browser.cjs`.
+
 ## Sending and queueing
 
 A question Claude recorded while it went on working has its own block in the conversation, a strip on the input box and a list ("The page" in [claude-chat-decisions.md](claude-chat-decisions.md)).

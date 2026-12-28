@@ -67,14 +67,14 @@ const ID_B = '22222222-2222-4222-8222-222222222222';
 const TOKEN_TO_B = `tae_${'a'.repeat(43)}`; // A calls B with it (B issued it)
 const TOKEN_TO_A = `tae_${'b'.repeat(43)}`;
 
-function pairOf({ keys = ['translate', 'oss', 'notify-rules'], keysB = keys, capabilitiesB = [CAPABILITY], debounceMs = 20, idA = ID_A, idB = ID_B, wrongHashOnB = false, tamper = null } = {}) {
+function pairOf({ keys = ['translate', 'oss', 'notify-rules'], keysB = keys, capabilitiesB = [CAPABILITY], debounceMs = 20, idA = ID_A, idB = ID_B, wrongHashOnB = false, tamper = null, replacedBy = {} } = {}) {
   const wire = [];
   const logs = [];
   const log = { warn: message => logs.push(String(message)), error: message => logs.push(String(message)), info: message => logs.push(String(message)) };
   const make = (name, instanceId, peerName, token, ownHash, capabilities, ownKeys = keys) => {
     const values = {};
     const registry = ownKeys.map(key => ({
-      key,
+      key, replacedBy: replacedBy[key],
       read: () => (Object.hasOwn(values, key) ? values[key] : null),
       write: (owner, value) => { if (value === 'REFUSED') throw Object.assign(new Error('INVALID_SYNC_VALUE'), { statusCode: 400 }); values[key] = value; },
     }));
@@ -131,6 +131,20 @@ const changeOn = (side, key, value, at) => {
   side.values[key] = value;
   side.service.noteLocalChange(key);
 };
+
+test('a group that another sync carries is left out for a peer that has that sync, and only for it', async () => {
+  for (const [capabilitiesB, expected] of [[[CAPABILITY, 'x:chunks'], undefined], [[CAPABILITY], 'set']]) {
+    const { a, b } = pairOf({ keys: ['translate', 'oss'], capabilitiesB, replacedBy: { oss: 'x:chunks' } });
+    a.clock.now = 5000;
+    a.values.translate = 'words';
+    a.values.oss = 'set';
+    a.service.reconcile(undefined, { announce: false });
+    await a.service.syncPeer(a.peer);
+    assert.equal(b.values.translate, 'words');
+    assert.equal(b.values.oss, expected);
+    assert.equal(a.service.view().keys.find(entry => entry.key === 'oss').pending_peers.length, 0);
+  }
+});
 
 // ---- Rules ----
 

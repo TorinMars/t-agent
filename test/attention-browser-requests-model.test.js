@@ -305,3 +305,26 @@ test('where a request of tcli settings is answered: this engine at its route, a 
   assert.equal(errorOf('LINKED_ANSWERS_OFF'), 'That device takes answers on its own page only');
   assert.equal(errorOf('SETTING_REQUESTS_UNSUPPORTED'), 'This device runs an older version: answer on its own page');
 });
+
+test('the question in its session: its title, and the lines it leaves behind', async () => {
+  const model = await import('../scripts/h5-shell/attention-browser-requests.mjs');
+  const request = { id: 'ap_1', kind: 'action', source: 'local', task_id: '1', terminal_id: 't', session: { agent: 'claude' }, action: { verb: 'click', name: 'Send', element: 'button' } };
+  assert.equal(model.askTitle(request), 'Claude wants to click “Send” in the browser');
+  assert.equal(model.askTitle({ ...request, kind: 'site', to_site: 'b.example' }), 'Claude wants to go to b.example');
+  assert.equal(model.elementWord(request), 'Button');
+  const target = { sourceKey: 'local', taskId: 1, terminalId: 't' };
+  assert.deepEqual(model.asksOfSession([request, { ...request, id: 'sr', kind: 'setting' }], target).map(item => item.id), ['ap_1']);
+  const entry = { id: 'ap_2', kind: 'action', verb: 'click', name: 'Send', site: 'a.example', outcome: 'allowed', scope: 'once', by: 'page' };
+  assert.deepEqual(model.stepOf(entry), { ok: true, text: 'Allowed \u00b7 click “Send” \u00b7 a.example' });
+  assert.equal(model.stepOf({ ...entry, by: 'panel' }).text, 'Allowed (in the browser) \u00b7 click “Send” \u00b7 a.example');
+  assert.equal(model.stepOf({ ...entry, scope: 'always' }).text, 'Allowed, and from now on \u00b7 click “Send” \u00b7 a.example');
+  assert.deepEqual(model.stepOf({ ...entry, outcome: 'expired', by: 'timer' }), { ok: false, text: 'No answer in time, not done \u00b7 click “Send” \u00b7 a.example' });
+  assert.equal(model.stepOf({ ...entry, outcome: 'cancelled', by: 'system' }).ok, false);
+  assert.match(model.endOf(entry).text, /on another device/);
+  assert.match(model.endOf({ ...entry, by: 'pill', outcome: 'denied' }).text, /Denied in the browser/);
+  assert.equal(model.endOf({ ...entry, outcome: 'expired' }).sticky, true);
+  assert.equal(model.endOf({ ...entry, outcome: 'cancelled' }).sticky, false);
+  // An answer given on this page is no news here.
+  await model.sendAnswer({ notify() {}, dismissNotices() {} }, { ...request, id: 'ap_2', answer_base: '/x' }, 'allow_once', { api: async () => ({ won: true }) });
+  assert.equal(model.endOf(entry), null);
+});

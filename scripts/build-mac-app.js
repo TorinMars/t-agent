@@ -6,7 +6,7 @@
 //
 //   npm run build:mac-app                       universal (x86_64 + arm64) dist/T-Agent.app
 //   npm run build:mac-app -- --arch arm64       one architecture (faster while developing)
-//   npm run build:mac-app -- --install          build, then copy to ~/Applications/T-Agent.app
+//   npm run build:mac-app -- --install          build, copy to ~/Applications/T-Agent.app, then remove dist/T-Agent.app
 //   npm run build:mac-app -- --icon-preview <file.png>   also write the 1024 px icon there
 //
 // Steps: find swiftc safely (lib/swift-toolchain.js: never the /usr/bin/swiftc stub, which opens the install dialog on a Mac without the tools);
@@ -31,6 +31,7 @@ const ROOT = path.resolve(__dirname, '..');
 const ICON_SOURCE = path.join(__dirname, 'mac-app', 'make-icon.swift');
 const APP_NAME = 'T-Agent';
 const BUNDLE_ID = 'local.t-agent.app';
+const LSREGISTER = '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';
 const URL_SCHEME = 't-agent';
 const MIN_MACOS = '12.0';
 const ARCHS = ['x86_64', 'arm64'];
@@ -473,6 +474,16 @@ async function bundleIdOf(plist, run) {
   return match ? match[1].trim() : null;
 }
 
+// After a successful install: unregisters the built bundle from Launch Services and removes it, so that the search of macOS finds only the
+// installed app. A failure here never fails the install. lsregister also fails for a bundle it does not know, so its result is not looked at.
+async function removeBuiltApp({ app, env = process.env, lsregister = LSREGISTER, log = message => console.log(message) }) {
+  await createRunner(env)(lsregister, ['-u', app]);
+  try {
+    fs.rmSync(app, { recursive: true, force: true });
+    log(`Removed ${app}, so that only the installed app is found`);
+  } catch (error) { log(`Note: could not remove ${app}: ${error.message}`); }
+}
+
 // Copies <distDir>/T-Agent.app to <home>/Applications/T-Agent.app. An existing copy is replaced only when it is this app (bundle id
 // local.t-agent.app); anything else there is left alone and the install stops. Never writes to /Applications. Resolves the installed path.
 async function installApp({
@@ -516,14 +527,17 @@ async function installApp({
   return dest;
 }
 
-// `buildOptions` replaces paths and tool locations of buildApp (tests only).
-async function main(argv = process.argv.slice(2), { env = process.env, log = message => console.log(message), error = message => console.error(message), buildOptions = {} } = {}) {
+// `buildOptions` replaces paths and tool locations of buildApp and `lsregister` that tool's location (tests only).
+async function main(argv = process.argv.slice(2), { env = process.env, log = message => console.log(message), error = message => console.error(message), buildOptions = {}, lsregister } = {}) {
   try {
     const options = parseArgs(argv);
     if (options.help) { log(USAGE.trimEnd()); return 0; }
     const home = env.TA_MAC_APP_HOME || os.homedir();
     const built = await buildApp({ ...buildOptions, archs: options.archs, iconPreview: options.iconPreview, signingHome: options.install ? home : null, env, log });
-    if (options.install) await installApp({ app: built.app, home, env, log });
+    if (options.install) {
+      await installApp({ app: built.app, home, env, log });
+      await removeBuiltApp({ app: built.app, env, lsregister, log });
+    }
     return 0;
   } catch (failure) {
     error(failure instanceof BuildError ? failure.message : (failure && failure.stack) || String(failure));

@@ -208,9 +208,10 @@ export function Header({ ui }) {
               sx={{ flex: '0 1 auto', minWidth: 0, fontWeight: 500, lineHeight: '22px' }}>{taskName}</Typography>
           </Box>
         ) : (
-          // A tap on the task and session name opens the Recent sessions switcher ("Tap the title on a phone").
-          <ButtonBase id="h5-title-switch" className="h5-title-switch" component="div" aria-haspopup="dialog" onClick={() => ui.actions.openSwitcher && ui.actions.openSwitcher()}
-            aria-label={t('Recent sessions')} title={t('Recent sessions')}
+          // A tap on the task and session name: in touch input mode it opens the navigation drawer (the recent sessions are the Recent row at the bottom),
+          // else the Recent sessions switcher ("Tap the title on a phone").
+          <ButtonBase id="h5-title-switch" className="h5-title-switch" component="div" aria-haspopup="dialog" onClick={() => (state.touch ? ui.actions.openTasks() : ui.actions.openSwitcher && ui.actions.openSwitcher())}
+            {...named(t(state.touch ? 'Open the task list' : 'Recent sessions'))}
             sx={theme => ({ flex: '1 1 auto', minWidth: 0, pl: 0.5, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'stretch', textAlign: 'left', alignSelf: 'stretch', borderRadius: 1, '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 } })}>
             <Typography id="h5-task-name" className="h5-task-name" variant="subtitle1" component="div" noWrap translate={state.taskName ? 'no' : undefined}
               sx={{ fontWeight: 500, lineHeight: '22px' }}>{taskName}</Typography>

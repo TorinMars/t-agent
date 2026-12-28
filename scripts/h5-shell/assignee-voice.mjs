@@ -1,10 +1,11 @@
 // The recording of a held assignee button ("Hold to speak" in docs/design/attention-assignees.md). It is the page's own voice input
 // (public/js/voice-input.js, the same recognition service, permission and settings) attached to a text box and a button of its own that are never shown,
-// so the recognised text comes here and not to a session's input. `createRecorder` answers null where the page has no voice input.
-export function createRecorder({ Voice = typeof window !== 'undefined' ? window.VoiceInput : null, doc = typeof document !== 'undefined' ? document : null } = {}) {
+// so the recognised text comes here and not to a session's input. `createRecorder` answers null where the page has no voice input. The tiles of the
+// Recent row use it the same way, with a hidden box of their own (`id`; "Recent row" in docs/design/session-switcher.md).
+export function createRecorder({ Voice = typeof window !== 'undefined' ? window.VoiceInput : null, doc = typeof document !== 'undefined' ? document : null, id = 'h5-assignee-voice' } = {}) {
   if (!Voice || typeof Voice.attach !== 'function' || !doc) return null;
   const host = doc.createElement('div');
-  host.id = 'h5-assignee-voice';
+  host.id = id;
   host.hidden = true;
   const textarea = doc.createElement('textarea');
   const button = doc.createElement('button');

@@ -203,7 +203,7 @@ const around = page => page.evaluate(() => {
   const what = (x, y) => { const node = document.elementFromPoint(x, y); return !node ? '' : node.closest('#h5-row-prompt') ? 'mark' : node.closest('#h5-bottom') ? 'row' : node.closest('.h5-xterm') ? 'terminal' : node.id || node.tagName; };
   return { left: what(box.left - 3, box.bottom - cell / 2), above: what(box.left + 20, box.top - cell / 2), below: what(box.left + 20, box.bottom + cell / 2) };
 });
-const CLEAR = { 'h5-mouse-handle': JSON.stringify({ x: 1, y: 0.2 }), 'h5-chat-swipe-tip': '1' }; // the mouse handle high up, away from the prompt row; the tip about the swipe was seen
+const CLEAR = { 'h5-mouse-handle': JSON.stringify({ x: 1, y: 0.2 }) }; // the mouse handle high up, away from the prompt row
 // Claude Code's footer as version 2.1.357 draws it, at the bottom of the screen: a rule, the "❯" row (a no-break space after it), a rule, two status rows and, with
 // background agents, an empty row and one row for "main" and each agent. Returns the rows under the prompt row.
 const drawFooter = (page, agents) => page.evaluate(count => new Promise(done => {

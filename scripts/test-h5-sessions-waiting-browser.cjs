@@ -123,7 +123,7 @@ const termText = page => page.evaluate(() => { const t = document.querySelector(
     await page.waitForFunction(() => !document.getElementById('h5-tasks'));
 
     // ── The switcher: first row "Next session that needs you · <name>" (the one that waited longest: Claude work, pushed first) ──
-    await page.locator('#h5-title-switch').tap();
+    await page.evaluate(() => window.H5UI.actions.openSwitcher());
     const next = page.locator('#h5-switcher-next');
     await next.waitFor({ state: 'visible' });
     await page.waitForFunction(() => /Claude work/.test(document.getElementById('h5-switcher-next').textContent), null, { timeout: 8000 });
@@ -133,17 +133,18 @@ const termText = page => page.evaluate(() => { const t = document.querySelector(
     await page.locator('#h5-switcher').waitFor({ state: 'detached' });
     await push(page, {});
     await waitBadge(page, '#h5-open-tasks', null);
-    await page.locator('#h5-title-switch').tap();
+    await page.evaluate(() => window.H5UI.actions.openSwitcher());
     await page.locator('#h5-switcher').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#h5-switcher-next').count(), 0, 'no row when nothing waits');
     await page.evaluate(() => window.H5UI.actions.closeSwitcher());
 
-    // ── The title: a real button with an aria-label that opens the switcher ──
+    // ── The title: a real button with an aria-label that opens the task list (the sheet has no opener on screen in touch input mode) ──
     const title = page.locator('#h5-title-switch');
-    assert.equal(await title.evaluate(el => [el.tagName === 'DIV' ? el.getAttribute('role') : el.tagName, el.getAttribute('aria-label')].join('|')), 'button|Recent sessions');
+    assert.equal(await title.evaluate(el => [el.tagName === 'DIV' ? el.getAttribute('role') : el.tagName, el.getAttribute('aria-label')].join('|')), 'button|Open the task list');
     await title.tap();
-    await page.locator('#h5-switcher').waitFor({ state: 'visible' });
-    await page.evaluate(() => window.H5UI.actions.closeSwitcher());
+    await page.locator('#h5-tasks').waitFor({ state: 'visible' });
+    await page.evaluate(() => window.H5UI.actions.closeTasks());
+    await page.waitForFunction(() => !document.getElementById('h5-tasks'));
 
     // ── The Draft key's dot: while the touch draft box is hidden and holds text ──
     assert.equal(await page.locator('[data-action="draft"] .h5-draft-dot .MuiBadge-badge:not(.MuiBadge-invisible)').count(), 0, 'no dot while the box is empty');

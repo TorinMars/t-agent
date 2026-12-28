@@ -12,7 +12,7 @@
 export const ARC_ITEMS = Object.freeze([
   { id: 'scroll', label: 'Scroll', note: 'Stay on it, then drag up or down', group: 'tool', icon: 'fanScroll', stay: true },
   { id: 'mouse', label: 'Mouse', note: 'Stay on it: the ball comes out', group: 'tool', icon: 'mouseBall', stay: true },
-  { id: 'sessions', label: 'Recent sessions', note: 'Also a swipe up from the bottom rows', group: 'app', icon: 'cycleSessions', needs: 'sessions' },
+  { id: 'sessions', label: 'Recent sessions', note: 'Also the Recent button', group: 'app', icon: 'cycleSessions', needs: 'sessions' },
   { id: 'needs', label: 'Needs you', note: 'What is waiting for you', group: 'app', icon: 'attention', needs: 'needs' },
   { id: 'newSession', label: 'New session', note: 'Starts a session in this task', group: 'app', icon: 'add', needs: 'newSession' },
   { id: 'docs', label: 'Docs and files', note: 'Also in Keys and tools', group: 'app', icon: 'designDoc', needs: 'docs' },

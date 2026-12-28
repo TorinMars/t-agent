@@ -191,7 +191,7 @@ function checkLine(g, label, { words = true } = {}) {
       assert.equal(g.bar.height, 56, 'a 56px app bar');
       assert.equal(g.width, null, 'no "Wide terminal" in the phone app bar');
       assert.deepEqual(await page.evaluate(() => [...document.querySelector('.h5-header .MuiToolbar-root').children].flatMap(node => (node.classList.contains('h5-header-actions') ? [...node.children] : [node])).map(node => node.id || node.className.split(' ')[0])).then(ids => ids.filter(id => /^h5-/.test(id))),
-        ['h5-open-tasks', 'h5-title-switch', 'h5-header-new-session', 'h5-search', 'h5-usage', 'h5-header-more'], 'Tasks, the names (a button that opens Recent sessions), New session, Search, Plan usage and More');
+        ['h5-open-tasks', 'h5-title-switch', 'h5-header-new-session', 'h5-search', 'h5-usage', 'h5-header-more'], 'Tasks, the names (a button that opens the task list), New session, Search, Plan usage and More');
       assert.ok(g.title.width >= 134, `the names get at least 134px (${g.title.width})`); // 230px before the Search button (48px) came into the bar, 182px before the Layers button (44px)
       checkLine(g, '390', { words: false });
       console.log(`390px: the session name is ${g.name.width}px wide`);

@@ -207,7 +207,13 @@ async function phone(browser, viewport) {
   await page.waitForFunction(() => !window.H5UI.get().app);
   assert.equal(await view(page), 'sessions');
 
-  // The icon row starts the swipe too; the key row, which scrolls sideways, does not.
+  // The icon row starts the swipe too; the key row, which scrolls sideways, does not. With the second session the row of recent sessions came
+  // up under them ("Recent row" in docs/design/session-switcher.md): the rows are measured with it in place.
+  await page.locator('#h5-recent-row').waitFor({ state: 'visible' });
+  const recent = await rect(page, '#h5-recent-row');
+  await swipe(page, context, { x: 30, y: recent.y + recent.h / 2 }, { x: width - 10, y: recent.y + recent.h / 2 });
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => window.H5UI.get().tasksOpen), false, 'the row of recent sessions keeps its touches, from the edge too');
   const actions = await rect(page, '#h5-actions');
   const keys = await rect(page, '#h5-keys');
   await swipe(page, context, { x: width / 2, y: keys.y + keys.h / 2 }, { x: width - 10, y: keys.y + keys.h / 2 });
@@ -219,6 +225,10 @@ async function phone(browser, viewport) {
   await swipe(page, context, { x: width / 2, y: actions.y + actions.h / 2 }, { x: width / 2 - 100, y: actions.y + actions.h / 2 });
   await page.waitForTimeout(400);
   assert.equal(await page.evaluate(() => window.H5UI.get().tasksOpen), false, 'a swipe to the left does nothing');
+  // The edge strip works right above the row as before.
+  await swipe(page, context, { x: 30, y: actions.y + actions.h / 2 }, { x: width - 10, y: actions.y + actions.h / 2 });
+  await drawerOpen(page);
+  await closeDrawer(page);
   await context.close();
 }
 

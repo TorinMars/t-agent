@@ -159,13 +159,11 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       await page.evaluate(() => window.H5UI.actions.closeTasks());
       await visitAll(page);
       const cdp = await context.newCDPSession(page);
-      // Touch input mode has no Recent button in the tools row (the owner's decision, 2026-12-24): the sheet opens by the swipe up from the bottom rows
-      // (scripts/test-h5-recent-swipe-browser.cjs) and by the header's title, which this script taps. A "second press" is the computer's button's
-      // action (`pressSwitcher`), called here as the action while the sheet is open.
+      // Touch input mode has no opener on screen: the Recent row took the sheet's place (scripts/test-h5-recent-row-browser.cjs). The sheet stays for a
+      // hardware keyboard's Cmd/Ctrl+J; this script opens it with that key's action. A "second press" is `pressSwitcher`, as for the computer's button.
       assert.equal(await page.locator('#h5-cycle').count(), 0, 'no Recent button in the tools row in touch input mode');
-      const title = page.locator('#h5-title-switch');
-      assert.equal(await title.getAttribute('aria-label'), 'Recent sessions', 'the title is named without a count');
-      const cycle = { tap: async () => { if (await page.evaluate(() => Boolean(window.H5UI.get().switcher))) await page.evaluate(() => window.H5UI.actions.pressSwitcher()); else await title.tap(); } };
+      const openSheet = () => page.evaluate(() => window.H5UI.actions.openSwitcher());
+      const cycle = { tap: async () => { if (await page.evaluate(() => Boolean(window.H5UI.get().switcher))) await page.evaluate(() => window.H5UI.actions.pressSwitcher()); else await openSheet(); } };
 
       await cycle.tap();
       await switcher(page).waitFor({ state: 'visible' });
@@ -286,7 +284,6 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       await page.goBack();
       await waitClosed(page);
       assert.deepEqual(await shown(page), { terminal: 'd1', task: 'Write docs' }, 'Back closes without switching');
-      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-title-switch', 'the focus is back on the title, which opened it');
       await cycle.tap();
       await switcher(page).waitFor();
       await settled(page);
@@ -309,7 +306,6 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       await page.keyboard.press('Escape');
       await waitClosed(page);
       assert.deepEqual(await shown(page), { terminal: 'd1', task: 'Write docs' }, 'Escape closes without switching');
-      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-title-switch');
 
       // Kept in the shared page state (this mocked server has none, so it stays in this browser, public/js/page-state.js).
       const stored = await page.evaluate(() => window.TAPageState.recent().map(entry => `${entry.instance}|${entry.task}|${entry.terminal}`));
@@ -321,7 +317,7 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       await waitShown(page, 'Write docs', 'd1');
 
       // Remove from Recent with the x of a row: only the list changes; Undo brings the row back in its place. Open on [d1 current, c1, k1, default].
-      await page.locator('#h5-title-switch').tap();
+      await page.evaluate(() => window.H5UI.actions.openSwitcher());
       await switcher(page).waitFor();
       await settled(page);
       assert.equal(await selectedKey(page), 'local|2|d1');
@@ -369,7 +365,7 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
         };
         requestAnimationFrame(tick);
       });
-      await page.locator('#h5-title-switch').tap();
+      await page.evaluate(() => window.H5UI.actions.openSwitcher());
       await switcher(page).waitFor();
       await settled(page);
       const small = await sheetBox(page);
@@ -407,7 +403,7 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       await page.locator('#h5-tasks').waitFor({ state: 'visible' });
       await page.evaluate(() => window.H5UI.actions.closeTasks());
       await visitAll(page);
-      await page.locator('#h5-title-switch').tap();
+      await page.evaluate(() => window.H5UI.actions.openSwitcher());
       await switcher(page).waitFor({ state: 'visible' });
       const style = await page.evaluate(() => { const s = document.querySelector('#h5-switcher .h5-switcher-sheet'); return { transition: s.style.transition, transform: s.style.transform, motion: s.getAttribute('data-motion') }; });
       assert.ok(!style.transition.includes('transform') && !style.transform.includes('translate'), `reduced motion: no slide (${JSON.stringify(style)})`);
@@ -420,7 +416,7 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       await normal.page.locator('#h5-tasks').waitFor({ state: 'visible' });
       await normal.page.evaluate(() => window.H5UI.actions.closeTasks());
       await visitAll(normal.page);
-      await normal.page.locator('#h5-title-switch').tap();
+      await normal.page.evaluate(() => window.H5UI.actions.openSwitcher());
       await normal.page.locator('#h5-switcher .h5-switcher-sheet').waitFor();
       assert.equal(await normal.page.evaluate(() => document.querySelector('#h5-switcher .h5-switcher-sheet').style.transition.includes('transform')), true, 'the sheet rises with a transform transition');
       assert.deepEqual(errors, []);

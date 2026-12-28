@@ -245,11 +245,11 @@ async function checkGroup(page, { wide }) {
       await page.locator('#h5-keys [data-key="Escape"]').tap();
       await page.locator('#h5-keys-more').tap(); // Ctrl is behind "More keys"
       await page.locator('#h5-keys [data-modifier="ctrl"]').tap();
-      await page.locator('#h5-title-switch').tap(); // touch input mode has no Recent button in the tools row
-      await page.locator('#h5-switcher').waitFor({ state: 'visible' });
-      report.push(await fallbackCount(page, 'phone: switcher open'));
+      await page.locator('#h5-title-switch').tap(); // on a phone the title opens the task list
+      await page.locator('#h5-tasks').waitFor({ state: 'visible' });
+      report.push(await fallbackCount(page, 'phone: task list from the title'));
       await page.keyboard.press('Escape');
-      await page.locator('#h5-switcher').waitFor({ state: 'detached' }).catch(() => {});
+      await page.locator('#h5-tasks').waitFor({ state: 'detached' }).catch(() => {});
       const deadline = Date.now() + 15000;
       while (!server.batches.length && Date.now() < deadline) await page.waitForTimeout(250);
       const sent = events(server);

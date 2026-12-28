@@ -1,16 +1,18 @@
 // The cloud voice reading a text aloud, for T-Attention's answers ("Reading for T-Attention" in docs/design/learn-english-voice.md;
 // services/learn-speech.js read), behind the page login.
-//   GET  /api/speech/voice/status -> { ready, reason: null | 'no_key' | 'offline' | 'home_older', has_key, workspace,
-//                                      languages: { 'zh-CN': { voices, default }, 'en-US': { voices, default } } }  (never the key)
-//   POST /api/speech/voice/read { text, lang: 'zh-CN' | 'en-US', voice?, speed?: 'normal' | 'slow' } -> audio/wav, Cache-Control no-store
-//        (`?as=json`: { type, audio } with the WAV as base64, for an engine going through this one). POST: the text does not belong in a URL or a log.
+//   GET  /api/speech/voice/status -> { ready, reason: null | 'no_key' | 'offline' | 'home_older', has_key, provider: 'tencent' | 'bailian' | null,
+//                                      providers: { tencent: { ready, reason, has_key, languages }, bailian: { ..., workspace } },
+//                                      languages: { 'zh-CN': { voices: [{ id, name, gender }], default }, 'en-US': ... } }  (never a key)
+//   POST /api/speech/voice/read { text, lang: 'zh-CN' | 'en-US', provider?: 'tencent' | 'bailian', voice?, speed?: 'normal' | 'slow' }
+//        -> audio/wav, Cache-Control no-store, X-Voice-Provider (who read), X-Voice-Fallback ('key' | 'not-enabled' | 'quota' | 'arrears')
+//        (`?as=json`: { type, audio, provider, fallback } for an engine going through this one). POST: the text does not belong in a URL or a log.
 // Errors are { error, message } (both the English sentence): 400, 402, 409, 413, 422, 429, 502, 503, 504.
 // As Learn's voice: with a main engine marked and this engine not the main one, the main engine answers; on a company computer, its home.
 const express = require('express');
 
-const OFFLINE = 'The Bailian voice is on a normal computer, which cannot be reached right now';
+const OFFLINE = 'The cloud voice is on a normal computer, which cannot be reached right now';
 const HOME_OLDER = 'The normal computer that keeps your learning data needs an update first';
-const UNAVAILABLE = 'The Bailian voice is not available right now';
+const UNAVAILABLE = 'The cloud voice is not available right now';
 // A long text is minutes of speech: more than the usual limit of an answer over a link.
 const HOME_TIMEOUT_MS = 90_000;
 const HOME_MAX_BYTES = 24 * 1024 * 1024;
@@ -47,7 +49,7 @@ function createSpeechVoiceRouter({
     if (status === 500) console.warn(`[speech-voice] ${(error && error.name) || 'error'}`);
     res.status(status).set('Cache-Control', 'no-store').json({ error: message, message });
   };
-  const away = reason => ({ ready: false, reason, has_key: false, workspace: '', languages: require('../services/learn-speech').readLanguages() });
+  const away = reason => require('../services/learn-speech').unknownStatus(reason);
 
   // One request to the main engine, its refusals thrown: { error } is the body of this route there, anything else of a 404 is an engine without it.
   async function askMain(service, method, path, body) {
@@ -86,8 +88,10 @@ function createSpeechVoiceRouter({
     try {
       const { checkReading, isWav } = require('../services/learn-speech');
       const body = req.body && typeof req.body === 'object' ? req.body : {};
-      const asked = { text: body.text, lang: body.lang, voice: body.voice, speed: body.speed };
+      const asked = { text: body.text, lang: body.lang, provider: body.provider, voice: body.voice, speed: body.speed };
       let audio;
+      let provider;
+      let fallback;
       const through = await throughMain();
       const company = through ? null : companySync();
       if (through || company) {
@@ -97,11 +101,15 @@ function createSpeechVoiceRouter({
           : await askCompanyHome(company, 'voice-read', { method: 'POST', body: request, timeout: HOME_TIMEOUT_MS, maxBytes: HOME_MAX_BYTES });
         audio = answer && typeof answer.audio === 'string' ? Buffer.from(answer.audio, 'base64') : null;
         if (!isWav(audio)) throw refusal(UNAVAILABLE, 502);
+        ({ provider, fallback } = answer);
       } else {
-        audio = await speaker().read(owner(req), asked);
+        ({ audio, provider, fallback } = await speaker().read(owner(req), asked));
       }
       res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-      if (req.query.as === 'json') return res.json({ type: 'audio/wav', audio: audio.toString('base64') });
+      // Only the known words go into a header (they may come from another engine).
+      if (provider === 'tencent' || provider === 'bailian') res.set('X-Voice-Provider', provider);
+      if (['key', 'not-enabled', 'quota', 'arrears'].includes(fallback)) res.set('X-Voice-Fallback', fallback);
+      if (req.query.as === 'json') return res.json({ type: 'audio/wav', audio: audio.toString('base64'), provider, fallback });
       return res.status(200).type('audio/wav').send(audio);
     } catch (error) { fail(res, error); }
   });

@@ -8,7 +8,7 @@ Learn reads words and sentences aloud (a card that plays by itself, Hear it / Pl
 this device's voices (`speechSynthesis`, "Speech" in [learn-english-page.md](learn-english-page.md)). The person can choose Alibaba Cloud Model
 Studio's text-to-speech (Bailian) instead, with Alibaba's own American English voices (the user chose the voice Cindy). The
 audio is made on the server with a Bailian API key saved for the Learn voice. The same voice also serves T-Attention, which reads
-the steward's answers aloud, in Chinese or English ("Reading for T-Attention" below).
+the steward's answers aloud, in Chinese or English, by Tencent Cloud first ("Reading for T-Attention" below).
 
 **Removed: the DeepSeek voice** (v2.169.0). DeepSeek's voice was unusable for this, so it was taken out completely in the next version: its provider
 (`POST https://api.deepseek.com/v1/tools/tts` with the translation service's DeepSeek key), the "DeepSeek" radio, the Stella / Tide select, its
@@ -120,36 +120,69 @@ on a real iPhone are untested.
 
 ## Reading for T-Attention
 
-(The owner's decision, 2026-12-28.) A second, general entry beside Learn's, for texts such as the steward's answers. Learn's own rules are unchanged: it
-still refuses Chinese, Japanese and Korean text and offers only its English voices. Same model, key (no new key or setting), provider, retry and error
-mapping (`services/learn-speech.js`).
+(The owner's decisions, 2026-12-28: a cloud voice reads the steward's answers, and Tencent Cloud is preferred for it.) A second, general entry beside
+Learn's, for texts such as the steward's answers. Learn's own voice is unchanged: Bailian only, English only.
 
-**Privacy and cost.** The text to read is sent to Alibaba Cloud (Bailian) to be spoken, and each new reading is billed by use to the person's own key.
-The text is never written to a log, a URL or a file name. What is kept: the audio of the person's task texts, on the engine that made it, in
-`<data dir>/learn-speech/read/` (folder 0700, files 0600, at most 50 MB, and nothing made more than 7 days ago: removed at start and once a day; a
-replay does not renew a file). A company computer and an engine going through the main engine keep none of it.
+**Which provider reads** (`read` in `services/learn-speech.js`). A named `provider` ('tencent' | 'bailian') reads, and never hands over. With none:
+Tencent Cloud when its key is saved, else Bailian. When Tencent then refuses because of the account (`key`, `not-enabled`, `quota`, `arrears`) and
+Bailian is ready for that language, Bailian reads with its default voice and the answer says why. A refused text, a busy service, a timeout or an
+outage does not hand over; when Bailian fails too, Tencent's error is the one answered (it is what to mend first). A `voice` belongs to the provider
+and language that reads (400 otherwise).
 
-**Voices** (docs.bailian.console.aliyun.com/zh/model-studio/qwen-audio-tts-voice-list, read 2026-12-28; `CHINESE_VOICES`): `loongbella_v3.1` (default;
-female; the one voice the page lists for Mandarin and English), `xieshurou_v3.1`, `wenhuaizhi_v3.1`, `yeqinghe_v3.1` (female), `anmingyuan_v3.1`,
-`longshu_v3.1`, `longze_v3.1`, `longjin_v3.1` (male). The page lists all but the first as Mandarin only, so English words in a Chinese text may sound
-less natural with them. It says these Chinese voices work **in the Beijing region only**: with the Learn setting `voice_region` 'singapore' a Chinese
-reading is refused (409). `en-US` offers the American voices of Learn (default Cindy) in that region.
+**Keys.** No new key or screen. Tencent: the SecretId and SecretKey of the COS settings, the ones the voice input uses (`cos()` of
+`services/provider-keys.js`; group `oss`); no App ID is needed. Bailian: the Learn voice's key and workspace. Neither leaves the server or is logged.
 
-**Service.** `read(owner, { text, lang, voice?, speed? })`: `lang` 'zh-CN' (may hold English words and digits) or 'en-US'; a voice of the language
-(400 "Unknown voice"); `speed` 'normal' (default) | 'slow'; the text whitespace-collapsed, 1 to 500 characters (the page cuts longer answers itself).
-Cache name `sha256('bailian' \n 'read' \n region \n lang \n voice \n speed \n text)`; equal requests at once are one call; one 60 s limit a call and
-at most 16 MB of audio. At most 30 new readings a minute a person (429 "Too many readings, try again in a minute"), counted on cache misses, not
-across restarts. `voiceStatus(owner)` answers `{ ready, reason: null | 'no_key', has_key, workspace, languages: { 'zh-CN': { voices, default },
-'en-US': { voices, default } } }`.
+**Privacy and cost.** The text to read is sent to Tencent Cloud (`tts.tencentcloudapi.com`) or to Alibaba Cloud (Bailian), whichever reads; on a
+hand-over it is sent to Tencent first and then to Alibaba. Each new reading is billed to the person's own account there. The text is never written to a
+log, a URL or a file name. What is kept: the audio of the person's task texts, on the engine that made it, in `<data dir>/learn-speech/read/` (folder
+0700, files 0600, at most 50 MB, and nothing made more than 7 days ago: removed at start and once a day; a replay does not renew a file). A company
+computer and an engine going through the main engine keep none of it.
 
-**Routes** (`routes/speech-voice.js`, page login and same origin): `GET /api/speech/voice/status`; `POST /api/speech/voice/read { text, lang, voice?,
-speed? }` → `audio/wav`, `Cache-Control: no-store`. Errors `{ error, message }` (both the English sentence) with 400, 402, 409 (no key, a home that
-needs an update, a Singapore region for Chinese), 413 (a body over 16 KB), 422, 429, 502, 503, 504.
+**Tencent Cloud Text To Speech** (`services/tencent-tts.js`; cloud.tencent.com/document/product/1073, read 2026-12-28):
+- Basic synthesis `TextToVoice` ([/37995](https://cloud.tencent.com/document/product/1073/37995)), version 2019-08-23, signed with TC3-HMAC-SHA256
+  ([/37990](https://cloud.tencent.com/document/product/1073/37990)). One request: at most 150 Chinese characters or 500 English letters; `wav` (also
+  mp3, pcm); 8000, 16000 or (some voices) 24000 Hz; speed -2 (0.6x) to 6, -1 is 0.8x (used for `slow`); by default 20 calls at once for premium and
+  large-model voices. It is a separate product of the account that has to be turned on in the console.
+- A longer text is cut at sentence ends (else at a comma or space) into parts within the limit, read at most 3 at once, and joined into one WAV with
+  150 ms between parts. The cache holds the whole text. A part is tried once more when the service is busy.
+- Errors: `AuthFailure.*` / `UnauthorizedOperation*` 409 (`key`); `UnsupportedOperation.ServerNotOpen` and its kin 409 (`not-enabled`);
+  `NoFreeAccount` / `PkgExhausted` 402 (`quota`); `AccountArrears` 402 (`arrears`); `LimitExceeded.*`, `InternalError.*`, HTTP 429 / 5xx 503;
+  `InvalidParameter*`, `TextTooLong` 422; anything else 502; timeout 504. The message of the service is never used.
+- Voices ([/92668](https://cloud.tencent.com/document/product/1073/92668)). Premium, 16 kHz: `101027` Zhimei (default, female), `101001` Zhiyu,
+  `101011` Zhiyan (female), `101004` Zhiyun, `101013` Zhihui, `101021` Zhirui (male). Large model, 24 kHz: `501004` Yuehua, `501001` Zhilan (female),
+  `501000` Zhibin (male). English: `101050` WeJack (premium, male, default), `501009` WeWinny (female), `501008` WeJames (male), both large model.
+  The names are romanized. The page lists the Chinese premium voices as Chinese and does not say how they read English words inside it (`501000` is
+  listed as Chinese and English).
+- Prices ([/34112](https://cloud.tencent.com/document/product/1073/34112), per 10,000 characters, pay as you go): premium CNY 0.3 (8,000,000
+  characters free for 3 months once claimed), large model CNY 1.2 and less by volume (100,000 free). Every character counts, spaces and punctuation
+  too. Pay as you go is off until it is turned on in the console. The default voices are premium for this reason.
+
+**Bailian voices** (the voice list of "Bailian voice", read 2026-12-28): `loongbella_v3.1` (default; female; the one voice listed for Mandarin and
+English), `xieshurou_v3.1`, `wenhuaizhi_v3.1`, `yeqinghe_v3.1` (female), `anmingyuan_v3.1`, `longshu_v3.1`, `longze_v3.1`, `longjin_v3.1` (male). All
+but the first are listed as Mandarin only, and these Chinese voices run **in the Beijing region only**: with the Learn setting `voice_region`
+'singapore' Bailian refuses a Chinese reading (409). `en-US`: the American voices of Learn (default Cindy) in that region.
+
+**Service.** `read(owner, { text, lang, provider?, voice?, speed? })` → `{ audio, provider, fallback }`: `lang` 'zh-CN' (may hold English words and
+digits) or 'en-US'; `speed` 'normal' (default) | 'slow'; the text whitespace-collapsed, 1 to 500 characters (the page cuts longer answers itself).
+Cache name `sha256(provider \n 'read' \n region \n lang \n voice \n speed \n text)` (region only for Bailian); equal requests at once are one call; one
+60 s limit a provider and at most 16 MB of audio. At most 30 new readings a minute a person (429 "Too many readings, try again in a minute"), counted
+once a request whatever the provider and the parts, on cache misses, not across restarts.
+
+**Status.** `voiceStatus(owner)` → `{ ready, reason: null | 'no_key', has_key, provider, providers: { tencent: { ready, reason, has_key, languages },
+bailian: { ready, reason, has_key, workspace, languages } }, languages }`, where `languages` is `{ 'zh-CN': { voices: [{ id, name, gender, kind? }],
+default }, 'en-US': ... }`. `provider` is the one that would read now (null: none); `languages` are its voices (Tencent's when none). Tencent is
+`ready` when the key is saved: whether the service is turned on is only known by asking it.
+
+**Routes** (`routes/speech-voice.js`, page login and same origin): `GET /api/speech/voice/status`; `POST /api/speech/voice/read { text, lang,
+provider?, voice?, speed? }` → `audio/wav`, `Cache-Control: no-store`, `X-Voice-Provider: tencent|bailian` and after a hand-over `X-Voice-Fallback:
+key|not-enabled|quota|arrears`. Errors `{ error, message }` (both the English sentence) with 400, 402, 409 (no key, a refused key, a service not turned
+on, a home that needs an update, a Singapore region for Bailian's Chinese), 413 (a body over 16 KB), 422, 429, 502, 503, 504.
 
 **Other engines**, as for Learn: with a main engine marked and this engine not the main one, the request goes to the main engine
 (`/learn/speech/voice/...` over `personal-home`, the audio as base64 with `?as=json`); a company computer asks its home (`GET
 /v1/learn-sync/voice-status`, `POST /v1/learn-sync/voice-read`, up to 24 MB and 90 s). Away: status `reason: 'offline'`, reading 503; an engine
-without these routes: `'home_older'`, 409. Tests: `test/speech-voice.test.js`, and the company computer in `test/learn-sync.test.js`.
+without these routes: `'home_older'`, 409. Tests: `test/speech-voice.test.js`, `test/tencent-tts.test.js` (a stand-in HTTP service), and the company
+computer in `test/learn-sync.test.js`.
 
 ## The server voice for a device that cannot read (2026-12-13)
 

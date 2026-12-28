@@ -739,7 +739,7 @@ function createLearnSync(options) {
       if (action === 'speech-status') return voice.status(name);
       // The general reading entry (routes/speech-voice.js).
       if (action === 'voice-status') return voice.voiceStatus(name);
-      if (action === 'voice-read') return voice.read(name, given).then(audio => ({ type: 'audio/wav', audio: audio.toString('base64') }));
+      if (action === 'voice-read') return voice.read(name, given).then(({ audio, provider, fallback }) => ({ type: 'audio/wav', audio: audio.toString('base64'), provider, fallback }));
       if (action === 'bailian-key') return voice.saveBailianKey(name, { api_key: given.api_key, workspace: given.workspace });
       if (action === 'bailian-key-remove') return voice.removeBailianKey(name);
       return voice.speak(name, { ...given, engine: 'bailian' }).then(audio => ({ type: 'audio/wav', audio: audio.toString('base64') }));
@@ -1127,7 +1127,7 @@ function createLearnSync(options) {
       // The home answered (its refusal or the model's error, with its message); anything else means it cannot be reached.
       const status = error && error.statusCode;
       // `missingIs404`: a home without the route at all (an older version) answers 404 with no JSON; said as such instead of "away".
-      if (missingIs404 && status === 404 && !(error.peerBody && typeof error.peerBody.error === 'string')) throw new learnModule.LearnError('NOT_FOUND', 404);
+      if (missingIs404 && status === 404 && !(error.peerBody && typeof error.peerBody.error === 'string')) throw Object.assign(new Error('NOT_FOUND'), { statusCode: 404 });
       if (Number.isInteger(status) && status >= 400 && status < 600 && error.peerBody && typeof error.peerBody.error === 'string') {
         // A stable `code` of the home's answer (Listen's 409s) goes on; an older home sends none.
         const code = typeof error.peerBody.code === 'string' && /^[A-Z0-9_]{1,64}$/.test(error.peerBody.code) ? error.peerBody.code : null;

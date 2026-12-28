@@ -329,7 +329,7 @@ async function makeNetwork(t, names, { links: pairs, pageSize = 200, capabilitie
       read: async (owner, body) => {
         side.speechCalls.push(body);
         if (side.speechFails) throw new LearnError('Too many readings, try again in a minute', 429);
-        return tinyWav(`${name}:${body.lang}:${body.text}`);
+        return { audio: tinyWav(`${name}:${body.lang}:${body.text}`), provider: 'tencent', fallback: null };
       },
     };
     const app = express();
@@ -1043,7 +1043,8 @@ test('reading aloud on a company computer is made on its home; a refusal keeps i
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('content-type'), 'audio/wav');
   assert.equal(Buffer.from(await response.arrayBuffer()).subarray(44).toString('utf8'), 'T:zh-CN:Ship it.');
-  assert.deepEqual(T.speechCalls.at(-1), { text: 'Ship it.', lang: 'zh-CN', voice: 'loongbella_v3.1', speed: 'normal' });
+  assert.equal(response.headers.get('x-voice-provider'), 'tencent');
+  assert.deepEqual(T.speechCalls.at(-1), { text: 'Ship it.', lang: 'zh-CN', speed: 'normal' });
   assert.ok(K.requests.includes('POST /v1/learn-sync/voice-read'), JSON.stringify(K.requests));
   T.speechFails = true;
   const refused = await read();

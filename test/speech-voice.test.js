@@ -11,7 +11,8 @@ const speechModule = require('../services/learn-speech');
 const keysModule = require('../services/learn-voice-keys');
 const { createSpeechVoiceRouter } = require('../routes/speech-voice');
 const { allowsHomeRequest } = require('../services/learn-main');
-const { createLearnSpeech, BAILIAN_NO_KEY, MAX_TEXT, READS_PER_MINUTE, CHINESE_NEEDS_BEIJING } = speechModule;
+const { NO_KEY } = require('../services/tencent-tts');
+const { createLearnSpeech, BAILIAN_NO_KEY, MAX_TEXT, READS_PER_MINUTE, CHINESE_NEEDS_BEIJING, NO_CLOUD_KEY } = speechModule;
 
 const KEY = 'sk-bailian-test-SECRET-never-shown-1234567890';
 const SECRET = 'speech-voice-test-secret-speech-voice-test-secret';
@@ -57,7 +58,8 @@ const rejectsWith = (promise, statusCode, message) => assert.rejects(promise, er
 
 test('a Chinese text with English words is read by the Chinese default voice in Beijing; English by the American default', async t => {
   const { speech, fetchImpl } = make(t);
-  const audio = await speech.read('me', { text: `  ${CHINESE}\n `, lang: 'zh-CN' });
+  const { audio, provider, fallback } = await speech.read('me', { text: `  ${CHINESE}\n `, lang: 'zh-CN' });
+  assert.deepEqual([provider, fallback], ['bailian', null]);
   assert.equal(audio.subarray(44).toString(), 'sound');
   assert.equal(fetchImpl.calls[0].url, 'https://llm-abc123.cn-beijing.maas.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer');
   assert.deepEqual(fetchImpl.calls[0].body.input, { text: CHINESE, voice: 'loongbella_v3.1', format: 'wav', sample_rate: 24000, rate: 1 });
@@ -82,18 +84,24 @@ test('the request is checked: language, a voice of that language, the speed, 1 t
   await rejectsWith(speech.speak('me', { text: CHINESE }), 400, 'Only English text is read aloud');
 });
 
-test('the status names the voices of both languages and never the key', async t => {
+test('with Bailian alone the status says Bailian reads, names its voices and never the key', async t => {
   const status = make(t).speech.voiceStatus('me');
-  assert.deepEqual([status.ready, status.reason, status.has_key, status.workspace], [true, null, true, 'llm-abc123']);
+  assert.deepEqual([status.ready, status.reason, status.has_key, status.provider], [true, null, true, 'bailian']);
+  assert.deepEqual([status.providers.bailian.ready, status.providers.bailian.workspace], [true, 'llm-abc123']);
+  assert.deepEqual([status.providers.tencent.ready, status.providers.tencent.reason, status.providers.tencent.has_key], [false, 'no_key', false]);
+  assert.deepEqual(status.languages, status.providers.bailian.languages);
   assert.deepEqual(Object.keys(status.languages), ['zh-CN', 'en-US']);
   assert.equal(status.languages['zh-CN'].default, 'loongbella_v3.1');
+  assert.deepEqual(status.languages['zh-CN'].voices[0], { id: 'loongbella_v3.1', name: 'loongbella_v3.1', gender: 'female' });
   assert.equal(status.languages['zh-CN'].voices.length, 8);
   assert.equal(status.languages['en-US'].default, 'Cindy_v3.1');
   assert.equal(status.languages['en-US'].voices.length, 11);
   assert.ok(!JSON.stringify(status).includes(KEY));
   const none = make(t, { saved: false });
   assert.deepEqual([none.speech.voiceStatus('me').ready, none.speech.voiceStatus('me').reason], [false, 'no_key']);
-  await rejectsWith(none.speech.read('me', { text: 'Hi.', lang: 'en-US' }), 409, BAILIAN_NO_KEY);
+  assert.equal(none.speech.voiceStatus('me').provider, null);
+  await rejectsWith(none.speech.read('me', { text: 'Hi.', lang: 'en-US' }), 409, NO_CLOUD_KEY);
+  await rejectsWith(none.speech.read('me', { text: 'Hi.', lang: 'en-US', provider: 'bailian' }), 409, BAILIAN_NO_KEY);
 });
 
 test('the region: English follows the Learn setting, Chinese needs Beijing', async t => {
@@ -194,7 +202,7 @@ test('the routes: sign-in and same origin, audio as audio/wav no-store, errors a
 
 test('through a main engine the request goes to it; an older one and one away are said', async t => {
   const asked = [];
-  let answer = { status: 200, body: { type: 'audio/wav', audio: wav('main').toString('base64') } };
+  let answer = { status: 200, body: { type: 'audio/wav', audio: wav('main').toString('base64'), provider: 'tencent', fallback: 'quota' } };
   const service = {
     ready: async () => true, through: () => true,
     forward: async request => { asked.push(request); if (answer instanceof Error) throw answer; return answer; },
@@ -202,7 +210,8 @@ test('through a main engine the request goes to it; an older one and one away ar
   const { base, post } = await serve(t, { speech: () => null, main: () => service });
   const ok = await post({ text: ' Hello ', lang: 'en-US' });
   assert.equal(Buffer.from(await ok.arrayBuffer()).subarray(44).toString(), 'main');
-  assert.deepEqual(asked[0], { method: 'POST', path: '/speech/voice/read?as=json', body: { text: 'Hello', lang: 'en-US', voice: 'Cindy_v3.1', speed: 'normal' } });
+  assert.deepEqual(asked[0], { method: 'POST', path: '/speech/voice/read?as=json', body: { text: 'Hello', lang: 'en-US', speed: 'normal' } });
+  assert.deepEqual([ok.headers.get('x-voice-provider'), ok.headers.get('x-voice-fallback')], ['tencent', 'quota']);
   for (const item of asked) assert.ok(allowsHomeRequest(item.method, `/learn${item.path}`));
   assert.ok(allowsHomeRequest('GET', '/learn/speech/voice/status'));
   answer = { status: 404, body: null };
@@ -218,7 +227,10 @@ test('every message of the route has a Chinese translation', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'routes', 'speech-voice.js'), 'utf8');
   const messages = [...source.matchAll(/const (?:OFFLINE|HOME_OLDER|UNAVAILABLE) = '([^']+)'/g)].map(match => match[1]);
   assert.equal(messages.length, 3);
-  for (const message of [...messages, CHINESE_NEEDS_BEIJING, 'Unknown language', 'Too many readings, try again in a minute']) {
+  const provider = fs.readFileSync(path.join(__dirname, '..', 'services', 'tencent-tts.js'), 'utf8');
+  const tencent = [...provider.matchAll(/(?:speechError|account\('[a-z-]+', )\(?'([^']{12,})'/g)].map(match => match[1]);
+  assert.ok(new Set(tencent).size >= 10, tencent.join(' | '));
+  for (const message of [...messages, ...tencent, NO_KEY, CHINESE_NEEDS_BEIJING, NO_CLOUD_KEY, 'Unknown language', 'Unknown voice provider', 'Too many readings, try again in a minute']) {
     assert.ok(dictionary.includes(JSON.stringify(message)), `missing Chinese text for: ${message}`);
   }
 });

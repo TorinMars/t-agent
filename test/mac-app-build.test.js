@@ -72,7 +72,14 @@ const inputs = argv.slice(3); let text = fs.readFileSync(inputs[0], 'utf8'); for
 fs.writeFileSync(after('-output'), text);`,
   codesign: `${RECORD} if (argv[0] === '--verify' && process.env.FAKE_VERIFY_FAIL) { console.error(argv[argv.length - 1] + ': invalid signature'); process.exit(1); }
 if (argv[0] === '-d') { console.log('designated => identifier "local.t-agent.app" and certificate leaf = H"abcd"'); process.exit(0); }
-if (argv.includes('--keychain') && process.env.FAKE_SIGN_FAIL) { console.error('errSecInternalComponent'); process.exit(1); }
+if (argv.includes('--keychain')) {
+  // As macOS 26: an identity is found only in a keychain of the user's search list.
+  const list = path.join(process.env.FAKE_DIR, 'search-list');
+  const listed = fs.existsSync(list) ? JSON.parse(fs.readFileSync(list, 'utf8')) : [];
+  if (!listed.includes(after('--keychain'))) { console.error(after('--sign') + ': no identity found'); process.exit(1); }
+  if (process.env.FAKE_SIGN_FAIL) { console.error('errSecInternalComponent'); process.exit(1); }
+  if (process.env.FAKE_SIGN_HANG) { fs.writeFileSync(process.env.FAKE_SIGN_HANG, 'signing'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30000); process.exit(1); }
+}
 if (argv[0] === '--force') { const dir = path.join(argv[argv.length - 1], 'Contents', '_CodeSignature'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'CodeResources'), 'sealed'); }`,
   plutil: `${RECORD} if (argv[0] === '-lint') console.log(argv[1] + ': OK'); else if (argv[0] === '-convert') process.stdout.write(fs.readFileSync(argv[argv.length - 1], 'utf8').replace(/^bplist00/, ''));`,
   iconutil: `${RECORD} const set = argv[2]; for (const name of fs.readdirSync(set)) if (!name.endsWith('.png')) process.exit(1);
@@ -407,7 +414,10 @@ test('--install signs with a certificate of its own, made once: exact commands, 
     const unlock = ['security', 'unlock-keychain', '-p', password, keychain];
     const sign = [
       ['openssl', 'x509', '-in', certificate, '-noout', '-fingerprint', '-sha1'],
+      list,
+      [...list, '-s', login, keychain],
       ['codesign', '--force', '--deep', '--keychain', keychain, '--sign', 'AB'.repeat(20), '--timestamp=none', staged],
+      [...list, '-s', login],
       ['codesign', '-d', '-r-', staged],
     ];
     const flat = () => signingCalls(fx).map(call => [call.tool, ...call.argv]);
@@ -464,6 +474,74 @@ test('a signing step that fails falls back to ad hoc with one line, never failin
         assert.ok(fx.calls().some(call => call.tool === 'codesign' && call.argv.includes('--keychain')), JSON.stringify(env));
       }
     } finally { fx.cleanup(); }
+  }
+});
+
+const searchList = fx => path.join(fx.fakes, 'search-list');
+const readSearchList = fx => JSON.parse(fs.readFileSync(searchList(fx), 'utf8'));
+const listWrites = fx => fx.calls().filter(call => call.tool === 'security' && call.argv[0] === 'list-keychains' && call.argv.includes('-s'));
+const OTHERS = ['/Users/someone/Library/Keychains/login.keychain-db', '/Users/someone/Library/Keychains/work.keychain-db'];
+
+test('the keychain is in the search list only while signing: entries kept in order, restored after a failure, a leftover removed', async () => {
+  const fx = fixture();
+  try {
+    const home = path.join(fx.dir, 'home');
+    fs.mkdirSync(home);
+    const keychain = path.join(signingFolder(home), 'signing.keychain-db');
+    const signedWithIdentity = () => !fx.logs.some(line => line.startsWith('signed ad hoc: '));
+    const build = async (env = {}) => {
+      fs.writeFileSync(path.join(fx.dir, 'calls.jsonl'), '');
+      fx.logs.length = 0;
+      await buildApp(fx.options({ signingHome: home, env }));
+    };
+    fs.writeFileSync(searchList(fx), JSON.stringify(OTHERS));
+    await build();
+    assert.ok(signedWithIdentity(), fx.logs.join('\n'));
+    assert.deepEqual(listWrites(fx).at(-2).argv.slice(4), [...OTHERS, keychain]);
+    assert.deepEqual(readSearchList(fx), OTHERS);
+
+    await build({ FAKE_SIGN_FAIL: '1' });
+    assert.ok(!signedWithIdentity());
+    assert.deepEqual(readSearchList(fx), OTHERS, 'restored after a failed signing');
+
+    // Left behind by a run that was killed.
+    fs.writeFileSync(searchList(fx), JSON.stringify([OTHERS[0], keychain, OTHERS[1]]));
+    await build();
+    assert.ok(signedWithIdentity(), fx.logs.join('\n'));
+    assert.deepEqual(readSearchList(fx), OTHERS);
+
+    // A list that cannot be read, or holds nothing else, is never written.
+    await build({ FAKE_SECURITY_FAIL: 'list-keychains' });
+    assert.equal(listWrites(fx).length, 0);
+    for (const list of [[], [keychain]]) {
+      fs.writeFileSync(searchList(fx), JSON.stringify(list));
+      await build();
+      assert.equal(listWrites(fx).length, 0, JSON.stringify(list));
+    }
+  } finally { fx.cleanup(); }
+});
+
+test('a build ended by a signal while signing restores the search list', { skip: process.platform === 'win32' }, async () => {
+  const fx = fixture();
+  let child;
+  try {
+    const home = path.join(fx.dir, 'home');
+    fs.mkdirSync(home);
+    fs.writeFileSync(searchList(fx), JSON.stringify(OTHERS));
+    const signing = path.join(fx.dir, 'signing-now');
+    const { log, env, ...options } = fx.options({ signingHome: home });
+    const script = `require(${JSON.stringify(path.join(ROOT, 'scripts', 'build-mac-app.js'))}).buildApp({ ...${JSON.stringify(options)}, env: ${JSON.stringify({ ...env, FAKE_SIGN_HANG: signing })} });`;
+    child = childProcess.spawn(process.execPath, ['-e', script], { stdio: 'ignore', detached: true });
+    const ended = new Promise(resolve => child.on('close', (code, signal) => resolve(signal)));
+    for (let waited = 0; !fs.existsSync(signing) && child.exitCode === null && waited < 60000; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.ok(fs.existsSync(signing), 'the build reached the signing step');
+    assert.equal(readSearchList(fx).length, 3);
+    process.kill(-child.pid, 'SIGTERM'); // the whole group, as the automatic rebuild ends a build
+    assert.equal(await ended, 'SIGTERM');
+    assert.deepEqual(readSearchList(fx), OTHERS);
+  } finally {
+    if (child && child.exitCode === null && child.signalCode === null) process.kill(-child.pid, 'SIGKILL');
+    fx.cleanup();
   }
 });
 

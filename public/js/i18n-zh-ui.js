@@ -6669,5 +6669,6 @@ I18n.add({
   'Base form:': '原形：',
   'Saved to Learn': '已存到 Learn',
   'Open Learn': '打开 Learn',
+  'Retry marking words': '重试标记生词',
   '1 word saved to Learn': '已存 1 个单词到 Learn',
 });

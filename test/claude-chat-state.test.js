@@ -792,3 +792,24 @@ test('the result of a sub-agent is shown without the note Claude Code puts befor
   assert.equal(text('tu_a'), 'Nine files.');
   assert.equal(text('tu_b'), PREAMBLE + 'Nine files.', 'only of a sub-agent');
 });
+
+// A session that is still starting keeps the first message in the server's queue (measured in scripts/test-h5-chat-images-browser.cjs): the
+// message is a message, then a waiting one without pictures, then a message again.
+test('a message with pictures that waits while Claude starts is in one place at every step, and has its pictures again once handed over', async () => {
+  const h = await harness();
+  const sizes = [{ width: 1, height: 1 }, { width: 2, height: 2 }];
+  const where = () => ({
+    list: h.rows().filter(row => row.type === 'user').map(row => ({ images: row.item.images, pictures: row.item.pictures || null })),
+    waiting: h.S.queuedMessages(h.state).map(entry => entry.images),
+  });
+  h.do({ type: 'send', id: 'u1', text: 'two pictures', images: 2, pictures: sizes });
+  assert.deepEqual(where(), { list: [{ images: 2, pictures: sizes }], waiting: [] });
+  h.event({ type: 'state', state: 'starting' });
+  h.event({ type: 'queue', items: [{ id: 'u1', text: 'two pictures', images: 2 }] });
+  h.do({ type: 'sent', id: 'u1', queued: true });
+  assert.deepEqual(where(), { list: [], waiting: [2] });
+  // The server sends these two together.
+  h.event({ type: 'queue', items: [] });
+  h.event({ type: 'user', id: 'u1', text: 'two pictures', images: 2, pictures: sizes });
+  assert.deepEqual(where(), { list: [{ images: 2, pictures: sizes }], waiting: [] });
+});

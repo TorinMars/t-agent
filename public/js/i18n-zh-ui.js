@@ -6079,6 +6079,12 @@ I18n.add({
   "Background task finished": "后台任务已完成",
   "Background task failed": "后台任务失败",
   "Background task stopped": "后台任务已停止",
+  "Background task done": "后台任务完成",
+  "Needs your decision": "需要你决定",
+  "Has a reply": "有回复",
+  "Replying…": "正在回复…",
+  "1 new result": "1 条新结果",
+  "{1} new results": "{1} 条新结果",
   "No sub-agent is running": "没有正在运行的子代理",
   "{1} finished sub-agents in this conversation": "本次对话里还有 {1} 个已完成的子代理",
   "No background task": "没有后台任务",
@@ -6755,7 +6761,6 @@ I18n.add({
   'Open Learn': '打开 Learn',
   'Retry marking words': '重试标记生词',
   '1 word saved to Learn': '已存 1 个单词到 Learn',
-<<<<<<< HEAD
   // Another computer's browser (BrowserAppSettings.jsx).
   "Other computers": "其他电脑",
   "Let my other computers use this browser": "让我的其他电脑使用这个浏览器",
@@ -6781,7 +6786,6 @@ I18n.add({
   "The connection dropped while the command ran. It may still have run: check the page.": "命令执行时连接断开了。它可能已经执行：请看一下网页。",
   "The link does not say which computer it is. Unlink and link the two computers again.": "这个关联没有说明是哪台电脑。请取消关联后重新关联两台电脑。",
   "That computer does not let other computers use its browser. Turn it on there.": "那台电脑不允许其他电脑使用它的浏览器。请在那台电脑上打开开关。",
-=======
   // English learning mode of a Claude chat (chat/CheckBlock.jsx, ChatDiscuss.jsx).
   'A more natural way to say it': '更地道的说法',
   'Correct English': '表达正确',
@@ -6806,5 +6810,4 @@ I18n.add({
   'Ask about a sentence': '问一句话',
   'Quick question': '快捷问题',
   'Close the discussion': '关闭讨论',
->>>>>>> feat/learn-mode-page
 });

@@ -114,7 +114,7 @@ function createEngine(entries = history()) {
   app.post('/api/tasks/1/terminal/ack', (req, res) => res.json({ success: true }));
   chat.mount(app, '/api/tasks/1/terminals/t1/chat', express);
   app.use((req, res) => res.status(404).json({ error: 'not mocked' }));
-  return { app, state, db };
+  return { app, state, db, chat };
 }
 
 async function openChat(browser, base, wide, extra = {}) {
@@ -378,6 +378,67 @@ async function chinese(browser, base, engine) {
   await t.context.close();
 }
 
+// A background result while a reply is read with help and translation on: the view stays, both stay, the result is one line behind a pill, and a
+// command that was not sent to the background says nothing.
+async function background(browser, wide) {
+  const long = history();
+  long[3] = { ...long[3], message: { ...long[3].message, content: [fx.text(`${FIRST}\n\n${Array.from({ length: 14 }, (_, i) => `Paragraph ${i + 1}: the job waits longer after a failed attempt.`).join('\n\n')}`)] } };
+  const engine = createEngine(long);
+  const server = await new Promise(resolve => { const s = engine.app.listen(0, '127.0.0.1', () => resolve(s)); });
+  const t = await openChat(browser, `http://127.0.0.1:${server.address().port}`, wide);
+  try {
+    const { page } = t;
+    const foot = page.locator('.h5-chat-foot');
+    await press(t, foot.locator('.h5-chat-help'));
+    await page.waitForFunction(() => document.querySelectorAll('.h5-chat-mark-dotted').length >= 4, null, WAIT);
+    await press(t, foot.locator('.h5-chat-translate'));
+    await page.locator('.h5-chat-answer', { hasText: ZH }).first().waitFor(WAIT);
+    await settled(page);
+    const read = () => page.evaluate(() => {
+      const box = document.querySelector('.h5-chat-scroll');
+      const answer = [...document.querySelectorAll('.h5-chat-answer')].find(node => node.textContent.includes('All 38 tests'));
+      return { top: Math.round(box.scrollTop), y: Math.round(answer.getBoundingClientRect().top), marks: document.querySelectorAll('.h5-chat-mark-dotted').length, foot: document.querySelectorAll('.h5-chat-foot').length };
+    });
+    const before = await read();
+    assert.ok(await page.evaluate(() => { const box = document.querySelector('.h5-chat-scroll'); return box.scrollHeight - box.scrollTop - box.clientHeight < 24; }), 'read at the end');
+    const chat = engine.chat;
+    chat.push({ type: 'tasks', tasks: [{ id: 'b1', tool_use_id: 'nested', type: 'local_bash', description: '', status: 'completed', background: false }] });
+    chat.push({ type: 'sdk', message: { type: 'system', subtype: 'task_notification', uuid: fx.uuid(971), task_id: 'b1', tool_use_id: 'nested', status: 'completed', summary: 'sleep 595; cat /tmp/tasks/b1.output' } });
+    chat.push({ type: 'sdk', message: { type: 'system', subtype: 'task_notification', uuid: fx.uuid(972), task_id: 'a9', status: 'completed', summary: 'Agent "Find the cause" finished' } });
+    chat.setState('running');
+    chat.push({ type: 'sdk', message: { type: 'assistant', uuid: fx.uuid(973), message: { id: 'bg', role: 'assistant', content: [fx.text(`The cause is found. ${'It was one character. '.repeat(30)}`)] } } });
+    chat.setState('idle');
+    const pill = page.locator('.h5-chat-results', { hasText: '1 new result' });
+    await pill.waitFor(WAIT);
+    await settled(page);
+    assert.deepEqual(await read(), before, 'the view, the marks and the button row stay');
+    assert.equal(await page.locator('.h5-chat-answer', { hasText: ZH }).count() > 0, true, 'the translation stays');
+    assert.doesNotMatch(await page.locator('.h5-chat-scroll').textContent(), /sleep 595|The cause is found/);
+    await shot(t, 'background-closed');
+    await press(t, pill);
+    await pill.waitFor({ state: 'hidden', ...WAIT });
+    const line = page.locator('.h5-chat-bg', { hasText: 'Find the cause' });
+    assert.equal(await line.getAttribute('aria-expanded'), 'false');
+    await press(t, line);
+    await page.locator('.h5-chat-answer', { hasText: 'The cause is found' }).waitFor(WAIT);
+    await shot(t, 'background-open');
+    // One that asks opens by itself, and the view stays again.
+    await page.evaluate(() => { document.querySelector('.h5-chat-scroll').scrollTop = 0; });
+    chat.push({ type: 'sdk', message: { type: 'system', subtype: 'task_notification', uuid: fx.uuid(974), task_id: 'a10', status: 'completed', summary: 'Agent "Merge the branch" finished' } });
+    chat.setState('running');
+    chat.push({ type: 'sdk', message: { type: 'assistant', uuid: fx.uuid(975), message: { id: 'bg2', role: 'assistant', content: [fx.text('One conflict.'), fx.toolUse('tu_ask', 'AskUserQuestion', { questions: [{ question: 'Keep which side?', header: 'Merge', options: [] }] })] } } });
+    await page.locator('.h5-chat-results[data-waits]', { hasText: 'Needs your decision' }).waitFor(WAIT);
+    assert.equal(await page.evaluate(() => document.querySelector('.h5-chat-scroll').scrollTop), 0);
+    assert.equal(await page.locator('.h5-chat-bg', { hasText: 'Merge the branch' }).getAttribute('aria-expanded'), 'true');
+    await shot(t, 'background-asks');
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.context.close();
+    server.closeAllConnections();
+    server.close();
+  }
+}
+
 (async () => {
   if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
   const engine = createEngine();
@@ -389,6 +450,7 @@ async function chinese(browser, base, engine) {
     await failures(browser, base, engine);
     await pieces(browser);
     await chinese(browser, base, engine);
+    for (const wide of [false, true]) await background(browser, wide);
     console.log('reading help: ok');
   } finally {
     await browser.close();

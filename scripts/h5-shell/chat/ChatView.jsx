@@ -182,7 +182,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
     };
   }, [controller, quote, edit, ui, open]);
   const canJump = useCallback(decision => Boolean(decision.tool_use_id) && (chat.items.some(item => item.id === decision.tool_use_id) || Boolean(chat.historyNext)), [chat.items, chat.historyNext]);
-  const ctx = useMemo(() => ({ open, more, toggle, showMore, cwd, openFile, pictureUrl: controller.api.picture, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch, decide, words: ui.chatUserWords }), [open, more, toggle, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch, decide, ui]);
+  const ctx = useMemo(() => ({ open, more, toggle, showMore, cwd, openFile, pictureUrl: controller.api.picture, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch, decide, words: ui.chatUserWords, openTranslationSettings: () => ui.actions.openSettings('translation') }), [open, more, toggle, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch, decide, ui]);
   const files = useMemo(() => ({ source: fileSource, open: openFile, cwd }), [fileSource, openFile, cwd]);
   const stopTask = useCallback(id => { void controller.stopTask(id); }, [controller]);
   const output = useCallback(id => controller.api.output(id), [controller]);

@@ -18,6 +18,9 @@ interface SpeechDriver {
     /** The name of the engine's voice (may be empty). */
     fun voiceName(): String
 
+    /** Sets the engine to the language tag and gives the voice's name (may be empty); null when the engine does not take the language. */
+    fun voiceFor(tag: String): String?
+
     /** Starts reading and drops what was being read; false when the engine refuses. The events come back through [SpeechController]. */
     fun speak(id: String, text: String, tag: String, rate: Double): Boolean
     fun stopSpeaking()
@@ -41,6 +44,9 @@ class SpeechController(private val driver: SpeechDriver, private val send: (Stri
     private val waiting = ArrayList<SpeechCommand>()
     private var current: String? = null
 
+    /** Whether the engine was last set to Chinese: its voice is then not the one an English status names. */
+    private var chinese = false
+
     /** One message of the page (its text as it came). */
     fun onMessage(body: String?) {
         val command = SpeechMessages.parse(body)
@@ -62,7 +68,7 @@ class SpeechController(private val driver: SpeechDriver, private val send: (Stri
                 driver.log("stop")
                 stop(true)
             }
-            SpeechCommand.Status -> ask(command)
+            is SpeechCommand.Status -> ask(command)
             is SpeechCommand.Speak -> ask(command)
         }
     }
@@ -107,7 +113,7 @@ class SpeechController(private val driver: SpeechDriver, private val send: (Stri
                 state = State.NONE
                 driver.shutdown()
             }
-            answer(command, SpeechMessages.decide(false, false, false, ""))
+            answer(command, SpeechMessages.decide(false, false, false, "", langOf(command)))
             return
         }
         when (state) {
@@ -133,6 +139,7 @@ class SpeechController(private val driver: SpeechDriver, private val send: (Stri
 
     private fun create() {
         state = State.CREATING
+        chinese = false
         attempt += 1
         val mine = attempt
         driver.log("engine create")
@@ -161,14 +168,14 @@ class SpeechController(private val driver: SpeechDriver, private val send: (Stri
         val commands = ArrayList(waiting)
         waiting.clear()
         for (command in commands) {
-            if (state == State.READY) run(command) else answer(command, SpeechMessages.decide(true, false, false, ""))
+            if (state == State.READY) run(command) else answer(command, SpeechMessages.decide(true, false, false, "", langOf(command)))
         }
     }
 
     /** The answer to a command when no engine can read: a status, or the error of a reading. */
     private fun answer(command: SpeechCommand, status: SpeechStatus) {
         when (command) {
-            SpeechCommand.Status -> sendStatus(status)
+            is SpeechCommand.Status -> sendStatus(status)
             is SpeechCommand.Speak -> {
                 driver.log("event id=${command.id} error ${status.reason}")
                 send(SpeechMessages.event(command.id, "error", status.reason ?: "error"))
@@ -179,16 +186,32 @@ class SpeechController(private val driver: SpeechDriver, private val send: (Stri
 
     private fun run(command: SpeechCommand) {
         when (command) {
-            SpeechCommand.Status -> sendStatus(
-                SpeechMessages.decide(true, true, SpeechMessages.chooseLocale(SpeechMessages.LANG_US, driver::availability) != null, driver.voiceName()),
-            )
+            is SpeechCommand.Status -> sendStatus(statusOf(command.lang))
             is SpeechCommand.Speak -> speak(command)
             else -> {}
         }
     }
 
+    private fun langOf(command: SpeechCommand): String? = (command as? SpeechCommand.Status)?.lang
+
+    /** The status of a ready engine. A question that names no language is about English and leaves the engine's voice as it is, unless that is a Chinese one. */
+    private fun statusOf(lang: String?): SpeechStatus {
+        val tag = SpeechMessages.chooseLocale(lang ?: SpeechMessages.LANG_US, driver::availability)
+        val voice = when {
+            tag == null -> null
+            lang == null && !chinese -> driver.voiceName()
+            else -> {
+                chinese = SpeechMessages.isChinese(tag)
+                // An English question without a language stays "available" whatever the engine says here.
+                driver.voiceFor(tag) ?: if (lang == null) "" else null
+            }
+        }
+        return SpeechMessages.decide(true, true, voice != null, voice ?: "", lang)
+    }
+
     private fun sendStatus(status: SpeechStatus) {
-        driver.log("status available=${status.available} reason=${status.reason ?: ""} voice=${status.voice}")
+        val lang = status.lang?.let { " lang=$it" } ?: ""
+        driver.log("status$lang available=${status.available} reason=${status.reason ?: ""} voice=${status.voice}")
         send(SpeechMessages.status(status))
     }
 
@@ -211,11 +234,12 @@ class SpeechController(private val driver: SpeechDriver, private val send: (Stri
         }
         val tag = SpeechMessages.chooseLocale(command.lang, driver::availability)
         if (tag == null) {
-            refuse(SpeechReason.NO_ENGLISH)
+            refuse(if (command.lang == SpeechMessages.LANG_ZH) SpeechReason.NO_VOICE else SpeechReason.NO_ENGLISH)
             return
         }
         driver.log("speak id=${command.id} length=${command.text.length} lang=$tag rate=${command.rate}")
         current = command.id
+        chinese = SpeechMessages.isChinese(tag)
         driver.requestFocus()
         if (!driver.speak(command.id, command.text, tag, command.rate)) {
             current = null

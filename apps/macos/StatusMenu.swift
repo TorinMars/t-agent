@@ -113,6 +113,8 @@ func buildMenuItems(_ entries: [MenuEntry], target: AnyObject?, action: Selector
         if !entry.key.isEmpty {
             item.keyEquivalent = entry.key
             item.keyEquivalentModifierMask = entry.modifiers
+            // The character already comes from the person's keyboard layout.
+            item.allowsAutomaticKeyEquivalentLocalization = false
         }
         if !entry.children.isEmpty {
             let menu = NSMenu(title: entry.title)

@@ -19,6 +19,8 @@
 //   AppDelegate     the wiring, the links, the preferences, the real services
 //   SnipGeometry    screenshot tools: selection, placement, window picking, pin limits (pure)
 //   SnipHotKeys     screenshot tools: shortcut presets, the Snipaste rule, the overlay's keys, Carbon hot keys
+//   SnipShortcuts   screenshot tools: recorded shortcuts: which keys, their names, the saved text (pure)
+//   SnipShortcutView screenshot tools: the shortcuts window's content
 //   SnipDrawing     screenshot tools: the drawings, undo and redo, the finished picture
 //   SnipText        screenshot tools: recognising and selecting text (Vision, VisionKit)
 //   SnipController  screenshot tools: the menu and hot key actions, permission, save, menu entries (effects injected)

@@ -3,6 +3,7 @@
 // save, hot keys, running apps, permission; SnipPresenter: the windows and alerts), so --self-test runs it with fakes and puts no
 // window on screen. The real ones are in SnipLive.swift. See main.swift and docs/design/mac-screenshot.md.
 import AppKit
+import Carbon
 
 // MARK: - Injected
 
@@ -32,6 +33,8 @@ struct SnipServices {
     var register: (SnipHotKey) -> Bool
     var unregisterAll: () -> Void
     var runningBundleIds: () -> [String]
+    /// What a letter, digit or symbol key types in the person's keyboard layout.
+    var keyCharacter: (UInt32) -> String?
     var openSystemSettings: () -> Void
     var reopen: () -> Void
     var now: () -> Date
@@ -56,6 +59,10 @@ protocol SnipPresenter: AnyObject {
     func setPinsHidden(_ hidden: Bool)
     func closeAllPins()
     func askPermission() -> SnipPermissionChoice
+    /// The shortcuts window, starting from `keys`; `done` gets the saved keys, or nil however else it closes. While it is
+    /// open another call only brings it forward.
+    func showShortcuts(_ keys: SnipShortcuts, character: @escaping (UInt32) -> String?, done: @escaping (SnipShortcuts?) -> Void)
+    func closeShortcuts()
     func showProblem(_ title: String, _ text: String)
 }
 
@@ -88,17 +95,24 @@ func snipSaveFolder(_ last: String?, home: String) -> String {
 enum SnipCommand: Equatable {
     case capture, pinClipboard, togglePins, closePins, toggleTools
     case preset(SnipPreset)
+    case customShortcuts
 }
 
 struct SnipMenuState: Equatable {
     var toolsOn = true
     var captureSupported = true
-    var preset = SnipPreset.function
+    var preset = SnipPreset.standard
     var snipaste = false
     /// The labels of the keys another app holds.
     var failed: [String] = []
     var pins = 0
     var pinsHidden = false
+    /// "Custom…" is in use; `preset` then does not count.
+    var custom = false
+    /// The keys in effect as the keyboard layout names them; nil: the preset's own.
+    var keys: [SnipHotKey]? = nil
+    /// The presets' titles as the keyboard layout names them; nil: their own.
+    var presetTitles: [String]? = nil
 }
 
 /// The Screenshot group of the menu bar menu.
@@ -106,7 +120,8 @@ func snipMenuEntries(_ state: SnipMenuState) -> [MenuEntry] {
     let heading = MenuEntry(title: "Screenshot", enabled: false)
     let toggle = MenuEntry(title: "Screenshot Tools", command: .snip(.toggleTools), checked: state.toolsOn, indent: 1)
     if !state.toolsOn { return [heading, toggle] }
-    let registered = snipHotKeysToRegister(preset: state.preset, toolsOn: true, snipaste: state.snipaste)
+    let keys = state.keys ?? state.preset.keys
+    let registered = snipHotKeysToRegister(keys, toolsOn: true, snipaste: state.snipaste)
         .filter { !state.failed.contains($0.label) }
     func entry(_ title: String, _ command: SnipCommand, _ action: SnipHotKeyAction? = nil, enabled: Bool = true) -> MenuEntry {
         var made = MenuEntry(title: title, command: .snip(command), enabled: enabled, indent: 1)
@@ -125,10 +140,16 @@ func snipMenuEntries(_ state: SnipMenuState) -> [MenuEntry] {
     entries.append(entry("Close All Pins", .closePins, enabled: state.pins > 0))
     var shortcuts = MenuEntry(title: "Shortcuts", indent: 1)
     shortcuts.children = SnipPreset.allCases.map { preset in
-        MenuEntry(title: preset.title, command: .snip(.preset(preset)), checked: preset == state.preset)
+        let title = state.presetTitles.map { $0[SnipPreset.allCases.firstIndex(of: preset)!] } ?? preset.title
+        return MenuEntry(title: title, command: .snip(.preset(preset)), checked: !state.custom && preset == state.preset)
     }
+    shortcuts.children.append(MenuEntry(title: "Custom\u{2026}", command: .snip(.customShortcuts), checked: state.custom))
     entries.append(shortcuts)
-    if state.preset == .function && state.snipaste { entries.append(note("Snipaste is running and uses F1 / F3")) }
+    let held = state.snipaste ? keys.filter(snipSnipasteHolds) : []
+    if !held.isEmpty {
+        let names = held.contains { $0.keyCode == UInt32(kVK_F1) } ? "F1 / F3" : "F3"
+        entries.append(note("Snipaste is running and uses \(names)"))
+    }
     if !state.failed.isEmpty { entries.append(note("Not registered (used by another app): \(state.failed.joined(separator: ", "))")) }
     entries.append(toggle)
     return entries
@@ -141,7 +162,9 @@ final class SnipController {
     let preferences: AppPreferences
     weak var presenter: SnipPresenter?
     private(set) var lastCapture: SnipImage?
-    private(set) var failedKeys: [String] = []
+    private(set) var failedKeys: [SnipHotKeyAction] = []
+    /// The shortcuts window is open: no key is registered, so that any can be recorded.
+    private(set) var editing = false
     private(set) var snipaste = false
     private var capturing = false
     private var askedPermission = false
@@ -152,15 +175,26 @@ final class SnipController {
     }
 
     var toolsOn: Bool { preferences.screenshotTools }
-    var preset: SnipPreset { SnipPreset(rawValue: preferences.screenshotPreset ?? "") ?? .function }
+    var preset: SnipPreset { SnipPreset(rawValue: preferences.screenshotPreset ?? "") ?? .standard }
+
+    /// The recorded keys in effect; nil with a preset, also when the saved value cannot be read.
+    var custom: SnipShortcuts? {
+        preferences.screenshotPreset == "custom" ? snipDecodeShortcuts(preferences.screenshotKeys) : nil
+    }
+    var hotKeys: [SnipHotKey] { snipHotKeys(custom ?? snipShortcuts(preset), character: services.keyCharacter) }
+    var pinKey: SnipHotKey? { hotKeys.first { $0.action == .pin } }
 
     func start() { applyHotKeys() }
 
     private func applyHotKeys() {
         services.unregisterAll()
         snipaste = snipasteRunning(services.runningBundleIds())
-        failedKeys = snipHotKeysToRegister(preset: preset, toolsOn: toolsOn, snipaste: snipaste)
-            .filter { !services.register($0) }.map { $0.label }
+        if editing {
+            failedKeys = []
+            return
+        }
+        failedKeys = snipHotKeysToRegister(hotKeys, toolsOn: toolsOn, snipaste: snipaste)
+            .filter { !services.register($0) }.map { $0.action }
     }
 
     /// An app started or quit: only a change of Snipaste matters.
@@ -185,11 +219,38 @@ final class SnipController {
         case .closePins: presenter?.closeAllPins()
         case .toggleTools:
             preferences.screenshotTools.toggle()
-            if !toolsOn { presenter?.closeOverlay() }
+            if !toolsOn {
+                presenter?.closeOverlay()
+                presenter?.closeShortcuts()
+            }
             applyHotKeys()
         case .preset(let preset):
             preferences.screenshotPreset = preset.rawValue
             applyHotKeys()
+        case .customShortcuts: editShortcuts()
+        }
+    }
+
+    private func editShortcuts() {
+        guard toolsOn, let presenter = presenter else { return }
+        let current = custom ?? snipShortcuts(preset)
+        editing = true
+        applyHotKeys()
+        presenter.showShortcuts(current, character: services.keyCharacter) { [weak self] saved in
+            guard let self = self else { return }
+            self.editing = false
+            if let keys = saved { self.store(keys) }
+            self.applyHotKeys()
+        }
+    }
+
+    /// Keys equal to a preset's select that preset.
+    private func store(_ keys: SnipShortcuts) {
+        if let same = SnipPreset.allCases.first(where: { snipShortcuts($0) == keys }) {
+            preferences.screenshotPreset = same.rawValue
+        } else {
+            preferences.screenshotKeys = snipEncodeShortcuts(keys)
+            preferences.screenshotPreset = "custom"
         }
     }
 
@@ -270,7 +331,11 @@ final class SnipController {
     }
 
     var menuState: SnipMenuState {
-        SnipMenuState(toolsOn: toolsOn, captureSupported: services.captureSupported, preset: preset, snipaste: snipaste, failed: failedKeys,
-                      pins: presenter?.pinCount ?? 0, pinsHidden: presenter?.pinsHidden ?? false)
+        let keys = hotKeys
+        return SnipMenuState(toolsOn: toolsOn, captureSupported: services.captureSupported, preset: preset, snipaste: snipaste,
+                             failed: keys.filter { failedKeys.contains($0.action) }.map { $0.label },
+                             pins: presenter?.pinCount ?? 0, pinsHidden: presenter?.pinsHidden ?? false,
+                             custom: custom != nil, keys: keys,
+                             presetTitles: SnipPreset.allCases.map { snipPresetTitle($0, character: services.keyCharacter) })
     }
 }

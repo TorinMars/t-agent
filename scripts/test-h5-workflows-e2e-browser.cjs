@@ -218,6 +218,10 @@ async function main() {
     await choices.first().waitFor(WAIT);
     await choices.filter({ hasText: 'Claude' }).first().click();
     await page.locator('#h5-new-session').waitFor({ state: 'detached', ...WAIT });
+    // A new Claude session is a chat; browser workflows are run in a terminal session.
+    const chat = (await api(page, 'GET', `/api/tasks/${taskId}/terminals`)).body.find(item => item.agent === 'claude');
+    const switched = await api(page, 'POST', `/api/tasks/${taskId}/terminals/${chat.terminal_id}/chat/switch`, { ui: 'terminal' });
+    assert.equal(switched.status, 200, `switched to the terminal: ${JSON.stringify(switched)}`);
     const envFile = path.join(agentDir, 'env.json');
     const terminalEnv = await until(() => fs.existsSync(envFile) && JSON.parse(fs.readFileSync(envFile, 'utf8')), 'the fake claude started in the terminal');
     assert.ok(terminalEnv.TA_HOOK_URL && terminalEnv.TA_HOOK_TOKEN, 'the terminal has the tcli environment');

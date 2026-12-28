@@ -99,6 +99,8 @@ The owner's rule (2026-12-29: avoid full testing where possible for the features
 - the i18n and bundle checks (`test/i18n.test.js`, `test/page-bundles.test.js`, `test/page-bundles-fresh.test.js`),
 - for a database schema change, also the database and migration tests.
 
+A change to page code under `scripts/h5-shell` also runs `test/h5-undeclared-names.test.js` and `test/h5-usage-names.test.js`.
+
 Name the files: `npm run test:quick -- <files> --jobs 2 --browser-jobs 1`. A change of a proxy, too, needs no full run.
 
 The full set runs in CI after the push (the Test workflow), and a red CI run is fixed before anything else. CI is not everything: it runs the unit tests of `test/` and the Go test of the VPN core on Ubuntu with Node 24. It does **not** run the browser scripts (`scripts/test-*-browser.cjs`), the Android Gradle build with its JVM tests (`test/android-app.test.js` skips that part in CI), the Swift builds and checks of the Mac app, the iPhone app and the widget (skipped outside macOS), or the Chrome extension tests (`extensions/chrome/test/`). When the release touches one of these, its tests are part of the targeted run on this machine.

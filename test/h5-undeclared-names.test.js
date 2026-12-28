@@ -17,7 +17,7 @@ const words = text => text.trim().split(/\s+/);
 // forgotten declaration, and code that means the browser's says window.name.
 const BROWSER = new Set(words(`
   undefined NaN Infinity globalThis Array ArrayBuffer Boolean DataView Date Error Float32Array Int16Array Intl JSON Map Math Number Object Promise RegExp Set
-  String Symbol TypeError Uint32Array Uint8Array WeakMap WeakSet decodeURIComponent encodeURIComponent parseFloat parseInt
+  String Symbol TypeError Uint16Array Uint32Array Uint8Array WeakMap WeakSet decodeURIComponent encodeURIComponent parseFloat parseInt
   window self document location history navigator performance crypto caches CSS alert atob btoa fetch matchMedia getComputedStyle innerWidth innerHeight
   setTimeout clearTimeout setInterval clearInterval requestAnimationFrame cancelAnimationFrame queueMicrotask createImageBitmap
   AbortController AudioWorkletNode Blob ClipboardItem CustomEvent DOMMatrixReadOnly DOMParser Element Event EventSource File FileReader FormData HTMLIFrameElement Headers Highlight

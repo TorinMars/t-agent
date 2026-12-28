@@ -214,6 +214,7 @@
   starts on Words with `source=translation` and shows the chip "From your translations" (`#h5-learn-source-filter`, the library `close` icon as its
   delete icon) that clears the source filter; its back arrow returns to Learn settings. Words that were already cards (a starter word that got a
   sentence as its context) keep their source, so they are counted in "Picked so far" but not in this filtered list.
+- **English learning mode** (2026-12-28): the Learn settings, here and on the page of the English learning plugin (part `learn-settings`), have the switch "English learning mode" (`LearnModeRow.jsx`), the same one as in the More menu of a chat session ("English learning mode" in [claude-chat-page.md](claude-chat-page.md)).
 - **Learn settings**, top to bottom: MY LEVEL, WORDS FROM MY TRANSLATIONS, PRACTICE, NEW WORDS, REVIEW SCHEDULE, AUDIO and the translator card. The section titles are MD2
   overlines in text.secondary like the rest of the Learn page (the design drew them in the primary colour).
   - **MY LEVEL** (`LevelSettings`, `GET /api/learn/level` when the settings open: `{ level: { level, label, reason, answers, mistakes, report_at,

@@ -37,11 +37,15 @@ const REPORTS_CAPABILITY = 'learn:reports';
 // learn:pick: the peer picks words from the translated sentences and keeps the estimated level (schema 19); the backlog of sentences is picked by the
 // normal engine with the smallest instance id among the online ones that have it ("Picking words from translations" in docs/design/learn-english.md).
 const PICK_CAPABILITY = 'learn:pick';
+// learn:writing-check: the peer keeps the checks of the person's sentences and the questions about a sentence (schema 35, "English learning mode"
+// there). An older peer drops them from a page, so what is here never leaves for one that lacks them.
+const WRITING_CAPABILITY = 'learn:writing-check';
+const WRITING_TABLES = ['learn_checks', 'learn_sentence_chats'];
 // The kind of pull a normal machine keeps its `have` for. It was 'full' before schema 16, 'full-16' before schema 19, 'full-19' before schema 20 and
-// 'full-20' before schema 21 and 'full-21' before schema 24: a new name makes every link read the other side once from the start after the update, so what an older version left
+// 'full-20' before schema 21, 'full-21' before schema 24 and 'full-24' before schema 35: a new name makes every link read the other side once from the start after the update, so what an older version left
 // out (the reports and the detail of wrong answers; the level, the picks of the sentences and the whole sentence of a picked word; the questions
 // about a card; the English chats; the coach's notes and summary) comes over (rows that change nothing are not applied again).
-const FULL = 'full-24';
+const FULL = 'full-35';
 const ROUTE = '/v1/learn-sync';
 const PEERS_KEY = 'learn_sync_peers_v1';
 const HOME_KEY = 'learn_home_v1';
@@ -210,6 +214,8 @@ function createLearnSync(options) {
     const summaries = reviews ? db.prepare('SELECT * FROM learn_coach_summary WHERE owner = ? AND sync_seq > ?').all(name, after) : [];
     // The unfinished practice series of the coach (services/learn-series.js): one row, personal too.
     const seriesRows = reviews ? db.prepare('SELECT * FROM learn_coach_series WHERE owner = ? AND sync_seq > ?').all(name, after) : [];
+    const checks = reviews ? db.prepare('SELECT * FROM learn_checks WHERE owner = ? AND sync_seq > ? ORDER BY sync_seq LIMIT ?').all(name, after, limit) : [];
+    const sentenceChats = reviews ? db.prepare('SELECT * FROM learn_sentence_chats WHERE owner = ? AND sync_seq > ? ORDER BY sync_seq LIMIT ?').all(name, after, limit) : [];
     const version = settingsVersion(name);
     const settingsValue = version.seq > after ? readState(db, learnModule.settingsKey(name)) : null;
     // The estimated level: a read-only copy for a company computer too, like the settings.
@@ -221,6 +227,8 @@ function createLearnSync(options) {
       ...moves.map(row => ({ type: 'move', seq: row.sync_seq, row })),
       ...reports.map(row => ({ type: 'report', seq: row.sync_seq, row })),
       ...chats.map(row => ({ type: 'chat', seq: row.sync_seq, row })),
+      ...checks.map(row => ({ type: 'check', seq: row.sync_seq, row })),
+      ...sentenceChats.map(row => ({ type: 'sentence_chat', seq: row.sync_seq, row })),
       ...convos.map(row => ({ type: 'convo', seq: row.sync_seq, row })),
       ...convoMessages.map(row => ({ type: 'convo_message', seq: row.sync_seq, row })),
       ...notes.map(row => ({ type: 'note', seq: row.sync_seq, row })),
@@ -230,9 +238,9 @@ function createLearnSync(options) {
       ...(level ? [{ type: 'level', seq: int(level.seq) }] : []),
     ].sort((a, b) => a.seq - b.seq);
     const taken = rows.slice(0, limit);
-    const more = rows.length > limit || [cards, answers, moves, reports, chats, convos, convoMessages, notes].some(list => list.length >= limit);
+    const more = rows.length > limit || [cards, answers, moves, reports, chats, checks, sentenceChats, convos, convoMessages, notes].some(list => list.length >= limit);
     const page = {
-      cards: [], reviews: [], moves: [], reports: [], chats: [], convos: [], convo_messages: [], coach_notes: [], coach_summary: null, coach_series: null, settings: null, level: null, after,
+      cards: [], reviews: [], moves: [], reports: [], chats: [], checks: [], sentence_chats: [], convos: [], convo_messages: [], coach_notes: [], coach_summary: null, coach_series: null, settings: null, level: null, after,
       next: more ? taken[taken.length - 1].seq : Math.max(newest, after), more,
     };
     const ids = new Set();
@@ -246,6 +254,8 @@ function createLearnSync(options) {
       else if (entry.type === 'move') page.moves.push(merge.moveToPeer(entry.row, self));
       else if (entry.type === 'report') page.reports.push(merge.reportToPeer(entry.row, self));
       else if (entry.type === 'chat') page.chats.push(merge.chatToPeer(entry.row, self));
+      else if (entry.type === 'check') page.checks.push(merge.checkToPeer(entry.row, self));
+      else if (entry.type === 'sentence_chat') page.sentence_chats.push(merge.sentenceChatToPeer(entry.row, self));
       else if (entry.type === 'convo') addConvo(entry.row);
       else if (entry.type === 'convo_message') page.convo_messages.push(merge.convoMessageToPeer(entry.row, self));
       else if (entry.type === 'note') page.coach_notes.push(merge.noteToPeer(entry.row, self));
@@ -272,7 +282,7 @@ function createLearnSync(options) {
     if (!isPlainObject(payload)) throw fault('INVALID_LEARN_SYNC', 400);
     const list = key => (Array.isArray(payload[key]) ? payload[key] : []);
     if (list('cards').length + list('reviews').length + list('moves').length + list('reports').length + list('chats').length + list('convos').length
-      + list('convo_messages').length + list('coach_notes').length > MAX_PAGE * 8) throw fault('LEARN_SYNC_TOO_LARGE', 413);
+      + list('convo_messages').length + list('coach_notes').length + list('checks').length + list('sentence_chats').length > MAX_PAGE * 10) throw fault('LEARN_SYNC_TOO_LARGE', 413);
     prepare();
     const self = me();
     const name = o();
@@ -399,6 +409,30 @@ function createLearnSync(options) {
         .run(name, message.uid, card.id, message.role, message.text, message.at, own(message.by), bump ? syncStore.nextSeq(db) : 0);
       syncStore.pruneChats(db, card.id);
       if (db.prepare('SELECT 1 FROM learn_chats WHERE owner = ? AND uid = ?').get(name, message.uid)) applied += 1;
+    }
+
+    // A check of a sentence is made once: a new one is copied; the same text checked on two engines keeps the earlier one everywhere.
+    function applyCheck(raw) {
+      const value = merge.checkFromPeer(raw, sender);
+      if (!value) return reject();
+      syncStore.observe(db, value.at);
+      const existing = db.prepare('SELECT at, by FROM learn_checks WHERE owner = ? AND uid = ?').get(name, value.uid);
+      if (existing && !merge.reportWins({ created_at: value.at, by: value.by }, { created_at: existing.at, by: existing.by || self })) return;
+      db.prepare(`INSERT OR REPLACE INTO learn_checks (owner, uid, text, lang, ok, better, also, changes, at, by, sync_seq) VALUES (@owner, @uid, @text, @lang,
+        @ok, @better, @also, @changes, @at, @by, @sync_seq)`)
+        .run({ ...value, owner: name, changes: JSON.stringify(value.changes), by: own(value.by), sync_seq: bump ? syncStore.nextSeq(db) : 0 });
+      applied += 1;
+    }
+    // A question or an answer about a sentence: a new uid is stored, and its thread keeps the newest 20.
+    function applySentenceChat(raw) {
+      const message = merge.sentenceChatFromPeer(raw, sender);
+      if (!message) return reject();
+      syncStore.observe(db, message.at);
+      if (db.prepare('SELECT 1 FROM learn_sentence_chats WHERE owner = ? AND uid = ?').get(name, message.uid)) return;
+      db.prepare('INSERT INTO learn_sentence_chats (owner, uid, thread, role, text, at, by, sync_seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(name, message.uid, message.thread, message.role, message.text, message.at, own(message.by), bump ? syncStore.nextSeq(db) : 0);
+      syncStore.pruneSentenceChats(db, name, message.thread);
+      if (db.prepare('SELECT 1 FROM learn_sentence_chats WHERE owner = ? AND uid = ?').get(name, message.uid)) applied += 1;
     }
 
     // An English chat ("Sync" in docs/design/learn-english-chat.md): merged part by part (services/learn-merge.js mergeConvo); a chat that ends deleted
@@ -579,6 +613,8 @@ function createLearnSync(options) {
       for (const raw of list('reviews')) applyReview(raw);
       for (const raw of list('reports')) applyReport(raw);
       for (const raw of list('chats')) applyChat(raw);
+      for (const raw of list('checks')) applyCheck(raw);
+      for (const raw of list('sentence_chats')) applySentenceChat(raw);
       for (const raw of list('convos')) applyConvo(raw);
       for (const raw of list('convo_messages')) applyConvoMessage(raw);
       for (const raw of list('coach_notes')) applyNote(raw);
@@ -596,8 +632,10 @@ function createLearnSync(options) {
 
   // ---- A company computer hands its answers over ----
   // The answers and the mistake reports the home has (change number up to `acked`) leave this machine; the cards stay as the cache.
-  function dropHandedOver(acked) {
+  function dropHandedOver(acked, writing = false) {
     if (!cacheOnly() || !acked) return 0;
+    // A home that keeps the checks has them; an older one dropped them, so they stay here.
+    const sentences = writing ? WRITING_TABLES.reduce((sum, table) => sum + db.prepare(`DELETE FROM ${table} WHERE owner = ? AND sync_seq <= ?`).run(o(), acked).changes, 0) : 0;
     const reports = db.prepare('DELETE FROM learn_reports WHERE owner = ? AND sync_seq <= ?').run(o(), acked).changes;
     const chats = db.prepare('DELETE FROM learn_chats WHERE owner = ? AND sync_seq <= ?').run(o(), acked).changes;
     // The English chats it had from before it was marked (its page chats on the home since).
@@ -606,7 +644,7 @@ function createLearnSync(options) {
       + db.prepare('DELETE FROM learn_coach_notes WHERE owner = ? AND sync_seq <= ?').run(o(), acked).changes
       + db.prepare('DELETE FROM learn_coach_summary WHERE owner = ? AND sync_seq <= ?').run(o(), acked).changes
       + db.prepare('DELETE FROM learn_coach_series WHERE owner = ? AND sync_seq <= ?').run(o(), acked).changes;
-    return reports + chats + convos + db.prepare('DELETE FROM learn_reviews WHERE owner = ? AND sync_seq <= ?').run(o(), acked).changes;
+    return sentences + reports + chats + convos + db.prepare('DELETE FROM learn_reviews WHERE owner = ? AND sync_seq <= ?').run(o(), acked).changes;
   }
   // How many changes of this company computer wait for a normal machine: its answers, and the cards it added or edited and the moves it made that the
   // home has not got (an answer's new review state goes with the answer and is not counted again).
@@ -732,6 +770,15 @@ function createLearnSync(options) {
       if (!card) throw new learnModule.LearnError('Card not found', 404);
       return action === 'ask-history' ? asker.history(name, card.id) : asker.ask(name, card.id, given);
     }
+    // English learning mode: the check of a sentence (services/learn-writing.js) and the questions about a sentence (services/learn-ask.js).
+    if (action === 'writing-check' || action === 'writing-find') {
+      if (!writer) throw fault('NOT_FOUND', 404);
+      return action === 'writing-check' ? writer.check(name, body) : writer.find(name, body);
+    }
+    if (action === 'sentence-history' || action === 'sentence-ask') {
+      if (!asker) throw fault('NOT_FOUND', 404);
+      return action === 'sentence-history' ? asker.sentenceHistory(name, body) : asker.sentenceAsk(name, body);
+    }
     // The English chats (services/learn-chat.js): kept and answered here; the chat named by its uid, the same on every engine.
     if (['chats', 'chat', 'chat-send', 'chat-update', 'chat-delete'].includes(action)) {
       if (!chatter) throw fault('NOT_FOUND', 404);
@@ -806,6 +853,9 @@ function createLearnSync(options) {
   // services/learn-ask.js hands in the questions about a card: { history(owner, cardId), ask(owner, cardId, body) } (the answer as one JSON).
   let asker = null;
   function setAsk(value) { asker = value; }
+  // services/learn-writing.js hands in the check of a sentence: { check, find }.
+  let writer = null;
+  function setWriting(value) { writer = value; }
   // services/learn-chat.js hands in the English chats: { list, get, send (the answer as one JSON), update, remove }.
   let chatter = null;
   function setChat(value) { chatter = value; }
@@ -876,7 +926,7 @@ function createLearnSync(options) {
   // then are the rows written to a backup file (`<data folder>/learn-trash/learn-<time>.json`, not read any more) and removed here; nothing is deleted
   // outright. Anything not confirmed, or changed here meanwhile, stays and is tried again at the next round.
   const TABLES = [
-    'learn_reviews', 'learn_chats', 'learn_convo_messages', 'learn_convos', 'learn_coach_notes', 'learn_coach_summary', 'learn_coach_series', 'learn_reports',
+    ...WRITING_TABLES, 'learn_reviews', 'learn_chats', 'learn_convo_messages', 'learn_convos', 'learn_coach_notes', 'learn_coach_summary', 'learn_coach_series', 'learn_reports',
     'learn_card_moves', 'learn_cards',
   ];
   // The `system_state` rows of the learning data (each key spelled out, so the registry scan reads it): the settings with their version, the level, the
@@ -897,36 +947,38 @@ function createLearnSync(options) {
     writeState(db, `learn_sentences_day_v1:${name}`, null);
     writeState(db, HOME_KEY, null);
   }
-  function localCount() {
+  // The tables that move to the main engine: not those it would drop (an older main without the writing check; they stay here).
+  const movable = writing => (writing ? TABLES : TABLES.filter(table => !WRITING_TABLES.includes(table)));
+  function localCount(writing = true) {
     const name = o();
     let count = 0;
-    for (const table of TABLES) count += Number(db.prepare(`SELECT COUNT(*) FROM ${table} WHERE owner = ?`).pluck().get(name)) || 0;
+    for (const table of movable(writing)) count += Number(db.prepare(`SELECT COUNT(*) FROM ${table} WHERE owner = ?`).pluck().get(name)) || 0;
     if (readState(db, learnModule.settingsKey(name)) !== null) count += 1;
     if (readState(db, learnModule.levelKey(name)) !== null) count += 1;
     return count;
   }
-  const leftover = () => localCount() > 0;
+  const leftover = (writing = true) => localCount(writing) > 0;
   // The rows are written first, read back, and only then removed.
-  function moveToBackup() {
+  function moveToBackup(writing) {
     const name = o();
     const dir = typeof backupDir === 'function' ? backupDir() : require('path').join(require('../lib/data-home').paths().root, 'learn-trash');
     const fs = require('fs');
     fs.mkdirSync(dir, { recursive: true });
     const file = require('path').join(dir, `learn-${new Date(now()).toISOString().replace(/[:.]/g, '-')}.json`);
     const tables = {};
-    for (const table of TABLES) tables[table] = db.prepare(`SELECT * FROM ${table} WHERE owner = ?`).all(name);
+    for (const table of movable(writing)) tables[table] = db.prepare(`SELECT * FROM ${table} WHERE owner = ?`).all(name);
     const state = Object.fromEntries(Object.entries(stateRows(name)).filter(([, value]) => value !== null));
     fs.writeFileSync(file, JSON.stringify({ version: 1, kind: 'learn-backup', owner: name, at: new Date(now()).toISOString(), tables, state }), { mode: 0o600 });
     const check = JSON.parse(fs.readFileSync(file, 'utf8'));
-    for (const table of TABLES) if (!check.tables || !Array.isArray(check.tables[table]) || check.tables[table].length !== tables[table].length) throw fault('LEARN_BACKUP_FAILED', 500);
+    for (const table of movable(writing)) if (!check.tables || !Array.isArray(check.tables[table]) || check.tables[table].length !== tables[table].length) throw fault('LEARN_BACKUP_FAILED', 500);
     db.transaction(() => {
-      for (const table of TABLES) db.prepare(`DELETE FROM ${table} WHERE owner = ?`).run(name);
+      for (const table of movable(writing)) db.prepare(`DELETE FROM ${table} WHERE owner = ?`).run(name);
       clearState(name);
     })();
     return file;
   }
-  async function migrateToMain({ call, peer, theirs, key }) {
-    if (!leftover()) return 0;
+  async function migrateToMain({ call, peer, theirs, key, writing = false }) {
+    if (!leftover(writing)) return 0;
     prepare();
     const mark = syncStore.maxSeq(db);
     // 1. What the main engine lacks goes first (from the number it reports having).
@@ -937,7 +989,7 @@ function createLearnSync(options) {
     const check = await pushPages({ call, key, peer, from: 0, strict: true });
     // Something changed here meanwhile (a write that was in flight) or the main engine does not hold it all yet: nothing moves, the next round asks again.
     if (!check.confirmed || syncStore.maxSeq(db) !== mark) throw fault('LEARN_NOT_CONFIRMED', 409);
-    moveToBackup();
+    moveToBackup(writing);
     return 1;
   }
 
@@ -949,6 +1001,7 @@ function createLearnSync(options) {
       const supported = Boolean(info && Array.isArray(info.capabilities) && info.capabilities.includes(CAPABILITY));
       const reports = Boolean(supported && info.capabilities.includes(REPORTS_CAPABILITY));
       const pick = Boolean(supported && info.capabilities.includes(PICK_CAPABILITY));
+      const writing = Boolean(supported && info.capabilities.includes(WRITING_CAPABILITY));
       const peerCompany = Boolean(info && info.company_computer === true);
       const peerInstance = info && typeof info.engine_id === 'string' && INSTANCE_ID.test(info.engine_id) ? info.engine_id : null;
       updatePeer(peer.id, current => ({ supported, reports, pick, company: peerCompany, instance_id: peerInstance || current.instance_id }));
@@ -965,7 +1018,7 @@ function createLearnSync(options) {
         const theirsMain = await call(ROUTE);
         if (!theirsMain || typeof theirsMain.instance_id !== 'string' || !INSTANCE_ID.test(theirsMain.instance_id)) throw fault('LEARN_SYNC_BAD_ANSWER', 502);
         if (theirsMain.instance_id !== where.instance_id) throw fault('LEARN_NOT_MAIN', 409);
-        await migrateToMain({ call, peer, theirs: theirsMain, key: learnKey(peer, theirsMain.public_key) });
+        await migrateToMain({ call, peer, theirs: theirsMain, key: learnKey(peer, theirsMain.public_key), writing });
         updatePeer(peer.id, () => ({ last_sync_at: new Date(now()).toISOString(), last_error: null }));
         report(peer.id, `sync with ${peer.name}`);
         return 0;
@@ -1009,7 +1062,7 @@ function createLearnSync(options) {
       sent = (await pushPages({ call, key, peer, from: sent })).sent;
       if (cardsOnly) {
         updatePeer(peer.id, () => ({ acked: sent }));
-        dropHandedOver(sent);
+        dropHandedOver(sent, writing);
         // The numbers of the home for the summary while it is away.
         try {
           const summary = await call(`${ROUTE}/summary`);
@@ -1210,7 +1263,7 @@ function createLearnSync(options) {
   }
 
   return {
-    start, stop, syncAll, syncPeer, refresh, status, cacheOnly, mode, mainWhere, holdsNoData, leftover, companySummary, viaHome, waiting, askHome, reportPeers, pickPeers, setAnalysis, setPicker, setAsk, setChat, setCoach, me, company,
+    start, stop, syncAll, syncPeer, refresh, status, cacheOnly, mode, mainWhere, holdsNoData, leftover, companySummary, viaHome, waiting, askHome, reportPeers, pickPeers, setAnalysis, setPicker, setAsk, setWriting, setChat, setCoach, me, company,
     engineDescribe, enginePull, enginePush, engineHome, exportPage, applyPage, peerStates: readPeers, service,
   };
 }
@@ -1245,4 +1298,4 @@ function keepsNoData() {
   return getLearnSync().holdsNoData();
 }
 
-module.exports = { createLearnSync, getLearnSync, keepsNoData, syncEnabled, aadOf, learnKeyFrom, CAPABILITY, REPORTS_CAPABILITY, PICK_CAPABILITY, ROUTE, PEERS_KEY, HOME_KEY, PAGE_SIZE };
+module.exports = { createLearnSync, getLearnSync, keepsNoData, syncEnabled, aadOf, learnKeyFrom, CAPABILITY, REPORTS_CAPABILITY, PICK_CAPABILITY, WRITING_CAPABILITY, ROUTE, PEERS_KEY, HOME_KEY, PAGE_SIZE };

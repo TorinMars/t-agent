@@ -13,6 +13,7 @@ const MAIN_OLDER = 'The main engine needs an update first';
 // The streamed routes of the page: the main engine answers them in one piece when asked for it.
 const ONE_PIECE = [
   ['POST', /^\/cards\/\d+\/ask(?:\?.*)?$/], ['POST', /^\/chats\/send(?:\?.*)?$/], ['POST', /^\/coach\/send(?:\?.*)?$/], ['POST', /^\/coach\/practice-result(?:\?.*)?$/],
+  ['POST', /^\/sentence-ask(?:\?.*)?$/],
 ];
 const addQuery = (path, query) => `${path}${path.includes('?') ? '&' : '?'}${query}`;
 
@@ -61,6 +62,9 @@ function createThroughHandler({ main: given, fail, listenCache = null }) {
       const answer = await main.forward({ method: req.method, path, body });
       // A main engine of an earlier version does not allow the route.
       if (req.path === '/reading-help' && answer.status === 404) return res.status(409).json({ error: MAIN_OLDER });
+      if (/^\/(?:writing-check|sentence-ask)(?:\/|$)/.test(req.path) && answer.status === 404 && !(answer.body && answer.body.error === 'Check not found')) {
+        return res.status(409).json({ error: MAIN_OLDER });
+      }
       return send(res, answer);
     } catch (error) { fail(res, error); }
   };

@@ -144,8 +144,8 @@ export const sameItem = (a, b) => a.word.toLowerCase() === b.word.toLowerCase() 
 const EMPTY_TURN = Object.freeze({ on: false, status: 'idle', words: Object.freeze([]), level: '', message: '', looked: Object.freeze([]), saved: 0, dismissed: false });
 
 // One turn: { on, status: 'idle'|'busy'|'done'|'failed'|'setup', words, level, message, looked, saved, dismissed }; `pop`: the one popover of the page.
-// `api`: requests(); `onOff(key)`: the help of a turn went off (the whole translation is put away with it). Every value handed out is replaced, never changed.
-export function createReadingHelp(api = requests(), { onOff = () => {} } = {}) {
+// `api`: requests(). Every value handed out is replaced, never changed.
+export function createReadingHelp(api = requests()) {
   const turns = new Map();
   const meanings = new Map(); // turn, word, sentence -> { status, data, message }
   const chinese = new Map(); // turn, sentence -> { status, text, message }
@@ -232,13 +232,18 @@ export function createReadingHelp(api = requests(), { onOff = () => {} } = {}) {
       if (now.on) {
         set(key, { on: false });
         if (pop && pop.turn === key) setPop(null);
-        onOff(key);
         return Promise.resolve();
       }
       set(key, { on: true, dismissed: false });
       return now.status === 'done' || now.status === 'busy' ? Promise.resolve() : run(key, source);
     },
     retry: (key, source) => (turn(key).status === 'busy' ? Promise.resolve() : run(key, source)),
+    // On by itself (English learning mode): only a turn the person has not touched, so one they turned off stays off while the page is open.
+    auto(key, source) {
+      if (turns.has(key)) return Promise.resolve();
+      set(key, { on: true });
+      return run(key, source);
+    },
     dismiss: key => set(key, { dismissed: true }),
     // A word was tapped. `hit`: { root, start, end, word, sentence, nth }; `mark`: the marked word it is, when it is one.
     open(key, hit, mark = null) {

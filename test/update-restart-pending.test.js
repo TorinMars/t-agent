@@ -72,6 +72,13 @@ test('Git install: same version but the on-disk code is newer than the running p
   assert.equal(state.restart_target, null, 'HEAD could not be read here: still restart_pending, but nothing to restart for');
 });
 
+test('"Restart now" without a process manager is refused at once, and the status says it cannot be asked for', async () => {
+  const updates = load({ diffs: { HEAD: RESTART_FILE, 'origin/main': RESTART_FILE } });
+  const state = await updates.check({ force: true });
+  assert.equal(state.restart_now, false);
+  assert.throws(() => updates.restartNow(), /NO_PROCESS_MANAGER/);
+});
+
 test('When only hot-updatable files such as the frontend changed no restart is needed → still current', async () => {
   const hot = 'public/js/h5.js\0README.md\0docs/HANDOFF.md\0';
   const state = await load({ diffs: { HEAD: hot, 'origin/main': hot } }).check({ force: true });

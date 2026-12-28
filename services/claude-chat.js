@@ -7,7 +7,7 @@
 //   prepare(taskId, terminalId)      what a process of the session starts with (may throw, e.g. a missing API key): { sessionId, resume, cwd, env,
 //                                    runAs, executable, settings, mcpServers, name, permissionMode, allowDangerouslySkipPermissions, model, effort, backend }
 //   release(taskId, terminalId)      the process of the session ended (the T-Attention token of the start ends)
-//   setSessionId(taskId, terminalId, id), saveSettings(taskId, terminalId, { model, permission_mode, effort })
+//   setSessionId(taskId, terminalId, id), saveSettings(taskId, terminalId, { model, permission_mode, effort }), modeChanged(taskId, terminalId, mode) (optional)
 //   historyFile(taskId, terminalId)  the transcript file, or null
 //   busyElsewhere(taskId, terminalId, sessionId)  true when a Claude terminal runs this conversation now
 //   saveQueue(taskId, id, items), loadQueue(taskId, id)   the messages that wait, kept over a restart (optional)
@@ -809,6 +809,7 @@ function createClaudeChatHost({
         if (message.permissionMode && message.permissionMode !== entry.info.permission_mode) {
           setInfo(entry, { permission_mode: message.permissionMode });
           adapter.saveSettings(entry.taskId, entry.terminalId, chosen(entry));
+          modeChanged(entry);
         }
         break;
       case 'commands_changed':
@@ -1344,6 +1345,7 @@ function createClaudeChatHost({
     if (modeAfter) {
       setInfo(entry, { permission_mode: modeAfter });
       adapter.saveSettings(entry.taskId, entry.terminalId, chosen(entry));
+      modeChanged(entry);
     }
     setState(entry);
     return { ok: true };
@@ -1380,8 +1382,35 @@ function createClaudeChatHost({
       }
       setInfo(entry, patch);
       adapter.saveSettings(entry.taskId, entry.terminalId, chosen(entry));
+      if (patch.permission_mode) modeChanged(entry);
     }
     return { info: shownInfo(entry) };
+  }
+
+  // The permission mode a service of this server chooses for a session of its own (the T-Attention steward), not a route of the page. A mode that needs
+  // another allowance than the running process was started with ends the process: the next message starts one with it and the conversation goes on.
+  async function choosePermission(taskId, terminalId, mode) {
+    const row = rowOf(taskId, terminalId);
+    if (!PERMISSION_MODES.has(mode)) throw fail('INVALID_CHAT_SETTINGS', 400);
+    const entry = entryFor(taskId, terminalId);
+    ensureInfo(entry, row);
+    const restart = Boolean(entry.query || entry.starting) && (mode === 'bypassPermissions') !== Boolean(entry.allowBypass);
+    const occupied = entry.starting || entry.turnActive || entry.pending.size > 0 || entry.queue.length > 0;
+    if (restart && !occupied) closeProcess(entry, 'idle');
+    else if (restart && mode === 'bypassPermissions') throw fail('CHAT_BUSY', 409, 'This session is working. Try again when it has finished.');
+    else if (entry.query) {
+      try { await entry.query.setPermissionMode(mode); } catch (error) {
+        log.warn(`[claude-chat] the permission mode could not be changed: ${cleanMessage(error)}`);
+        throw fail('CHAT_SETTINGS_FAILED', 502);
+      }
+    } else if (entry.starting && entry.launch) entry.launch.permissionMode = mode;
+    adapter.saveSettings(entry.taskId, entry.terminalId, { ...chosen(entry), permission_mode: mode });
+    setInfo(entry, { permission_mode: mode });
+  }
+  // The person or Claude Code changed the mode inside the conversation.
+  function modeChanged(entry) {
+    try { adapter.modeChanged?.(entry.taskId, entry.terminalId, entry.info.permission_mode); }
+    catch (error) { log.warn(`[claude-chat] a mode change was not followed: ${cleanMessage(error)}`); }
   }
 
   async function history(taskId, terminalId, { before = null, limit, fill = false } = {}) {
@@ -1509,7 +1538,7 @@ function createClaudeChatHost({
   }
 
   return {
-    answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, linkResult, commands, search, picture, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
+    answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, linkResult, commands, search, picture, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, choosePermission, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
     get: (taskId, terminalId) => {
       const entry = known(taskId, terminalId);
       const background = entry ? [...entry.background.values()] : [];

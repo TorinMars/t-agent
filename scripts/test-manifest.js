@@ -145,7 +145,7 @@ module.exports = {
   areas: [
     {
       name: 'attention',
-      sources: [H + 'Attention*.jsx', H + 'AskCard.jsx', H + 'attention-*.mjs', H + 'assignee-voice.mjs', H + 'hold-to-speak.jsx', H + 'steward-voice*.mjs', H + 'speech-out.mjs', 'lib/steward-rules.js', 'lib/attention-*.mjs', H + 'bound-schedules.mjs', H + 'Calendar*.jsx', H + 'calendar-*.mjs', H + 'screen-attention.jsx', H + 'guide-model.mjs',
+      sources: [H + 'Attention*.jsx', H + 'AskCard.jsx', H + 'attention-*.mjs', H + 'assignee-voice.mjs', H + 'hold-to-speak.jsx', H + 'steward-voice*.mjs', H + 'cloud-voice.mjs', H + 'speech-out.mjs', 'lib/steward-rules.js', 'lib/attention-*.mjs', H + 'bound-schedules.mjs', H + 'Calendar*.jsx', H + 'calendar-*.mjs', H + 'screen-attention.jsx', H + 'guide-model.mjs',
         'services/attention*.js', 'routes/attention*.js', 'lib/attention-*.js', 'lib/lunar.js', 'widgets/macos/**', H + 'map-task-links.mjs', 'lib/map-task-link.js', H + 'map-session-links.mjs', 'lib/map-session-link.js'],
       tests: ['scripts/test-h5-attention*-browser.cjs', 'scripts/test-h5-open-attention-link-browser.cjs', 'scripts/test-h5-map-task-links-browser.cjs', 'scripts/test-h5-mindmap-task-e2e-browser.cjs', 'scripts/test-h5-start-attention-browser.cjs'],
     },

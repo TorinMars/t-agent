@@ -63,6 +63,8 @@ const express = require('express');
 //   GET   /api/learn/speech?text=&voice=Cindy_v3.1&region=beijing|singapore&speed=normal|slow -> audio/wav (Cache-Control private): read by Bailian
 //         (qwen-audio-3.1-tts-flash) with the Learn voice's Bailian key (400 bad text or voice, 409 key missing or wrong, 422 not readable, 503 busy,
 //         504 too long; `engine` may be given as 'bailian', anything else is 400).
+//   GET /api/learn/speech/voice/status, POST /api/learn/speech/voice/read: the general reading entry (routes/speech-voice.js) as the main engine
+//         answers it for an engine that goes through it.
 //   PUT   /api/learn/speech/bailian-key { api_key, workspace } -> the status; DELETE /api/learn/speech/bailian-key -> the status.
 //         On a company computer all of these are made on its home (its key and cache), the audio coming over the link as base64. ("Bailian voice"
 //         in docs/design/learn-english-voice.md; services/learn-speech.js, services/learn-voice-keys.js.)
@@ -468,6 +470,10 @@ function createLearnRouter({ service = null, lookupWord = null, sync, main, anal
   };
   router.put('/speech/bailian-key', handle(req => (cacheOnly() ? homeKey('bailian-key', keyBody(req)) : speaker().saveBailianKey(owner(req), keyBody(req)))));
   router.delete('/speech/bailian-key', handle(req => (cacheOnly() ? homeKey('bailian-key-remove', {}) : speaker().removeBailianKey(owner(req)))));
+  // The general reading entry for an engine that goes through this main engine (routes/speech-voice.js forwards /api/speech/voice here).
+  router.use('/speech/voice', require('./speech-voice').createSpeechVoiceRouter({
+    speech: speaker, sync: learnSync, main: null, requireAuth: (req, res, next) => next(), clientOrigin: (req, res, next) => next(),
+  }));
   // ---- Listen: on a company computer made on its home, which has the model, the key and the sets ----
   router.use('/listen', require('./learn-listen').createListenRouter({ listen: listener, company: listenCompany, cacheOnly, learnSync, owner, fail }));
   // ---- The English coach: on a company computer kept and answered on its home (personal data, like the chats) ----

@@ -387,6 +387,12 @@ const OPTIONS = {
   assignees: ASSIGNEES,
   // The voice conversation with T-Attention's steward (AttentionSteward.jsx): the size of its icons and the lines of heard text the bar shows.
   stewardVoice: Object.freeze({ icon: 20, lines: 2 }),
+  // "Who is working" in the steward's pane (AttentionWho.jsx): a computer's rows of 32px with a 20px tile, the columns tile, name, state, task, step,
+  // "N more" and time; a phone's 44px line and the two-line 44px rows of its sheet with 28px tiles (prototypes pr-p2wczqs1i9 and pr-rxrdyrdo9x).
+  whoWorks: Object.freeze({
+    head: 32, row: 32, rest: 28, tile: 20, line: 44, sheetRow: 44, sheetTile: 28, maxHeight: '40vh',
+    columns: '28px minmax(64px, max-content) minmax(40px, max-content) minmax(0, 1fr) minmax(0, 128px) minmax(44px, max-content) minmax(76px, max-content)',
+  }),
   recentRow: RECENT_ROW,
   settingsFrame: SETTINGS_FRAME,
   taskLinks: TASK_LINKS,

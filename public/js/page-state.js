@@ -25,10 +25,11 @@
   const CACHE_KEY = 'ta-page-state';
   const IMPORTED_KEY = 'ta-page-state-imported'; // the parts of this browser's old state already sent: 'keys', 'codec', 'recent'
   const MOVED = [
-    'h5-task-list-tab', 'h5-columns', 'h5-sidebar-collapsed', 'h5-design-outline', 'h5-attention-collapsed', 'h5-attention-add-on', 'h5-attention-view', 'h5-attention-desk-to', 'h5-needs-tip', 'h5-chat-swipe-tip', 'h5-bar-notice', 'h5-attention-cal-view', 'h5-attention-guide-open', 'h5-listen-position', 'h5-create-on', 'h5-create-start', 'h5-fan-layout', 'new-session-backend', 'h5-mindmap-last',
+    'h5-task-list-tab', 'h5-columns', 'h5-sidebar-collapsed', 'h5-design-outline', 'h5-attention-collapsed', 'h5-attention-add-on', 'h5-attention-view', 'h5-attention-who', 'h5-attention-desk-to', 'h5-needs-tip', 'h5-chat-swipe-tip', 'h5-bar-notice', 'h5-attention-cal-view', 'h5-attention-guide-open', 'h5-listen-position', 'h5-create-on', 'h5-create-start', 'h5-fan-layout', 'new-session-backend', 'h5-mindmap-last',
     'h5-tasks-expanded',
     'ta-saved-commands-used', 'h5-mindmap-list-folded', 'word-translate', 'ta-lang', 'ta-start-commands',
     'h5-apps-pinned', 'h5-apps-recent', 'h5-apps-known',
+    'steward-voice-source', 'steward-voice-zh',
   ];
   // Kept on the server as JSON (not as the text the browser keeps), so the server can merge it: the recency of saved commands, per command, and the
   // recent initial commands of a new terminal (scripts/h5-shell/start-commands.mjs), and the apps pinned to the bar and the rail: a flat map { <app id>: ms },

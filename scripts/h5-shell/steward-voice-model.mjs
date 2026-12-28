@@ -188,6 +188,7 @@ export function createVoiceLoop({ recorder, speaker, send, timers, onState = () 
       if (ended || phase !== 'thinking') return;
       if (!said) { listen(); return; }
       const mine = turn;
+      text = speechText(said) || said; // the bar shows what is being read, as plain words
       set('speaking');
       speaker.speak(said, () => { if (!ended && mine === turn && phase === 'speaking') listen(); });
     },

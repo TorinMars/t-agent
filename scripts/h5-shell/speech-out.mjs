@@ -176,6 +176,12 @@ export const nativeVoice = () => nativeInstance || (nativeInstance = createNativ
   onVisible: fn => { if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') fn(); }); },
 }));
 
+// ── One reading at a time across the page's readers ──
+// The steward's cloud voice plays its own audio element, and so does Learn's server voice: a reader that starts says so, and the others stop.
+const otherReaders = new Map();
+export const onOtherReading = (name, stop) => { otherReaders.set(name, stop); };
+export const claimReading = by => { for (const [name, stop] of otherReaders) if (name !== by) { try { stop(); } catch { /* nothing to stop */ } } };
+
 // ── A reading in a language of its own (the steward's answers) ──
 export const LANG_ZH = 'zh-CN';
 const CJK = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/;

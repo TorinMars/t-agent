@@ -161,7 +161,7 @@ Test: `test/settings-sync.test.js` (adapters, rules, envelopes, rounds, hidden-d
 | Provider | Its own place (the key is here) | Users that read it from there | Old copy kept for older engines |
 |---|---|---|---|
 | Alibaba Cloud, Bailian (DashScope) | `learn-voice:<owner>` (`bailian.apiKey`, group `learn-voice`) | the Learn voice, the voice input (`services/speech.js`) | `speech:<owner>` `apiKey` (group `voice`) |
-| Tencent Cloud | `oss-images:<owner>` (`providers.cos`: SecretId, SecretKey and the bucket, group `oss`; the COS card of Keys and storage). Read only, through `cos()`: the features never write it | the voice input when its engine is Tencent Cloud (`services/speech.js`) | none |
+| Tencent Cloud | `oss-images:<owner>` (`providers.cos`: SecretId, SecretKey and the bucket, group `oss`; the COS card of Keys and storage). Read only, through `cos()`: the features never write it | the voice input when its engine is Tencent Cloud (`services/speech.js`), the cloud voice (`services/tencent-tts.js`) | none |
 | DeepSeek | `claude-backends:<owner>` (`deepseek.apiKey`, group `claude-backends`; the old store keeps the DeepSeek key, see "The key and the settings" in [claude-backends.md](claude-backends.md)) | the Claude terminals, the translator, the T-Attention summary (through `providerConfig`) | `translator:<owner>` `providers.deepseek.apiKey` (group `translate`) |
 | Zhipu GLM | `agent-backends:<owner>` (`glm.apiKey`, group `agent-backends`; the Coding Plan key is a different key and is never used by the translator) | the Claude terminals, the translator | `translator:<owner>` `providers.glm.apiKey` (group `translate`) |
 

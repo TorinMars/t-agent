@@ -12,6 +12,7 @@
 //   the page load: later plays use this device's voice at once.
 import { coreFetch } from './core-fetch.mjs';
 import { emitVoiceStatus, onVoiceStatus } from './bailian-status.mjs';
+import { claimReading, onOtherReading } from './speech-out.mjs';
 
 export const SPEECH_URL = '/api/learn/speech';
 export const STATUS_URL = '/api/learn/speech/status';
@@ -160,6 +161,7 @@ export function createServerVoice({ fetchImpl, makeAudio, createUrl, revokeUrl =
   // it (the caller reads it another way).
   function speakOnce(text, { choice = null, slow = false, onStart = () => {}, onEnd = () => {}, onError = () => {}, onLoading = () => {}, onReady = () => {}, onFail = () => {} } = {}) {
     if (!clean(text)) return false;
+    claimReading('learn');
     run += 1;
     const mine = run;
     const live = () => mine === run;
@@ -292,6 +294,7 @@ export function sharedServerVoice() {
     fetchImpl: (...args) => window.fetch(...args), makeAudio: () => new window.Audio(),
     createUrl: blob => URL.createObjectURL(blob), revokeUrl: url => URL.revokeObjectURL(url),
   });
+  onOtherReading('learn', () => sharedVoice.stop());
   return sharedVoice;
 }
 

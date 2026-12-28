@@ -10,9 +10,9 @@ Code: `services/attention-steward.js` (state, set-up, wake-ups, commands, refusa
 
 ## State
 
-`system_state` `attention_steward_v1`: `{ session: {instance,task,terminal}|null, enabled, tidy, brief: {enabled,time}, model, voice: {read}, set_up_at, at, by }`. Settings sync group `attention-steward`; one record, the later `at` wins (a tie: the greater engine id). The home of the steward is the engine that holds the tasks (the main engine when one is marked, else this engine).
+`system_state` `attention_steward_v1`: `{ session: {instance,task,terminal}|null, enabled, tidy, brief: {enabled,time}, model, voice: {read}, permission_mode, set_up_at, at, by }`. Settings sync group `attention-steward`; one record, the later `at` wins (a tie: the greater engine id). The home of the steward is the engine that holds the tasks (the main engine when one is marked, else this engine).
 
-The view the page reads is `{ set_up, session, enabled, tidy, brief, model, voice, state: 'idle'|'working'|'waiting'|'stopped'|'missing', home }`. `set_up` is true once a session is stored; `state` is `missing` when that session is gone or lives on another engine than the one answering.
+The view the page reads is `{ set_up, session, enabled, tidy, brief, model, voice, permission_mode, bypass_blocked, state: 'idle'|'working'|'waiting'|'stopped'|'missing', home }`. `set_up` is true once a session is stored; `state` is `missing` when that session is gone or lives on another engine than the one answering.
 
 ## Set-up
 
@@ -22,14 +22,14 @@ The view the page reads is `{ set_up, session, enabled, tidy, brief, model, voic
 - makes the T-Agent task "T-Attention steward" whose work folder is that folder, and one Claude chat session "Steward" in it, with `permission_mode: 'default'` so that the person's default for new sessions does not apply;
 - stores the state and makes the daily brief (`brief_time: null` means none).
 
-While the session is there, calling it again changes nothing and answers the state. When the session or the task is gone, it makes what is missing and keeps the earlier switches and model. `CLAUDE.md` is rewritten at server start only when its version line differs (`RULES_VERSION`; 2 added "Spoken messages", and a running session reads the new file at its next start, the header line of a spoken message says enough until then); the settings file and the wrappers are written at every start of an engine that has the steward.
+While the session is there, calling it again changes nothing and answers the state. When the session or the task is gone, it makes what is missing and keeps the earlier switches and model. `CLAUDE.md` is rewritten at server start only when its version line differs (`RULES_VERSION`; 2 added "Spoken messages", 3 the limits of other work, "Permissions" below; and a running session reads the new file at its next start, the header line of a spoken message says enough until then); the settings file and the wrappers are written at every start of an engine that has the steward.
 
 The wrappers exist because neither command is on the `PATH`. They run only in a T-Agent session (the token or hook variables must be set), and the `t-attention` one takes no `--token`, `--url`, `login` or `pair`. The settings allow exactly the listed commands and reading the folder; everything else asks the person in the chat view.
 
 ## Routes
 
 - `GET /api/attention/steward` (browser) `{ steward }`.
-- `PATCH /api/attention/steward { enabled?, tidy?, brief?, model?, voice?: {read} }` (browser) `{ steward }`; 409 `STEWARD_NOT_SET_UP`. `enabled: false` stops every wake-up and pauses the brief; the chat stays usable. `model: null` takes effect at the next start of the session.
+- `PATCH /api/attention/steward { enabled?, tidy?, brief?, model?, voice?: {read}, permission_mode? }` (browser) `{ steward }`; 409 `STEWARD_NOT_SET_UP`. `enabled: false` stops every wake-up and pauses the brief; the chat stays usable. `model: null` takes effect at the next start of the session.
 - `POST /api/attention/steward/setup` (browser) `{ steward }`.
 - `POST /api/attention/steward/messages { text, via?, about? }` (browser) 202 `{ run: { run_id, state, reason? } }`; the run is followed and undone with the assignee run routes. 409 `STEWARD_NOT_SET_UP` or `STEWARD_OFF`, 404 `ITEM_NOT_FOUND`, 400 `VALIDATION_FAILED`.
 - `POST /api/attention/steward/auto { text, tag?, via? }` (browser) 202 `{ run }`, the same errors.
@@ -89,7 +89,7 @@ Tests: `scripts/test-h5-attention-steward-browser.cjs` (every steward route mock
 
 ## Voice conversation
 
-The person speaks to the steward and hears its answer. Code: `steward-voice-model.mjs` (pure: the loop, the speech text, finding the answer; `test/attention-steward-voice.test.js`), `steward-voice.mjs` (joins it to the page), `hold-to-speak.jsx` (the held button, shared with the assignee tiles), `speech-out.mjs` (reading aloud, shared with Learn), `assignee-voice.mjs` (the recorder on the page's voice input).
+The person speaks to the steward and hears its answer. Code: `steward-voice-model.mjs` (pure: the loop, the speech text, finding the answer; `test/attention-steward-voice.test.js`), `steward-voice.mjs` (joins it to the page), `hold-to-speak.jsx` (the held button, shared with the assignee tiles), `cloud-voice.mjs` (the server's cloud voice), `speech-out.mjs` (this device's voice, shared with Learn; the fallback), `assignee-voice.mjs` (the recorder on the page's voice input).
 
 **Gestures.**
 
@@ -103,9 +103,21 @@ The person speaks to the steward and hears its answer. Code: `steward-voice-mode
 
 **What is read** (`speechText`): no markdown marks, no code blocks, links by their text, bare addresses left out, list items, headings and table rows as sentences, at most 500 characters cut at a sentence end, then "The rest is on the screen." in the page's language.
 
-**Languages and voices.** Chinese characters in the answer: `zh-CN`, else `en-US` (never another Chinese tag). In a browser the voice is picked by name where known (Apple's Tingting, Lili, Yu-shu, Li-mu, Google's Mandarin, Microsoft's Xiaoxiao and others; for English the list of Learn), else the browser's default of the language. One reading at a time: a new one stops the one before, Learn's included.
+**The cloud voice.** The owner's decision, 2026-12-28: the answer is read by the server's cloud voice, Tencent Cloud first ("Reading for T-Attention" in [learn-english-voice.md](learn-english-voice.md)). The page asks `GET /api/speech/voice/status` (kept 60 s; asked again in the gesture, when the settings open) and `POST /api/speech/voice/read` with the speech text, and plays the WAV on one audio element. The text never exceeds the route's 500 characters: when the sentence after the cut would take it over, it is cut earlier at a sentence end. While the audio is fetched the bar says "Now thinking"; "Now speaking" (or "Reading aloud") starts with the sound. A text in English is read by the cloud too, with the server's default voice, when the provider that reads has English voices; else by this device. With the default Chinese voice the request names neither provider nor voice, so the server hands over to Bailian when Tencent refuses because of the account. A chosen voice is sent with its provider, and then there is no hand-over.
 
-**Stopping a reading.** The person starts to speak, presses Escape, taps "Stop" on the line "Reading aloud" over the input box, leaves the conversation, or the page is hidden.
+**The fallback to this device's voice** (everything under "Languages and voices"):
+
+- the status says the cloud voice is not ready, or cannot be asked;
+- the request fails with any status, a network error, or no answer within 8 s (`ANSWER_MS`; the audio of an answer that came has 30 s, `BODY_MS`);
+- the audio cannot be played (a refused `play()` or a media error).
+
+400, 413 and 422 fall back too (in doubt this device reads). After 402 or 409, which do not go away by themselves, the cloud is not asked for 5 minutes (`BACKOFF_MS`), and the page says once, as a notice with the server's message, why it reads with this device's voice. "Try the voice" in the settings asks anyway, and a success ends the pause. The pause is this page's, in memory.
+
+**Playing it.** One `Audio` element for the page. In the press or click that leads to a reading (the tile, the microphone, the Voice conversation button, "Try the voice") it plays a short silence, so that iOS Safari lets the same element play seconds later without a gesture. The Android app's WebView needs none: `WebPage.kt` sets `mediaPlaybackRequiresUserGesture = false`.
+
+**Languages and voices of this device.** Chinese characters in the answer: `zh-CN`, else `en-US` (never another Chinese tag). In a browser the voice is picked by name where known (Apple's Tingting, Lili, Yu-shu, Li-mu, Google's Mandarin, Microsoft's Xiaoxiao and others; for English the list of Learn), else the browser's default of the language. One reading at a time: a new one stops the one before, Learn's included (`claimReading` in `speech-out.mjs`, both ways, for the two audio elements).
+
+**Stopping a reading.** The person starts to speak, presses Escape, taps "Stop" on the line over the input box, taps "Speak now", leaves the conversation, or the page is hidden. A request still on its way is cancelled.
 
 **The Android app** (no `speechSynthesis` in its WebView) reads through `window.tagentSpeech`, one native voice object for Learn and the steward (the bridge has one `onmessage`):
 
@@ -113,8 +125,40 @@ The person speaks to the steward and hears its answer. Code: `steward-voice-mode
 - app to page: the answer of a question that names a language carries the same `lang`: `{"type":"status","lang":"zh-CN","available","reason":null|"no-engine"|"no-voice"|"init-failed","voice"}`; a reading that fails for lack of the voice sends the event `error` with code `no-voice`. A question without `lang` is answered as before (English, no `lang`, `no-english` kept).
 - An older app answers a `lang` question without `lang`: Chinese is then not available there ("Update the app to hear answers in Chinese"). Chinese text is sent only to an app that answered a `zh-CN` status with `lang: "zh-CN"` and `available: true`.
 
-**The setting** "Read the answer aloud after I speak" (steward's settings, default on) is the person's: `voice.read` in the steward's state, synced with it. It covers the tile and the microphone; a voice conversation always reads. A device with no way to read (no `speechSynthesis`, no bridge) says "This device cannot read aloud" in the row and on the disabled Voice conversation button. An engine whose state has no `voice` shows the row disabled, asking for an update. Voice input turned off or not set up shows the notices of the assignee tiles.
+**The settings** are a part "Voice" in the steward's settings.
 
-**Not verified.** A real microphone and recognition service in the loop, real browser voices (also Chrome with long readings by a remote voice), a real iPhone (iOS Safari lets a page speak and record later only after a gesture: the page speaks an empty utterance and opens the audio context inside the press; the later rounds of a conversation have no gesture), and the Android app.
+- "Voice": "Cloud voice" (default) or "This device's voice". With the cloud voice its dim line says which service reads (Tencent Cloud or Alibaba Cloud Bailian), or why it cannot ("No key saved" and the like, or the server's message of a 402 or 409), and that the answer's text is sent to that service and billed to the person's own key. The text goes from the page to this engine (or through it to the main engine or a company computer's home) and from there to the provider.
+- "Chinese voice": the `zh-CN` voices of the provider that reads, by name, gender and "Large model" for the costlier kind; shown only with the cloud voice and a ready status. "Try the voice" reads one fixed sentence in the page's language with the chosen voice.
+- Both are kept in the shared page state (`steward-voice-source`: `device`, absent for the cloud; `steward-voice-zh`: `<provider>:<voice id>`, absent for the default, ignored when the provider that reads has no such voice; [shared-page-state.md](shared-page-state.md)).
 
-Tests: `test/attention-steward-voice.test.js`, `test/attention-steward.test.js`, `scripts/test-h5-attention-steward-browser.cjs` (stand-ins for the voice input and the speech), one step of `scripts/test-h5-attention-steward-e2e-browser.cjs`.
+"Read the answer aloud after I speak" (default on) is the person's too: `voice.read` in the steward's state, synced with it. It covers the tile and the microphone; a voice conversation always reads. A device with no way to read (no usable cloud voice, no `speechSynthesis`, no bridge) says "This device cannot read aloud" in the row and on the disabled Voice conversation button. An engine whose state has no `voice` shows the row disabled, asking for an update. Voice input turned off or not set up shows the notices of the assignee tiles.
+
+**Not verified.** A real microphone and recognition service in the loop, real browser voices (also Chrome with long readings by a remote voice), a real iPhone (iOS Safari lets a page speak and record later only after a gesture: the page speaks an empty utterance and opens the audio context inside the press; the later rounds of a conversation have no gesture), the Android app, a real cloud voice call, and playing the fetched audio on real devices (iOS Safari after the silent play, also with the microphone just used and the silent switch on; the Android WebView).
+
+Tests: `test/attention-steward-voice.test.js`, `test/attention-steward.test.js`, `scripts/test-h5-attention-steward-browser.cjs` (stand-ins for the voice input, the speech, the two cloud voice routes and the audio element), one step of `scripts/test-h5-attention-steward-e2e-browser.cjs`.
+
+In the pane, the header line T-Agent put over the person's words (spoken, "asks about task", "gave this to Auto") is not drawn (`personWords`): the words alone, with the "Spoken" glyph for spoken ones. The session page shows the message as it is. While the answer is read the conversation bar shows the text being read; while the steward thinks, the person's words.
+
+## Permissions
+
+The person chooses the permission mode of the steward's session: at set-up, in its settings ("Permissions") and with the chat's own mode control under the conversation (shown on a phone too). The modes: Default, Accept edits, Auto and Skip permissions ("full permission", `bypassPermissions`). No plan mode: a wake-up could never act in it. It is the steward's own setting, `permission_mode` in its state (default `default`), accepted by `setup` and `PATCH`.
+
+- **Applied** through the chat host (`choosePermission`, `services/claude-chat.js`). Full permission needs a process started with its allowance, and leaving it takes the allowance away: the host ends the idle process (its background commands too), the next message starts one, the conversation goes on. While a turn or a request runs, choosing full permission answers `CHAT_BUSY` ("Try again when it has finished") and nothing is stored; other modes apply at once.
+- **Followed** from inside the conversation: Claude Code's own change and a request card's "allow and switch mode" reach the stored choice (`modeChanged` of the chat adapter, `sessionMode`); a mode the steward has no choice for (plan) is not stored.
+- **Applied again**: at the start of the service the session's saved settings get the stored mode, and before each message or wake-up a difference (a choice made on another engine) is applied.
+- **Full permission is asked about once**, in the page's one confirm dialog, its button in the error colour. It is allowed whether or not it is the default of new sessions. Where Claude Code itself refuses it (`bypass_blocked`: the sessions run as root, or `permissions.disableBypassPermissionsMode` is `disable` in the managed or Claude home settings) the choice is shown disabled with that reason.
+- **The limits of the steward's token** (`STEWARD_MAY_NOT`) hold in every mode. The rules say: other commands and file changes only when the person asks for them in this conversation, by the session's mode, never in a wake-up.
+- **The folder's `.claude/settings.json`** keeps `defaultMode: "default"`: it is only the fallback of a session without a mode of its own; T-Agent always passes the chosen mode when it starts the process, which overrides it.
+
+A permission request of the steward is answered in the pane with the chat's request card; meanwhile the tile has the waiting look and the header says "needs you".
+
+## Who is working
+
+A part of the steward's pane (prototypes `pr-p2wczqs1i9` and `pr-rxrdyrdo9x`, variant A, the owner's choice of 2026-12-28): `AttentionWho.jsx`, its rows `attention-who-model.mjs`, sizes `theme.whoWorks`.
+
+- **A computer**: between the header and the conversation. "Who is working · 3 at work · 1 waits for you" with a fold arrow, then a 32px row per assignee: tile with the state as its border, name, state word, `#id` and title, step, "N more task(s)", time. Those that wait for the person first (longest first), then those at work (longest first); idle and stopped ones behind "N more idle or stopped", which opens in place.
+- **A phone**: a 44px line with the counts and the tiles under the sub-page's bar; a tap opens a bottom sheet of two-line rows.
+- **A row** with a task opens it on the desk (a phone: its sub-page, back returns to the steward). Without a task it shows name and state and is not a button.
+- **Data**: what the assignee column loads (the assignees, the tasks of every engine, the sessions the page knows), followed by the same feeds; the steward is not listed, sessions and sub-agents are not counted. The task of a waiting assignee is the one that waits for the person (longest first), its question (`cardText`) in the step's place in the warning colour; of another, its task in work. The step is the task's `custom_status`, else empty.
+- **The time**: waiting, since the ask's or report's `at` (else the task's last change). At work, the session's own state time (`last_activity` of the session list, only while it agrees with the live state), else the turn's start of the task, else the task's last change. Counted in minutes, hours, days; redrawn once a minute while the page is shown.
+- The folds are the person's (`h5-attention-who`, shared page state).

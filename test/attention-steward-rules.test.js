@@ -61,5 +61,13 @@ test('a spoken message: its header, the remark in a question about a task, and t
   assert.match(text, /## Spoken messages\n/);
   assert.match(text, /at most three short sentences/);
   assert.match(text.slice(text.indexOf('## Messages from T-Agent')), /the user said this by voice/);
-  assert.equal(rules.RULES_VERSION, 2);
+  assert.ok(rules.RULES_VERSION >= 2);
+});
+
+test('the limits: other work only when the person asks, never in a wake-up; T-Agent refuses the rest in every mode', () => {
+  const rules = require('../lib/steward-rules');
+  assert.ok(rules.RULES_VERSION >= 3);
+  assert.match(rules.rulesText(), /T-Agent refuses these, whatever the permission mode\./);
+  assert.match(rules.rulesText(), /only when the person asks for them in this conversation, and they go by the session's permission mode; never in a wake-up/);
+  assert.doesNotMatch(rules.rulesText(), /run anything but the commands above/);
 });

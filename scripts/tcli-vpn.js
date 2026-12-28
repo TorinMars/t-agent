@@ -28,7 +28,8 @@ Usage: tcli vpn <command> [options]
         before they were uploaded
 
 Kinds of the engine: twin (the engine's core), profile,
-tun (why a start or stop of the VPN (TUN) failed), dropped. Older files may also hold round, node, choice, push,
+tun (every step of a VPN (TUN) start or stop, and why
+one failed), dropped. Older files may also hold round, node, choice, push,
 push-held, in-use, node-failed and test-now.
 Kinds of the phone: start, stop, profile, net, poll, break,
 crash. A break line is dated by when it began:
@@ -87,7 +88,7 @@ function summarize(lines, { sinceMs = null, endMs = Date.now() } = {}) {
     period: { since: startMs === null ? null : new Date(startMs).toISOString(), until: new Date(endMs).toISOString(), hours: round1(hours) },
     lines: { total: ok.length, engine: ok.filter(line => line.src === 'engine').length, phone: ok.filter(line => line.src === 'phone').length, dropped: of('dropped').reduce((sum, line) => sum + (line.count || 0), 0) },
     twin: count(of('twin'), line => (line.reason ? `${line.event}:${line.reason}` : line.event)),
-    ...(of('tun').length ? { tun_failures: count(of('tun'), line => [line.event, line.step, line.number].filter(value => value !== undefined).join(':')) } : {}),
+    ...(of('tun').some(line => /-failed$/.test(line.event)) ? { tun_failures: count(of('tun').filter(line => /-failed$/.test(line.event)), line => [line.event, line.step, line.number].filter(value => value !== undefined).join(':')) } : {}),
     profile_changes: (() => { const list = of('profile').filter(line => line.src === 'engine'); return { total: list.length, quiet: list.filter(line => line.quiet === true).length, normal: list.filter(line => line.quiet !== true).length }; })(),
     twin_reloads: (() => { const list = of('twin').filter(line => line.event === 'reload'); return { total: list.length, ok: list.filter(line => line.ok === true).length, fell_back_to_restart: list.filter(line => line.ok === false).length }; })(),
     phone: {

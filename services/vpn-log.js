@@ -24,18 +24,18 @@ const LIMITS = Object.freeze({
 // { group, from, to }. A field with another type makes the whole event invalid (phone) or is dropped (engine).
 const NAMES = 'names';
 const CHANGED = 'changed';
+// A string field with its own cut (a `crash` or `tun` text is longer than the usual 200 characters).
+const long = chars => Object.freeze({ str: chars });
 const ENGINE_KINDS = Object.freeze({
   twin: { event: 's', reason: 's', profile: 's', code: 'n', proxy: 'b', ok: 'b', fallback: 'b' },
   profile: { quiet: 'b', sections: 'n' },
   dropped: { count: 'n' },
-  // Why a start or stop of the TUN core failed (services/vpn-core-tun.js); `message` is cleaned there.
-  tun: { event: ['start-failed', 'stop-failed'], error: 's', step: 's', number: 'n', message: 's' },
+  // Every step of a start or stop of the TUN core, and why one failed (services/vpn-core-tun.js); the texts are cleaned there.
+  tun: { event: 's', error: 's', step: 's', result: 's', ms: 'n', number: 'n', pid: 'n', message: 's', info: long(800), output: long(800) },
 });
 // Kinds the engine wrote while it tested the phone's nodes: no longer written, but lines of them may be in the files (kept 14 days), so the read route takes
 // them in its `kind` filter.
 const OLD_ENGINE_KINDS = Object.freeze(['round', 'node', 'choice', 'push', 'push-held', 'in-use', 'node-failed', 'test-now']);
-// A string field with its own cut (the `crash` kind: a message and a trace are longer than the usual 200 characters).
-const long = chars => Object.freeze({ str: chars });
 const PHONE_KINDS = Object.freeze({
   start: { mode: ['engine', 'self'], reason: 's', engine_age_s: 'n', test_now: ['fresh', 'stale', 'timeout', 'none'] },
   stop: { reason: 's', run_s: 'n' },

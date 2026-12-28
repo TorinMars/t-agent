@@ -552,7 +552,7 @@ function createVpnCore({
     if (systemProxy && mode === 'system' && on && !state.systemError && systemProxy.applied !== state.run.proxyPort) {
       try { systemProxy.apply(state.run.proxyPort); } catch (error) { state.systemError = { code: (error && error.code) || 'SYSTEM_PROXY_FAILED' }; log.warn(`VPN core: ${error && error.message}`); }
     }
-    if (tun) tun.sync({ wanted: view.enabled && mode === 'tun' && view.profile && view.available, canStart: on, profile: plan().copy || profileNow() });
+    if (tun) tun.sync({ wanted: view.enabled && mode === 'tun' && view.profile && view.available, canStart: on, profile: { ...(plan().copy || profileNow()), home: state.run ? state.run.home : null } });
   }
 
   function systemView() {

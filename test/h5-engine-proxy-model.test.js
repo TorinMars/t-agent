@@ -118,6 +118,7 @@ test('a failed TUN says the step and the AppleScript error number; unknown value
   const line = tun => modeLine(normalizeProxy({ proxy: status('ready', { enabled: true, mode: 'tun', tun: { state: 'failed', error: 'TUN_START_FAILED', ...tun } }) }));
   assert.deepEqual(line({ step: 'script', number: 2 }), { kind: 'text', text: 'Could not start the VPN (TUN)', error: true, step: TUN_STEP_TEXT.script, number: 2 });
   assert.equal(line({ step: 'port' }).number, null);
+  assert.equal(line({ step: 'ready', detail: 'can\'t download MMDB' }).detail, 'can\'t download MMDB');
   assert.equal(line({ step: '/etc/x', number: '2' }).step, undefined);
   assert.equal(line({}).step, undefined);
   const zh = fs.readFileSync(path.join(__dirname, '..', 'public/js/i18n-zh-ui.js'), 'utf8');

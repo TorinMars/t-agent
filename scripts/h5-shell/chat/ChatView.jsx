@@ -26,6 +26,11 @@ import { openDecisions, questionLang, quoted } from './decision-model.mjs';
 import { queueHint } from './queue-hint.mjs';
 import { blockEnabled, footerSlot, subscribe as subscribeBlock } from '../input-block-state.mjs';
 import { isActive, queuedMessages, toRows } from './chat-state.mjs';
+import { itemOfMatch, rowOfItem } from './history-model.mjs';
+import { RewindDialog, RewindPicker } from './ChatRewind.jsx';
+import { ChatExport } from './ChatExport.jsx';
+import { ChatFind } from './ChatFind.jsx';
+import { openSurfaces } from '../layer-subs.mjs';
 import { toggled } from './background-turns.mjs';
 import { DIVIDER_KEY, markNew, newestTime, withDivider } from './new-since.mjs';
 import { useStore } from '../use-store.mjs';
@@ -113,7 +118,7 @@ function Queue({ items, takeBack, sendNowId, sendNow, hint, words = null }) {
 
 // `memory`: kept by chat-mount.jsx while the session is not shown (`open`, `more`, `place`). `embedded`: in another page's pane, without the page's input box
 // and its footer slot (the status line is the view's own) and with the activity panel as a phone has it, which stands over that page.
-export function ChatView({ ui, controller, openFile, fileSource, openChange, openLink, onStatus, edit, quote, panel, screens, memory = {}, since = null, embedded = false }) {
+export function ChatView({ ui, controller, openFile, fileSource, openChange, openLink, onStatus, edit, quote, panel, screens, tools, can, memory = {}, since = null, embedded = false }) {
   const touch = useStore(ui, state => state.input === 'touch');
   const view = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const panelOpen = useSyncExternalStore(panel.subscribe, panel.get);
@@ -141,7 +146,15 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
   if (view.ready && !newest.current.until) newest.current.until = newestTime(chat);
   const { until } = newest.current;
   const mark = useMemo(() => markNew(chat, seenAt, until), [chat, seenAt, until]);
-  const rows = useMemo(() => withDivider(toRows(chat, open), mark), [chat, open, mark]);
+  const forkedFrom = chat.info && chat.info.forked_from;
+  const rewound = chat.info && chat.info.rewound;
+  const rows = useMemo(() => {
+    const list = withDivider(toRows(chat, open), mark);
+    // Over the whole conversation where this chat was forked from, under it what a rewind took away (until the next send).
+    if (forkedFrom && !chat.historyNext) list.unshift({ type: 'forked', key: 'forked', from: forkedFrom.terminal_id, title: forkedFrom.title, depth: 0 });
+    if (rewound) list.push({ type: 'rewound', key: 'rewound', count: rewound.count, files: rewound.files, depth: 0 });
+    return list;
+  }, [chat, open, mark, forkedFrom, rewound]);
   const queued = useMemo(() => queuedMessages(chat), [chat.queue]); // eslint-disable-line react-hooks/exhaustive-deps
   // The first `next` message has the button: it sends all of them.
   const sendNowId = chat.sendNow ? (chat.queue.find(item => item.priority !== 'later') || {}).id : undefined;
@@ -227,7 +240,77 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
     };
   }, [controller, quote, edit, ui, open]);
   const canJump = useCallback(decision => Boolean(decision.tool_use_id) && (chat.items.some(item => item.id === decision.tool_use_id) || Boolean(chat.historyNext)), [chat.items, chat.historyNext]);
-  const ctx = useMemo(() => ({ openTerminal: command => ui.actions.viewSwitch('terminal', command), stopShell: id => { void controller.stopShell(id); }, copy: text => ui.actions.chatCopy(text), open, more, toggle, toggleResult, showMore, cwd, openFile, pictureUrl: controller.api.picture, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch, waitingCall, decide, words: ui.chatUserWords, openTranslationSettings: () => ui.actions.openSettings('translation'), openLearn: ui.actions.openLearn && ui.get().learnEnabled !== false ? () => openApp(ui, { id: 'learn', opens: 'page' }) : null, learn, lang: () => (window.I18n && window.I18n.get() === 'zh' ? 'zh' : 'en'), notify: message => controller.notify(message) }), [open, more, toggle, toggleResult, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch, waitingCall, decide, ui, learn]);
+  // ── Rewind, fork, find and export (docs/design/claude-chat-history.md) ──
+  const tool = useSyncExternalStore(tools.subscribe, tools.get);
+  const canRewind = !embedded && can('rewind');
+  const canFork = !embedded && can('fork');
+  // The text a rewind put into the box, taken out again by Undo while nothing was changed in it.
+  const returned = useRef('');
+  const rewindTo = useCallback(async (mode, message) => {
+    try { await controller.rewind(message.id, mode); } catch (error) { controller.notify(error.message); throw error; }
+    if (mode !== 'files') {
+      const text = (ui.chatUserWords && ui.chatUserWords(message.text)?.text) || message.text;
+      returned.current = text;
+      if (text) quote(draft => (draft.trim() && draft !== text ? `${text}\n\n${draft}` : text));
+    }
+    ui.notify(mode === 'files' ? 'Files restored. The conversation is as before.' : mode === 'both' ? 'Conversation rewound and files restored' : 'Conversation rewound', 'success');
+  }, [controller, quote, ui]);
+  const undoRewind = useCallback(() => {
+    void controller.undoRewind().then(() => {
+      const text = returned.current;
+      returned.current = '';
+      if (text) quote(draft => (draft === text ? '' : draft.startsWith(`${text}\n\n`) ? draft.slice(text.length + 2) : draft));
+    }, error => controller.notify(error.message));
+  }, [controller, quote]);
+  // A new session with the conversation up to before the message (`draft`: its text, for the new box), or with all of it.
+  const forkFrom = useCallback((id, draft = '') => {
+    void controller.fork(id).then(row => ui.actions.chatForked(row, draft), error => controller.notify(error.message));
+  }, [controller, ui]);
+  useEffect(() => {
+    if (!tool || tool.name !== 'fork') return;
+    tools.close();
+    forkFrom();
+  }, [tool, tools, forkFrom]);
+  const openSet = useRef(open);
+  openSet.current = open;
+  // A search result: the older pages up to it, what folds it away opened, and the row brought into view.
+  const jumpToMatch = useCallback(async match => {
+    let item = itemOfMatch(controller.state, match);
+    if (!item && controller.state.historyNext) { await controller.through(match.anchor || match.uuid); item = itemOfMatch(controller.state, match); }
+    const at = rowOfItem(controller.state, keys => toRows(controller.state, new Set([...openSet.current, '*bg', ...keys])), item);
+    if (!at) return null;
+    setOpen(was => { const next = new Set([...was, ...at.open]); return at.bg ? toggled(next, at.bg, false) : next; });
+    if (item.kind === 'tool') for (const part of ['in', 'out', 'diff', 'prompt']) showMore(at.key, part);
+    setJump(was => ({ key: at.key, seq: (was ? was.seq : 0) + 1 }));
+    return at.key;
+  }, [controller, showMore]);
+  const search = useCallback((q, kind) => controller.search(q, kind), [controller]);
+  const exportFile = useCallback((format, thinking) => controller.exportFile(format, thinking), [controller]);
+  const runningNow = useRef(running);
+  runningNow.current = running;
+  // Cmd or Ctrl+F finds in the chat; Escape twice, while Claude does nothing, opens the list of messages to rewind to.
+  useEffect(() => {
+    if (embedded) return undefined;
+    let escaped = 0;
+    const covered = () => Boolean(document.querySelector('.MuiModal-root:not(.MuiModal-hidden)'));
+    const onKey = event => {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
+        if (covered()) return;
+        event.preventDefault();
+        if (tools.get()?.name === 'find') document.querySelector('.h5-chat-find-input input')?.focus();
+        else tools.open('find');
+        return;
+      }
+      if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || !canRewind || runningNow.current || tools.get() || covered() || openSurfaces().length) { escaped = 0; return; }
+      if (Date.now() - escaped < 600) { escaped = 0; tools.open('pick'); } else escaped = Date.now();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [embedded, canRewind, tools]);
+  const rewindId = tool && tool.name === 'rewind' ? tool.id : null;
+  const rewindItem = rewindId ? chat.items.find(item => item.kind === 'user' && item.id === rewindId) : null;
+  const openRewind = useCallback(id => tools.open('rewind', { id }), [tools]);
+  const ctx = useMemo(() => ({ rewind: canRewind ? openRewind : null, fork: canFork ? forkFrom : null, undoRewind, openSession: id => ui.actions.chatOpenSession(id), openTerminal: command => ui.actions.viewSwitch('terminal', command), stopShell: id => { void controller.stopShell(id); }, copy: text => ui.actions.chatCopy(text), open, more, toggle, toggleResult, showMore, cwd, openFile, pictureUrl: controller.api.picture, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch, waitingCall, decide, words: ui.chatUserWords, openTranslationSettings: () => ui.actions.openSettings('translation'), openLearn: ui.actions.openLearn && ui.get().learnEnabled !== false ? () => openApp(ui, { id: 'learn', opens: 'page' }) : null, learn, lang: () => (window.I18n && window.I18n.get() === 'zh' ? 'zh' : 'en'), notify: message => controller.notify(message) }), [canRewind, canFork, openRewind, forkFrom, undoRewind, open, more, toggle, toggleResult, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch, waitingCall, decide, ui, learn]);
   const files = useMemo(() => ({ source: fileSource, open: openFile, cwd }), [fileSource, openFile, cwd]);
   const stopTask = useCallback(id => { void controller.stopTask(id); }, [controller]);
   const output = useCallback(id => controller.api.output(id), [controller]);
@@ -250,6 +333,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
     <ChatFilesContext.Provider value={files}>
       <Box ref={root} onClick={click} className="h5-chat-root" data-state={chat.state} data-empty={empty || undefined} sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, color: 'text.primary' }}>
         {view.loading ? null : <Loading view={view} retry={() => controller.retry()} />}
+        {tool && tool.name === 'find' ? <ChatFind root={root} phone={phone || embedded} search={search} jump={jumpToMatch} onClose={tools.close} /> : null}
         {view.olderFailed ? <Line name="h5-chat-history-failed" text={view.olderFailed} retry={() => { void controller.retryOlder(); }} /> : null}
         {view.switched ? <Line name="h5-chat-switched" text="This session is a terminal session now" retry={() => controller.retry()} /> : null}
         {first ? <Box sx={{ flex: '1 1 0', minHeight: 48 }}><Loading view={view} retry={() => controller.retry()} /></Box> : empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onReachTop={older} onFill={fill} memory={memory} jump={jump} drawn={view.drawn} fresh={mark} visit={view.visit} onNew={toNew}
@@ -261,7 +345,13 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
         {askKey ? <BrowserAsk key={askKey} ui={ui} row={inRow} stacked={chat.pending.length > 0} /> : null}
         <ChatRequest row={inRow} pending={chat.pending} cwd={cwd} viewHeight={height} respond={(id, body) => controller.respond(id, body)} />
         {embedded ? null : <ChatDiscuss ui={ui} sheet={sheet} />}
-        <ChatPanel open={panelOpen && !screen && !(talk && !sheet)} takeFocus={panel.takeFocus} phone={phone || embedded} chat={chat} cwd={cwd} onClose={panel.close} focus={panelFocus} stopTask={stopTask} output={output} />
+        <ChatPanel open={panelOpen && !screen && !(talk && !sheet) && !(tool && tool.name === 'find' && !phone)} takeFocus={panel.takeFocus} phone={phone || embedded} chat={chat} cwd={cwd} onClose={panel.close} focus={panelFocus} stopTask={stopTask} output={output} />
+        {tool && tool.name === 'pick' ? <RewindPicker chat={chat} sheet={phone || touch} more={chat.historyNext ? older : null} onPick={openRewind} onClose={tools.close} /> : null}
+        {rewindItem ? (
+          <RewindDialog chat={chat} message={{ id: rewindItem.id, text: (ui.chatUserWords && ui.chatUserWords(rewindItem.text)?.text) || rewindItem.text }} sheet={phone || touch} cwd={cwd}
+            preview={controller.rewindPreview} run={rewindTo} fork={canFork ? message => forkFrom(message.id, message.text) : null} onClose={tools.close} />
+        ) : null}
+        {tool && tool.name === 'export' ? <ChatExport sheet={phone || touch} phone={phone} load={exportFile} copy={ctx.copy} onClose={tools.close} /> : null}
         <ChatScreen screen={screen} ui={ui} controller={controller} phone={phone || embedded} cwd={cwd} openFile={openFile} onClose={screens.close} />
       </Box>
     </ChatFilesContext.Provider>

@@ -1800,3 +1800,19 @@ I18n.add({
   "model is not a model name": "模型名称不正确",
   "The time of the daily brief is HH:MM": "每日简报的时间格式是 HH:MM",
 });
+// Rewind, fork, find and export of a chat (docs/design/claude-chat-history.md)
+I18n.add({
+  'Claude is working. Stop it or wait before you rewind.': 'Claude 正在工作。请先停止或等待后再回退。',
+  'Claude is working. Stop it or wait before you fork.': 'Claude 正在工作。请先停止或等待后再分叉。',
+  'This session is being rewound.': '本会话正在回退。',
+  'This message is not in the conversation any more.': '这条消息已不在对话中。',
+  'This message was added while Claude was working. Rewind to the message that started that turn.': '这条消息是在 Claude 工作时加入的。请回退到开始那一轮的消息。',
+  'The context was compacted after this message, so the conversation cannot go back to it.': '这条消息之后上下文已被压缩，对话无法回到这里。',
+  'There is no file history for this message.': '这条消息没有文件历史。',
+  'There is no rewind to undo any more.': '已经没有可撤销的回退。',
+  'This engine cannot fork a chat.': '该引擎无法分叉对话。',
+  'Send a message or undo the rewind before you switch to the terminal.': '请先发送一条消息或撤销回退，再切换到终端。',
+  'This forked chat has not started yet. Send a message first.': '这个分叉对话还没有开始。请先发送一条消息。',
+  'Go back to an earlier message': '回到之前的消息',
+  'Copy this chat into a new session': '把本对话复制到新会话',
+});

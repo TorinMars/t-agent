@@ -25,7 +25,7 @@ const ahead = createAhead();
 export const prefetch = base => { void preloadMarkdown(); ahead.ask(base); };
 
 // `embedded`: the view stands inside another page's pane (T-Attention's steward, AttentionSteward.jsx), which has its own input box (ChatView.jsx).
-export function createChatView(host, { ui, base, onStatus, openFile, fileSource, openChange, openLink, offerLink, offerCopy, onGone, onSwitched, notify, edit, quote, embedded = false }) {
+export function createChatView(host, { ui, base, can = () => true, onStatus, openFile, fileSource, openChange, openLink, offerLink, offerCopy, onGone, onSwitched, notify, edit, quote, embedded = false }) {
   const kept = cache.get(base);
   // What the view keeps for itself: the lines that are open and the place in the conversation (ChatView.jsx, ChatList.jsx).
   const memory = { ...(kept && kept.view) };
@@ -74,9 +74,14 @@ export function createChatView(host, { ui, base, onStatus, openFile, fileSource,
   const screenListeners = new Set();
   const setScreen = next => { screen = next; for (const listener of [...screenListeners]) listener(); };
   const screens = { get: () => screen, subscribe: listener => { screenListeners.add(listener); return () => screenListeners.delete(listener); }, open: name => setScreen(name), close: () => setScreen(null) };
+  // What is open of rewind, fork, find and export (docs/design/claude-chat-history.md): { name, ...arg } or null.
+  let tool = null;
+  const toolListeners = new Set();
+  const setTool = next => { tool = next; for (const listener of [...toolListeners]) listener(); };
+  const tools = { get: () => tool, subscribe: listener => { toolListeners.add(listener); return () => toolListeners.delete(listener); }, open: (name, arg) => setTool({ ...arg, name }), close: () => setTool(null) };
   const root = createRoot(host);
   // Drawn now, not in a later turn of the event loop: a kept conversation is there in the frame of the click.
-  flushSync(() => root.render(<PageTheme><PartBoundary ui={ui} inline><ChatView ui={ui} controller={controller} openFile={openFile} fileSource={fileSource} openChange={openChange} openLink={openLink} onStatus={onStatus} edit={edit} quote={quote} panel={panel} screens={screens} memory={memory} since={since} embedded={embedded} /></PartBoundary></PageTheme>));
+  flushSync(() => root.render(<PageTheme><PartBoundary ui={ui} inline><ChatView ui={ui} controller={controller} openFile={openFile} fileSource={fileSource} openChange={openChange} openLink={openLink} onStatus={onStatus} edit={edit} quote={quote} panel={panel} screens={screens} tools={tools} can={can} memory={memory} since={since} embedded={embedded} /></PartBoundary></PageTheme>));
   // Presence: the notifiers send nothing for a session a page shows. Told when the value changes and again while visible (the server forgets it
   // after 50 s); `keepalive` when the page is left.
   let shown = null;
@@ -123,17 +128,18 @@ export function createChatView(host, { ui, base, onStatus, openFile, fileSource,
       else if (name === 'tasks') panel.open();
       else if (name === 'resume') ui.actions.newSessionFromEmpty();
       else if (name === 'skills') ui.actions.openSettings('claude');
-      else if (name === 'export') {
-        const link = Object.assign(document.createElement('a'), { href: `${base}/export?format=md`, download: '' });
-        document.body.append(link);
-        link.click();
-        link.remove();
-      }
+      else if (name === 'export') tools.open('export');
+      // An engine without them keeps the words for Claude.
+      else if (name === 'rewind') { if (embedded || !can('rewind')) return false; tools.open('pick'); }
+      else if (name === 'fork') { if (embedded || !can('fork')) return false; tools.open('fork'); }
       return true;
     },
     settings: change => controller.settings(change),
     takeBack: id => controller.takeBack(id),
     togglePanel: panel.toggle,
+    // The More menu's entries: 'find', 'pick' (rewind), 'fork', 'export'.
+    tool: name => tools.open(name),
+    can: name => !embedded && can(name),
     commands: () => controller.api.commands(),
     // The end of the last answer: the context of a translation.
     context() {

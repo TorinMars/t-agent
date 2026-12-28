@@ -43,6 +43,7 @@ function createClaudeChatRouter({ service = null, terminal = null, authenticate 
   router.get('/', compressed, handle((taskId, id) => host().snapshot(taskId, id)));
   router.get('/history', compressed, handle((taskId, id, req) => host().history(taskId, id, {
     before: typeof req.query.before === 'string' && req.query.before ? req.query.before : null, limit: req.query.limit, fill: req.query.fill === '1',
+    around: typeof req.query.around === 'string' && req.query.around ? req.query.around : null,
   })));
   // The bytes of one picture of the person's message ("Pictures of the person's messages" in docs/design/claude-chat.md). A message's picture never
   // changes; an error is not cached.
@@ -73,6 +74,11 @@ function createClaudeChatRouter({ service = null, terminal = null, authenticate 
   router.post('/decisions/:decisionId/answer', small, handle((taskId, id, req) => host().answerDecision(taskId, id, req.params.decisionId, req.body || {}), 202));
   router.post('/decisions/:decisionId/drop', small, handle((taskId, id, req) => host().dropDecision(taskId, id, req.params.decisionId)));
   router.post('/decisions/:decisionId/reopen', small, handle((taskId, id, req) => host().reopenDecision(taskId, id, req.params.decisionId)));
+  // Rewind and fork ("Rewind" in docs/design/claude-chat-history.md).
+  router.post('/rewind/preview', small, handle((taskId, id, req) => host().rewindPreview(taskId, id, req.body || {})));
+  router.post('/rewind', small, handle((taskId, id, req) => host().rewind(taskId, id, req.body || {})));
+  router.delete('/rewind', handle((taskId, id) => host().undoRewind(taskId, id)));
+  router.post('/fork', small, handle((taskId, id, req) => host().fork(taskId, id, req.body || {}), 201));
   router.post('/interrupt', handle((taskId, id) => host().interrupt(taskId, id)));
   router.post('/requests/:requestId', small, handle((taskId, id, req) => host().answer(taskId, id, req.params.requestId, req.body || {})));
   // A page's answer to the `open-link` event of the stream ("Links opened by programs" in docs/design/open-links.md): { id, shown } -> { taken }.
@@ -81,6 +87,7 @@ function createClaudeChatRouter({ service = null, terminal = null, authenticate 
   router.get('/commands', handle((taskId, id) => host().commands(taskId, id)));
   router.get('/search', handle((taskId, id, req) => host().search(taskId, id, {
     q: req.query.q, limit: req.query.limit, before: typeof req.query.before === 'string' && req.query.before ? req.query.before : null,
+    kind: typeof req.query.kind === 'string' && req.query.kind ? req.query.kind : null,
   })));
   router.get('/tasks/:agentTaskId/output', handle((taskId, id, req) => host().taskOutput(taskId, id, req.params.agentTaskId)));
   router.post('/tasks/:agentTaskId/stop', small, handle((taskId, id, req) => host().stopTask(taskId, id, req.params.agentTaskId)));

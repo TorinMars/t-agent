@@ -12,6 +12,10 @@
 //   busyElsewhere(taskId, terminalId, sessionId)  true when a Claude terminal runs this conversation now
 //   saveQueue(taskId, id, items), loadQueue(taskId, id)   the messages that wait, kept over a restart (optional)
 //   seenAt(taskId, id)               until when a page last showed the session, for the snapshot (optional; lib/chat-seen.js)
+//   view(taskId, id)                 { file, sessionId, cut } what the conversation is read from: a fork without a file of its own reads its source up to
+//                                    the fork (optional: else historyFile, uncut)
+//   cutOf(taskId, id), saveCut(taskId, id, cut)   a rewind no message followed yet: { at, removed, count, files, sent? } (optional)
+//   createFork(taskId, id, { from, at, title }), forkedFrom(taskId, id)   a fork's new row, and { terminal_id, title } of where it came from (optional)
 //   decisions()                      the store of services/claude-chat-decisions.js (optional): without it, or with an SDK that has no in-process tools,
 //                                    Claude gets no decision tools and the snapshot has no `decisions` ("claude-chat-decisions.md")
 //   saveUsage(taskId, id, usage), savedUsage(taskId, id), saveCommands(workDir, commands), commandsFor(workDir), claudeHome()   (optional)
@@ -96,6 +100,16 @@ const STDERR_LINES = 6;
 const STDERR_CHARS = 4000;
 const STOPPED_MESSAGE = 'Claude stopped. The next message continues the session.';
 const NOTHING_TO_MOVE_MESSAGE = 'No running step can go to the background. The message stays queued.';
+const BUSY_REWIND_MESSAGE = 'Claude is working. Stop it or wait before you rewind.';
+const BUSY_FORK_MESSAGE = 'Claude is working. Stop it or wait before you fork.';
+const REWINDING_MESSAGE = 'This session is being rewound.';
+const NOT_THERE_MESSAGE = 'This message is not in the conversation any more.';
+const REWIND_REASONS = {
+  'mid-turn': ['CHAT_REWIND_MID_TURN', 'This message was added while Claude was working. Rewind to the message that started that turn.'],
+  compacted: ['CHAT_REWIND_COMPACTED', 'The context was compacted after this message, so the conversation cannot go back to it.'],
+};
+const REWIND_MODES = new Set(['both', 'conversation', 'files']);
+const MAX_PREVIEW_FILES = 200;
 
 // How long a call of the main thread has run before "Send now" is offered, so that the button does not flash during a row of short calls.
 const SEND_NOW_AFTER_MS = 2000;
@@ -313,7 +327,15 @@ function createClaudeChatHost({
   // What a page is told about the session (`info`): the host's own, plus `allow_bypass`, worked out when it is sent.
   // Without a list of this process: what the last process of this backend said here, else (Official only) the aliases.
   const knownModels = backend => adapter.modelsFor?.(backend) || (backend ? [] : FALLBACK_MODELS);
-  const shownInfo = entry => ({ ...entry.info, models: entry.info.models.length ? entry.info.models : knownModels(entry.info.backend), allow_bypass: mayBypass(entry) });
+  const shownInfo = entry => ({ ...entry.info, models: entry.info.models.length ? entry.info.models : knownModels(entry.info.backend), allow_bypass: mayBypass(entry), ...historyInfo(entry) });
+  // The rewind that can still be undone and where a fork came from; sent as null when there is none, since a page merges `info` events.
+  const historyInfo = entry => {
+    if (!adapter.cutOf) return {};
+    const cut = adapter.cutOf(entry.taskId, entry.terminalId);
+    const from = adapter.forkedFrom?.(entry.taskId, entry.terminalId) || null;
+    return { rewound: cut && !cut.sent ? { count: cut.count, files: Boolean(cut.files), message_id: cut.removed } : null, forked_from: from };
+  };
+  const viewOf = (taskId, terminalId) => adapter.view?.(taskId, terminalId) || { file: adapter.historyFile(taskId, terminalId), sessionId: null, cut: null };
   const commandsOf = list => (Array.isArray(list) ? list : []).filter(item => item && item.name)
     .map(item => ({ name: String(item.name), description: String(item.description || ''), argument_hint: String(item.argumentHint || '') }));
   const chosen = entry => ({ model: entry.info.model, permission_mode: entry.info.permission_mode, effort: entry.info.effort });
@@ -452,7 +474,19 @@ function createClaudeChatHost({
   };
 
   // A queued message goes to Claude: now it is read and part of the conversation.
+  // The first message after a rewind: from here on the rewind cannot be undone. A rewind to before the first message is a new conversation now.
+  function cutSent(entry) {
+    const cut = adapter.cutOf?.(entry.taskId, entry.terminalId);
+    if (!cut || cut.sent) return;
+    if (entry.launch?.fresh) {
+      adapter.setSessionId(entry.taskId, entry.terminalId, entry.launch.sessionId);
+      adapter.saveCut(entry.taskId, entry.terminalId, null);
+    } else adapter.saveCut(entry.taskId, entry.terminalId, { ...cut, sent: true });
+    setInfo(entry, { rewound: null });
+  }
+
   function deliver(entry, item) {
+    cutSent(entry);
     if (isShell(item)) return deliverShell(entry, item);
     const content = contentOf(item);
     keepPictures(entry, item);
@@ -655,7 +689,11 @@ function createClaudeChatHost({
       forwardSubagentText: true,
       thinking: { type: 'adaptive', display: 'summarized' },
       canUseTool: (toolName, input, options) => canUseTool(entry, gen, toolName, input, options),
-      ...(launch.resume ? { resume: launch.sessionId } : { sessionId: launch.sessionId }),
+      // A fork's first start copies its source up to the fork into its own id; a pending rewind resumes up to the entry it goes back to.
+      ...(launch.fork ? { resume: launch.fork.from, forkSession: true, sessionId: launch.sessionId, resumeSessionAt: launch.fork.at }
+        : launch.resume ? { resume: launch.sessionId, ...(launch.resumeAt ? { resumeSessionAt: launch.resumeAt } : {}) } : { sessionId: launch.sessionId }),
+      // The files Claude edits are kept as they were before, so a rewind can put them back ("Rewind" in docs/design/claude-chat-history.md).
+      enableFileCheckpointing: true,
       ...(launch.permissionMode ? { permissionMode: launch.permissionMode } : {}),
       ...(launch.allowDangerouslySkipPermissions ? { allowDangerouslySkipPermissions: true } : {}),
       ...(launch.model ? { model: launch.model } : {}),
@@ -803,6 +841,8 @@ function createClaudeChatHost({
         if (message.error) signedOutNow(entry);
         break;
       case 'result': {
+        // The message after a rewind is in the transcript now: the cut is over.
+        if (adapter.cutOf?.(entry.taskId, entry.terminalId)?.sent) adapter.saveCut(entry.taskId, entry.terminalId, null);
         entry.resumable = true;
         entry.answered = true;
         entry.usage.result(message);
@@ -999,11 +1039,11 @@ function createClaudeChatHost({
 
   // The list of a conversation that already exists comes from its file, read off the main thread; an event tells when it is there.
   function loadTodos(entry) {
-    const file = adapter.historyFile(entry.taskId, entry.terminalId);
+    const { file, cut } = viewOf(entry.taskId, entry.terminalId);
     if (!file) return;
     const todos = entry.todos;
     todos.hold();
-    runInWorker('todos', file, {}, HISTORY_MS).then(saved => {
+    runInWorker('todos', file, cut ? { cut } : {}, HISTORY_MS).then(saved => {
       if (!disposed && entry.todos === todos && todos.seed(saved)) emit(entry, { type: 'todos', todos: todos.list() });
     }).catch(error => log.warn(`[claude-chat] the to-do list could not be read: ${cleanMessage(error)}`));
   }
@@ -1033,7 +1073,7 @@ function createClaudeChatHost({
 
   const transcript = (taskId, terminalId) => {
     const row = rowOf(taskId, terminalId);
-    return { row, file: adapter.historyFile(Number(taskId), String(terminalId)) };
+    return { row, ...viewOf(Number(taskId), String(terminalId)) };
   };
   // Picture `index` of the person's message `messageId`: of one that waits or was just sent from memory, else from the transcript
   // -> { type, body }. Only the types a message may carry, by their signature.
@@ -1051,16 +1091,16 @@ function createClaudeChatHost({
     if (!type) throw missing();
     return { type, body };
   }
-  async function search(taskId, terminalId, { q, limit, before = null } = {}) {
-    const { file } = transcript(taskId, terminalId);
+  async function search(taskId, terminalId, { q, limit, before = null, kind = null } = {}) {
+    const { file, cut } = transcript(taskId, terminalId);
     if (typeof q !== 'string' || !q.trim() || q.length > MAX_QUERY) throw fail('CHAT_SEARCH_INVALID', 400);
-    return file ? runInWorker('search', file, { q, limit, before }, SEARCH_MS) : { matches: [], next: null };
+    return file ? runInWorker('search', file, { q, limit, before, ...(kind ? { kind } : {}), ...(cut ? { cut } : {}) }, SEARCH_MS) : { matches: [], next: null };
   }
   async function exportAs(taskId, terminalId, { format = 'md', thinking = false } = {}) {
-    const { row, file } = transcript(taskId, terminalId);
+    const { row, file, cut } = transcript(taskId, terminalId);
     if (!['md', 'json'].includes(format)) throw fail('CHAT_EXPORT_INVALID', 400);
     const title = row.title || 'Chat session';
-    const body = await runInWorker('export', file, { format, title, sessionId: row.sessionId, thinking }, EXPORT_MS);
+    const body = await runInWorker('export', file, { format, title, sessionId: row.sessionId, thinking, ...(cut ? { cut } : {}) }, EXPORT_MS);
     const name = title.replace(/[^\p{L}\p{N}._ -]+/gu, '_').replace(/^[. ]+/, '').slice(0, 80).trim() || 'conversation';
     return { body, filename: `${name}.${format}`, type: format === 'md' ? 'text/markdown; charset=utf-8' : 'application/json; charset=utf-8' };
   }
@@ -1350,6 +1390,7 @@ function createClaudeChatHost({
     if (typeof id !== 'string' || !UUID.test(id) || typeof command !== 'string' || !command.trim() || command.length > chatShell.MAX_COMMAND) throw fail('CHAT_SHELL_INVALID', 400);
     const entry = entryFor(taskId, terminalId);
     ensureInfo(entry, row);
+    if (entry.rewinding) throw fail('CHAT_SWITCHING', 409, REWINDING_MESSAGE);
     if (entry.sent.has(id)) return { id };
     if (runningShells(entry) >= MAX_SHELLS) throw fail('CHAT_SHELL_BUSY', 409, 'Several commands are running already. Wait for one or stop it.');
     if (entry.query && !busy(entry) && (stale(entry) || adapter.busyElsewhere(entry.taskId, entry.terminalId, row.sessionId))) closeProcess(entry, 'idle');
@@ -1467,6 +1508,7 @@ function createClaudeChatHost({
     const message = readMessage(body, row.workDir);
     const entry = entryFor(taskId, terminalId);
     ensureInfo(entry, row);
+    if (entry.rewinding) throw fail('CHAT_SWITCHING', 409, REWINDING_MESSAGE);
     // The same id again is answered without a second send; one that still waits because no process started asks for the start again.
     const repeated = entry.sent.has(message.id);
     const waiting = entry.queue.some(item => item.id === message.id);
@@ -1496,7 +1538,15 @@ function createClaudeChatHost({
     return adapter.prepare(entry.taskId, entry.terminalId);
   }
 
-  function begin(entry, launch) {
+  // `plain`: a start for a rewind's own requests, which needs the whole conversation; else a pending rewind goes with it.
+  function cutLaunch(entry, launch) {
+    const cut = adapter.cutOf?.(entry.taskId, entry.terminalId);
+    if (!cut || cut.sent) return launch;
+    // Before the first message there is nothing to resume: a new conversation, whose id the row takes with that message.
+    return cut.at ? { ...launch, resume: true, resumeAt: cut.at } : { ...launch, resume: false, fresh: true, sessionId: crypto.randomUUID() };
+  }
+  function begin(entry, given, { plain = false } = {}) {
+    const launch = plain ? given : cutLaunch(entry, given);
     entry.gen += 1;
     entry.opened = true;
     entry.starting = true;
@@ -1505,9 +1555,9 @@ function createClaudeChatHost({
     entry.launch = launch;
     entry.child = null;
     entry.allowBypass = Boolean(launch.allowDangerouslySkipPermissions);
-    if (entry.resumable) entry.launch = { ...launch, resume: true };
+    if (entry.resumable && !launch.fork && !launch.fresh) entry.launch = { ...launch, resume: true };
     setInfo(entry, {
-      session_id: launch.sessionId, model: entry.info.model || launch.model || null, permission_mode: launch.permissionMode || entry.info.permission_mode,
+      session_id: launch.fresh ? entry.info.session_id : launch.sessionId, model: entry.info.model || launch.model || null, permission_mode: launch.permissionMode || entry.info.permission_mode,
       effort: launch.effort || entry.info.effort, cwd: launch.cwd, backend: launch.backend || null,
     });
     const read = withBranch(entry.info);
@@ -1756,10 +1806,142 @@ function createClaudeChatHost({
     catch (error) { log.warn(`[claude-chat] a mode change was not followed: ${cleanMessage(error)}`); }
   }
 
-  async function history(taskId, terminalId, { before = null, limit, fill = false } = {}) {
+  async function history(taskId, terminalId, { before = null, limit, fill = false, around = null } = {}) {
     rowOf(taskId, terminalId);
-    const file = adapter.historyFile(Number(taskId), String(terminalId));
-    return file ? runInWorker('history', file, { before, limit, fill }, HISTORY_MS) : { messages: [], next: null };
+    const { file, cut } = viewOf(Number(taskId), String(terminalId));
+    return file ? runInWorker('history', file, { before, limit, fill, ...(cut ? { cut } : {}), ...(around ? { around } : {}) }, HISTORY_MS) : { messages: [], next: null };
+  }
+
+  // ---- rewind and fork ("Rewind" in docs/design/claude-chat-history.md) ----
+  const working = entry => busy(entry) || Boolean(entry.moving);
+  function rewindTarget(taskId, terminalId) {
+    const row = rowOf(taskId, terminalId);
+    if (disposed) throw fail('CHAT_START_FAILED', 503);
+    if (row.archived) throw fail('TASK_ARCHIVED', 409);
+    if (adapter.switching?.(Number(taskId), String(terminalId))) throw fail('CHAT_SWITCHING', 409, 'This session is being switched.');
+    const entry = entryFor(taskId, terminalId);
+    ensureInfo(entry, row);
+    if (entry.rewinding) throw fail('CHAT_SWITCHING', 409, REWINDING_MESSAGE);
+    if (working(entry)) throw fail('CHAT_SESSION_BUSY', 409, BUSY_REWIND_MESSAGE);
+    return { row, entry };
+  }
+  async function pointOf(entry, id) {
+    if (typeof id !== 'string' || !MESSAGE_ID.test(id)) throw fail('CHAT_REWIND_INVALID', 400);
+    const { file, cut } = viewOf(entry.taskId, entry.terminalId);
+    const point = file ? await runInWorker('point', file, { id, ...(cut ? { cut } : {}) }, HISTORY_MS) : null;
+    if (!point) throw fail('CHAT_REWIND_NOT_FOUND', 404, NOT_THERE_MESSAGE);
+    return point;
+  }
+  // Runs `use(query)` on a process that holds the whole conversation: the session's, or one started for this. A process started while a rewind is
+  // pending is ended after it, so that the next message starts one that goes back.
+  async function withWholeProcess(entry, row, use) {
+    const pending = () => { const cut = adapter.cutOf?.(entry.taskId, entry.terminalId); return Boolean(cut && !cut.sent); };
+    if (entry.query && !working(entry) && (pending() || stale(entry) || adapter.busyElsewhere(entry.taskId, entry.terminalId, row.sessionId))) closeProcess(entry, 'idle');
+    if (!entry.query && !entry.starting) begin(entry, prepareStart(entry, row), { plain: true });
+    await entry.ready;
+    if (!entry.query) throw fail('CHAT_START_FAILED', 503);
+    try { return await use(entry.query); } finally {
+      entry.lastActive = now();
+      if (pending()) closeProcess(entry, 'idle');
+      else armRecycle(entry);
+    }
+  }
+  // What a rewind of the files to before this message would do, or did. `none`: there is no file history for it.
+  async function rewindOfFiles(entry, row, id, dryRun) {
+    const no = detail => ({ canRewind: false, detail });
+    // A fork that has no file of its own yet has no file history either.
+    if (!adapter.historyFile(entry.taskId, entry.terminalId)) return no(null);
+    return withWholeProcess(entry, row, async query => {
+      if (typeof query.rewindFiles !== 'function') return no(null);
+      // Claude Code names the files in the preview only: the answer of a real rewind has no list, so the preview is read just before it.
+      try {
+        const preview = await query.rewindFiles(id, { dryRun: true });
+        if (dryRun || !preview.canRewind) return preview;
+        const done = await query.rewindFiles(id, {});
+        return done.canRewind ? { ...preview, ...done } : done;
+      } catch (error) { return no(redactLine(cleanMessage(error)).slice(0, 300)); }
+    });
+  }
+  async function rewindPreview(taskId, terminalId, body) {
+    const { row, entry } = rewindTarget(taskId, terminalId);
+    const id = body && body.message_id;
+    entry.rewinding = true;
+    try {
+      const point = await pointOf(entry, id);
+      const files = await rewindOfFiles(entry, row, id, true);
+      const list = files.canRewind && Array.isArray(files.filesChanged) ? files.filesChanged.map(String) : [];
+      return {
+        message_id: id, count: point.count,
+        conversation: point.reason ? { ok: false, reason: point.reason, message: REWIND_REASONS[point.reason][1] } : { ok: true },
+        files: files.canRewind ? { ok: true, list: list.slice(0, MAX_PREVIEW_FILES), total: list.length, insertions: files.insertions || 0, deletions: files.deletions || 0 } : { ok: false, list: [], total: 0 },
+      };
+    } finally { entry.rewinding = false; }
+  }
+  // The conversation as the pages read it has changed: they read it again.
+  function conversationChanged(entry, reason) {
+    entry.todos = createTodos();
+    loadTodos(entry);
+    entry.tasks.reset();
+    entry.info = { ...entry.info, context: null, suggestion: null };
+    flushDelta(entry);
+    send(entry, entry.log.clear({ type: 'reset', reason, session_id: entry.info.session_id }));
+    emit(entry, { type: 'info', info: shownInfo(entry) });
+    emit(entry, stateEvent(entry));
+    adapter.changed();
+  }
+  async function rewind(taskId, terminalId, body) {
+    const { row, entry } = rewindTarget(taskId, terminalId);
+    const { message_id: id, mode } = body && typeof body === 'object' ? body : {};
+    if (!REWIND_MODES.has(mode) || !adapter.saveCut) throw fail('CHAT_REWIND_INVALID', 400);
+    entry.rewinding = true;
+    try {
+      const point = await pointOf(entry, id);
+      if (mode !== 'files' && point.reason) throw fail(REWIND_REASONS[point.reason][0], 409, REWIND_REASONS[point.reason][1]);
+      let changed = 0;
+      // The files first: a conversation that stays is better than one that went back with files that did not.
+      if (mode !== 'conversation') {
+        const files = await rewindOfFiles(entry, row, id, false);
+        if (!files.canRewind) throw fail('CHAT_REWIND_NO_FILES', 409, files.detail || 'There is no file history for this message.');
+        changed = Array.isArray(files.filesChanged) ? files.filesChanged.length : 0;
+      }
+      adapter.input(entry.taskId, entry.terminalId);
+      if (mode === 'files') return { ok: true, mode, files: changed };
+      const before = adapter.cutOf(entry.taskId, entry.terminalId);
+      const earlier = before && !before.sent ? before : null;
+      closeProcess(entry, 'idle');
+      entry.resumable = false;
+      adapter.saveCut(entry.taskId, entry.terminalId, { at: point.at, removed: id, count: point.count + (earlier ? earlier.count : 0), files: mode === 'both' || Boolean(earlier?.files) });
+      conversationChanged(entry, 'rewind');
+      return { ok: true, mode, files: changed, count: point.count };
+    } finally { entry.rewinding = false; }
+  }
+  // Brings the messages of the pending rewind back. Files that went back stay as they are.
+  function undoRewind(taskId, terminalId) {
+    const { entry } = rewindTarget(taskId, terminalId);
+    const cut = adapter.cutOf?.(entry.taskId, entry.terminalId);
+    if (!cut || cut.sent) throw fail('CHAT_REWIND_NOTHING', 409, 'There is no rewind to undo any more.');
+    closeProcess(entry, 'idle');
+    adapter.saveCut(entry.taskId, entry.terminalId, null);
+    conversationChanged(entry, 'rewind-undo');
+    return { ok: true };
+  }
+  // A new session of the task with the conversation up to before the message (without one: all of it). It starts with the first message sent to it.
+  async function fork(taskId, terminalId, body) {
+    const row = rowOf(taskId, terminalId);
+    if (row.archived) throw fail('TASK_ARCHIVED', 409);
+    if (!adapter.createFork) throw fail('CHAT_FORK_UNSUPPORTED', 501, 'This engine cannot fork a chat.');
+    const entry = entryFor(taskId, terminalId);
+    ensureInfo(entry, row);
+    const id = body && body.message_id !== undefined && body.message_id !== null ? body.message_id : null;
+    if (!id && (entry.turnActive || entry.pending.size)) throw fail('CHAT_SESSION_BUSY', 409, BUSY_FORK_MESSAGE);
+    const view = viewOf(entry.taskId, entry.terminalId);
+    let at = null;
+    if (id) {
+      const point = await pointOf(entry, id);
+      if (point.reason) throw fail(REWIND_REASONS[point.reason][0], 409, REWIND_REASONS[point.reason][1]);
+      at = point.at;
+    } else if (view.file) at = await runInWorker('leaf', view.file, view.cut ? { cut: view.cut } : {}, HISTORY_MS);
+    return adapter.createFork(entry.taskId, entry.terminalId, { from: at ? view.sessionId || row.sessionId : null, at, title: `${row.title || 'Chat session'} (fork)` });
   }
 
   // The row was closed or restarted: the process ends, the log stays.
@@ -1884,7 +2066,7 @@ function createClaudeChatHost({
   }
 
   return {
-    answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, offerCopy, linkResult, runCommand, stopCommand, mcpList, mcpDo, screenOf, permissionRule, configChange, loginStart, loginCode, commands, search, picture, exportAs, taskOutput, taskProgress, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, choosePermission, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename, browserCall, browserAnswersChanged,
+    rewindPreview, rewind, undoRewind, fork, answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, offerCopy, linkResult, runCommand, stopCommand, mcpList, mcpDo, screenOf, permissionRule, configChange, loginStart, loginCode, commands, search, picture, exportAs, taskOutput, taskProgress, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, choosePermission, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename, browserCall, browserAnswersChanged,
     get: (taskId, terminalId) => {
       const entry = known(taskId, terminalId);
       const background = entry ? [...entry.background.values()] : [];

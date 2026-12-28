@@ -432,7 +432,8 @@ none.
 
 ## Search and export
 
-Capability `terminal:claude-chat-search`. `GET …/chat/search?q=&limit=&before=` -> `{ matches: [{ id, uuid, kind, tool_name?, parent_tool_use_id,
+Capability `terminal:claude-chat-search`. `GET …/chat/search?q=&limit=&before=&kind=` (`kind`: `you`, `claude` or `tools`; the page's parts are in
+docs/design/claude-chat-history.md) -> `{ matches: [{ id, uuid, anchor, tool_use_id?, kind, tool_name?, parent_tool_use_id,
 timestamp, snippet, ranges: [[start, end]] }], next }`: the whole transcript (sub-agents included), newest first, plain text, case ignored, CJK too;
 `kind` is `user`, `assistant`, `tool_use` (name and input) or `tool_result`; limit 30 (at most 100), `before` is `next` of the last answer. 400
 `CHAT_SEARCH_INVALID` (empty, over 200 characters).
@@ -440,6 +441,10 @@ timestamp, snippet, ranges: [[start, end]] }], next }`: the whole transcript (su
 Capability `terminal:claude-chat-export`. `GET …/chat/export?format=md|json&thinking=1` is a download named after the session. `md`: the texts, each
 tool call as a line with folded details; sub-agents' own messages are left out. `json`: `{ session_id, title, exported_at, messages }`. Thinking only
 with `thinking=1`; secrets masked, attachment data left out, paths kept. 400 `CHAT_EXPORT_INVALID`.
+
+Rewind and fork (docs/design/claude-chat-history.md; capabilities `terminal:claude-chat-rewind` and `-fork`): `POST …/chat/rewind/preview`
+`{ message_id }`, `POST …/chat/rewind` `{ message_id, mode: both|conversation|files }`, `DELETE …/chat/rewind`, `POST …/chat/fork`
+`{ message_id? }` (201, the new session's row). `GET …/chat/history?around=<uuid>` gives one page back to that message.
 
 Both give up with 504 `CHAT_SEARCH_TIMEOUT` ("Reading transcripts"); history with 504 `CHAT_HISTORY_TIMEOUT`.
 

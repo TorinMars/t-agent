@@ -39,6 +39,11 @@ function createQuery({ prompt, options }, sdk) {
     },
     // As the real one for a call with a foreground task; `refuses` makes it answer as for a call that cannot go to the background.
     async backgroundTasks(toolUseId) { query.calls.push(['backgroundTasks', toolUseId]); return !query.refuses; },
+    // File checkpointing: `sdk.rewind(id, dryRun)` gives the answer; else one file would change. As the real one, only a dry run names the files.
+    async rewindFiles(id, { dryRun = false } = {}) {
+      query.calls.push(['rewindFiles', id, dryRun]);
+      return sdk.rewind ? sdk.rewind(id, dryRun) : dryRun ? { canRewind: true, filesChanged: ['/work/demo/a.js'], insertions: 1, deletions: 2 } : { canRewind: true };
+    },
     async setModel(model) { query.calls.push(['setModel', model]); },
     async setPermissionMode(mode) { query.calls.push(['setPermissionMode', mode]); },
     async applyFlagSettings(settings) { query.calls.push(['applyFlagSettings', settings]); },

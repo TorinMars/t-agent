@@ -441,7 +441,7 @@ const compressed = compression();
 router.get(CHAT_ROUTE, compressed, forwardChat(chatPath));
 router.get(`${CHAT_ROUTE}/history`, compressed, forwardChat(req => {
   const query = new URLSearchParams();
-  for (const name of ['before', 'limit', 'fill']) if (typeof req.query[name] === 'string' && req.query[name]) query.set(name, req.query[name]);
+  for (const name of ['before', 'limit', 'fill', 'around']) if (typeof req.query[name] === 'string' && req.query[name]) query.set(name, req.query[name]);
   return `${chatPath(req)}/history${query.size ? `?${query}` : ''}`;
 }));
 router.get(`${CHAT_ROUTE}/events`, async (req, res) => {
@@ -475,6 +475,9 @@ router.get(`${CHAT_ROUTE}/mcp`, forwardChat(req => `${chatPath(req)}/mcp`, { cap
 router.post(`${CHAT_ROUTE}/mcp/:name/:action`, smallBody, forwardChat(req => `${chatPath(req)}/mcp/${encodeURIComponent(req.params.name)}/${encodeURIComponent(req.params.action)}`, { capability: 'terminal:claude-chat-mcp' }));
 router.post(`${CHAT_ROUTE}/shell`, smallBody, forwardChat(req => `${chatPath(req)}/shell`, { success: 202, capability: 'terminal:claude-chat-shell' }));
 router.post(`${CHAT_ROUTE}/shell/:runId/stop`, smallBody, forwardChat(req => `${chatPath(req)}/shell/${encodeURIComponent(req.params.runId)}/stop`, { capability: 'terminal:claude-chat-shell' }));
+for (const [method, suffix, success, capability] of [['post', '/rewind/preview', 200, 'rewind'], ['post', '/rewind', 200, 'rewind'], ['delete', '/rewind', 200, 'rewind'], ['post', '/fork', 201, 'fork']]) {
+  router[method](`${CHAT_ROUTE}${suffix}`, smallBody, forwardChat(req => `${chatPath(req)}${suffix}`, { success, capability: `terminal:claude-chat-${capability}` }));
+}
 router.post(`${CHAT_ROUTE}/interrupt`, smallBody, forwardChat(req => `${chatPath(req)}/interrupt`));
 router.post(`${CHAT_ROUTE}/requests/:requestId`, smallBody, forwardChat(req => `${chatPath(req)}/requests/${encodeURIComponent(req.params.requestId)}`));
 router.post(`${CHAT_ROUTE}/open-link-result`, smallBody, forwardChat(req => `${chatPath(req)}/open-link-result`));
@@ -491,7 +494,7 @@ const passQuery = (req, names) => {
 };
 router.post(`${CHAT_ROUTE}/switch`, smallBody, forwardChat(req => `${chatPath(req)}/switch`, { capability: 'terminal:claude-chat-switch' }));
 router.get(`${CHAT_ROUTE}/commands`, forwardChat(req => `${chatPath(req)}/commands`, { capability: 'terminal:claude-chat-commands' }));
-router.get(`${CHAT_ROUTE}/search`, forwardChat(req => `${chatPath(req)}/search${passQuery(req, ['q', 'limit', 'before'])}`, { capability: 'terminal:claude-chat-search' }));
+router.get(`${CHAT_ROUTE}/search`, forwardChat(req => `${chatPath(req)}/search${passQuery(req, ['q', 'limit', 'before', 'kind'])}`, { capability: 'terminal:claude-chat-search' }));
 router.get(`${CHAT_ROUTE}/tasks/:agentTaskId/output`, forwardChat(req => `${chatPath(req)}/tasks/${encodeURIComponent(req.params.agentTaskId)}/output`, { capability: 'terminal:claude-chat-progress' }));
 router.post(`${CHAT_ROUTE}/tasks/:agentTaskId/stop`, smallBody, forwardChat(req => `${chatPath(req)}/tasks/${encodeURIComponent(req.params.agentTaskId)}/stop`, { capability: 'terminal:claude-chat-stop-task' }));
 router.get(`${CHAT_ROUTE}/export`, async (req, res) => {

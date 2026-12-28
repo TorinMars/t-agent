@@ -812,7 +812,8 @@ function createChat(taskId, id, { backend, named, options }) {
   return { terminal_id: id, title, agent: 'claude', ui: 'chat', ...(backend ? { backend } : {}), work_dir: workDir, has_start_command: false };
 }
 
-// What is kept of one chat session: { model?, permission_mode?, effort?, resume?, usage?, seen?, terminal_at? (when its terminal was started) }.
+// What is kept of one chat session: { model?, permission_mode?, effort?, resume?, usage?, seen?, terminal_at? (when its terminal was started),
+// cut? (a rewind no message followed yet), fork? ({ from: the conversation it was copied from, at: up to which entry, source: that row, title }) }.
 const chatStateKey = (taskId, id) => `claude_chat_v1:${Number(taskId)}:${id}`;
 function readChatState(taskId, id) {
   const row = prepared('SELECT value FROM system_state WHERE key = ?').get(chatStateKey(taskId, id));
@@ -862,7 +863,7 @@ const chatAdapter = {
   row(taskId, id) {
     const row = chatRow(taskId, id);
     if (!row || row.ui !== 'chat' || row.agent !== 'claude') return null;
-    const { resume, usage, seen, terminal_at: terminalAt, ...settings } = readChatState(taskId, id);
+    const { resume, usage, seen, terminal_at: terminalAt, cut, fork, ...settings } = readChatState(taskId, id);
     return { sessionId: row.agent_session_id, title: row.title, workDir: row.work_dir, backend: agentBackends.isBackend(row.backend) ? row.backend : null, archived: Boolean(row.archived_at), settings };
   },
   // The same environment, settings and tools as a terminal session of this row starts with (terminalLaunch), taken at every start of a process.
@@ -884,6 +885,8 @@ const chatAdapter = {
     const saved = readChatState(taskId, id);
     const exists = agentSessionExists('claude', cwd, home, row.agent_session_id);
     const resume = exists || Boolean(saved.resume);
+    // A fork that has no file yet copies its source when its first process starts.
+    const fork = !exists && saved.fork?.from ? { from: saved.fork.from, at: saved.fork.at } : null;
     const permissionMode = saved.permission_mode || settingsFileMode(env.CLAUDE_CONFIG_DIR, cwd) || 'default';
     let model = saved.model || null;
     if (!model && exists && !backend) model = (/--model (\S+)/.exec(resumeModelFlag('claude', row.agent_session_id, cwd, null)) || [])[1] || null;
@@ -892,7 +895,7 @@ const chatAdapter = {
     try { settings = env.TA_CLAUDE_SETTINGS ? JSON.parse(env.TA_CLAUDE_SETTINGS) : null; } catch { settings = null; }
     try { mcpServers = env.TA_MCP_CONFIG ? JSON.parse(env.TA_MCP_CONFIG).mcpServers : null; } catch { mcpServers = null; }
     return {
-      sessionId: row.agent_session_id, resume, cwd, env, runAs, settings, mcpServers, name, backend,
+      sessionId: row.agent_session_id, resume, ...(fork ? { fork } : {}), cwd, env, runAs, settings, mcpServers, name, backend,
       executable: env.TA_CLAUDE_BIN || require('../lib/claude-sdk').executablePath(env),
       permissionMode, model, effort: saved.effort || null,
       allowDangerouslySkipPermissions: permissionMode === 'bypassPermissions' || chatDefaults(taskId, backend).permissionMode === 'bypassPermissions',
@@ -913,8 +916,46 @@ const chatAdapter = {
   saveSettings(taskId, id, settings) {
     if (!isChatRow(taskId, id)) return;
     const kept = Object.fromEntries(Object.entries(settings).filter(([, value]) => value));
-    const { resume, usage, seen } = readChatState(taskId, id);
-    writeChatState(taskId, id, { ...(resume ? { resume: true } : {}), ...(usage ? { usage } : {}), ...(seen ? { seen } : {}), ...kept });
+    const { resume, usage, seen, cut, fork } = readChatState(taskId, id);
+    writeChatState(taskId, id, { ...(resume ? { resume: true } : {}), ...(usage ? { usage } : {}), ...(seen ? { seen } : {}), ...(cut ? { cut } : {}), ...(fork ? { fork } : {}), ...kept });
+  },
+  // Rewind and fork ("Rewind" in docs/design/claude-chat-history.md).
+  cutOf: (taskId, id) => readChatState(taskId, id).cut || null,
+  saveCut(taskId, id, cut) {
+    if (!isChatRow(taskId, id)) return;
+    const { cut: before, ...state } = readChatState(taskId, id);
+    // A rewind to before the first message leaves nothing to resume.
+    if (cut && !cut.at) delete state.resume;
+    writeChatState(taskId, id, cut ? { ...state, cut } : state);
+  },
+  // What the conversation is read from, and up to where.
+  view(taskId, id) {
+    const row = chatRow(taskId, id);
+    const { cut, fork } = readChatState(taskId, id);
+    const own = chatAdapter.historyFile(taskId, id);
+    if (!own && fork) {
+      const file = fork.from ? sessionFile('claude', row?.work_dir || os.homedir(), sessionHome('claude'), fork.from) : null;
+      return { file, sessionId: fork.from, cut: { at: fork.at } };
+    }
+    return { file: own, sessionId: row?.agent_session_id || null, cut: cut ? { at: cut.at, removed: cut.removed } : null };
+  },
+  forkedFrom(taskId, id) {
+    const { fork } = readChatState(taskId, id);
+    if (!fork) return null;
+    const source = chatRow(taskId, fork.source);
+    return { terminal_id: source ? fork.source : null, title: source?.title || fork.title };
+  },
+  createFork(taskId, sourceId, { from, at, title }) {
+    const source = db.prepare('SELECT title, work_dir, backend FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(Number(taskId), sourceId);
+    const id = require('crypto').randomUUID();
+    const backend = agentBackends.isBackend(source.backend) ? source.backend : null;
+    const name = cleanTitle(title);
+    db.prepare("INSERT INTO task_terminals (task_id, terminal_id, title, agent, agent_session_id, agent_started_at, title_custom, work_dir, start_command, backend, ui) VALUES (?, ?, ?, 'claude', ?, ?, 1, ?, '', ?, 'chat')")
+      .run(Number(taskId), id, name, crypto.randomUUID(), Date.now(), source.work_dir, backend);
+    const { model, permission_mode: mode, effort } = readChatState(taskId, sourceId);
+    writeChatState(taskId, id, { ...(model ? { model } : {}), ...(mode ? { permission_mode: mode } : {}), ...(effort ? { effort } : {}), fork: { from, at, source: sourceId, title: source.title } });
+    notifyActivity();
+    return { terminal_id: id, title: name, agent: 'claude', ui: 'chat', ...(backend ? { backend } : {}), work_dir: source.work_dir, has_start_command: false };
   },
   saveUsage(taskId, id, usage) { if (isChatRow(taskId, id)) writeChatState(taskId, id, { ...readChatState(taskId, id), usage }); },
   savedUsage: (taskId, id) => readChatState(taskId, id).usage || null,
@@ -1423,6 +1464,9 @@ function chatSwitch() {
       return row ? { ...row, archived: Boolean(row.archived_at) } : null;
     },
     chatState: (taskId, id) => (chatHost ? chatHost.get(taskId, id) : null),
+    // Why the chat cannot go to a terminal yet, whatever `force` says: a terminal would not know of it.
+    rewound: (taskId, id) => Boolean(readChatState(taskId, id).cut && !readChatState(taskId, id).cut.sent),
+    unstartedFork: (taskId, id) => Boolean(readChatState(taskId, id).fork?.from && !chatAdapter.historyFile(taskId, id)),
     releaseChat: (taskId, id) => chats().handOver(Number(taskId), id),
     setUi: (taskId, id, ui) => { db.prepare('UPDATE task_terminals SET ui = ? WHERE task_id = ? AND terminal_id = ?').run(ui, Number(taskId), id); },
     startTerminal: startTerminalFromChat,

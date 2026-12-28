@@ -249,6 +249,8 @@ const CHAT = {
   // `!` commands ("Shell commands" in docs/design/claude-chat-commands.md; prototype pr-rhvaqqflp7): the shell mark and the box in shell mode, and the rule
   // left of the output.
   shell: { mark: pink[200], rule: 2 },
+  // Find in chat (docs/design/claude-chat-history.md): a match, the current one and the chosen result's row.
+  find: { mark: 'rgba(144, 202, 249, 0.28)', current: blue[200], row: 'rgba(144, 202, 249, 0.14)' },
   code: '#1e1e1e', card: '#232323', bubble: '#2c2c2c', raised: '#333333', line: 'rgba(255, 255, 255, 0.16)', lineFocus: 'rgba(255, 255, 255, 0.32)',
   body: 'rgba(255, 255, 255, 0.9)', codeInline: '#c5ddf5', accent: blue[400], shadow: '0 2px 10px rgba(0, 0, 0, 0.35)',
   radius: { message: 8, composer: 14, composerTouch: 8, request: 16, card: 12, inner: 8, chip: 18 },

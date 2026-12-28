@@ -22,6 +22,8 @@ function createClaudeChatSwitch(deps) {
   const keyOf = (taskId, id) => `${Number(taskId)}:${id}`;
 
   async function toTerminal(taskId, id, row, force) {
+    if (deps.rewound?.(taskId, id)) throw fail('CHAT_SWITCH_REWOUND', 409, 'Send a message or undo the rewind before you switch to the terminal.');
+    if (deps.unstartedFork?.(taskId, id)) throw fail('CHAT_SWITCH_FORK_PENDING', 409, 'This forked chat has not started yet. Send a message first.');
     const chat = judge(() => deps.chatState(taskId, id));
     // Waiting messages with attachments are asked about even with no process: the switch cannot keep what they carry.
     const attached = (chat && chat.attached) || 0;

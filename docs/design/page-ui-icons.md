@@ -72,6 +72,7 @@
 | Edit before sending (a saved command row) | edit | 4766959 | `edit` |
 | Delete topic, delete map (mind map bar and list) | delete | 4766676 | `delete` |
 | Collapse / expand (mind map bar) | minus-square / plus-square | 4765972 / 4765973 | `minusSquare`, `plusSquare` |
+| Fork a chat (a message's actions, the More menu) | self-drawn `fork` | - | one line that becomes two, in `DRAWN` of `Icons.jsx`; rewind there is `undo` |
 | Undo / redo (mind map bar) | undo / redo | 4765837 / 4765838 | `undo`, `redo` |
 | Fit map (mind map bar) | fullscreen | 4767015 | `fitWindow` |
 | Import (mind map list) | Import | 4765960 | `Import` |

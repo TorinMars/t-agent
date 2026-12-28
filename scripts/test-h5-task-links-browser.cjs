@@ -404,6 +404,55 @@ async function phone(browser) {
   console.log('ok - phone');
 }
 
+// A list the page holds can be older than the links of a task (added in another window, or a list asked before a save and answered after it): the links
+// must still be there when the person comes back to a session.
+async function stale(browser) {
+  const first = await newTask('STALE-ONE');
+  const second = await newTask('STALE-TWO');
+  await send('POST', `/api/tasks/${first.id}/terminals`, {});
+  await send('POST', `/api/tasks/${second.id}/terminals`, {});
+  const { context, page, errors } = await openPage(browser, { width: 1440, height: 900 });
+  await page.goto(`${base}/`);
+  await openSession(page, 'STALE-TWO');
+  await openSession(page, 'STALE-ONE');
+  await openSession(page, 'STALE-TWO');
+  const bar = names => page.waitForFunction(want => [...document.querySelectorAll('#h5-tasklink-bar [data-link-item]')].map(item => item.textContent).join('|') === want, names, WAIT);
+
+  // Added elsewhere while this window shows another task: there is no push and no focus change.
+  await send('POST', `/api/tasks/${first.id}/links`, { links: [{ url: 'https://one.example.com/', name: 'One' }] });
+  await openSession(page, 'STALE-ONE');
+  await bar('One');
+
+  // A task list asked before a save and answered after it does not take the new link away.
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  let asked;
+  const fetched = new Promise(resolve => { asked = resolve; });
+  await page.route(url => url.pathname === '/api/tasks', async route => {
+    const response = await route.fetch();
+    asked();
+    await held;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await page.evaluate(() => window.H5UI.actions.openTasks());
+  await fetched;
+  await page.locator('#h5-tasklink-edit').click();
+  await page.waitForFunction(() => document.activeElement && document.activeElement.closest('.h5-tasklink-name'));
+  await page.locator('#h5-tasklinks-paste').fill('https://two.example.com/ Two');
+  await page.locator('#h5-tasklinks-paste').press('Enter');
+  await page.locator('#h5-tasklinks-save').click();
+  await closed(dialog(page));
+  await bar('One|Two');
+  const answered = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks');
+  release();
+  await answered;
+  await page.waitForTimeout(500);
+  assert.deepEqual(await barNames(page), ['One', 'Two'], 'the older list did not take the link away');
+  assert.deepEqual(errors, [], 'no page errors');
+  await context.close();
+  console.log('ok - stale lists');
+}
+
 async function chinese(browser, task) {
   const { context, page, errors } = await openPage(browser, { width: 1440, height: 900, lang: 'zh' });
   await page.goto(`${base}/`);
@@ -437,6 +486,7 @@ async function chinese(browser, task) {
   try {
     const task = await computer(browser);
     await phone(browser);
+    await stale(browser);
     await chinese(browser, task);
   } catch (error) {
     failed = true;

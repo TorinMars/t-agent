@@ -6,29 +6,29 @@ const PARALLEL = 3; // whole-block questions at a time
 const CALL_TIMEOUT_MS = 60_000;
 const LATIN = /[A-Za-z]/;
 
-// ---- Sentences: the same split as reading help (services/learn-pick.js), so a word's sentence and a translated sentence are one unit ----
-// Cut at sentence ends (not before a small letter: "e.g. this") and at line ends, without the list, quote and heading markers in front.
-const SENTENCE_END = /[.!?\u3002\uff01\uff1f]+["'\u201d\u2019)\]*_`]*(?=\s+[^\sa-z]|\s*$)|\n+/g;
-const LEADING = /^\s*(?:>[ \t]*)*(?:(?:\d+[.)]|[-*+]|#{1,6})[ \t]+)?/;
-function allSpans(text) {
+// ---- Sentences ----
+// The split and the numbering are reading help's (services/learn-pick.js `sentenceSpans`), so a word's sentence and a translated sentence are one unit.
+// Read when first used: the translator loads this module and must not load the learning services with it.
+const sentenceSpans = text => require('./learn-pick').sentenceSpans(text);
+const MARKER = /^\s*(?:>[ \t]*)*(?:(?:\d+[.)]|[-*+]|#{1,6})[ \t]+)?/;
+// The sentences of a block in order, with what stands between them and has no Latin letter (a Chinese sentence, a line of numbers): [from, to, numbered].
+function spansOf(text) {
   const spans = [];
-  const add = (from, to) => {
-    const part = text.slice(from, to);
-    const start = from + LEADING.exec(part)[0].length;
-    const end = from + part.trimEnd().length;
-    if (end > start) spans.push([start, end]);
+  let done = 0;
+  const gap = to => {
+    const part = text.slice(done, to);
+    const from = done + MARKER.exec(part)[0].length;
+    const end = done + part.trimEnd().length;
+    if (end > from && /[\p{L}\p{N}]/u.test(text.slice(from, end))) spans.push([from, end, false]);
   };
-  let from = 0;
-  for (const match of text.matchAll(SENTENCE_END)) {
-    const next = match.index + match[0].length;
-    add(from, match[0].startsWith('\n') ? match.index : next);
-    from = next;
+  for (const [from, to] of sentenceSpans(text)) {
+    gap(from);
+    spans.push([from, to, true]);
+    done = to;
   }
-  add(from, text.length);
+  gap(text.length);
   return spans;
 }
-// Only the sentences with a Latin letter; their place in this list plus one is their number.
-const sentenceSpans = text => allSpans(text).filter(([from, to]) => LATIN.test(text.slice(from, to)));
 
 // ---- Blocks ----
 const FENCE = /^[ \t]*(`{3,}(?=[^`]*$)|~{3,})/;
@@ -114,7 +114,7 @@ function parseLines(raw, count) {
     if (!Number.isInteger(n) || n < 1 || n > count) return none;
     if (seen.has(n)) { twice.add(n); continue; }
     seen.add(n);
-    const zh = typeof item.zh === 'string' ? item.zh.replace(/\s+/g, ' ').replace(LEADING, '').trim() : '';
+    const zh = typeof item.zh === 'string' ? item.zh.replace(/\s+/g, ' ').replace(MARKER, '').trim() : '';
     if (zh) answers.set(n, zh);
   }
   for (const n of twice) answers.delete(n);
@@ -142,9 +142,9 @@ async function translateLines(text, { chat, block }) {
   const numbered = [];
   const plan = parts.map(part => {
     if (part.kind === 'table') return { part, whole: LATIN.test(part.source) };
-    const items = allSpans(part.source).map(([from, to]) => {
+    const items = spansOf(part.source).map(([from, to, english]) => {
       const en = part.source.slice(from, to);
-      if (!LATIN.test(en)) return { en, zh: en, pair: false };
+      if (!english) return { en, zh: en, pair: false };
       const item = { n: numbered.length + 1, en };
       numbered.push(item);
       return item;
@@ -178,4 +178,4 @@ async function translateLines(text, { chat, block }) {
   return { blocks, translated: numbered.length > 0 || plan.some(entry => entry.whole) };
 }
 
-module.exports = { PARALLEL, CALL_TIMEOUT_MS, allSpans, sentenceSpans, blocksOf, linesSystemPrompt, buildLinesPrompt, parseLines, translateLines };
+module.exports = { PARALLEL, CALL_TIMEOUT_MS, spansOf, blocksOf, linesSystemPrompt, buildLinesPrompt, parseLines, translateLines };

@@ -41,11 +41,11 @@ function createEngine({ instanceId = '', linkedChat = false } = {}) {
   app.get('/api/system/own-addresses', (req, res) => { state.addressesAsked += 1; res.json({ port: 3000, urls: ['http://10.8.8.10:3000'], linked: [{ instance_id: 'vps-id', urls: ['http://10.8.8.7:3000'] }] }); });
   // Reading help ("Reading help" in docs/design/claude-chat-page.md; its own flow is scripts/test-h5-chat-reading-help-browser.cjs): no words here.
   app.post('/api/learn/reading-help', (req, res) => res.json({ level: 'B1', level_known: false, words: [], skipped: 0 }));
-  app.post('/api/translate/zh', express.json({ limit: '1mb' }), (req, res) => {
+  app.post('/api/translate/zh-lines', express.json({ limit: '1mb' }), (req, res) => {
     state.translated.push(req.body.text);
     if (state.translate === 'fail') return res.status(504).json({ error: 'Translation timed out; please retry' });
     if (state.translate === 'setup') return res.status(409).json({ error: 'Translation service not configured yet' });
-    setTimeout(() => res.json({ text: '\u8fd9\u662f\u8bd1\u6587\uff1a\u6392\u5e8f\u5df2\u4fee\u597d\u3002', translated: true }), 150);
+    setTimeout(() => res.json({ blocks: [{ kind: 'paragraph', sentences: [{ en: 'Done.', zh: '\u8fd9\u662f\u8bd1\u6587\uff1a\u6392\u5e8f\u5df2\u4fee\u597d\u3002', pair: true }] }], translated: true }), 150);
   });
   app.get('/auth/me', (req, res) => res.json({ effective_work_dir: '/home/t/tasks' }));
   app.get('/api/remote-servers', (req, res) => res.json([{ id: 7, name: 'VPS', status: 'online', base_url: 'http://10.0.0.7:14002', enabled: true, ...(instanceId ? { instance_id: instanceId } : {}) }]));

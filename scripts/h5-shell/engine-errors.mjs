@@ -15,6 +15,8 @@ export function errorLabel(code) {
     NODE_PTY_LOAD_FAILED: 'The remote engine’s terminal native module check failed',
     DOCKER_MANAGED_UPDATE: 'This engine is managed by Docker. Update the image on the host',
     LAST_DEVICE_VISIBLE: 'At least one device must stay visible',
+    RESTART_UNSUPPORTED: 'The remote engine is too old to be restarted from here', NO_RESTART_NEEDED: 'The remote engine needs no restart',
+    RESTART_PENDING: 'The remote engine is already restarting',
     INVALID_ENGINE_NAME: 'Enter a name of 1 to 60 characters on one line',
     ENGINE_ADMIN_REQUIRED: 'Only an administrator can rename this machine',
   })[code] || code || 'Operation failed';

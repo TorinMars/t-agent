@@ -3,9 +3,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
-const { blocksOf, sentenceSpans, buildLinesPrompt, parseLines, translateLines } = require('../services/translate-lines');
+const { blocksOf, spansOf, buildLinesPrompt, parseLines, translateLines } = require('../services/translate-lines');
 const { createTranslateRouter } = require('../routes/translate');
 const { LinkedServiceError } = require('../services/linked-capabilities');
+
+const { sentenceSpans } = require('../services/learn-pick');
 
 const REPLY = 'First one. Second one, e.g. this.\n\n## A head\n- item `a.b` works. It does.\n  continued\n2) numbered\n\n```js\nskip(). Me.\n```\n> quoted line\n\n| a | b |\n| - | - |\n| c | d |\n\n\u5df2\u5b8c\u6210\u3002';
 const answerFor = (list, change = x => x) => JSON.stringify({ sentences: change(list.map(({ n }) => ({ n, zh: `z${n}` }))) });
@@ -20,13 +22,9 @@ test('a reply is cut into blocks without its code, and each block into sentences
   ]);
   assert.deepEqual(blocksOf('1. a\n   - b').map(item => [item.ordered, item.start, item.depth]), [[true, 1, 0], [false, undefined, 1]]);
   const text = '- First one. Second one, e.g. this.\n\u597d\u3002';
-  assert.deepEqual(sentenceSpans(text).map(([a, b]) => text.slice(a, b)), ['First one.', 'Second one, e.g. this.']);
-});
-
-test('the sentences are the unit of reading help', () => {
-  const pick = require('../services/learn-pick');
-  // services/learn-pick.js keeps the same split; once it exports it, the two must agree.
-  if (pick.sentenceSpans) for (const text of [REPLY, 'A. b? C!\n# D.', 'see (x.) Then']) assert.deepEqual(sentenceSpans(text), pick.sentenceSpans(text));
+  // Reading help's own sentences are the numbered ones; what has no Latin letter stands between them and is not sent.
+  assert.deepEqual(spansOf(text).filter(span => span[2]).map(([a, b]) => [a, b]), sentenceSpans(text));
+  assert.deepEqual(spansOf(text).map(([a, b, english]) => [text.slice(a, b), english]), [['First one.', true], ['Second one, e.g. this.', true], ['\u597d\u3002', false]]);
 });
 
 test('the sentences are numbered through the piece; the answer carries each with its English', async () => {

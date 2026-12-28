@@ -10,6 +10,7 @@
 // closes the screen and says to reload the page: browsers remember a module that failed to load for the life of the page (Chromium answers the same
 // import with the same error at once), so only a reload fetches it again. The next opening still tries (a browser that does not remember it loads it).
 import { Component, Suspense, lazy, useState } from 'react';
+import Box from '@mui/material/Box';
 import { t } from './common.jsx';
 import { noticePartFailed, reportPartError } from './PartBoundary.jsx';
 import { isApp } from './store.mjs';
@@ -27,8 +28,9 @@ class LoadBoundary extends Component {
 }
 
 // `load`: imports the chunk; `name`: its export to draw; `isOpen(state, props)`: whether the screen is open; `close(ui, props)`: closes it after a
-// failed load. (`props` serves a screen whose open state is its owner's, not the store's: the Update dialog.)
-function screen(load, name, isOpen, close) {
+// failed load. (`props` serves a screen whose open state is its owner's, not the store's: the Update dialog.) `space`: drawn while the chunk loads, for a
+// part that takes room in the page.
+function screen(load, name, isOpen, close, space = null) {
   let loading = null;
   let loadError = null; // what the last failed import answered: any other error is one of drawing
   let ready = false; // the chunk is there: from then on the screen stays drawn while it is closed (its closing animation, as before)
@@ -60,7 +62,7 @@ function screen(load, name, isOpen, close) {
     };
     return (
       <LoadBoundary attempt={attempt} onError={failed}>
-        <Suspense fallback={null}><Loaded {...props} /></Suspense>
+        <Suspense fallback={space}><Loaded {...props} /></Suspense>
       </LoadBoundary>
     );
   }
@@ -85,7 +87,9 @@ export const CommandBarScreen = screen(() => import('./screen-command.jsx'), 'Co
 export const AllAppsScreen = screen(() => import('./screen-all-apps.jsx'), 'AllApps', state => Boolean(state.allApps), ui => ui.actions.closeAllApps && ui.actions.closeAllApps());
 export const SwitcherScreen = screen(() => import('./screen-switcher.jsx'), 'Switcher', state => Boolean(state.switcher), ui => ui.actions.closeSwitcher && ui.actions.closeSwitcher());
 // The Recent row, the last row of the session page in touch input mode (RecentStrip.jsx): drawn once there are two recent sessions or more; nothing to close.
-export const RecentStripScreen = screen(() => import('./screen-recent-strip.jsx'), 'RecentStrip', () => true, () => {});
+// Its room is kept while the chunk loads: the terminal is fitted to the page with the row at once, so the program gets one size, not two.
+const recentRowSpace = <Box id="h5-recent-space" sx={theme => ({ flex: '0 0 auto', height: theme.recentRow.height + 1, pb: 'env(safe-area-inset-bottom)' , boxSizing: 'content-box' })} />;
+export const RecentStripScreen = screen(() => import('./screen-recent-strip.jsx'), 'RecentStrip', () => true, () => {}, recentRowSpace);
 // The Recent tab of the task list (TaskDrawer.jsx draws it only while the tab is chosen); nothing to close after a failed load.
 export const RecentScreen = screen(() => import('./screen-recent.jsx'), 'RecentList', () => true, () => {});
 export const LearnScreen = screen(() => import('./screen-learn.jsx'), 'LearnPage', state => isApp(state, 'learn'), ui => ui.actions.closeLearn && ui.actions.closeLearn());

@@ -1,6 +1,6 @@
 // The long-press fan of the mouse handle (scripts/h5-shell/HandleFan.jsx, fan-model.mjs, MouseBall.jsx; "The long-press fan" in docs/design/page-terminal-mouse-ball.md) in
 // real headless Chromium at 390 x 844 with touch (real CDP touches) and at 1440 x 900 with the real mouse. The server is mocked (no data folder).
-// Checked: a long press on the handle opens the fan (13 + 5 buttons at the measured radii, 36 px buttons, the column 33 px from the left edge, the handle's own disc
+// Checked: a long press on the handle opens the fan (13 + 5 buttons on a computer's fan, one less on a phone, at the measured radii, 36 px buttons, the column 33 px from the left edge, the handle's own disc
 // replaced by the open ring, the first three uses with a legend of every label); sliding highlights the nearest button (48 px, a tick, one pill with the name and
 // where else the function lives); lifting on a button runs the page's own action (the actions are stubbed and recorded: switcher, needs, docs, commands, draft keyboard,
 // voice, paste, copy, width, terminal keyboard, handle settings; Keys and tools shows and hides the window "Keys and tools"; Study mode, the handle's own button, opens the study bubble: the Learn setting "Study with the handle" is on in this mock; with it off the button is still in the fan, and it is left out only when the Learn app is off or an older server has no such setting); the lift on the ball or on empty space cancels with no action; Scroll, Mouse and Move are
@@ -90,6 +90,9 @@ const LABELS = {
 };
 const ARC_ORDER = ['scroll', 'mouse', 'sessions', 'needs', 'newSession', 'docs', 'commands', 'customize', 'voice', 'paste', 'copy', 'width', 'float'];
 const COLUMN_ORDER = ['hide', 'move', 'study', 'settings', 'keyboard'];
+// Touch input mode has no Recent sessions button (the row of recent sessions is there instead): the buttons after it move up, so the
+// inner arc keeps five (needs in its middle) and the outer one has seven.
+const PHONE_ARC = ARC_ORDER.filter(id => id !== 'sessions');
 const EXPECTED = { // the action each lift runs: [name, ...args]
   sessions: ['openSwitcher'], needs: ['openNeeds'], newSession: null, docs: ['openDesign'], commands: ['openCommands'], draft: ['key', { action: 'draft' }], voice: ['voice'],
   paste: ['key', { action: 'paste' }], copy: ['openCopy'], width: ['toggleTerminalWidth'], esc: ['key', { key: 'Escape' }], keyboard: ['key', { action: 'keyboard' }], settings: ['openSettings', 'mouse-handle'],
@@ -133,8 +136,12 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
     const hoverOn = async (id, from) => {
       const b = (await buttons())[id];
       // A finger sliding across the screen: several moves, each more than the slop.
+      // A button can lie where the finger pressed (a phone's lowest button of the inner arc): a finger picks nothing until it has left that place
+      // (FAN.ARM, 8px), so there it ends 10px from the press, on the same button.
+      const near = Math.hypot(b.x - from.x, b.y - from.y);
+      const to = near > 8 ? b : { x: from.x + (b.x - from.x) * 10 / near, y: from.y + (b.y - from.y) * 10 / near };
       const steps = 6;
-      for (let i = 1; i <= steps; i++) await touch('touchMove', from.x + (b.x - from.x) * i / steps, from.y + (b.y - from.y) * i / steps);
+      for (let i = 1; i <= steps; i++) await touch('touchMove', from.x + (to.x - from.x) * i / steps, from.y + (to.y - from.y) * i / steps);
       // The button under the finger has grown to 48 px (a short transform transition).
       await page.waitForFunction(id => { const el = document.querySelector(`#h5-handle-fan .h5-fan-button[data-fan-button="${id}"]`); return el?.hasAttribute('data-hover') && el.getBoundingClientRect().width >= 47.5; }, id, { timeout: 5000 })
         .catch(async error => { throw new Error(`${id} never grew under the finger: ${JSON.stringify(await buttons())} at ${JSON.stringify(b)}: ${error.message}`); });
@@ -159,11 +166,11 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
     assert.equal(await page.locator('#h5-handle-fan').count(), 0, 'a tap opens no fan');
     await idle();
 
-    // ── The long press opens the fan: 13 + 4 buttons on the measured arcs ──
+    // ── The long press opens the fan: 12 + 5 buttons on the measured arcs ──
     await page.evaluate(() => { window.__vibrations.length = 0; });
     await openFan(home);
     let all = await buttons();
-    assert.deepEqual(Object.keys(all).sort(), [...ARC_ORDER, ...COLUMN_ORDER].sort(), 'every function of the page is a button (13 + 5 with Study mode)');
+    assert.deepEqual(Object.keys(all).sort(), [...PHONE_ARC, ...COLUMN_ORDER].sort(), 'every function of a phone is a button, Recent sessions is not one (12 + 5 with Study mode)');
     assert.ok((await page.evaluate(() => window.__vibrations.length)) >= 1, 'a tick plays when it opens');
     assert.equal((await handleState()).state, 'fan', 'the handle is in the fan state: its disc is replaced by the open ring');
     assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#h5-mouse-handle .h5-mouse-handle-bar')).visibility), 'hidden');
@@ -174,27 +181,27 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
     const side = await page.evaluate(() => document.getElementById('h5-handle-fan').dataset.side);
     assert.equal(side, 'left', 'the handle is at the right edge: the fan opens to the left');
     assert.equal(await page.evaluate(() => document.getElementById('h5-handle-fan').hasAttribute('data-docked')), true, 'docked at the edge');
-    for (const id of [...ARC_ORDER, ...COLUMN_ORDER]) { near(all[id].w, 36, 0.6, `${id} is 36 px`); near(all[id].h, 36, 0.6, `${id} is 36 px high`); }
+    for (const id of [...PHONE_ARC, ...COLUMN_ORDER]) { near(all[id].w, 36, 0.6, `${id} is 36 px`); near(all[id].h, 36, 0.6, `${id} is 36 px high`); }
     // The centre of the arcs: the screen edge at a height that makes the whole fan fit; the radii are the measured ones.
-    const mid = all.sessions; // the middle of the inner arc: level with the centre, 74.75 px from the edge
+    const mid = all.needs; // the middle of the inner arc: level with the centre, 74.75 px from the edge
     near(mid.x, a.right - 74.75, 0.6, 'the middle of the inner arc is 74.75 px from the edge');
-    for (const id of ARC_ORDER.slice(0, 5)) near(Math.hypot(all[id].x - a.right, all[id].y - mid.y), 74.75, 0.6, `${id} on the inner arc`);
-    for (const id of ARC_ORDER.slice(5)) near(Math.hypot(all[id].x - a.right, all[id].y - mid.y), 120.45, 0.6, `${id} on the outer arc`);
+    for (const id of PHONE_ARC.slice(0, 5)) near(Math.hypot(all[id].x - a.right, all[id].y - mid.y), 74.75, 0.6, `${id} on the inner arc`);
+    for (const id of PHONE_ARC.slice(5)) near(Math.hypot(all[id].x - a.right, all[id].y - mid.y), 120.45, 0.6, `${id} on the outer arc`);
     near(all.hide.x, a.left + 33, 0.6, 'the column is 33 px from the opposite edge');
     near(all.move.y - all.hide.y, 46.2, 0.6, 'the column is 46.2 px apart');
     // The free box: no button under the header or within 32 px of the key row.
-    for (const id of ARC_ORDER) assert.ok(all[id].y >= a.top + 32 - 0.6 && all[id].y <= a.bottom - 32 + 0.6, `${id} is inside the free box (${all[id].y} in ${a.top + 32}..${a.bottom - 32})`);
+    for (const id of PHONE_ARC) assert.ok(all[id].y >= a.top + 32 - 0.6 && all[id].y <= a.bottom - 32 + 0.6, `${id} is inside the free box (${all[id].y} in ${a.top + 32}..${a.bottom - 32})`);
     // Top to bottom in the fixed order.
-    const ys = ARC_ORDER.map(id => all[id].y);
-    assert.deepEqual(ARC_ORDER.slice(0, 5).map(id => Math.round(all[id].y)), ARC_ORDER.slice(0, 5).map(id => Math.round(all[id].y)).sort((x, y) => x - y), 'the inner arc runs top to bottom');
-    assert.ok(ys[5] < ys[12], 'the outer arc runs top to bottom');
+    const ys = PHONE_ARC.map(id => all[id].y);
+    assert.deepEqual(PHONE_ARC.slice(0, 5).map(id => Math.round(all[id].y)), PHONE_ARC.slice(0, 5).map(id => Math.round(all[id].y)).sort((x, y) => x - y), 'the inner arc runs top to bottom');
+    assert.ok(ys[5] < ys[11], 'the outer arc runs top to bottom');
     assert.deepEqual(COLUMN_ORDER.map(id => all[id].y), [...COLUMN_ORDER.map(id => all[id].y)].sort((x, y) => x - y), 'the column runs top to bottom');
     // The colours of the five groups, from the theme.
     const hues = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#h5-handle-fan .h5-fan-button')].map(el => [el.dataset.fanButton, getComputedStyle(el).backgroundColor])));
-    assert.deepEqual([hues.scroll, hues.copy, hues.paste, hues.sessions, hues.hide], ['rgb(25, 118, 210)', 'rgb(56, 142, 60)', 'rgb(194, 138, 20)', 'rgb(0, 137, 123)', 'rgb(95, 107, 122)'], 'blue, green, amber, teal, slate');
+    assert.deepEqual([hues.scroll, hues.copy, hues.paste, hues.needs, hues.hide], ['rgb(25, 118, 210)', 'rgb(56, 142, 60)', 'rgb(194, 138, 20)', 'rgb(0, 137, 123)', 'rgb(95, 107, 122)'], 'blue, green, amber, teal, slate');
     // The first three uses show every label for a moment.
     assert.equal(await page.locator('#h5-handle-fan .h5-fan-legend').count(), 1, 'the first use shows a legend of every button');
-    assert.equal((await page.locator('#h5-handle-fan .h5-fan-legend div').allInnerTexts()).length, 18);
+    assert.equal((await page.locator('#h5-handle-fan .h5-fan-legend div').allInnerTexts()).length, 17);
     assert.equal(await page.evaluate(() => localStorage.getItem('h5-handle-fan-opens')), '1', 'the use is counted per device');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no horizontal overflow with the fan open');
     await shot('open-390');
@@ -208,7 +215,7 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
     assert.ok((await page.evaluate(() => window.__vibrations.length)) >= 1, 'a tick on entering a button');
     const pill = await page.evaluate(() => { const el = document.querySelector('#h5-handle-fan .h5-fan-pill'); const r = el.getBoundingClientRect(); return { text: el.innerText.replace(/\s+/g, ' '), top: r.top, right: r.right, left: r.left, bottom: r.bottom }; });
     assert.equal(pill.text, 'Saved commands Also in Keys and tools');
-    assert.ok(pill.bottom <= Math.min(...ARC_ORDER.map(id => all[id].y)) - 24 + 1 && pill.right <= 390 - 8 + 1 && pill.left >= 8, `one pill above the fan, inside the screen (${JSON.stringify(pill)})`);
+    assert.ok(pill.bottom <= Math.min(...PHONE_ARC.map(id => all[id].y)) - 24 + 1 && pill.right <= 390 - 8 + 1 && pill.left >= 8, `one pill above the fan, inside the screen (${JSON.stringify(pill)})`);
     assert.equal(await page.locator('#h5-handle-fan .h5-fan-legend[data-gone]').count() + (await page.locator('#h5-handle-fan .h5-fan-legend').count() === 0 ? 1 : 0) >= 1, true, 'the legend goes when the finger meets a button');
     await shot('over-commands');
     // Across the screen onto a column button, and back onto the arc: the nearest centre wins.
@@ -225,7 +232,7 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
     // ── Every button runs its own page action (the lifts) ──
     // New session: the New session dialog of the shown task, asked once with its reference (`sourceKey|taskId`) and `replaceCurrent`: the session made replaces the shown one in Recent.
     EXPECTED.newSession = ['addSession', await page.evaluate(() => { const t = window.H5UI.get().shownTarget; return `${t.sourceKey}|${t.taskId}`; }), { replaceCurrent: true }];
-    for (const id of [...ARC_ORDER, ...COLUMN_ORDER]) {
+    for (const id of [...PHONE_ARC, ...COLUMN_ORDER]) {
       if (id === 'scroll' || id === 'mouse' || id === 'move' || id === 'hide' || id === 'study' || id === 'customize') continue; // customize: its own block below
       const start = await handlePoint();
       await openFan(start);
@@ -372,7 +379,7 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
     assert.equal(await page.evaluate(() => document.getElementById('h5-handle-fan').hasAttribute('data-docked')), false, 'not docked');
     assert.equal(await page.evaluate(() => document.getElementById('h5-handle-fan').dataset.side), 'right', 'the handle is in the left half: the fan opens to the right');
     all = await buttons();
-    near(all.sessions.x, placed.x + 74.75, 1, 'the inner arc is centred on the handle itself');
+    near(all.needs.x, placed.x + 74.75, 1, 'the inner arc is centred on the handle itself');
     near(all.hide.x, (await area()).right - 33, 0.6, 'and the column is 33 px from the right edge');
     await shot('moved-handle');
     await touch('touchEnd');
@@ -392,7 +399,7 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
     all = await buttons();
     const la = await area();
     near(all.hide.x, la.right - 33, 0.6, 'the column is on the right edge');
-    near(all.sessions.x, la.left + 74.75, 0.6, 'the inner arc is 74.75 px from the left edge');
+    near(all.needs.x, la.left + 74.75, 0.6, 'the inner arc is 74.75 px from the left edge');
     await shot('left-edge');
     await touch('touchEnd');
     await fanGone();
@@ -467,8 +474,8 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
     await openFan(start);
     all = await buttons();
     const ka = await area();
-    for (const id of [...ARC_ORDER, ...COLUMN_ORDER]) assert.ok(all[id].y >= ka.top + 32 - 0.6 && all[id].y <= ka.bottom - 32 + 0.6, `keyboard open: ${id} inside the free box (${all[id].y} in ${ka.top + 32}..${ka.bottom - 32})`);
-    assert.ok(Math.max(...ARC_ORDER.map(id => all[id].y)) <= ka.bottom - 32 + 0.6, 'no button below the visible terminal\'s bottom minus 32 px');
+    for (const id of [...PHONE_ARC, ...COLUMN_ORDER]) assert.ok(all[id].y >= ka.top + 32 - 0.6 && all[id].y <= ka.bottom - 32 + 0.6, `keyboard open: ${id} inside the free box (${all[id].y} in ${ka.top + 32}..${ka.bottom - 32})`);
+    assert.ok(Math.max(...PHONE_ARC.map(id => all[id].y)) <= ka.bottom - 32 + 0.6, 'no button below the visible terminal\'s bottom minus 32 px');
     assert.ok(all.keyboard.y <= ka.bottom - 32 + 0.6 && all.hide.y >= ka.top + 32 - 0.6, 'the column moved up with it');
     await shot('keyboard-open');
     await touch('touchEnd');
@@ -493,7 +500,7 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
         await phone.page.waitForFunction(() => document.querySelectorAll('#h5-handle-fan .h5-fan-button').length > 0);
         const ids = await phone.page.evaluate(() => [...document.querySelectorAll('#h5-handle-fan .h5-fan-button')].map(el => el.dataset.fanButton));
         assert.equal(ids.includes('study'), present, why);
-        assert.equal(ids.length, present ? 18 : 17, `${why}: 13 + ${present ? 5 : 4} buttons`);
+        assert.equal(ids.length, present ? 17 : 16, `${why}: 12 + ${present ? 5 : 4} buttons`);
         assert.deepEqual(ids.filter(id => ['hide', 'move', 'settings', 'keyboard'].includes(id)).length, 4, 'the other four of the column stay');
         await c3.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         assert.deepEqual(phone.errors, []);
@@ -537,6 +544,11 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
       assert.equal(await czp.locator('#h5-fan-buttons-restore').isDisabled(), true, 'nothing to restore yet');
       const heights = await czp.evaluate(() => [...document.querySelectorAll('#h5-fan-buttons [data-fan-slot], #h5-fan-buttons-close')].map(el => el.getBoundingClientRect().height));
       assert.ok(heights.every(height => height >= 43.5), `touch targets of 44 px: ${heights}`);
+      // Recent sessions stays a choice, and says why a phone's fan does not have it.
+      await czp.locator('#h5-fan-buttons [data-fan-slot="0"]').click();
+      assert.match(await czp.locator('li[data-fan-function="sessions"]').innerText(), /Recent sessions\s+Computer only: a phone has the Recent row/);
+      await czp.keyboard.press('Escape');
+      await czp.waitForFunction(() => !document.querySelector('[role="listbox"]'));
       // Slot 1 (inner arc 1) runs Keys and tools now: it swaps with the slot that function was in.
       await czp.locator('#h5-fan-buttons [data-fan-slot="0"]').click();
       await czp.locator('li[data-fan-function="float"]').click();
@@ -562,7 +574,7 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
       const shown = await spots();
       assert.equal(shown.float.index, 0);
       assert.equal(shown.draft.index, 1);
-      assert.equal(shown.scroll.index, 12);
+      assert.equal(shown.scroll.index, 11); // the last of a phone's twelve (no Recent sessions)
       assert.equal(shown.mouse, undefined, 'Mouse is in no slot now');
       assert.equal(shown.customize.index > 0, true, 'Customize buttons is still in the fan');
       assert.deepEqual([shown.float.group, shown.draft.group, shown.scroll.group], ['input', 'input', 'tool']);
@@ -577,7 +589,7 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
       await sheet.waitFor({ state: 'detached', timeout: 5000 });
       await fanAt();
       const back = await spots();
-      assert.deepEqual(Object.keys(back).filter(id => !COLUMN_ORDER.includes(id)).sort((x, y) => back[x].index - back[y].index), ARC_ORDER, 'the default fan again');
+      assert.deepEqual(Object.keys(back).filter(id => !COLUMN_ORDER.includes(id)).sort((x, y) => back[x].index - back[y].index), PHONE_ARC, 'the default fan again');
       await tz('touchEnd');
       assert.deepEqual(cz.errors, [], 'no page errors while customizing');
       await cz.context.close();
@@ -591,7 +603,7 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
       const handle = await narrow.page.evaluate(() => { const b = document.querySelector('#h5-mouse-handle .h5-mouse-handle-bar').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
       await cdp2.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: handle.x, y: handle.y }] });
       await narrow.page.locator('#h5-handle-fan').waitFor({ state: 'attached', timeout: 5000 });
-      await narrow.page.waitForFunction(() => document.querySelectorAll('#h5-handle-fan .h5-fan-button').length === 18);
+      await narrow.page.waitForFunction(() => document.querySelectorAll('#h5-handle-fan .h5-fan-button').length === 17);
       const spots = await narrow.page.evaluate(() => [...document.querySelectorAll('#h5-handle-fan .h5-fan-button')].map(el => { const r = el.getBoundingClientRect(); return { id: el.dataset.fanButton, x: r.left + r.width / 2, y: r.top + r.height / 2 }; }));
       for (const s of spots) assert.ok(s.x >= 16 && s.x <= 320 - 14, `320 px: ${s.id} is on the screen (${s.x})`);
       const col = spots.filter(s => ['hide', 'move', 'study', 'settings', 'keyboard'].includes(s.id));
@@ -642,6 +654,19 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
       await dp.mouse.up();
       await dp.waitForFunction(() => !document.getElementById('h5-handle-fan'));
       assert.deepEqual(await dcalls(), [['key', { action: 'paste' }]], 'release on Paste runs it');
+      // Recent sessions is a computer's button: release on it opens the switcher.
+      await dp.mouse.move(start1.x, start1.y);
+      await dp.mouse.down();
+      await dp.locator('#h5-handle-fan').waitFor({ state: 'attached', timeout: 5000 });
+      await dp.waitForFunction(() => document.querySelector('#h5-handle-fan .h5-fan-button[data-fan-button="sessions"]'));
+      await dp.waitForFunction(() => document.getAnimations().filter(animation => animation.id && animation.id.startsWith('h5-motion:fan-open')).length === 0, null, { timeout: 3000 });
+      const sessions = (await dbuttons()).sessions;
+      await dp.mouse.move((start1.x + sessions.x) / 2, (start1.y + sessions.y) / 2, { steps: 4 });
+      await dp.mouse.move(sessions.x, sessions.y, { steps: 4 });
+      await dp.waitForFunction(() => document.querySelector('#h5-handle-fan .h5-fan-button[data-fan-button="sessions"]')?.hasAttribute('data-hover'));
+      await dp.mouse.up();
+      await dp.waitForFunction(() => !document.getElementById('h5-handle-fan'));
+      assert.deepEqual(await dcalls(), [['openSwitcher']], 'release on Recent sessions runs it');
       // Customize buttons opens the dialog "Fan buttons" as a centred dialog on a computer.
       await dp.mouse.move(start1.x, start1.y);
       await dp.mouse.down();
@@ -655,6 +680,7 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
       await dp.locator('#h5-fan-buttons').waitFor({ state: 'visible', timeout: 5000 });
       assert.equal(await dp.locator('#h5-fan-buttons').getAttribute('data-layout'), null, 'a centred dialog on a computer, not a sheet');
       assert.equal(await dp.locator('#h5-fan-buttons [data-fan-slot]').count(), 13);
+      assert.doesNotMatch(await dp.locator('#h5-fan-buttons').innerText(), /Computer only/, 'a computer has the button: nothing to say');
       await dp.keyboard.press('Escape');
       await dp.locator('#h5-fan-buttons').waitFor({ state: 'detached', timeout: 5000 });
       assert.deepEqual(await dcalls(), []);

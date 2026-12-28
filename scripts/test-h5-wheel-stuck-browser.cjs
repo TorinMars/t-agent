@@ -235,6 +235,14 @@ async function pick(page, name) {
     id = await openDrag();
     await check('terminal switched mid-drag: the drag ends, the handle goes back, the new terminal scrolls', async () => {
       await pick(page, 'Term 2');
+      // With the second session the row of recent sessions takes the bottom of the page ("Recent row" in docs/design/session-switcher.md): the
+      // terminal ends that much higher, and the resting handle, placed from the terminal's bottom, with it.
+      await page.locator('#h5-recent-row').waitFor({ state: 'visible' });
+      await page.evaluate(() => {
+        const height = document.getElementById('h5-recent-row').offsetHeight;
+        window.__rest = window.__rest.replace(/, (-?[\d.]+)px\)/, (match, y) => `, ${Number(y) - height}px)`);
+        window.__y -= height;
+      });
       await hidden(2500, 'after the terminal was switched');
       const before = await wheels();
       await page.evaluate(id => window.__moves(id, window.__y), id);

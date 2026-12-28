@@ -98,6 +98,12 @@ const socketReady = (page, n) => page.waitForFunction(count => window.sockets.le
     await socketReady(page, 2);
     await control(page, 1, { type: 'history', data: 'two$ ', cols: 40, rows: 20, resize_sync: true });
     await page.waitForTimeout(200);
+    // With the second session the row of recent sessions takes the bottom of the page ("Recent row" in docs/design/session-switcher.md): the box is
+    // smaller, and the new terminal is asked for that size only, not for the full box first.
+    await page.locator('#h5-recent-row').waitFor({ state: 'visible' });
+    const second = await resizesOf(page, 1);
+    assert.equal(second.length, 1, `one size for the terminal the row came up with: ${JSON.stringify(second)}`);
+    assert.ok(second[0].cols === again.cols && second[0].rows < again.rows, `the box is lower by the row: ${JSON.stringify(second[0])}`);
     const hiddenSent = (await resizesOf(page, 0)).length;
     await control(page, 0, { type: 'resized', cols: 50, rows: 12 });
     await page.waitForFunction(() => document.querySelector('.h5-xterm[data-terminal-id="t1"] .xterm-rows').children.length === 12);
@@ -105,8 +111,17 @@ const socketReady = (page, n) => page.waitForFunction(count => window.sockets.le
     // Shown again: the page asks for the size of the box, because the PTY has another one.
     await pick(page, 'Term 1');
     await page.waitForFunction(count => window.sockets[0].sent.filter(item => item.includes('"resize"')).length > count, hiddenSent);
-    const shown = (await resizesOf(page, 0)).at(-1);
-    assert.deepEqual([shown.cols, shown.rows], [again.cols, again.rows], 'shown again it asks for the size of the box');
+    await page.waitForTimeout(300);
+    const later = (await resizesOf(page, 0)).slice(hiddenSent);
+    assert.deepEqual(later.map(item => [item.cols, item.rows]), [[second[0].cols, second[0].rows]], 'shown again it asks for the size of the box, once');
+    await control(page, 0, { type: 'resized', cols: later[0].cols, rows: later[0].rows });
+    await page.waitForFunction(rows => document.querySelector('.h5-xterm[data-terminal-id="t1"] .xterm-rows').children.length === rows, later[0].rows);
+    const room = await page.evaluate(() => {
+      const box = document.querySelector('.h5-xterm[data-terminal-id="t1"]');
+      const screen = box.querySelector('.xterm-screen').getBoundingClientRect();
+      return { left: box.getBoundingClientRect().bottom - screen.bottom, row: screen.height / box.querySelector('.xterm-rows').children.length, under: document.getElementById('h5-recent-row').getBoundingClientRect().top - screen.bottom };
+    });
+    assert.ok(room.left >= -0.5 && room.left < 2 * room.row && room.under >= -0.5, `the rows fill the box above the row: ${JSON.stringify(room)}`);
     assert.equal(await shownId(page), 't1');
 
     await context.close();

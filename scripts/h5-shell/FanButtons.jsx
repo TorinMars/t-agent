@@ -31,7 +31,7 @@ function Dot({ group }) {
 
 // One slot: its name and the select of the function it runs. The function of the Customize slot can only be exchanged for one that is in another slot, so the
 // person always keeps the way back to this list.
-function SlotRow({ slot, layout }) {
+function SlotRow({ slot, layout, touch }) {
   const { arc, index } = slotName(slot);
   const label = `${t(arc === 1 ? 'Inner arc' : 'Outer arc')} ${index}`;
   const current = layout[slot];
@@ -49,7 +49,11 @@ function SlotRow({ slot, layout }) {
         return (
           <MenuItem key={item.id} value={item.id} disabled={keepBlocked} data-fan-function={item.id} sx={{ [TOUCH]: { minHeight: 44 }, gap: 1.5 }}>
             <Dot group={item.group} />
-            <Box component="span" sx={{ flex: 1 }}>{t(item.label)}</Box>
+            <Box component="span" sx={{ flex: 1, minWidth: 0 }}>
+              {t(item.label)}
+              {/* Touch input mode has no such button (fan-actions.mjs): the buttons after its slot move up. */}
+              {touch && item.id === 'sessions' ? <Typography variant="caption" color="text.secondary" sx={{ display: 'block', whiteSpace: 'normal' }}>{t('Computer only: a phone has the Recent row')}</Typography> : null}
+            </Box>
             {at >= 0 && at !== slot ? <Typography variant="caption" color="text.secondary">{`${t(slotName(at).arc === 1 ? 'Inner arc' : 'Outer arc')} ${slotName(at).index}`}</Typography> : null}
           </MenuItem>
         );
@@ -58,7 +62,7 @@ function SlotRow({ slot, layout }) {
   );
 }
 
-function Content({ layout, onRestore, onClose, phone }) {
+function Content({ layout, onRestore, onClose, phone, touch }) {
   const slots = Array.from({ length: SLOTS }, (_, slot) => slot);
   return (
     <>
@@ -73,9 +77,9 @@ function Content({ layout, onRestore, onClose, phone }) {
         {layout.includes('float') ? null : <DialogContentText id="h5-fan-buttons-new" variant="body2" sx={{ mb: 2 }}>{t('New: “Keys and tools” shows a floating window of keys and tools over the session. It is in no slot of your fan yet; choose it for a slot below.')}</DialogContentText>}
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
           <Typography variant="overline" color="text.secondary">{t('Inner arc')}</Typography>
-          {slots.slice(0, INNER).map(slot => <SlotRow key={slot} slot={slot} layout={layout} />)}
+          {slots.slice(0, INNER).map(slot => <SlotRow key={slot} slot={slot} layout={layout} touch={touch} />)}
           <Typography variant="overline" color="text.secondary" sx={{ mt: 1 }}>{t('Outer arc')}</Typography>
-          {slots.slice(INNER).map(slot => <SlotRow key={slot} slot={slot} layout={layout} />)}
+          {slots.slice(INNER).map(slot => <SlotRow key={slot} slot={slot} layout={layout} touch={touch} />)}
         </Box>
       </DialogContent>
       <DialogActions sx={phone ? { pb: 'calc(8px + env(safe-area-inset-bottom))' } : undefined}>
@@ -95,7 +99,7 @@ export function FanButtons({ ui }) {
     return () => { delete ui.actions.openFanButtons; };
   }, [ui]);
   const close = () => setOpen(false);
-  const content = <Content layout={layout} phone={phone} onClose={close} onRestore={() => writeShared(LAYOUT_KEY, null)} />;
+  const content = <Content layout={layout} phone={phone} touch={ui.get().input !== 'pointer'} onClose={close} onRestore={() => writeShared(LAYOUT_KEY, null)} />;
   if (phone) {
     return (
       <BottomSheet open={open} onClose={close} ModalProps={{ disableScrollLock: true }}

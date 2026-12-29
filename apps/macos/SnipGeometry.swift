@@ -34,6 +34,58 @@ func snipHandle(at point: CGPoint, of rect: CGRect) -> SnipHandle? {
     }
 }
 
+/// How far each side of the selection's border takes a drag that moves it.
+let snipBorderBand: CGFloat = 6
+
+/// What is under the pointer: a handle first, then the border between the handles, then the inside.
+enum SnipHit: Equatable {
+    case handle(SnipHandle), border, inside, outside
+}
+
+func snipHit(at point: CGPoint, of rect: CGRect) -> SnipHit {
+    if let handle = snipHandle(at: point, of: rect) { return .handle(handle) }
+    let band = snipBorderBand
+    // A selection narrower than two bands has no inner part: all of it is border.
+    if rect.insetBy(dx: -band, dy: -band).contains(point) && !rect.insetBy(dx: band, dy: band).contains(point) { return .border }
+    return rect.contains(point) ? .inside : .outside
+}
+
+enum SnipCursor: Equatable {
+    case crosshair, openHand, closedHand, resizeLeftRight, resizeUpDown, resizeFalling, resizeRising
+}
+
+/// The cursor of a handle: "falling" is the diagonal from the top left to the bottom right, "rising" the other one.
+func snipCursor(for handle: SnipHandle) -> SnipCursor {
+    switch handle {
+    case .left, .right: return .resizeLeftRight
+    case .top, .bottom: return .resizeUpDown
+    case .topLeft, .bottomRight: return .resizeFalling
+    case .topRight, .bottomLeft: return .resizeRising
+    }
+}
+
+/// The cursor over the overlay while no button is down.
+func snipHoverCursor(at point: CGPoint, selection: CGRect?) -> SnipCursor {
+    guard let selection = selection else { return .crosshair }
+    switch snipHit(at: point, of: selection) {
+    case .handle(let handle): return snipCursor(for: handle)
+    case .border: return .openHand
+    case .inside, .outside: return .crosshair
+    }
+}
+
+// MARK: - Text field
+
+let snipTextFieldMinimum: CGFloat = 24
+
+/// The field of a text that starts at `point`, `content` wide: at least the minimum, never outside the selection.
+func snipTextFieldFrame(at point: CGPoint, content: CGFloat, height: CGFloat, in selection: CGRect) -> CGRect {
+    let minimum = min(snipTextFieldMinimum, selection.width)
+    let x = min(max(point.x, selection.minX), selection.maxX - minimum)
+    let y = max(selection.minY, min(point.y, selection.maxY - height))
+    return CGRect(x: x, y: y, width: min(max(minimum, content.rounded(.up)), selection.maxX - x), height: height)
+}
+
 func snipClamp(_ point: CGPoint, to bounds: CGRect) -> CGPoint {
     CGPoint(x: min(max(point.x, bounds.minX), bounds.maxX), y: min(max(point.y, bounds.minY), bounds.maxY))
 }

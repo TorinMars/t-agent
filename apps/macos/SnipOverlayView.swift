@@ -116,6 +116,26 @@ final class SnipLabel: NSView {
     }
 }
 
+/// The system has public diagonal resize cursors from macOS 15; before that the crosshair stays.
+private func snipDiagonalCursor(falling: Bool) -> NSCursor {
+    #if compiler(>=6.0)
+    if #available(macOS 15.0, *) { return NSCursor.frameResize(position: falling ? .topLeft : .topRight, directions: .all) }
+    #endif
+    return .crosshair
+}
+
+private func snipSystemCursor(_ cursor: SnipCursor) -> NSCursor {
+    switch cursor {
+    case .crosshair: return .crosshair
+    case .openHand: return .openHand
+    case .closedHand: return .closedHand
+    case .resizeLeftRight: return .resizeLeftRight
+    case .resizeUpDown: return .resizeUpDown
+    case .resizeFalling: return snipDiagonalCursor(falling: true)
+    case .resizeRising: return snipDiagonalCursor(falling: false)
+    }
+}
+
 private func textButton(_ title: String, run: @escaping () -> Void) -> SnipButton {
     let button = SnipButton(label: title, symbolName: nil, fallback: title, run: run)
     button.title = title
@@ -150,8 +170,10 @@ final class SnipOverlayView: NSView, NSTextFieldDelegate {
     private(set) var options = SnipBar()
     private(set) var textBar = SnipBar()
     private let textLabel = SnipLabel()
-    private var editor: NSTextField?
+    private(set) var editor: NSTextField?
     private var editorPoint = CGPoint.zero
+    /// Where the click for the open text was.
+    private var editorAnchor = CGPoint.zero
     private var draft: SnipShape?
 
     private enum Drag {
@@ -196,6 +218,8 @@ final class SnipOverlayView: NSView, NSTextFieldDelegate {
         colorIndex = color ?? colorIndex
         widthIndex = width ?? widthIndex
         editor?.textColor = snipColors[colorIndex].color
+        editor?.font = textFont
+        fitEditor()
         refresh()
     }
 
@@ -382,22 +406,39 @@ final class SnipOverlayView: NSView, NSTextFieldDelegate {
 
     // MARK: Text drawing
 
+    private var textFont: NSFont { NSFont.systemFont(ofSize: snipWidths[widthIndex].text, weight: .semibold) }
+
     private func beginEditor(at point: CGPoint) {
-        let width = snipWidths[widthIndex]
-        let field = NSTextField(frame: NSRect(x: point.x, y: point.y, width: max(120, (selection?.maxX ?? point.x) - point.x), height: width.text + 8))
+        let field = NSTextField(frame: .zero)
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = NSFont.systemFont(ofSize: width.text, weight: .semibold)
+        field.usesSingleLineMode = true
+        field.cell?.wraps = false
+        field.cell?.isScrollable = true
+        field.font = textFont
         field.textColor = snipColors[colorIndex].color
-        field.placeholderString = "Text, then Enter"
         field.delegate = self
         editor = field
-        // The field draws its text 2 points in from its frame.
-        editorPoint = CGPoint(x: point.x + 2, y: point.y)
+        editorAnchor = point
+        fitEditor()
         addSubview(field)
         window?.makeFirstResponder(field)
     }
+
+    /// The field is as wide as what is in it, with room for the next character.
+    func fitEditor() {
+        guard let field = editor, let selection = selection else { return }
+        // The field editor has the text an input method is still composing.
+        let text = field.currentEditor()?.string ?? field.stringValue
+        let size = snipWidths[widthIndex].text
+        let content = (text as NSString).size(withAttributes: [.font: textFont]).width + size
+        field.frame = snipTextFieldFrame(at: editorAnchor, content: content, height: size + 8, in: selection)
+        // The field draws its text 2 points in from its frame.
+        editorPoint = CGPoint(x: field.frame.minX + 2, y: field.frame.minY)
+    }
+
+    func controlTextDidChange(_ notification: Notification) { fitEditor() }
 
     private func commitEditor() {
         guard let field = editor else { return }
@@ -438,51 +479,89 @@ final class SnipOverlayView: NSView, NSTextFieldDelegate {
                                        owner: self, userInfo: nil))
     }
 
-    override func cursorUpdate(with event: NSEvent) { NSCursor.crosshair.set() }
+    /// The cursor for the pointer at `place`, or for the drag that is going on.
+    func cursor(at place: CGPoint) -> SnipCursor {
+        switch drag {
+        case .move?: return .closedHand
+        case .resize(let handle)?: return snipCursor(for: handle)
+        case .new?, .draw?: return .crosshair
+        case nil: return textView == nil ? snipHoverCursor(at: place, selection: selection) : .crosshair
+        }
+    }
+
+    private func setCursor(at place: CGPoint) {
+        if [toolbar, options, textBar].contains(where: { !$0.isHidden && $0.frame.contains(place) }) {
+            NSCursor.arrow.set()
+        } else if drag == nil, let field = editor, field.frame.contains(place) {
+            NSCursor.iBeam.set()
+        } else {
+            snipSystemCursor(cursor(at: place)).set()
+        }
+    }
+
+    override func cursorUpdate(with event: NSEvent) { setCursor(at: location(event)) }
 
     override func mouseEntered(with event: NSEvent) {
         window?.makeKey()
-        NSCursor.crosshair.set()
+        setCursor(at: location(event))
     }
 
     override func mouseExited(with event: NSEvent) { point(at: nil) }
 
     override func mouseMoved(with event: NSEvent) {
         let place = location(event)
-        if [toolbar, options, textBar].contains(where: { !$0.isHidden && $0.frame.contains(place) }) {
-            NSCursor.arrow.set()
-        } else {
-            NSCursor.crosshair.set()
-        }
+        setCursor(at: place)
         point(at: place)
     }
 
     override func mouseDown(with event: NSEvent) {
-        let place = location(event)
         window?.makeFirstResponder(self)
-        if editor != nil {
-            commitEditor()
-            return
-        }
+        press(at: location(event), clickCount: event.clickCount)
+        setCursor(at: location(event))
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        move(to: location(event))
+        setCursor(at: location(event))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        release(at: location(event))
+        setCursor(at: location(event))
+    }
+
+    /// The button goes down at `place`. An open text is kept first, and the same click goes on: with the text tool it starts the next.
+    func press(at place: CGPoint, clickCount: Int = 1) {
+        commitEditor()
         pointer = place
         if let rect = selection {
             if textView != nil { return }
-            if let handle = snipHandle(at: place, of: rect) {
+            // The handles and the border adjust the area with any tool and with drawings; the drawings stay where they are.
+            switch snipHit(at: place, of: rect) {
+            case .handle(let handle):
                 drag = .resize(handle)
-            } else if rect.contains(place) {
-                if let tool = tool {
-                    beginDrawing(tool, at: place)
-                    return
-                }
-                if event.clickCount == 2 {
+            case .border:
+                if tool == nil && clickCount == 2 && rect.contains(place) {
                     perform(.copy)
                     return
                 }
                 drag = .move(place, rect)
-            } else if document.shapes.isEmpty && tool == nil {
-                onBegin()
-                selection = nil
-                drag = .new(place)
+            case .inside:
+                if let tool = tool {
+                    beginDrawing(tool, at: place)
+                    return
+                }
+                if clickCount == 2 {
+                    perform(.copy)
+                    return
+                }
+                drag = .move(place, rect)
+            case .outside:
+                if document.shapes.isEmpty && tool == nil {
+                    onBegin()
+                    selection = nil
+                    drag = .new(place)
+                }
             }
         } else {
             onBegin()
@@ -502,8 +581,7 @@ final class SnipOverlayView: NSView, NSTextFieldDelegate {
         }
     }
 
-    override func mouseDragged(with event: NSEvent) {
-        let place = location(event)
+    func move(to place: CGPoint) {
         pointer = place
         switch drag {
         case .new(let start)?:
@@ -530,12 +608,12 @@ final class SnipOverlayView: NSView, NSTextFieldDelegate {
         needsDisplay = true
     }
 
-    override func mouseUp(with event: NSEvent) {
+    func release(at place: CGPoint) {
         let ended = drag
         drag = nil
         if case .new? = ended, selection == nil {
             // A click takes the window under the pointer (the whole display outside every window).
-            selection = snipWindow(at: location(event), in: windows) ?? bounds
+            selection = snipWindow(at: place, in: windows) ?? bounds
         }
         if let rect = selection, rect.width < 2 || rect.height < 2 { selection = nil }
         if case .draw? = ended, let shape = draft {

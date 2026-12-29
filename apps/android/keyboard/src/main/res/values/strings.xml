@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">T-Input</string>
+    <string name="subtype_name">Chinese pinyin and English</string>
+
+    <string name="mode_pinyin">Pinyin</string>
+    <string name="mode_english">English</string>
+    <string name="status_line">T-Input · %1$s</string>
+    <string name="status_preparing">T-Input · Preparing the dictionary…</string>
+    <string name="status_failed">T-Input · The dictionary could not be prepared</string>
+    <string name="password_notice">Password field. Microphone is off and nothing you type is learned or synced.</string>
+    <string name="voice_later">Voice input comes in a later version.</string>
+    <string name="all_candidates">All candidates</string>
+
+    <string name="key_delete">Delete</string>
+    <string name="key_enter">Enter</string>
+    <string name="key_shift">Shift</string>
+    <string name="key_break">Syllable break</string>
+    <string name="key_space">Space</string>
+    <string name="key_language">Chinese or English</string>
+    <string name="key_mic">Voice input, not available yet</string>
+    <string name="key_symbols">Numbers and symbols</string>
+    <string name="key_letters">Letters</string>
+    <string name="key_more">More symbols</string>
+    <string name="key_digits">Numbers</string>
+    <string name="open_settings">T-Input settings</string>
+    <string name="hide_keyboard">Hide keyboard</string>
+    <string name="show_all">Show all candidates</string>
+    <string name="collapse">Collapse</string>
+
+    <string name="settings_title">T-Input settings</string>
+    <string name="settings_back">Back</string>
+    <string name="section_keyboard">KEYBOARD</string>
+    <string name="enable_title">Turn T-Input on</string>
+    <string name="enable_hint">In the system list of keyboards</string>
+    <string name="enable_done">T-Input is on</string>
+    <string name="enable_action">OPEN</string>
+    <string name="choose_title">Use T-Input now</string>
+    <string name="choose_hint">Choose it as the current keyboard</string>
+    <string name="choose_done">T-Input is the current keyboard</string>
+    <string name="choose_action">CHOOSE</string>
+    <string name="section_words">WORDS AND VOICE</string>
+    <string name="later_title">Pairing with T-Agent, word sync and voice input</string>
+    <string name="later_hint">Come in a later version</string>
+    <string name="section_privacy">PRIVACY</string>
+    <string name="privacy_title">Password fields</string>
+    <string name="privacy_hint">Microphone and word learning are always off there</string>
+</resources>

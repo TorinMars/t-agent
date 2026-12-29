@@ -1,0 +1,68 @@
+{
+  "librime-macos": {
+    "version": "1.19.0",
+    "url": "https://github.com/rime/librime/releases/download/1.19.0/rime-1.19.0-macOS-universal.tar.bz2",
+    "sha256": "cf6ab85ebf5b4ac63db1ca227520e4d7c3a149601691f42d8cfa2872da956154",
+    "licence": "BSD-3-Clause"
+  },
+  "librime-deps-macos": {
+    "version": "1.19.0",
+    "url": "https://github.com/rime/librime/releases/download/1.19.0/rime-deps-1.19.0-macOS-universal.tar.bz2",
+    "sha256": "27545ddd36d036b8ca67b2f58f9db09d7e0aba0911c0ac24f7d5b5381d432fd6",
+    "licence": "see docs/design/dictionaries-and-licences.md"
+  },
+  "rime-ice": {
+    "version": "2026.06.30",
+    "url": "https://github.com/iDvel/rime-ice/releases/download/2026.06.30/full.zip",
+    "sha256": "675d23b070be00e1b800f9a6db033ef98f4493cd5b568ed8aa3b3541769c46ac",
+    "licence": "GPL-3.0"
+  },
+  "librime-source": {
+    "version": "1.19.0",
+    "git": "https://github.com/rime/librime.git",
+    "commit": "aca772d993f3cf6a5f51e1db03e33cfa1b58cd93",
+    "licence": "BSD-3-Clause"
+  },
+  "leveldb": {
+    "version": "bb74ef7",
+    "git": "https://github.com/google/leveldb.git",
+    "commit": "bb74ef739973a70ca9f0d90788a1da89b788c0ad",
+    "licence": "BSD-3-Clause"
+  },
+  "marisa-trie": {
+    "version": "3e87d53",
+    "git": "https://github.com/s-yata/marisa-trie.git",
+    "commit": "3e87d53b78e15f2f43783d5e376561a8c9722051",
+    "licence": "BSD-2-Clause OR LGPL-2.1-or-later"
+  },
+  "opencc": {
+    "version": "025f371",
+    "git": "https://github.com/BYVoid/OpenCC.git",
+    "commit": "025f371dc76b598d77384fbdab90c937471844d8",
+    "licence": "Apache-2.0"
+  },
+  "yaml-cpp": {
+    "version": "56e3bb5",
+    "git": "https://github.com/jbeder/yaml-cpp.git",
+    "commit": "56e3bb550c91fd7005566f19c079cb7a503223cf",
+    "licence": "MIT"
+  },
+  "librime-lua": {
+    "version": "fdff60e",
+    "git": "https://github.com/hchunhui/librime-lua.git",
+    "commit": "fdff60e7f5806848c889cd650f4c57a2b2b2723d",
+    "licence": "BSD-3-Clause"
+  },
+  "lua": {
+    "version": "5.4.8",
+    "url": "https://www.lua.org/ftp/lua-5.4.8.tar.gz",
+    "sha256": "4f18ddae154e793e46eeab727c59ef1c0c0c2b744e7b94219710d76f530629ae",
+    "licence": "MIT"
+  },
+  "boost": {
+    "version": "1.87.0",
+    "url": "https://archives.boost.io/release/1.87.0/source/boost_1_87_0.tar.bz2",
+    "sha256": "af57be25cb4c4f4b413ed692fe378affb4352ea50fbe294a11ef548f4d527d89",
+    "licence": "BSL-1.0"
+  }
+}

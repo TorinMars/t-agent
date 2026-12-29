@@ -25,7 +25,7 @@ The alternatives:
 |---|---|
 | librime | BSD-3-Clause |
 | librime-lua | BSD-3-Clause |
-| librime-octagram, librime-predict (in the Mac binaries; not used) | BSD-3-Clause |
+| librime-octagram, librime-predict (in the Mac download; not shipped in the app) | BSD-3-Clause |
 | Lua | MIT |
 | Boost | BSL-1.0 |
 | LevelDB | BSD-3-Clause |
@@ -64,5 +64,14 @@ GitHub's release API reports.
 | rime-ice `full.zip` | 2026.06.30 | `675d23b070be00e1b800f9a6db033ef98f4493cd5b568ed8aa3b3541769c46ac` |
 | librime source (for Android) | tag 1.19.0, ref `aca772d993f3cf6a5f51e1db03e33cfa1b58cd93` | pinned by commit |
 
-The rime-ice release marked "latest" is a moving `nightly` build; pin a dated release. The versions of the Android dependencies are those of librime
-1.19.0's submodules, recorded in S2.
+The Android library is built from source. Git pins are verified by their commit, archives by SHA-256 (Boost's matches the value Boost publishes, Lua's
+the value on lua.org).
+
+| Android source | Version | Licence |
+|---|---|---|
+| leveldb, marisa-trie, OpenCC, yaml-cpp | the submodule commits of librime 1.19.0 | see above |
+| librime-lua | commit `fdff60e` (2026-12-15, before the 1.19.0 release) | BSD-3-Clause |
+| Lua | 5.4.8 | MIT |
+| Boost (headers only) | 1.87.0 | BSL-1.0 |
+
+The rime-ice release marked "latest" is a moving `nightly` build; pin a dated release.

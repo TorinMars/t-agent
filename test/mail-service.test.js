@@ -195,3 +195,26 @@ test('accounts left on one engine are handed over: exported with their codes, im
   assert.deepEqual(here.status().accounts, []);
   assert.throws(() => main.importAccounts('x'), { code: 'MAIL_INVALID' });
 });
+
+test('the unread count and mark all as read cover the chosen mailboxes, with a cap and an exact Undo', async () => {
+  const one = await fakeServer('ann@qq.test', 'code-1', [['A', 'Mon, 07 Dec 2026 09:00:00 +0000'], ['B', 'Tue, 08 Dec 2026 09:00:00 +0000']]);
+  const two = await fakeServer('ann@work.test', 'code-2', [['C', 'Wed, 09 Dec 2026 09:00:00 +0000']]);
+  const { service } = newService();
+  const first = await service.addAccount(fields('ann@qq.test', 'code-1', one.port));
+  await service.addAccount(fields('ann@work.test', 'code-2', two.port));
+  assert.equal((await service.messages({ limit: 1 })).unread, 3);
+  const alone = await service.markAll({ account: first.account.id });
+  assert.equal(alone.ids.length, 2);
+  assert.equal(alone.capped, false);
+  assert.equal((await service.messages({})).unread, 1);
+  const all = await service.markAll({});
+  assert.equal(all.ids.length, 1);
+  assert.equal((await service.messages({})).unread, 0);
+  const undone = await service.markMany([...alone.ids, ...all.ids], false);
+  assert.equal(undone.ids.length, 3);
+  assert.equal((await service.messages({})).unread, 3);
+  await assert.rejects(service.markMany(['garbage'], false), { code: 'MAIL_INVALID_ID' });
+  await assert.rejects(service.markMany(Array.from({ length: 501 }, () => all.ids[0]), false), { code: 'MAIL_INVALID' });
+  service.setEnabled(false);
+  await assert.rejects(service.markAll({}), { code: 'MAIL_DISABLED' });
+});

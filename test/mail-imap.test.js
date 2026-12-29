@@ -254,3 +254,33 @@ test('a changed code is a new connection, and a dropped account closes its own',
   imap.dropAccount(ACCOUNT_ID);
   assert.equal(imap.openConnections(), 0);
 });
+
+test('the unread count comes with the first page only, and a search does not change it', async () => {
+  const { imap, account, server } = await setup();
+  server.folder('ann@qq.test', 'INBOX').messages[0].flags.add('\\Seen');
+  assert.equal((await imap.messages(account, { limit: 1 })).unread, 2);
+  assert.equal((await imap.messages(account, { query: { text: 'only' } })).unread, 2);
+  assert.equal((await imap.messages(account, { query: { unread: true } })).unread, 2);
+  assert.equal((await imap.messages(account, { limit: 1, beforeUid: 3 })).unread, undefined);
+});
+
+test('mark all as read marks the newest unread messages of a search up to the cap, and Undo marks exactly those unread', async () => {
+  const { imap, account, server, idOf } = await setup();
+  server.folder('ann@qq.test', 'INBOX').messages[0].flags.add('\\Seen');
+  const capped = await imap.markAllRead(account, { max: 1 });
+  assert.deepEqual(capped, { ids: [idOf(3)], total: 2 });
+  assert.deepEqual(await imap.markAllRead(account, { query: { text: 'nothing like this' }, max: 500 }), { ids: [], total: 0 });
+  const rest = await imap.markAllRead(account, { query: { text: 'only' }, max: 500 });
+  assert.deepEqual(rest, { ids: [idOf(2)], total: 1 });
+  const back = await imap.setSeenMany(account, [idOf(3), idOf(2), idOf(99)], false);
+  assert.deepEqual(back.ids, [idOf(3), idOf(2)], 'a message that is gone is left out');
+  assert.deepEqual(server.flagsOf('ann@qq.test', 'INBOX', 3), []);
+  assert.deepEqual(server.flagsOf('ann@qq.test', 'INBOX', 1), ['\\Seen'], 'one read before stays read');
+});
+
+test('a preview of an HTML message that starts with a lot of style code is read further', async () => {
+  const style = `<style>${'.a { color: red; } '.repeat(400)}</style>`;
+  const raw = buildMessage({ from: 'x@x.test', to: 'ann@qq.test', subject: 'Styled', html: `<html><head>${style}</head><body><p>The real words</p></body></html>`, date: 'Mon, 07 Dec 2026 09:00:00 +0000' });
+  const { imap, account } = await setup({ messages: [{ raw }] });
+  assert.equal((await imap.messages(account, {})).messages[0].snippet, 'The real words');
+});

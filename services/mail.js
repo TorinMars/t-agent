@@ -15,6 +15,7 @@ const KEY = 'mail_accounts_v1';
 const PAGE_DEFAULT = 30;
 const PAGE_MAX = 100;
 const TEXT_QUERY = 200;
+const MARK_MAX = 500; // one "Mark all as read", over every account it covers
 
 const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const newAccountId = () => `ma-${Array.from(crypto.randomBytes(8), byte => presets.ID_CHARS[byte % presets.ID_CHARS.length]).join('')}`;
@@ -172,15 +173,15 @@ function createMail({ db, sessionSecret, imap = createMailImap(), now = Date.now
       const account = accountFor(state, input.account);
       const folder = typeof input.folder === 'string' && input.folder ? input.folder : 'INBOX';
       const page = await imap.messages(account, { folder, limit, beforeUid: cursor ? cursor[account.id] || 0 : 0, query });
-      return { messages: page.messages.map(item => ({ ...item, accountLabel: account.label || account.address, accountColor: account.color })), nextCursor: page.nextBeforeUid ? encodeCursor({ [account.id]: page.nextBeforeUid }) : null, errors: [] };
+      return { messages: page.messages.map(item => ({ ...item, accountLabel: account.label || account.address, accountColor: account.color })), nextCursor: page.nextBeforeUid ? encodeCursor({ [account.id]: page.nextBeforeUid }) : null, errors: [], ...(page.unread === undefined ? {} : { unread: page.unread }) };
     }
     const wanted = state.accounts.filter(account => !cursor || Object.hasOwn(cursor, account.id));
     const settled = await Promise.all(wanted.map(async account => {
       const before = cursor ? cursor[account.id] || 0 : 0;
       try { return { account, before, page: await imap.messages(account, { folder: 'INBOX', limit, beforeUid: before, query }) }; } catch (error) { return { account, before, error }; }
     }));
-    const errors = settled.filter(item => item.error).map(item => ({ account: item.account.id, label: item.account.label || item.account.address, code: item.error.code || 'MAIL_SERVER_ERROR', message: item.error.message }));
-    if (!settled.some(item => item.page) && settled.length) throw Object.assign(new MailError(settled[0].error.statusCode || 502, settled[0].error.code || 'MAIL_SERVER_ERROR', errors.map(item => `${item.label}: ${item.message}`).join(' ')), { extra: { errors } });
+    const errors = settled.filter(item => item.error).map(errorOf);
+    if (!settled.some(item => item.page) && settled.length) throw allFailed(settled, errors);
     const all = settled.filter(item => item.page).flatMap(item => item.page.messages.map(message => ({ ...message, accountLabel: item.account.label || item.account.address, accountColor: item.account.color })));
     all.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || b.uid - a.uid);
     const shown = all.slice(0, limit);
@@ -192,7 +193,56 @@ function createMail({ db, sessionSecret, imap = createMailImap(), now = Date.now
       if (!hiddenMore && !item.page.nextBeforeUid) continue;
       next[item.account.id] = mine.length ? Math.min(...mine.map(message => message.uid)) : item.before;
     }
-    return { messages: shown, nextCursor: Object.keys(next).length ? encodeCursor(next) : null, errors };
+    // The unread count of the inboxes that answered (first page only).
+    const counts = settled.filter(item => item.page && item.page.unread !== undefined).map(item => item.page.unread);
+    return { messages: shown, nextCursor: Object.keys(next).length ? encodeCursor(next) : null, errors, ...(counts.length ? { unread: counts.reduce((sum, count) => sum + count, 0) } : {}) };
+  }
+  const errorOf = item => ({ account: item.account.id, label: item.account.label || item.account.address, code: item.error.code || 'MAIL_SERVER_ERROR', message: item.error.message });
+  const allFailed = (settled, errors) => Object.assign(new MailError(settled[0].error.statusCode || 502, settled[0].error.code || 'MAIL_SERVER_ERROR', errors.map(item => `${item.label}: ${item.message}`).join(' ')), { extra: { errors } });
+
+  // "Mark all as read": the unread messages that match the list's filters (one account and folder, or every inbox), the newest MARK_MAX of them.
+  // -> { ids, limit, capped, errors }: `ids` are exactly the messages changed, so Undo can mark them unread again.
+  async function markAll(input = {}) {
+    const state = requireOn();
+    const query = queryOf(input);
+    const accounts = input.account ? [accountFor(state, input.account)] : state.accounts;
+    const folder = input.account && typeof input.folder === 'string' && input.folder ? input.folder : 'INBOX';
+    const done = [];
+    const failed = [];
+    let capped = false;
+    let answered = 0;
+    for (const account of accounts) {
+      try {
+        const result = await imap.markAllRead(account, { folder, query, max: MARK_MAX - done.length });
+        answered += 1;
+        done.push(...result.ids);
+        if (result.total > result.ids.length) capped = true;
+      } catch (error) { failed.push({ account, error }); }
+    }
+    if (failed.length && !answered) throw allFailed(failed, failed.map(errorOf));
+    return { ids: done, limit: MARK_MAX, capped, errors: failed.map(errorOf) };
+  }
+
+  // Several messages marked at once (the Undo of markAll). -> { ids, errors }
+  async function markMany(list, read) {
+    if (typeof read !== 'boolean') throw new MailError(400, 'MAIL_INVALID', 'read must be true or false');
+    if (!Array.isArray(list) || list.length > MARK_MAX) throw new MailError(400, 'MAIL_INVALID', `ids must be a list of at most ${MARK_MAX} message ids`);
+    const state = requireOn();
+    const groups = new Map();
+    for (const id of list) {
+      const parsed = typeof id === 'string' ? ids.parseId(id) : null;
+      if (!parsed) throw new MailError(400, 'MAIL_INVALID_ID', 'This is not a message id: take it from a list');
+      const key = JSON.stringify([parsed.account, parsed.folder, String(parsed.uidValidity)]);
+      if (!groups.has(key)) groups.set(key, { account: accountFor(state, parsed.account), ids: [] });
+      groups.get(key).ids.push(id);
+    }
+    const done = [];
+    const failed = [];
+    for (const group of groups.values()) {
+      try { done.push(...(await imap.setSeenMany(group.account, group.ids, read)).ids); } catch (error) { failed.push({ account: group.account, error }); }
+    }
+    if (failed.length && !done.length) throw allFailed(failed, failed.map(errorOf));
+    return { ids: done, errors: failed.map(errorOf) };
   }
 
   function accountOfId(id) {
@@ -213,7 +263,7 @@ function createMail({ db, sessionSecret, imap = createMailImap(), now = Date.now
   const archive = id => imap.archive(accountOfId(id), id);
   const unarchive = (id, folder) => imap.move(accountOfId(id), id, typeof folder === 'string' && folder ? folder : 'INBOX');
 
-  return { presetList, status, setEnabled, addAccount, updateAccount, removeAccount, exportAccounts, importAccounts, releaseAccounts, folders, messages, message, attachment, mark, archive, unarchive, isEnabled: () => read().enabled, hasAccounts: () => read().accounts.length > 0, imap, KEY };
+  return { presetList, status, setEnabled, addAccount, updateAccount, removeAccount, exportAccounts, importAccounts, releaseAccounts, folders, messages, message, attachment, mark, markAll, markMany, archive, unarchive, isEnabled: () => read().enabled, hasAccounts: () => read().accounts.length > 0, imap, KEY };
 }
 
 let shared = null;

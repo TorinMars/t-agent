@@ -137,7 +137,7 @@ export function MailSection({ ui, opened }) {
     <Section id="mail-accounts" title="Mailboxes" aside={<ScopeLabel scope="shared" />}>
       <SwitchRow
         inputId="h5-mail-enabled" label={t('Mail')} checked={enabled} disabled={!status || busy} onChange={on => void toggle(on)}
-        secondary={t('Read your mailboxes in T-Agent and, through tcli mail, in agent sessions. Reading never marks a message read, and nothing is deleted or sent.')}
+        secondary={t('Read your mailboxes in T-Agent and, through tcli mail, in agent sessions. Opening a message in the inbox marks it read; agent sessions reading do not. Nothing is deleted or sent.')}
       />
       <Hint id="h5-mail-where">{status ? whereText(status.where) : t('Loading…')}</Hint>
       <Feedback id="h5-mail-feedback" feedback={feedback} />

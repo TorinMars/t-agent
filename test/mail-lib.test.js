@@ -141,3 +141,20 @@ test('the parts of a body structure: attachments, the text part, the snippet', (
   assert.equal(parse.snippetOf({ type: 'text/plain', encoding: '7bit' }, Buffer.from('x'.repeat(300))).length, 140);
   assert.equal(parse.snippetOf({ type: 'text/plain', encoding: 'base64', parameters: { charset: 'gb2312' } }, Buffer.from(Buffer.from([0xc4, 0xe3, 0xba, 0xc3]).toString('base64'))), '\u4f60\u597d');
 });
+
+test('a preview is readable text: style code is taken out, a part cut in a style block or a comment too', () => {
+  const html = { type: 'text/html', encoding: '7bit' };
+  const plain = { type: 'text/plain', encoding: '7bit' };
+  const snippet = (node, text) => parse.snippetOf(node, Buffer.from(text));
+  assert.equal(snippet(html, '<html><head><style type="text/css">* { box-sizing: border-box; } body, table { margin: 0 }</style></head><body><p>Hello Ann</p>'), 'Hello Ann');
+  assert.equal(snippet(html, '<style>* { box-sizing: border-box; } body, table, td { -webkit-text-size-adjust: 100%; } .wra'), '', 'cut inside a style block');
+  assert.equal(snippet(html, '<p>Hi</p><!-- .x { color: red } <p>hidden'), 'Hi', 'cut inside a comment');
+  assert.equal(snippet(html, '<head><meta charset="utf-8"><title>News</title><style><!-- p { margin: 0 } --></style></head><body>Hi there</body>'), 'Hi there');
+  assert.equal(snippet(html, '<div>Sale</div><style>@media screen and (max-width: 600px) { .a { width: 100% !important } }</style><div>today</div>'), 'Sale today');
+  assert.equal(snippet(plain, '* { box-sizing: border-box; } body, table { margin: 0; padding: 0; } Your order has shipped.'), 'Your order has shipped.');
+  assert.equal(snippet(plain, '@media screen { .wrap { width: 600px !important } } table{border-collapse:collapse} Your year'), 'Your year');
+  assert.equal(snippet(plain, 'Hello /* a note */ .footer { color: #333; font-size: 12px'), 'Hello');
+  assert.equal(snippet(plain, '@import url("x.css"); .a{color:red}Done'), 'Done');
+  // Ordinary text with braces or colons stays.
+  for (const text of ['Call me {soon}: it is urgent', 'The config is {"color": "red"} now', 'if (x) { return a; }', 'Meet @ noon: table 4', 'a { b }']) assert.equal(snippet(plain, text), text);
+});

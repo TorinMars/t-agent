@@ -374,6 +374,18 @@ export const SETTINGS_LISTS = Object.freeze({ warnTint: 0.12, eventTime: 108, ev
 // pr-57nhjdp89g and pr-hugpo0xkgd). Read as `theme.ask`: the lines of its text and detail, the kind label's height and font size, the buttons with a
 // pointer and their least tap height, the command block, and the width under which the title takes a line of its own.
 const ASK = { textLines: 4, detailLines: 2, label: 18, labelSize: 11, button: DENSE_SIZES.button, tap: 44, code: 'rgba(0, 0, 0, 0.32)', mono: TERMINAL_FONT, narrow: 520 };
+// The inbox page ("The inbox page" in docs/design/mail.md; the owner's approved prototype pr-ggz4sqkpn3, 2026-12-29). Read as `theme.mail`. A row is
+// two lines: `row` high with a pointer and `rowTouch` in touch input mode, its lines `line` / `lineTouch`; `gutter` holds the `dot` of an unread one.
+// `mark` is the bar beside an account's name (`accounts`: the colour of each name of lib/mail-presets.js COLORS), `hover` the buttons of a row under
+// the pointer, `search` / `choice` the list head (`choiceWidth*`: the mailbox choice), `group` a date heading.
+const MAIL = {
+  row: 48, rowTouch: 60, line: 20, lineTouch: 22, gutter: 20, dot: 8, snippet: 13, account: 11, clip: 14, group: 28, groupText: 11,
+  mark: { width: 3, height: 10, radius: 2 },
+  hover: { button: 28, icon: 18, background: '#2c2c2c' },
+  choice: 28, choiceTouch: 44, search: 44, choiceWidth: 128, choiceWidthTouch: 136, note: 32, noteTouch: 44,
+  accounts: { blue: '#64b5f6', teal: '#4db6ac', orange: '#ffb74d', pink: '#f48fb1', purple: '#ce93d8', green: '#81c784', amber: '#ffd54f', cyan: '#4dd0e1' },
+};
+
 // The frame of Settings ("The Settings home" in docs/design/apps-and-navigation.md; the owner's request, 2026-12-25, prototypes pr-dn7f52ia85 and
 // pr-sxcmyw02at). Read as `theme.settingsFrame`. `foot`: the foot of the list with a pointer (`footTouch`: the least height of its buttons in touch
 // input mode and on a phone); `badge`: a group's note as a count; `column`: the widest a group's page is on a computer; `index`: "On this page"
@@ -413,6 +425,7 @@ const DESK = Object.freeze({
 
 const OPTIONS = {
   palette,
+  mail: MAIL,
   desk: DESK,
   assignees: ASSIGNEES,
   // The voice conversation with T-Attention's steward (AttentionSteward.jsx): the size of its icons and the lines of heard text the bar shows.

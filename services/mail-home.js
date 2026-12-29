@@ -25,7 +25,7 @@ const HOME_ROUTES = [
   ['GET', /^\/mail\/status$/], ['PUT', /^\/mail\/enabled$/],
   ['GET', /^\/mail\/accounts$/], ['POST', /^\/mail\/accounts$/], ['PATCH', new RegExp(`^/mail/accounts/${ACCOUNT}$`)], ['DELETE', new RegExp(`^/mail/accounts/${ACCOUNT}$`)],
   ['POST', /^\/mail\/import$/],
-  ['POST', /^\/mail\/folders$/], ['POST', /^\/mail\/messages\/list$/],
+  ['POST', /^\/mail\/folders$/], ['POST', /^\/mail\/messages\/list$/], ['POST', /^\/mail\/messages\/mark-(?:all|many)$/],
   ['GET', new RegExp(`^/mail/messages/${ID}$`)], ['GET', new RegExp(`^/mail/messages/${ID}/attachments/[^/]{1,300}/base64$`)],
   ['POST', new RegExp(`^/mail/messages/${ID}/(?:mark|archive|unarchive)$`)],
 ];
@@ -69,6 +69,8 @@ function createMailBackend({ service, home = null, enabled = () => true, log = m
     }
     if (answer.status >= 200 && answer.status < 300) return answer.body;
     const { error: code, message, ...extra } = isObject(answer.body) ? answer.body : {};
+    // A main engine that does not know this request yet.
+    if (code === 'PERSONAL_HOME_NOT_ALLOWED') throw new MailError(503, 'MAIL_MAIN_OFFLINE', `${at.name ? `The main engine ${at.name}` : 'The main engine'} needs an update before mail can be read there`);
     throw new MailError(answer.status, typeof code === 'string' ? code : 'MAIL_SERVER_ERROR', typeof message === 'string' ? message : 'The mail request failed', extra);
   }
   const through = async () => { await ready(); return mode() === 'through'; };
@@ -119,6 +121,8 @@ function createMailBackend({ service, home = null, enabled = () => true, log = m
       return sink({ filename: String(answer.filename || 'attachment'), contentType: String(answer.contentType || 'application/octet-stream'), size: Number(answer.size) || 0, stream: Readable.from([Buffer.from(answer.data, 'base64')]) });
     },
     async mark(id, read) { return (await through()) ? viaMain('POST', `/mail/messages/${e(id)}/mark`, { read }) : service.mark(id, read); },
+    async markAll(input) { return (await through()) ? viaMain('POST', '/mail/messages/mark-all', input) : service.markAll(input); },
+    async markMany(ids, read) { return (await through()) ? viaMain('POST', '/mail/messages/mark-many', { ids, read }) : service.markMany(ids, read); },
     async archive(id) { return (await through()) ? viaMain('POST', `/mail/messages/${e(id)}/archive`, {}) : service.archive(id); },
     async unarchive(id, folder) { return (await through()) ? viaMain('POST', `/mail/messages/${e(id)}/unarchive`, { folder }) : service.unarchive(id, folder); },
   };

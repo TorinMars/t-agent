@@ -62,10 +62,26 @@ test('the list edits: a page appended without repeats, a message removed or mark
   assert.deepEqual(withoutMessage(list, 'b').map(item => item.id), ['a', 'c']);
   assert.equal(withUnread(list, 'c', true)[2].unread, true);
   assert.equal(withUnread(list, 'zz', true).length, 3);
+  assert.deepEqual(withUnread(list, ['a', 'c'], false).map(item => Boolean(item.unread)).filter(Boolean).length <= 1, true);
   assert.equal(neighbour(list, 'a'), 'b', 'the next one');
   assert.equal(neighbour(list, 'c'), 'b', 'the last one: the one before');
   assert.equal(neighbour([{ id: 'only' }], 'only'), null);
   assert.equal(neighbour(list, 'nope'), null);
   assert.deepEqual(folderChoices([{ path: 'INBOX', kind: 'inbox' }, { path: 'Work/2026', name: '2026' }, null].filter(Boolean)), [{ path: 'INBOX', name: 'INBOX', kind: 'inbox' }, { path: 'Work/2026', name: '2026', kind: 'folder' }]);
   assert.deepEqual(folderChoices(undefined), []);
+});
+
+test('date headings, the body of "Mark all as read" and the rows kept in the Unread view', async () => {
+  const { dateGroup, markAllBody, withKept } = await load();
+  const now = new Date(2026, 11, 29, 12, 0);
+  assert.equal(dateGroup(new Date(2026, 11, 29, 0, 0).toISOString(), now), 'today');
+  assert.equal(dateGroup(new Date(2026, 11, 28, 23, 59).toISOString(), now), 'yesterday');
+  assert.equal(dateGroup(new Date(2026, 11, 28, 0, 0).toISOString(), now), 'yesterday');
+  assert.equal(dateGroup(new Date(2026, 11, 27, 23, 59).toISOString(), now), 'earlier');
+  assert.equal(dateGroup('', now), 'earlier');
+  assert.deepEqual(markAllBody({ account: 'ma-aaaaaaa1', folder: 'Work', search: 'from:bob hi' }), { account: 'ma-aaaaaaa1', folder: 'Work', from: 'bob', q: 'hi' });
+  assert.deepEqual(markAllBody(), {});
+  const page = [{ id: 'b', date: '2026-12-09' }];
+  assert.deepEqual(withKept(page, [{ id: 'a', date: '2026-12-10' }, { id: 'b', date: '2026-12-09' }]).map(item => item.id), ['a', 'b']);
+  assert.equal(withKept(page, []), page);
 });

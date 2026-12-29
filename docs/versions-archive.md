@@ -514,3 +514,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.384.0 Restart all engines together (now or when all are idle); the chat's model menu stays open until Done and only the clicked words react; whole translation one Chinese line per sentence with two-way highlight
 > v2.385.0 Sessions can use the browser of a linked computer: a switch on that computer (off by default, T-Agent Browser only), its approvals also answerable on the session's computer and phone, no fallback to another browser
 > v2.385.1 Fix the VPN (TUN) mode that never started (a syntax error in the start script); a failed start or stop now records its step and macOS error number in the VPN log and shows it on the card
+> v2.385.2 VPN (TUN): the root core gets the geo and provider data files of the normal core, keeps its output in a log, and shows its last error line on the card

@@ -221,7 +221,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.385.2 VPN (TUN): the root core gets the geo and provider data files of the normal core, keeps its output in a log, and shows its last error line on the card
 > v2.385.3 VPN (TUN): start the core without nohup, which fails under the administrator script; log every step of start and stop with its time and result
 > v2.386.0 English learning mode in Claude chats (words marked in replies, your English checked, an English coach to ask); Whole translation shows without Reading help; releases run targeted tests only. The database schema is new: older versions cannot open it afterwards.
 > v2.387.0 Long background tasks in a Claude chat show a progress bar (count, failures, time left); tests report by themselves, other commands with tcli progress.
@@ -241,3 +240,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.397.1 Chat sessions on DeepSeek and GLM list the provider's own models and let you choose the effort levels they support
 > v2.398.0 Agents can read and change the Android app's settings with tcli phone, with confirmation for sensitive ones and an off switch on the phone
 > v2.399.0 The Android app includes the T-Input keyboard for Chinese pinyin and English (dictionary downloaded on first use), and T-Input's code, Mac input method included, lives in this repository
+> v2.400.0 Voice input in T-Input (mic key on Android, right Option on the Mac) and automatic sending of phone copies to the shared clipboard; fixes the app list tests

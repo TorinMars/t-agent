@@ -510,3 +510,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.382.0 Claude chat: Reading help replaces Translate under a reply: the words above your Learn level are marked, a tap on a word shows its meaning and saves it to Learn, one more tap shows that sentence in Chinese, and the whole translation is the last step
 > v2.382.1 Claude chat: Reading help and Whole translation under a reply are icon buttons
 > v2.383.0 Update now, Restart now and Install now on a linked engine's row in the Update dialog: a waiting engine can be updated or restarted from another engine after a confirmation (POST /v1/update/restart, POST /api/remote-servers/:id/restart-update)
+> v2.383.1 Faster reading help: the model answers only the word and its meaning for numbered sentences, the page asks for pieces of about 1,500 characters three at a time and draws the marks piece by piece, a five-minute server cache, no reasoning step, at most 40 marks a reply

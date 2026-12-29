@@ -5554,6 +5554,8 @@ I18n.add({
   "Restore a task": "恢复任务",
   "Add a link to a task": "给任务添加链接",
   "Remove a link from a task": "从任务中移除链接",
+  "Edit a link of a task": "编辑任务的链接",
+  "Move a link of a task": "调整任务链接的顺序",
   "Rename a session": "重命名会话",
   "Stop a running session": "停止运行中的会话",
   "Skill: t-attention": "技能：t-attention",

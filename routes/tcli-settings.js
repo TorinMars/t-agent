@@ -187,7 +187,7 @@ function createOperations(service, { terminal = () => require('./terminal') } = 
         },
       });
     }
-    if (action === 'rm') {
+    if (['rm', 'edit', 'move'].includes(action)) {
       const wanted = String(body.link ?? '').trim();
       const clean = require('../public/js/task-link').clean(wanted);
       let found = links.filter(link => String(link.id) === wanted);
@@ -195,12 +195,34 @@ function createOperations(service, { terminal = () => require('./terminal') } = 
       if (!found.length) found = links.filter(link => link.name.toLowerCase() === wanted.toLowerCase());
       if (!found.length) throw problem('NOT_FOUND', 'There is no such link; see tcli task link list', 404);
       if (found.length > 1) throw problem('LINK_AMBIGUOUS', `Several links match: use an id (${found.map(link => link.id).join(', ')})`, 409);
+      const link = found[0];
+      const path = `/tasks/${task.id}/links/${link.id}`;
+      if (action === 'rm') {
+        return operate(caller, {
+          title: 'Remove a link from a task', subject: `${at} -> ${link.name}`,
+          run: async () => { await call('DELETE', path); return link; },
+        });
+      }
+      if (action === 'edit') {
+        const change = {};
+        if (typeof body.url === 'string') change.url = body.url.trim();
+        if (typeof body.name === 'string') change.name = body.name.trim();
+        if (!Object.keys(change).length) throw problem('NOTHING_TO_CHANGE', 'Give a new address or a new name');
+        const wantedChange = [change.url === undefined ? null : `${link.url} -> ${change.url}`, change.name === undefined ? null : `name "${link.name}" -> "${change.name}"`].filter(Boolean).join(', ');
+        return operate(caller, {
+          title: 'Edit a link of a task', subject: `${at} -> ${link.name}: ${wantedChange}`,
+          run: async () => { const answer = await call('PATCH', path, change); return { before: answer.before, link: answer.link }; },
+        });
+      }
+      const position = body.position;
+      if (!Number.isInteger(position) || position < 1) throw problem('INVALID_POSITION', 'The position is a whole number from 1');
+      const from = links.findIndex(item => item.id === link.id) + 1;
       return operate(caller, {
-        title: 'Remove a link from a task', subject: `${at} -> ${found[0].name}`,
-        run: async () => { await call('DELETE', `/tasks/${task.id}/links/${found[0].id}`); return found[0]; },
+        title: 'Move a link of a task', subject: `${at} -> ${link.name}: ${from} -> ${Math.min(position, links.length)}`,
+        run: async () => { const answer = await call('PATCH', path, { at: position - 1 }); return { link: answer.link, from: answer.before.at + 1, to: answer.at + 1 }; },
       });
     }
-    throw problem('UNKNOWN_ACTION', 'The action is add or rm');
+    throw problem('UNKNOWN_ACTION', 'The action is add, edit, move or rm');
   }
 
   // ---- Sessions ----

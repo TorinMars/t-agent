@@ -220,7 +220,7 @@ function infoHandler(req, res) {
       'tasks:archive',
       // tasks:rename-folder: POST /v1/tasks/:id/rename-folder renames the task's folder and moves its Claude Code sessions with it.
       'tasks:rename-folder',
-      // tasks:links: GET|POST|PUT /v1/tasks/:id/links, DELETE /v1/tasks/:id/links/:linkId, and `links` on the tasks of GET /v1/tasks (docs/design/task-links.md).
+      // tasks:links: GET|POST|PUT /v1/tasks/:id/links, PATCH|DELETE /v1/tasks/:id/links/:linkId, and `links` on the tasks of GET /v1/tasks (docs/design/task-links.md).
       require('../services/task-links').CAPABILITY,
       // tasks:move: GET|POST /v1/tasks/:id/move, /move/progress, /move/cancel and /v1/task-move/* (routes/task-move.js): "Move to another machine…".
       require('../services/task-move').CAPABILITY,

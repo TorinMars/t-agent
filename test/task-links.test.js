@@ -141,6 +141,36 @@ for (const name of ['local', 'engine', 'proxy']) {
     assert.deepEqual([none.status, none.data.code], [404, 'NOT_FOUND']);
   });
 
+  // PATCH is not forwarded by the proxy of a linked Engine.
+  if (name !== 'proxy') test(`${name}: one link is edited or moved, the others stay as they are`, async () => {
+    const backend = backends.find(item => item.name === name);
+    const id = await makeTask(backend, `edit-${name}`);
+    const added = await call(backend, `/${id}/links`, { method: 'POST', body: { links: [{ url: u('a'), name: 'A', added_by: 'claude' }, { url: u('b'), name: 'B' }, { url: u('c'), name: 'C' }] } });
+    const [a, b, c] = added.data.links;
+    const patch = (linkId, body) => call(backend, `/${id}/links/${linkId}`, { method: 'PATCH', body });
+
+    let answer = await patch(a.id, { url: u('a2') });
+    assert.equal(answer.status, 200, JSON.stringify(answer.data));
+    assert.deepEqual(answer.data.before, { url: u('a'), name: 'A', added_by: 'claude', at: 0 });
+    assert.deepEqual(answer.data.links, [{ ...a, url: u('a2') }, b, c]);
+    answer = await patch(b.id, { name: '' });
+    assert.deepEqual(answer.data.link, { ...b, name: 'example.com \u00b7 b' });
+
+    answer = await patch(c.id, { at: 0 });
+    assert.deepEqual([answer.data.before.at, answer.data.at, answer.data.links.map(link => link.id)], [2, 0, [c.id, a.id, b.id]]);
+    assert.deepEqual(answer.data.link, c);
+    answer = await patch(c.id, { at: 99 });
+    assert.deepEqual(answer.data.links.map(link => link.id), [a.id, b.id, c.id]);
+
+    const rows = (await call(backend, `/${id}/links`)).data.links;
+    for (const [body, code] of [[{ url: 'ftp://example.com' }, 'INVALID_URL'], [{ name: 'x'.repeat(61) }, 'NAME_TOO_LONG'], [{}, 'INVALID_REQUEST'], [{ at: -1 }, 'INVALID_REQUEST']]) {
+      const refused = await patch(a.id, body);
+      assert.deepEqual([refused.status, refused.data.code], [400, code]);
+    }
+    assert.equal((await patch(999999, { name: 'x' })).data.code, 'NOT_FOUND');
+    assert.deepEqual((await call(backend, `/${id}/links`)).data.links, rows);
+  });
+
   test(`${name}: refusals change nothing`, async () => {
     const backend = backends.find(item => item.name === name);
     const id = await makeTask(backend, `refused-${name}`);

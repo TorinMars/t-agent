@@ -298,6 +298,24 @@ test('settings and operations of an agent session, through the real server', { t
   assert.equal(linkList.task.id, taskId);
   assert.deepEqual(linkList.links.map(link => link.name), ['PR #5', 'Staging']);
   assert.equal((await page('/api/tasks')).data.find(item => item.id === taskId).links.length, 2, 'the page sees them');
+  // edit and move: one link changes, the old and the new value are said.
+  const [prLink, staging] = linkList.links;
+  const edited = await cli('task', 'link', 'edit', 'staging', '--url', 'https://example.com/live', '--name', 'Live');
+  assert.equal(edited.code, 0, edited.stderr);
+  assert.match(edited.stdout, /^Edited \d+  Live  https:\/\/example\.com\/live/);
+  assert.match(edited.stdout, /url: https:\/\/example\.com\/staging -> https:\/\/example\.com\/live\n  name: Staging -> Live/);
+  const renamed = JSON.parse((await cli('task', 'link', 'edit', String(staging.id), '--name', '', '--json')).stdout);
+  assert.deepEqual([renamed.result.link.id, renamed.result.link.name, renamed.result.link.added_by], [staging.id, 'example.com \u00b7 live', staging.added_by]);
+  assert.equal((await cli('task', 'link', 'edit', String(staging.id), '--name', 'Staging')).code, 0);
+  assert.equal((await cli('task', 'link', 'edit', 'staging')).code, 1, 'nothing to change');
+  assert.notEqual((await cli('task', 'link', 'edit', 'staging', '--url', 'ftp://example.com')).code, 0);
+  assert.equal((await cli('task', 'link', 'edit', 'nothing', '--name', 'x')).code, 3);
+  const movedLink = await cli('task', 'link', 'move', 'Staging', '1');
+  assert.equal(movedLink.code, 0, movedLink.stderr);
+  assert.match(movedLink.stdout, /^Moved \d+  Staging.*\n  position: 2 -> 1/);
+  assert.match((await cli('task', 'link', 'move', 'Staging', '99')).stdout, /position: 1 -> 2/);
+  for (const bad of ['0', 'x', '-1', '1.5']) assert.equal((await cli('task', 'link', 'move', 'Staging', bad)).code, 1, bad);
+  assert.deepEqual(JSON.parse((await cli('task', 'link', 'list', '--json')).stdout).links.map(link => link.id), [prLink.id, staging.id]);
   assert.match((await cli('task', 'link', 'rm', 'staging')).stdout, /^Removed \d+  Staging/);
   assert.match((await cli('task', 'link', 'rm', 'https://github.com/o/r/pull/5')).stdout, /^Removed/);
   assert.equal((await cli('task', 'link', 'add', 'ftp://example.com')).code !== 0, true);
@@ -305,11 +323,15 @@ test('settings and operations of an agent session, through the real server', { t
   const another = (await agent('/tasks', { body: { title: 'Another task' } })).data.task;
   assert.equal((await cli('task', 'link', 'add', 'https://example.com/x', '--task', 'Another task')).code, 0);
   assert.match((await cli('task', 'link', 'list', '--task', String(another.id))).stdout, /example\.com/);
+  assert.equal((await cli('task', 'link', 'edit', 'https://example.com/x', '--name', 'Other', '--task', 'Another task')).code, 0);
+  assert.match((await cli('task', 'link', 'list', '--task', String(another.id))).stdout, /Other  https:\/\/example\.com\/x/);
   assert.equal((await cli('task', 'link', 'list')).stdout.trim(), 'No links', 'the own task is not changed by that');
   assert.equal((await cli('task', 'link', 'bogus')).code, 1);
   const recorded = (await agent('/history')).data.changes.filter(item => /link/.test(item.title || ''));
   assert.ok(recorded.some(item => item.title === 'Add a link to a task' && item.result === 'applied'));
   assert.ok(recorded.some(item => item.title === 'Remove a link from a task'));
+  assert.ok(recorded.some(item => item.title === 'Edit a link of a task' && item.result === 'applied'));
+  assert.ok(recorded.some(item => item.title === 'Move a link of a task' && item.result === 'applied'));
   assert.match((await cli('system', 'status')).stdout, /^Version /m);
 
   // No planted secret anywhere: answers, errors, history, the log.

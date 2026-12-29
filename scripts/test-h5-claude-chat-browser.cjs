@@ -1183,7 +1183,10 @@ async function row(browser, base, engine, { wide, width = 390, zh = false, class
   await settled(page);
   assert.equal(await rootSize(), still, 'nothing moved');
   assert.equal(await placeholder(), hint, 'the hint stays');
-  assert.equal(await words.getAttribute('title'), 'Run\nthe tests');
+  const edit = nextLine.locator('.h5-chat-next-edit');
+  assert.equal(await words.textContent(), 'Run\nthe tests');
+  assert.equal(await words.getAttribute('aria-label'), zh ? '\u53d1\u9001\u5efa\u8bae' : 'Send suggestion');
+  assert.equal(await edit.getAttribute('aria-label'), zh ? '\u7f16\u8f91\u5efa\u8bae' : 'Edit suggestion');
   const lineBox = await nextLine.boundingBox();
   assert.equal(Math.round(lineBox.height), wide ? 32 : 40);
   const answer = await page.locator('#h5-terminal .h5-chat-foot').last().boundingBox();
@@ -1196,12 +1199,12 @@ async function row(browser, base, engine, { wide, width = 390, zh = false, class
   await input.press('Enter');
   await input.press('Escape');
   await nextLine.waitFor(WAIT);
-  // Taken: a tap on the words, and on a computer Tab and the Right arrow.
+  // Taken: a tap on the edit button, and on a computer Tab and the Right arrow.
   const taken = async how => {
     await until(async () => (await input.inputValue()) === 'Run\nthe tests', `taken by ${how} (${name})`);
     await nextLine.waitFor({ state: 'detached', ...WAIT });
   };
-  await press(words);
+  await press(edit);
   await taken('a tap');
   assert.equal(await input.evaluate(node => node === document.activeElement && node.selectionStart === node.value.length), true, 'focused, the caret at the end');
   await shot(page, `row-${name}-suggestion-taken.png`);
@@ -1223,7 +1226,7 @@ async function row(browser, base, engine, { wide, width = 390, zh = false, class
   }
   await input.evaluate(node => node.blur());
   setInfo(engine, { suggestion: LONG });
-  await until(async () => (await words.getAttribute('title')) === LONG, 'the long one');
+  await until(async () => (await words.textContent()) === LONG, 'the long one');
   assert.equal(await words.locator('span').first().evaluate(node => node.scrollWidth > node.clientWidth), true, 'cut with an ellipsis');
   assert.equal(Math.round((await nextLine.boundingBox()).height), wide ? 32 : 40, 'still one line');
   // Scrolled up it is away, and back at the end it is there again.
@@ -1251,11 +1254,17 @@ async function row(browser, base, engine, { wide, width = 390, zh = false, class
   await press(nextLine.locator('.h5-chat-next-dismiss'));
   await nextLine.waitFor({ state: 'detached', ...WAIT });
   await until(() => calls(engine, '/suggestion/dismiss').some(call => call.body.text === LONG), 'dismissed');
-  // Send: the whole text as it is, at once.
+  // A tap on the words sends the whole text as it is, at once; a second tap sends nothing more.
   setInfo(engine, { suggestion: 'Show me the diff' });
   await nextLine.waitFor(WAIT);
-  await press(nextLine.locator('.h5-chat-next-send'));
+  const spot = await words.boundingBox();
+  await press(words);
+  await nextLine.waitFor({ state: 'detached', ...WAIT });
+  if (wide) await page.mouse.click(spot.x + spot.width / 2, spot.y + spot.height / 2);
+  else await page.touchscreen.tap(spot.x + spot.width / 2, spot.y + spot.height / 2);
   await until(() => calls(engine, '/messages').length === messages + 1, 'sent');
+  await page.waitForTimeout(300);
+  assert.equal(calls(engine, '/messages').length, messages + 1, 'sent once');
   assert.equal(calls(engine, '/messages').at(-1).body.text, 'Show me the diff');
   await nextLine.waitFor({ state: 'detached', ...WAIT });
   assert.equal(await input.inputValue(), '');

@@ -249,7 +249,7 @@ const CHAT = {
   // The suggested next message, one line over the input box ("The composer" in docs/design/claude-chat-composer.md; prototype pr-wmax5f5lnm).
   // `room`: what the conversation always keeps empty at its end for it, beyond its own padding; `bottom`: from the conversation's edge; `tap`: the
   // height of its buttons to touch.
-  suggestion: { height: 32, heightTouch: 40, tap: 44, room: 24, roomTouch: 32, bottom: 2, bottomTouch: 4, radius: 8, radiusTouch: 10, text: 13, textTouch: 12, key: 11, button: 32, buttonTouch: 44, send: 40, sendTouch: 48, disc: 24, discTouch: 28, icon: 14 },
+  suggestion: { height: 32, heightTouch: 40, tap: 44, room: 24, roomTouch: 32, bottom: 2, bottomTouch: 4, radius: 8, radiusTouch: 10, text: 13, textTouch: 12, key: 11, button: 32, buttonTouch: 44, edit: 40, editTouch: 48, disc: 24, discTouch: 28, icon: 14 },
   // `!` commands ("Shell commands" in docs/design/claude-chat-commands.md; prototype pr-rhvaqqflp7): the shell mark and the box in shell mode, and the rule
   // left of the output.
   shell: { mark: pink[200], rule: 2 },

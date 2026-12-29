@@ -5998,6 +5998,7 @@ I18n.add({
   "Jump to latest": "跳到最新",
   "Suggested next message": "建议的下一条消息",
   "Send suggestion": "发送建议",
+  "Edit suggestion": "编辑建议",
   "Dismiss suggestion": "忽略建议",
   "Tab to edit": "按 Tab 编辑",
   "Not up to date": "没有更新成功",

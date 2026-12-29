@@ -90,6 +90,7 @@ class EngineStore(private val store: KeyValueStore) {
         const val LOCK_KEY = "tagent.lock.enabled"
         const val AUTO_INSTALL_KEY = "tagent.update.autoInstall"
         const val EDGE_DRAWER_KEY = "tagent.edgeDrawer"
+        const val AGENT_CHANGES_KEY = "tagent.agentChanges"
         const val NOTIFY_ENABLED_KEY = "tagent.notify.enabled"
         const val NOTIFY_SEQ_KEY = "tagent.notify.seq"
         const val NOTIFY_BASE_KEY = "tagent.notify.base"
@@ -131,6 +132,14 @@ class EngineStore(private val store: KeyValueStore) {
     var edgeDrawer: Boolean
         get() = store.getBoolean(EDGE_DRAWER_KEY, true)
         set(value) = store.putBoolean(EDGE_DRAWER_KEY, value)
+
+    /**
+     * The switch "Let T-Agent agents change settings" of App settings ("Phone settings" in docs/design/phone-settings.md): on by default; off makes the
+     * phone's settings read-only for agents, and no agent can turn it on. Per device on purpose: it guards this phone. It stays when the person signs out.
+     */
+    var agentChanges: Boolean
+        get() = store.getBoolean(AGENT_CHANGES_KEY, true)
+        set(value) = store.putBoolean(AGENT_CHANGES_KEY, value)
 
     /** The switch "Notifications" of App settings: on after the sign-in. */
     var notificationsEnabled: Boolean

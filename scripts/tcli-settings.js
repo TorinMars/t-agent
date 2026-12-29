@@ -6,7 +6,7 @@ const WAIT_DEFAULT = 300;
 const POLL_S = 20;
 const STDIN_MAX = 128 * 1024;
 const CODES = { ok: 0, usage: 1, auth: 2, notFound: 3, server: 4, notNow: 5, refused: 6, limited: 7, cancelled: 130 };
-const CODE_EXITS = { PAGE_ONLY: CODES.refused, NOT_MAIN_ENGINE: CODES.refused, TOO_MANY_REQUESTS: CODES.limited, CHANGED_SINCE: CODES.notNow, NOT_UNDOABLE: CODES.notNow, SESSION_SELF: CODES.refused, ENGINE_OFFLINE: CODES.server, ENGINE_NEEDS_UPDATE: CODES.server };
+const CODE_EXITS = { PAGE_ONLY: CODES.refused, NOT_MAIN_ENGINE: CODES.refused, TOO_MANY_REQUESTS: CODES.limited, CHANGED_SINCE: CODES.notNow, NOT_UNDOABLE: CODES.notNow, SESSION_SELF: CODES.refused, ENGINE_OFFLINE: CODES.server, ENGINE_NEEDS_UPDATE: CODES.server, NEEDS_PHONE: CODES.refused, PHONE_CHANGES_OFF: CODES.refused, PHONE_ON_MAIN_ENGINE: CODES.refused, PHONE_NO_ANSWER: CODES.notNow };
 
 const RULES = `Rules
   Read before you change (get, list, describe).
@@ -159,7 +159,7 @@ function describeText(item) {
 function historyText(answer) {
   if (!answer.changes.length) return 'No changes yet';
   return answer.changes.map(item => {
-    const what = item.kind === 'setting' ? `${item.setting}: ${short(item.old_text)} -> ${short(item.new_text)}` : `${item.title}${item.subject ? `: ${item.subject}` : ''}`;
+    const what = item.kind === 'phone' ? `${item.phone} ${item.setting}: ${short(item.old_text)} -> ${short(item.new_text)}` : item.kind === 'setting' ? `${item.setting}: ${short(item.old_text)} -> ${short(item.new_text)}` : `${item.title}${item.subject ? `: ${item.subject}` : ''}`;
     const marks = [item.result === 'applied' ? '' : item.result === 'started' ? 'started, how it ended is not recorded' : item.result, item.answered_on && item.answered_on.name ? `answered on ${item.answered_on.name}` : '', item.undone_at ? 'undone' : item.undoable ? 'can be undone' : ''].filter(Boolean).join(', ');
     return `${item.id}  ${item.at.slice(0, 16).replace('T', ' ')}  ${item.engine ? `${item.engine}  ` : ''}${what}${marks ? `  (${marks})` : ''}`;
   }).join('\n');
@@ -232,7 +232,7 @@ function createClient({ parseArgs, callJson, CliError, usage, EXIT }) {
       out(flags.json ? JSON.stringify(view, null, 2) : `Allowed by the user.\n${say(view.result || {})}`);
       return EXIT.ok;
     }
-    const [message, exit] = OUTCOMES[view.state] || [view.message || 'It failed', CODES.server];
+    const [message, exit] = OUTCOMES[view.state] || [view.message || 'It failed', CODE_EXITS[view.error] ?? CODES.server];
     if (flags.json) stderr.write(`${JSON.stringify({ ...view, exit })}\n`);
     else stderr.write(`tcli: ${message} (${String(view.error || view.state).toUpperCase()})\n`);
     return exit;
@@ -496,4 +496,4 @@ function createSessionCommands(shared) {
   };
 }
 
-module.exports = { createSettingsGroup, createAppGroup, createSystemGroup, createTaskGroup, createSessionCommands, formatSettings, describeText, historyText, changedText, HELPS, CODES };
+module.exports = { createClient, group, show, createSettingsGroup, createAppGroup, createSystemGroup, createTaskGroup, createSessionCommands, formatSettings, describeText, historyText, changedText, HELPS, CODES };

@@ -80,6 +80,7 @@ function createAgentSettings({
   terminal = () => require('../routes/terminal'),
   selfName = () => require('./engine-name').engineNameState(db).name,
   linkedAnswers = () => require('./linked-answers').enabledNow(),
+  phoneConfig = () => require('./phone-config').getPhoneConfig(),
   now = Date.now,
   ttlMs = TTL_MS,
   idleMs = IDLE_MS,
@@ -206,8 +207,12 @@ function createAgentSettings({
   function markUndone(id) {
     writeChanges(changes().map(item => (item.id === id ? { ...item, undone_at: new Date(now()).toISOString(), undoable: false } : item)));
   }
+  // What a change that waited for a phone turned out to be.
+  function update(id, fields) { writeChanges(changes().map(item => (item.id === id ? { ...item, ...fields } : item))); }
   // As a command or the page gets it: the raw values stay on the server.
-  const publicChange = ({ old, new: next, server_id: serverId, ...item }) => ({ ...item, undoable: Boolean(item.undoable && !item.undone_at) });
+  // A change for a phone that was never answered is over after 10 minutes (a restart drops the waiting ones).
+  const stale = item => item.kind === 'phone' && item.result === 'waiting for the phone' && now() - Date.parse(item.at) > 10 * 60_000;
+  const publicChange = ({ old, new: next, server_id: serverId, ...item }) => ({ ...item, ...(stale(item) ? { result: 'expired' } : {}), undoable: Boolean(item.undoable && !item.undone_at) });
   const history = ({ limit = 50 } = {}) => ({ changes: changes().slice(0, Math.max(1, Math.min(MAX_CHANGES, Number(limit) || 50))).map(publicChange) });
 
   function labels(caller) {
@@ -282,6 +287,8 @@ function createAgentSettings({
     const found = changes().find(item => (changeId ? item.id === changeId : item.undoable && !item.undone_at));
     if (!found) throw fail('CHANGE_NOT_FOUND', changeId ? 'There is no change with that id' : 'There is nothing to undo', 404);
     if (!found.undoable || found.undone_at) throw fail('NOT_UNDOABLE', found.undone_at ? 'This change was undone already' : 'This change cannot be undone', 409);
+    // A setting of the Android app (services/phone-config.js, "Phone settings" in docs/design/phone-settings.md).
+    if (found.kind === 'phone') return phoneConfig().undo(caller, found);
     const entry = entryOf(found.setting);
     const device = found.engine ? await target(found.engine) : null;
     if (caller && device) mayManage();
@@ -401,7 +408,7 @@ function createAgentSettings({
   function close() { if (sweeper) { clearTimer(sweeper); sweeper = null; } }
 
   return {
-    call, list, get, set: setValue, undo, history, record, outcome, who, ask, pending, answer, taskOf, status, cancel, terminalEnded, sweep, close, target, mayManage, words,
+    call, list, get, set: setValue, undo, history, record, outcome, update, who, ask, pending, answer, taskOf, status, cancel, terminalEnded, sweep, close, target, mayManage, words,
   };
 }
 

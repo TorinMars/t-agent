@@ -91,6 +91,8 @@ class SettingsActivity : SettingsScreen() {
             if (item == SettingsItem.SERVICE) {
                 val edge = switchRow(getString(R.string.settings_edge_drawer), getString(R.string.settings_edge_drawer_detail), store.edgeDrawer) { toggle -> store.edgeDrawer = toggle.isChecked }
                 withIcon(edge, R.drawable.ic_settings_edge)
+                val agents = switchRow(getString(R.string.settings_agent_changes), getString(R.string.settings_agent_changes_detail), store.agentChanges) { toggle -> store.agentChanges = toggle.isChecked }
+                withIcon(agents, R.drawable.ic_settings_service)
             }
             val (title, icon) = when (item) {
                 SettingsItem.VPN -> R.string.settings_vpn to R.drawable.ic_vpn_tile

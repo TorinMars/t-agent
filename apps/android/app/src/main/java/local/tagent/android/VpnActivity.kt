@@ -407,23 +407,14 @@ class VpnActivity : AppCompatActivity() {
         row(getString(R.string.vpn_open_source), getString(R.string.vpn_open_source_detail)) { startActivity(Intent(this, OpenSourceActivity::class.java)) }
     }
 
-    /** Saves "Test nodes less often"; a running core takes it in place like a new profile (a no-op while the VPN is off: the next start reads it). */
     private fun setTestLessOften(on: Boolean) {
-        store.testLessOften = on
+        VpnActions.setTestLessOften(this, on)
         build()
-        MihomoVpnService.reload(this, restartIfFails = true)
     }
 
-    /** Saves "Detailed log" and, while the VPN runs, gives the running core the level at once (`PATCH /configs`); the next start writes it in the config anyway. */
     private fun setDetailedLog(on: Boolean) {
-        store.detailedLog = on
+        VpnActions.setDetailedLog(this, on, failed = { Live.post { Toast.makeText(this, R.string.vpn_detailed_log_failed, Toast.LENGTH_LONG).show() } })
         build()
-        if (VpnRuntime.status != VpnRuntime.Status.ON) return
-        Live.background {
-            val level = VpnConfig.logLevel(if (on) store.profile?.let { VpnConfig.profileLogLevel(it) } else null, on)
-            val answer = VpnController.call("PATCH", MihomoApi.configsPath(), MihomoApi.logLevelBody(level))
-            if (answer == null || answer.status !in 200..299) Live.post { Toast.makeText(this, R.string.vpn_detailed_log_failed, Toast.LENGTH_LONG).show() }
-        }
     }
 
     /** Android's page of this app, where these phones keep (or link to) Autostart; the same page the Notifications screen opens for it. */
@@ -458,17 +449,11 @@ class VpnActivity : AppCompatActivity() {
     }
 
     private fun setMode(mode: String) {
-        store.mode = mode
-        // While the core carries the private network, its mode is part of the rules it was given (MeshConfig): the config is built again.
-        if (VpnRuntime.status == VpnRuntime.Status.ON && MeshRuntime.beside) {
-            MihomoVpnService.reload(this, restartIfFails = true)
-        } else if (VpnRuntime.status == VpnRuntime.Status.ON) {
-            Live.background {
-                val answer = VpnController.call("PATCH", MihomoApi.configsPath(), MihomoApi.modeBody(mode))
-                if (answer == null || answer.status !in 200..299) Live.post { Toast.makeText(this, R.string.vpn_mode_failed, Toast.LENGTH_LONG).show() }
-                else Live.post { loadGroups() }
-            }
-        }
+        VpnActions.setMode(
+            this, mode,
+            failed = { Live.post { Toast.makeText(this, R.string.vpn_mode_failed, Toast.LENGTH_LONG).show() } },
+            done = { Live.post { loadGroups() } },
+        )
     }
 
     private fun profileText(): String {

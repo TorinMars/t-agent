@@ -49,12 +49,13 @@ The alternatives:
   distribution: decide to release under GPL-3.0, or change the dictionaries (pinyin_simp or rime_wanxiang).
 - **Data provenance.** rime-ice compiles word lists from several sources (its headers name among others a Huayu list, THUOCL and Tencent word
   vectors). Their own terms were not checked. That only matters before distribution.
-- To keep this clean, third-party data is **not committed** to this repository. A script (not written yet) fetches the pinned files into `vendor/`.
-  Our changes to the schema live in `shared/` as Rime patch files (`*.custom.yaml`), written by us.
+- To keep this clean, third-party data is **not committed** to this repository. `shared/fetch.py` fetches the pinned files into `vendor/`.
+  Our changes to the schema live in `shared/rime/` as Rime patch files (`*.custom.yaml`), written by us.
 
-## Pins proposed
+## Pins
 
-The SHA-256 values are those GitHub's release API reported; they were not checked against a download.
+The pins themselves are `shared/pins.json`. The macOS library and rime-ice were downloaded and match (2026-12-29); the deps archive's value is the one
+GitHub's release API reports.
 
 | What | Version | SHA-256 |
 |---|---|---|

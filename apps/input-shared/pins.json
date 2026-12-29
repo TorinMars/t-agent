@@ -1,0 +1,26 @@
+{
+  "librime-macos": {
+    "version": "1.19.0",
+    "url": "https://github.com/rime/librime/releases/download/1.19.0/rime-1.19.0-macOS-universal.tar.bz2",
+    "sha256": "cf6ab85ebf5b4ac63db1ca227520e4d7c3a149601691f42d8cfa2872da956154",
+    "licence": "BSD-3-Clause"
+  },
+  "librime-deps-macos": {
+    "version": "1.19.0",
+    "url": "https://github.com/rime/librime/releases/download/1.19.0/rime-deps-1.19.0-macOS-universal.tar.bz2",
+    "sha256": "27545ddd36d036b8ca67b2f58f9db09d7e0aba0911c0ac24f7d5b5381d432fd6",
+    "licence": "see docs/design/dictionaries-and-licences.md"
+  },
+  "rime-ice": {
+    "version": "2026.06.30",
+    "url": "https://github.com/iDvel/rime-ice/releases/download/2026.06.30/full.zip",
+    "sha256": "675d23b070be00e1b800f9a6db033ef98f4493cd5b568ed8aa3b3541769c46ac",
+    "licence": "GPL-3.0"
+  },
+  "librime-source": {
+    "version": "1.19.0",
+    "git": "https://github.com/rime/librime.git",
+    "commit": "aca772d993f3cf6a5f51e1db03e33cfa1b58cd93",
+    "licence": "BSD-3-Clause"
+  }
+}

@@ -24,9 +24,9 @@ Phases 3 and 4 can run side by side. Each phase may be approved and released on 
 | Spike | Question |
 |---|---|
 | S1 | **Passed** (2026-12-29, `mac/scripts/check.sh`): the official macOS librime 1.19.0 loads from Swift, includes librime-lua, runs rime-ice and keeps input out of its log. arm64 needs macOS 11, Intel 10.15. |
-| S2 | Do librime, its dependencies and librime-lua build for Android arm64 with NDK 27.2? How large is the library? |
-| S3 | How long does deployment take on a phone; ship compiled dictionaries or compile on the device? Memory in use. |
-| S4 | How to type without learning (schema variant or option)? |
+| S2 | **Passed** (2026-12-29, `android/native/build.py`): all of it builds with NDK 27.2 into one `librime.so` of 5.1 MB, with librime-lua and Lua. Instrumented tests on the emulator pass. |
+| S3 | **Measured on the emulator only** (arm64 on the build Mac): the first start (copy and compile) takes about 4.4 s, the process about 130 to 145 MB (PSS), the data 48 MB and the compiled files 73 MB on disk. Compiled on the device; nothing compiled is shipped. A real phone has not been measured. |
+| S4 | **Passed**: librime 1.19's session option `private_mode` stops writing to the user dictionary; no schema variant is needed. |
 | S5 | macOS 27: a self-signed input method, its installation, and the microphone permission. |
 | S6 | A temporary speech token used from a native client; Chinese and English mixed. |
 | S7 | Two installations merging snapshots: counts, deletions, and a round stopped half way. |

@@ -33,6 +33,8 @@ The alternatives:
 | OpenCC and its data | Apache-2.0 |
 | yaml-cpp | MIT |
 | glog (only if logging is built) | BSD-3-Clause |
+| AndroidX, Material Components, Kotlin (in the Android app) | Apache-2.0 |
+| JUnit (Android tests only, not shipped) | EPL-1.0 |
 | rime-ice (schemas, dictionaries, Lua scripts) | GPL-3.0 |
 | rime-prelude, luna_pinyin, essay (only if used) | LGPL-3.0 |
 | Squirrel, Trime | GPL-3.0: read only, nothing copied |

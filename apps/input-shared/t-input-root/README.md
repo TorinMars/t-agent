@@ -15,6 +15,6 @@ The apps around librime are our own; Squirrel and Trime are not forked.
 ## What is here
 
 - `mac/` - the macOS input method (InputMethodKit): [mac/README.md](mac/README.md).
-- `android/` - the Android keyboard (`InputMethodService`). Empty until the design is approved.
+- `android/` - the Android keyboard (`InputMethodService`): [android/README.md](android/README.md).
 - `shared/` - schema choice, pins and configuration used by both: [shared/README.md](shared/README.md).
 - `docs/design/` - the design, indexed in [DESIGN.md](DESIGN.md).

@@ -48,17 +48,23 @@ Built (phase 3); how to build and check it is in [mac/README.md](../../mac/READM
 
 ## Android
 
-- One app: the keyboard service (`InputMethodService`), a small settings and pairing activity, and a library module `engine` that holds librime and
-  the JNI layer. Kotlin, `minSdk 26` and `targetSdk 35` as t-agent's Android app, arm64-v8a only in the first version.
-- librime publishes **no Android binaries** (the 1.19.0 release has macOS and Windows only). It is built from the pinned source with the NDK, together
-  with leveldb, marisa-trie, yaml-cpp, OpenCC, librime-lua and Lua, plus Boost headers and libraries. Needs a spike (S2); this is the largest
-  technical risk. librime needs CMake 3.25 or newer, which this Mac does not have ([tools.md](tools.md)).
-- The JNI layer is thin: it passes keys down and returns plain objects for the composing text, candidates and commit. Text crosses JNI as UTF-8 bytes,
-  because JNI's "modified UTF-8" breaks characters outside the basic plane (rare hanzi, emoji).
-- OpenCC's compiled data files are built by a host tool, so cross-compiling needs a host build first or the data taken from the pinned macOS release.
-  Decided in S2.
-- The microphone permission is asked for by the settings activity; a keyboard service cannot ask for it itself.
-- fcitx5-android (LGPL-2.1) is another working librime-on-Android to read for its build scripts. No code is copied without recording its licence.
+Built (phase 4); how to build and test it is in [android/README.md](../../android/README.md). Not yet used on a phone.
+
+- One app: the keyboard service (`InputMethodService`), a settings screen, and a library module `engine` with librime and the JNI layer. Kotlin,
+  `minSdk 26`, `targetSdk 35`, arm64-v8a only. No permissions at all, no backup, nothing logged.
+- librime publishes no Android binaries, so `native/build.py` builds it from the pinned source with NDK 27.2 and CMake 3.31.6, with leveldb,
+  marisa-trie, yaml-cpp, OpenCC (library only), librime-lua and Lua into one `librime.so` of 5.1 MB, `ENABLE_LOGGING=OFF`. Boost is used for headers
+  only.
+- OpenCC's compiled data files are not built: they need a host tool and only the traditional Chinese conversion reads them, which is not offered.
+  rime-ice's emoji table is plain text and works.
+- The JNI layer is thin: keys go down; the composing text, candidates and commit come back. Text crosses JNI as UTF-8 bytes, because JNI's "modified
+  UTF-8" breaks characters outside the basic plane (rare hanzi, emoji).
+- The shipped data is copied to the app's private storage after an install or update and compiled there on a background thread (S3). Until it is done
+  the keyboard types plain letters.
+- Behaviour is in `KeyboardController`, apart from the views and the engine, and unit tested. The composing pinyin is shown above the candidate bar,
+  not in the text field. The candidate grid gives a long phrase more than one cell. The microphone key is drawn dimmed and says that voice input
+  comes later. A field for numbers or phone numbers opens on the numbers page. The choice of Chinese or English is kept on the device.
+- The microphone permission is asked for by the settings activity when voice input is built; a keyboard service cannot ask for it itself.
 
 ## Chinese, English, and learning
 
@@ -75,4 +81,5 @@ Built (phase 3); how to build and check it is in [mac/README.md](../../mac/READM
 | Password | Android: the password variations of `inputType`. macOS: Secure Event Input (the system then uses its own keyboard; checked with `IsSecureEventInputEnabled` too) | keys pass through, no engine session, no candidates, no voice |
 | No personal learning | Android: `IME_FLAG_NO_PERSONALIZED_LEARNING` (incognito browsing) | Chinese works, nothing is learned, no voice |
 
-Typing without learning needs a schema variant with the user dictionary off, or another switch librime offers. Needs a spike (S4).
+Typing without learning uses librime's session option `private_mode`: nothing is written to the user dictionary while it is on (S4, checked on
+Android).

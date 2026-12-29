@@ -111,7 +111,7 @@ function createEngine() {
   app.post('/api/tasks/1/terminal/ack', (req, res) => res.json({ success: true }));
   chat.mount(app, '/api/tasks/1/terminals/t1/chat', express);
   app.use((req, res) => res.status(404).json({ error: 'not mocked' }));
-  return { app, state, db };
+  return { app, state, db, chat };
 }
 
 async function openChat(browser, base, wide, extra = {}) {
@@ -319,6 +319,19 @@ async function flow(browser, base, engine, wide) {
   await page.locator('.h5-chat-word-ask', { hasText: '\u95ee\u4e00\u95ee (1)' }).waitFor(WAIT);
   await page.keyboard.press('Escape');
   await pop.waitFor({ state: 'detached', ...WAIT });
+
+  // Claude's suggestion sent from its line is not the person's writing: no check.
+  const checks = state.checked.length;
+  engine.chat.info.suggestion = 'Show me what was changed in the last commit.';
+  engine.chat.push({ type: 'info', info: engine.chat.info });
+  // The line is there only at the end of the conversation.
+  await page.locator('.h5-chat-scroll').evaluate(node => { node.scrollTop = node.scrollHeight; });
+  await press(t, page.locator('.h5-chat-next-send'));
+  await page.locator('.h5-chat-bubble', { hasText: 'Show me what was changed' }).waitFor(WAIT);
+  await page.waitForTimeout(500);
+  assert.equal(state.checked.length, checks, 'a suggestion is not checked');
+  engine.chat.info.suggestion = null;
+  engine.chat.push({ type: 'info', info: engine.chat.info });
 
   // Off again: no check of a new message; the marks of the reply stay until its button turns them off.
   await toggleMode(t, false);

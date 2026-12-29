@@ -421,7 +421,8 @@ where the folder is no repository; `null` when there was one and it is gone.
 The host asks for it with the SDK option `promptSuggestions`. A `prompt_suggestion` message after a turn's result becomes `info.suggestion` (at most
 2,000 characters), so a page that opens later has it; it is not sent on as an `sdk` event. The host reads the stream as long as the process lives, so
 one that comes late is still taken. It is dropped when it arrives while the next turn runs or a message waits, and it becomes `null` when a message is
-sent or a turn starts. The host also shows none in plan mode or after a reply that was stopped. The SDK makes it with one small extra request per
+sent or a turn starts, and when the person closes its line: `POST …/chat/suggestion/dismiss` with `{ text }` (the one they saw; a newer one is left),
+capability `terminal:claude-chat-suggestion`. The host also shows none in plan mode or after a reply that was stopped. The SDK makes it with one small extra request per
 turn, which reuses the turn's prompt cache.
 
 **No suggestion is not a fault** in these cases, all the SDK's own: on the first message of a conversation; after an API error; in plan mode; while the

@@ -1,7 +1,7 @@
 // The parts of the input row ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md): the button on the prompt mark that hands the row over
 // (`RowPrompt`), the right end with the caption, the mic and the send arrow (`LineEnd`), and the voice input behind the mic
 // (`useLineVoice`). The row itself is the page's own draft box, restyled (Terminal.jsx `BLOCK_SURFACE`); in a chat it stands in the input box and its
-// controls are round (`chat`; "The input box and the rows under it" in docs/design/claude-chat-page.md). The pure rules are in input-block.mjs; recording is
+// controls are round (`chat`; "The input box and the rows under it" in docs/design/claude-chat-composer.md). The pure rules are in input-block.mjs; recording is
 // public/js/voice-input.js, followed here through the events on its button (`#h5-voice`, kept in the page and not shown); the held mic and
 // its choice bubbles are voice-hold.mjs and VoiceBubbles.jsx.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';

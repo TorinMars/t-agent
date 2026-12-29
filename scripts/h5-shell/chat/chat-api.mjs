@@ -92,6 +92,7 @@ export function createChatApi(base, fetcher = (...args) => fetch(...args)) {
     takeBack: id => call('DELETE', `/queue/${encodeURIComponent(id)}`),
     sendNow: id => call('POST', `/queue/${encodeURIComponent(id)}/now`, {}),
     interrupt: () => call('POST', '/interrupt', {}),
+    dismissSuggestion: text => call('POST', '/suggestion/dismiss', { text }),
     shell: (id, command) => call('POST', '/shell', { id, command }),
     stopShell: id => call('POST', `/shell/${encodeURIComponent(id)}/stop`, {}),
     commands: () => call('GET', '/commands'),
@@ -630,6 +631,10 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
         if (error.code === 'MESSAGE_NOT_QUEUED') await readQueue();
         else notify(errorSentence(error));
       }
+    },
+    // The close button of the suggestion line. Resolves false when the server did not take it.
+    async dismissSuggestion(text) {
+      try { await api.dismissSuggestion(text); return true; } catch (error) { notify(errorSentence(error)); return false; }
     },
     async interrupt() {
       try { await api.interrupt(); } catch (error) { notify(errorSentence(error)); }

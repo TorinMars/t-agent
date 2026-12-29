@@ -1,5 +1,5 @@
-// The parts of a Claude chat's composer that are not the page's own input box ("The composer" in docs/design/claude-chat-page.md): the plus of the classic
-// composer (the upload of pictures and files), the tools' menu of a right click on the input row, what typing "/" offers, taking the suggested next message and
+// The parts of a Claude chat's composer that are not the page's own input box ("The composer" in docs/design/claude-chat-composer.md): the plus of the classic
+// composer (the upload of pictures and files), the tools' menu of a right click on the input row, what typing "/" offers, the keys that take the suggested next message and
 // the chat's rows of the header's More menu. Also the suggestion chips under an empty chat's composer. A lazy part (lazy-screens.jsx). shell-core.mjs is
 // imported only to keep the first screen's modules in one shared chunk.
 import './shell-core.mjs';
@@ -271,35 +271,25 @@ function SlashSuggest({ ui }) {
   );
 }
 
-// The suggested next message is the empty box's placeholder (Terminal.jsx). Taking it puts it into the box and never sends it: Tab or the Right arrow
-// on a computer, a tap on its words on a touch screen.
-function useSuggestion(ui, suggestion, touch) {
+// The suggested next message has its line over the box (chat/ChatSuggestionLine.jsx). Tab or the Right arrow in the empty box takes it into the box
+// too, and never sends it.
+function useSuggestion(ui, suggestion) {
   useEffect(() => {
     const input = box();
     if (!input || !suggestion) return undefined;
-    const take = () => ui.actions.insertIntoDraft(suggestion);
     const key = event => {
       if (input.value || event.isComposing || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || (event.key !== 'Tab' && event.key !== 'ArrowRight')) return;
       event.preventDefault();
-      take();
-    };
-    // On its words only: a tap beside them puts the caret into the box as usual.
-    const tap = event => {
-      if (input.value || !touch) return;
-      const style = getComputedStyle(input);
-      const context = document.createElement('canvas').getContext('2d');
-      context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-      if (event.clientX - input.getBoundingClientRect().left <= (parseFloat(style.paddingLeft) || 0) + context.measureText(input.placeholder).width + 8) take();
+      ui.actions.insertIntoDraft(suggestion);
     };
     input.addEventListener('keydown', key);
-    input.addEventListener('click', tap);
-    return () => { input.removeEventListener('keydown', key); input.removeEventListener('click', tap); };
-  }, [ui, suggestion, touch]);
+    return () => input.removeEventListener('keydown', key);
+  }, [ui, suggestion]);
 }
 
 export function ChatTools({ ui, state, onMenu, line = null }) {
   const chat = state.chatView;
-  useSuggestion(ui, chat && !chat.request && !chat.running ? (chat.info && chat.info.suggestion) || '' : '', state.input !== 'pointer');
+  useSuggestion(ui, chat && !chat.request && !chat.running ? (chat.info && chat.info.suggestion) || '' : '');
   if (!chat) return null;
   return (
     <>

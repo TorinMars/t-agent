@@ -313,6 +313,13 @@ function createClaudeChatHost({
     entry.info = { ...entry.info, suggestion: null };
     emit(entry, { type: 'info', info: shownInfo(entry) });
   }
+  // The person closed the suggestion line: gone on every page. `text`: the one they saw, so that a newer one is left.
+  function dismissSuggestion(taskId, terminalId, input = {}) {
+    rowOf(taskId, terminalId);
+    const entry = known(taskId, terminalId);
+    if (entry && (typeof input.text !== 'string' || (entry.info && entry.info.suggestion === input.text))) dropSuggestion(entry);
+    return { ok: true };
+  }
   function setInfo(entry, patch) {
     const next = { ...entry.info, ...patch };
     // Plan mode has no suggested next message: an earlier one is not left standing.
@@ -2066,7 +2073,7 @@ function createClaudeChatHost({
   }
 
   return {
-    rewindPreview, rewind, undoRewind, fork, answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, offerCopy, linkResult, runCommand, stopCommand, mcpList, mcpDo, screenOf, permissionRule, configChange, loginStart, loginCode, commands, search, picture, exportAs, taskOutput, taskProgress, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, choosePermission, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename, browserCall, browserAnswersChanged,
+    dismissSuggestion, rewindPreview, rewind, undoRewind, fork, answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, offerCopy, linkResult, runCommand, stopCommand, mcpList, mcpDo, screenOf, permissionRule, configChange, loginStart, loginCode, commands, search, picture, exportAs, taskOutput, taskProgress, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, choosePermission, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename, browserCall, browserAnswersChanged,
     get: (taskId, terminalId) => {
       const entry = known(taskId, terminalId);
       const background = entry ? [...entry.background.values()] : [];

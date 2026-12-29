@@ -1,4 +1,4 @@
-// When a chat's input box is two rows ("The input box and the rows under it" in docs/design/claude-chat-page.md).
+// When a chat's input box is two rows ("The input box and the rows under it" in docs/design/claude-chat-composer.md).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 

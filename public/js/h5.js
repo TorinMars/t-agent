@@ -3374,6 +3374,11 @@
   // "Copy output" of a command of a chat: inside its tap, so the browser allows the write.
   ui.actions.chatCommand = text => Boolean(chat && chat.view && chat.view.command(text));
   ui.actions.chatCopy = text => { void TerminalClipboard.writeText(text).then(ok => tell(ok ? 'Copied' : 'Could not copy', ok ? 'success' : 'error')); };
+  // The send button of the suggestion line: the text as it is; the draft and the waiting images stay. Resolves false when it did not go.
+  ui.actions.chatSendSuggestion = async text => {
+    if (!chat || !chat.view) return false;
+    try { await chat.view.send({ text }); return true; } catch (error) { tell(error.message, 'error'); return false; }
+  };
   ui.actions.chatStop = () => { if (chat && chat.view) void chat.view.interrupt(); };
   ui.actions.chatSettings = change => { if (chat && chat.view) void chat.view.settings(change); };
   // The More menu's entries of a chat (ChatComposer.jsx): 'find', 'pick' (rewind), 'fork', 'export'.
@@ -5760,7 +5765,7 @@
     if (Boolean(ui.get().chatShell) !== shellMode) ui.set({ chatShell: shellMode });
     publishDraft();
     // A chat's composer on a touch screen: whether the text takes two lines is measured in the one-row layout (the attribute off), so the wider layout
-    // that follows cannot turn itself off again ("The composer" in docs/design/claude-chat-page.md). Its scroll is kept over the measuring.
+    // that follows cannot turn itself off again ("The composer" in docs/design/claude-chat-composer.md). Its scroll is kept over the measuring.
     const composer = translateForm.closest('.h5-composer');
     const scrolled = input.scrollTop;
     composer?.removeAttribute('data-multi');

@@ -37,8 +37,9 @@ const pill = theme => ({
 // `jump`: { key, seq }, once per `seq`: that row is brought into view and marked for a moment.
 // `onFill`: the view is not filled, older pages are wanted. `drawn`: how often a whole conversation was put there at once (then nothing fades in).
 // `fresh`: what was new when the visit began ({ count, plus, key }, new-since.mjs); `onNew` brings its divider into view. `updating` / `stale`: a
-// kept conversation is being brought up to date, or could not be (`retry`).
-export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sends = 0, memory = {}, jump: target = null, drawn = 0, fresh: news = null, visit = 0, onNew, updating = false, stale = false, retry, onSeen }) {
+// kept conversation is being brought up to date, or could not be (`retry`). `foot(covered)`: what stands in the room at the end (the suggestion
+// line); `covered` while the person is away from the end or something else is there.
+export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sends = 0, memory = {}, jump: target = null, drawn = 0, fresh: news = null, visit = 0, onNew, updating = false, stale = false, retry, onSeen, foot = null }) {
   const [back] = useState(() => (memory.place && !memory.place.follow && rows.some(row => row.key === memory.place.key) ? memory.place : null));
   const restore = useRef(back);
   const box = useRef(null);
@@ -96,13 +97,15 @@ export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sen
     if (mark && mark.offsetTop + mark.offsetHeight > node.scrollTop && mark.offsetTop < node.scrollTop + node.clientHeight) { setDone(true); return; }
     setAbove(!mark || mark.offsetTop < node.scrollTop);
   };
+  // The empty room at the end (`foot`): the suggestion line floats in it, so a line that is only there does not count as in view.
+  const endRoom = () => parseFloat(getComputedStyle(content.current).getPropertyValue('--h5-chat-end')) || 0;
   // The background results in view keep their shape from now on (`onSeen`). Lines in an opened group are not counted: the group stays whole.
   const lookForSeen = () => {
     const node = box.current;
     if (!onSeen || !node || !node.clientHeight || !content.current) return;
     const list = content.current.children;
     const top = node.scrollTop + SEEN_EDGE;
-    const bottom = node.scrollTop + node.clientHeight - SEEN_EDGE;
+    const bottom = node.scrollTop + node.clientHeight - SEEN_EDGE - endRoom();
     let low = 0;
     let high = list.length;
     while (low < high) { const mid = (low + high) >> 1; if (list[mid].offsetTop + list[mid].offsetHeight > top) high = mid; else low = mid + 1; }
@@ -118,11 +121,12 @@ export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sen
     const node = box.current;
     if (!node || !content.current || !node.clientHeight) return;
     const left_ = [];
+    const bottom = node.scrollTop + node.clientHeight - endRoom();
     for (const key of unseen.current) {
       const row = lineOf.get(key);
       const at = row && content.current.querySelector(`[data-key="${CSS.escape(row.key)}"]`);
       // Seen: the line itself (its first 32px) is wholly in view, not only an edge of it at the bottom.
-      if (!row || (at && at.offsetTop + Math.min(at.offsetHeight, 32) <= node.scrollTop + node.clientHeight && at.offsetTop >= node.scrollTop - 4)) unseen.current.delete(key);
+      if (!row || (at && at.offsetTop + Math.min(at.offsetHeight, 32) <= bottom && at.offsetTop >= node.scrollTop - 4)) unseen.current.delete(key);
       else left_.push(row);
     }
     const next = { count: left_.length, waits: left_.some(row => row.waits), first: left_.length ? left_[0].key : null };
@@ -318,10 +322,13 @@ export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sen
       <Box ref={box} className="h5-chat-scroll" onScroll={note} onClickCapture={hold} tabIndex={0} aria-label={t('Conversation')} role="log"
         // Its own stacking context: nothing raised inside the conversation (a message's actions) paints over "Jump to latest" or takes its tap.
         sx={{ isolation: 'isolate', flex: '1 1 auto', minWidth: 0, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', outline: 'none' }}>
-        <Box ref={content} sx={theme => ({ position: 'relative', display: 'flow-root', ...column(theme), pt: 1, pb: 1.5, [TOUCH]: { ...column(theme)[TOUCH], pb: 2 } })} data-rows={rows.length}>
+        <Box ref={content} sx={theme => ({ position: 'relative', display: 'flow-root', ...column(theme), pt: 1, pb: 1.5, [TOUCH]: { ...column(theme)[TOUCH], pb: 2 },
+          // The empty room for the suggestion line is always there, so nothing moves when it comes or goes.
+          ...(foot ? { '--h5-chat-end': `${theme.chat.suggestion.room}px`, pb: `${12 + theme.chat.suggestion.room}px`, [TOUCH]: { ...column(theme)[TOUCH], '--h5-chat-end': `${theme.chat.suggestion.roomTouch}px`, pb: `${16 + theme.chat.suggestion.roomTouch}px` } } : null) })} data-rows={rows.length}>
           {rows.slice(start).map(row => <Box key={row.key} data-key={row.key} sx={{ display: 'flow-root' }}>{renderRow(marks.has(row.key) && !(row.type === 'bg-group' && row.open) ? { ...row, fresh: marks.get(row.key) } : row)}</Box>)}
         </Box>
       </Box>
+      {foot ? foot(away || Boolean(results.count) || updating || stale) : null}
       {news && above && !done ? (
         <Button size="small" variant="contained" color="inherit" className="h5-chat-new" onClick={onNew} startIcon={<Icon name="arrowUp" size={16} />} data-count={news.count}
           sx={theme => ({ ...pill(theme), top: theme.chat.pill.edge, color: theme.chat.pill.text, border: 1, borderColor: theme.chat.line })}>{news.count === 1 && !news.plus ? t('1 new message') : tfill('{1} new messages', `${news.count}${news.plus ? '+' : ''}`)}</Button>

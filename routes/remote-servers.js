@@ -478,6 +478,7 @@ router.post(`${CHAT_ROUTE}/shell/:runId/stop`, smallBody, forwardChat(req => `${
 for (const [method, suffix, success, capability] of [['post', '/rewind/preview', 200, 'rewind'], ['post', '/rewind', 200, 'rewind'], ['delete', '/rewind', 200, 'rewind'], ['post', '/fork', 201, 'fork']]) {
   router[method](`${CHAT_ROUTE}${suffix}`, smallBody, forwardChat(req => `${chatPath(req)}${suffix}`, { success, capability: `terminal:claude-chat-${capability}` }));
 }
+router.post(`${CHAT_ROUTE}/suggestion/dismiss`, smallBody, forwardChat(req => `${chatPath(req)}/suggestion/dismiss`, { capability: 'terminal:claude-chat-suggestion' }));
 router.post(`${CHAT_ROUTE}/interrupt`, smallBody, forwardChat(req => `${chatPath(req)}/interrupt`));
 router.post(`${CHAT_ROUTE}/requests/:requestId`, smallBody, forwardChat(req => `${chatPath(req)}/requests/${encodeURIComponent(req.params.requestId)}`));
 router.post(`${CHAT_ROUTE}/open-link-result`, smallBody, forwardChat(req => `${chatPath(req)}/open-link-result`));

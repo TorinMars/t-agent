@@ -1,6 +1,17 @@
 # T-Input: design
 
-State: **proposed, not yet approved by the owner** (2026-12-29). Nothing is built.
+State: **approved by the owner** (2026-12-29, "as proposed"), with the screens. Development has started.
+
+## Approved choices (2026-12-29)
+
+- Dictionaries: rime-ice (GPL-3.0).
+- Simplified Chinese, full pinyin, 26-key layout.
+- The microphone key is in the bottom row of the phone keyboard.
+- The Mac windows are dark only.
+- T-Agent is reached only over HTTPS or the private network (or loopback).
+- No CI at first.
+- English words are not learned.
+- Screens: the Mac prototype `pr-wkqa0dul7d` and the Android prototype, both in T-Agent's Prototypes.
 
 | Document | What it covers |
 |---|---|

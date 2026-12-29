@@ -2,7 +2,7 @@
 
 The owner's own input method for macOS and Android phones.
 
-**Status: design only.** Nothing can be installed yet.
+**Status: in development.** Nothing is released yet.
 
 ## The first version
 

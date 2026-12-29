@@ -44,6 +44,7 @@ side. On Android it is the app's internal storage, excluded from Android backup 
 
 ## Screens
 
-Not designed here. The candidate window, the keyboard, the settings and the voice states are prototyped separately and approved by the owner first.
+The candidate window, the keyboard, the settings and the voice states were prototyped separately and approved by the owner (2026-12-29; the Mac
+prototype is `pr-wkqa0dul7d`). The Mac windows are dark only; the microphone key of the phone keyboard is in its bottom row.
 This design only fixes what the engine offers them: the composing text, a page of candidates with comments, paging, choosing, deleting a learned word,
 switching Chinese and English, and the voice states (idle, listening, finishing, failed).

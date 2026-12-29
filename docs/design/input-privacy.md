@@ -46,7 +46,7 @@ The user dictionary can hold names, places and work terms. So:
 ## Transport
 
 The device token and the words travel only over HTTPS, over the owner's private network (WireGuard), or on the same computer (loopback). Plain HTTP on
-a local network is refused unless the owner decides otherwise (open question).
+a local network is refused (the owner's decision, 2026-12-29).
 
 ## Audio
 

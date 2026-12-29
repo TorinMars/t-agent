@@ -21,8 +21,6 @@ Phases 3 and 4 can run side by side. Each phase may be approved and released on 
 
 ## Spikes
 
-None has been run. All need the design approved first.
-
 | Spike | Question |
 |---|---|
 | S1 | Does the official macOS librime 1.19.0 load from Swift, include librime-lua, run rime-ice and keep input out of its log? Which macOS versions? |
@@ -33,12 +31,15 @@ None has been run. All need the design approved first.
 | S6 | A temporary speech token used from a native client; Chinese and English mixed. |
 | S7 | Two installations merging snapshots: counts, deletions, and a round stopped half way. |
 
-## Open questions for the owner
+## Questions answered by the owner (2026-12-29)
 
-1. **Dictionaries:** rime-ice (GPL-3.0, proposed) or a permissive set, in case you may one day give the app to someone?
-2. **English learning:** in the first version only Chinese words are learned. Should English words and frequencies be learned and synced too?
-3. **Plain HTTP:** require HTTPS or the private network for T-Agent (proposed), or also allow plain HTTP on the home network?
-4. **Company computer:** may a company Mac use T-Input with word sync, only receive words, or not sync at all?
-5. **Speech provider:** which one do you use in T-Agent now? The first build implements that one.
-6. **Simplified and traditional, double pinyin, nine-key:** is simplified full pinyin on a 26-key layout enough for the first version (proposed)?
-7. **CI:** none at first, since a private repository is billed for macOS minutes. Is that right?
+1. Dictionaries: rime-ice.
+2. English words are not learned.
+3. T-Agent only over HTTPS or the private network; no plain HTTP on the home network.
+4. Simplified full pinyin on a 26-key layout is enough for the first version.
+5. No CI at first.
+
+## Still open
+
+1. **Company computer:** may a company Mac use T-Input with word sync, only receive words, or not sync at all? (Before phase 6.)
+2. **Speech provider:** which one is used in T-Agent now? The first build implements that one. (Before phase 5.)

@@ -4,8 +4,8 @@ T-Input is the owner's own input method for macOS and Android phones. The design
 
 ## The order of work
 
-- **Design first.** No product or spike code, fetch or build scripts, or engine and dictionary downloads before the owner has approved the design
-  (the owner's rule, 2026-12-29). The screens are prototyped separately and approved by the owner before they are built.
+- **Design first.** The design and the first screens were approved on 2026-12-29 ([DESIGN.md](DESIGN.md)). A new screen or a change to an approved one
+  is prototyped and approved by the owner before it is built, and a change to the design is agreed before the code.
 - The phases and what each is checked with are in [docs/design/phases.md](docs/design/phases.md).
 
 ## Repository

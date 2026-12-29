@@ -9,7 +9,7 @@ enum BuildTools {
         let reps = [1, 2].map { scale -> NSBitmapImageRep in
             let size = NSSize(width: 16, height: 16)
             let rep = bitmap(size: size, scale: CGFloat(scale))
-            draw(into: rep) { ModeIndicator.icon("中", size: size).draw(in: NSRect(origin: .zero, size: size)) }
+            draw(into: rep) { ModeIndicator.icon("\u{4E2D}", size: size).draw(in: NSRect(origin: .zero, size: size)) }
             return rep
         }
         finish(NSBitmapImageRep.representationOfImageReps(in: reps, using: .tiff, properties: [:]), at: file)
@@ -19,7 +19,7 @@ enum BuildTools {
         let view = CandidateView()
         view.composition = Composition(
             preedit: "jin tian tian qi", cursor: 16,
-            candidates: ["今天天气", "今天", "金田", "今田"].map { Candidate(text: $0) })
+            candidates: ["\u{4ECA}\u{5929}\u{5929}\u{6C14}", "\u{4ECA}\u{5929}", "\u{91D1}\u{7530}", "\u{4ECA}\u{7530}"].map { Candidate(text: $0) })
         view.frame = NSRect(origin: .zero, size: view.fittingSize)
         let rep = bitmap(size: view.bounds.size, scale: 2)
         view.cacheDisplay(in: view.bounds, to: rep)
@@ -53,7 +53,7 @@ enum BuildTools {
             let date = type("rq").composition?.candidates.first?.text ?? ""
             _ = handler.commitRaw()
             rime.shutdown()
-            let ok = composed?.candidates.first?.text == "你好" && committed == "你好" && date.hasPrefix("20")
+            let ok = composed?.candidates.first?.text == "\u{4F60}\u{597D}" && committed == "\u{4F60}\u{597D}" && date.hasPrefix("20")
             print("self-check \(ok ? "ok" : "FAILED"): librime \(rime.version), nihao gives \(committed ?? "-"), rq gives \(date)")
             exit(ok ? 0 : 1)
         } catch {

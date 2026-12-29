@@ -16,7 +16,7 @@ final class FakeEngine: InputEngine {
         switch key {
         case 0x61...0x7a: rawInput.append(Character(UnicodeScalar(UInt8(key))))
         case 0x20 where !rawInput.isEmpty: commit = rawInput + "!"; rawInput = ""
-        case 0x2c where rawInput.isEmpty: commit = "，"
+        case 0x2c where rawInput.isEmpty: commit = "\u{FF0C}"
         case 0xff1b where !rawInput.isEmpty: rawInput = ""
         default: return false
         }
@@ -87,7 +87,7 @@ final class KeyHandlerTests: XCTestCase {
     }
 
     func testPunctuationCommitsWhenNothingIsComposed() {
-        XCTAssertEqual(send(key(",", 43)).commit, "，")
+        XCTAssertEqual(send(key(",", 43)).commit, "\u{FF0C}")
     }
 
     func testShiftTapSwitchesBothWays() {

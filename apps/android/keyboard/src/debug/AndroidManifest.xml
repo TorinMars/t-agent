@@ -5,6 +5,7 @@
         <activity
             android:name=".TestFieldActivity"
             android:exported="true"
+            android:theme="@style/Theme.input_Keyboard"
             android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
     </application>
 </manifest>

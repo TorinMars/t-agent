@@ -1,8 +1,9 @@
 // swift-tools-version:5.9
 import PackageDescription
 
-// The pinned librime of shared/pins.json, fetched by shared/fetch.py.
-let rimeLib = Context.packageDirectory + "/../vendor/librime-macos/1.19.0/dist/lib"
+// The pinned librime of ../input-shared/pins.json, fetched by ../input-shared/fetch.py into the user's vendor folder.
+let vendor = Context.environment["T_INPUT_VENDOR"] ?? (Context.environment["HOME"] ?? "") + "/.local/share/t-agent/input-vendor"
+let rimeLib = vendor + "/librime-macos/1.19.0/dist/lib"
 let linkRime: [LinkerSetting] = [.unsafeFlags(["-L", rimeLib]), .linkedLibrary("rime.1")]
 
 let package = Package(

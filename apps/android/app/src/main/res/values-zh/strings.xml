@@ -935,6 +935,10 @@
     <string name="mesh_vpn_back_text">私有网络已停止，被它顶替的 VPN 仍是关闭的。点按以打开 Android 的 VPN 设置。</string>
 
     <!-- The shared clipboard (ClipboardActivity.kt and the one-tap send). -->
+    <string name="settings_keyboard">键盘</string>
+    <string name="settings_keyboard_off">T-Input 未启用</string>
+    <string name="settings_keyboard_on">T-Input 已启用</string>
+    <string name="settings_keyboard_chosen">T-Input 是当前键盘</string>
     <string name="settings_clipboard">共享剪贴板</string>
     <string name="settings_clipboard_on">已开启</string>
     <string name="settings_clipboard_paused">这部手机的共享已关闭</string>

@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.TInput" parent="Theme.MaterialComponents.NoActionBar">
-        <item name="colorPrimary">@color/primary</item>
-        <item name="colorOnPrimary">@color/on_primary</item>
-        <item name="colorSecondary">@color/primary</item>
-        <item name="android:colorBackground">@color/bg</item>
-        <item name="colorSurface">@color/bg</item>
-        <item name="android:statusBarColor">@color/bg</item>
-        <item name="android:navigationBarColor">@color/bg</item>
+    <style name="Theme.input_Keyboard" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="colorPrimary">@color/input_primary</item>
+        <item name="colorOnPrimary">@color/input_on_primary</item>
+        <item name="colorSecondary">@color/input_primary</item>
+        <item name="android:colorBackground">@color/input_bg</item>
+        <item name="colorSurface">@color/input_bg</item>
+        <item name="android:statusBarColor">@color/input_bg</item>
+        <item name="android:navigationBarColor">@color/input_bg</item>
     </style>
 </resources>

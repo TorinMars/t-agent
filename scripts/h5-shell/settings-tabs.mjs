@@ -109,6 +109,8 @@ export const PARTS = {
   clipboard: ['app:clipboard', 'all', 'app:clipboard'],
   // The Editor app (EditorSettings.jsx): auto save and word wrap, one choice for every device and engine.
   editor: ['app:editor', 'shared', 'app:editor'],
+  // The Keyboard app (KeyboardApp.jsx): T-Input's page, the same in every tab; nothing of it is kept on the server.
+  input: ['app:input', 'all', 'app:input'],
   // Apps and plugins (PluginMarketGroup.jsx, "Apps and plugins" in docs/design/plugin-market.md): one list of the apps and the plugins. The third entry names the page
   // of the plugin a part is drawn in (plugin-catalog.mjs).
   'plugin-market': ['plugins', 'shared'],

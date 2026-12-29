@@ -1,0 +1,158 @@
+package local.tagent.android.keyboard
+
+import android.content.Intent
+import android.os.Bundle
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.LinearLayout.LayoutParams.MATCH_PARENT
+import android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+import android.widget.ScrollView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.google.android.material.button.MaterialButton
+import local.tagent.android.keyboard.ime.color
+import local.tagent.android.keyboard.ime.dp
+import local.tagent.android.keyboard.ime.icon
+import local.tagent.android.keyboard.ime.label
+import local.tagent.android.rime.Dictionary
+import local.tagent.android.rime.DictionaryDownload
+import local.tagent.android.rime.RimeHost
+
+/** The settings: turning the keyboard on, and what it does with what is typed. */
+class KeyboardSettingsActivity : AppCompatActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Preparing here means the dictionary is compiled before the keyboard is first opened.
+        RimeHost.prepare(this) { show() }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        DictionaryFetch.onChange = { show() }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        DictionaryFetch.onChange = null
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // The system's keyboard picker is a dialog, so this is when its result shows.
+        if (hasFocus) show()
+    }
+
+    private fun show() {
+        val manager = getSystemService(InputMethodManager::class.java)
+        val enabled = manager.enabledInputMethodList.any { it.packageName == packageName }
+        val current = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.startsWith("$packageName/") == true
+
+        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        rows.addView(title())
+        rows.addView(section(R.string.input_section_keyboard))
+        rows.addView(
+            row(
+                R.string.input_enable_title, if (enabled) R.string.input_enable_done else R.string.input_enable_hint, R.string.input_enable_action,
+            ) { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) },
+        )
+        rows.addView(
+            row(
+                R.string.input_choose_title, if (current) R.string.input_choose_done else R.string.input_choose_hint, R.string.input_choose_action, enabled && !current,
+            ) { manager.showInputMethodPicker() },
+        )
+        rows.addView(section(R.string.input_section_dictionary))
+        rows.addView(dictionaryRow())
+        rows.addView(
+            row(R.string.input_notices_title, R.string.input_notices_hint, R.string.input_notices_action) {
+                startActivity(Intent(this, NoticesActivity::class.java))
+            },
+        )
+        rows.addView(section(R.string.input_section_words))
+        rows.addView(row(R.string.input_later_title, R.string.input_later_hint))
+        rows.addView(section(R.string.input_section_privacy))
+        rows.addView(row(R.string.input_privacy_title, R.string.input_privacy_hint))
+
+        val scroll = ScrollView(this).apply { addView(rows) }
+        ViewCompat.setOnApplyWindowInsetsListener(scroll) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        setContentView(scroll)
+        ViewCompat.requestApplyInsets(scroll)
+    }
+
+    /** The dictionary (rime-ice, GPL-3.0): where it comes from and what it is, before the person downloads it. */
+    private fun dictionaryRow(): View {
+        val version = DictionaryDownload.VERSION
+        val installed = Dictionary.installed(RimeHost.root(this), DictionaryDownload.SHA256)
+        val fetch = DictionaryFetch.state
+        val hint = when {
+            fetch is DictionaryFetch.State.Downloading && fetch.percent != null -> getString(R.string.input_dictionary_downloading_percent, fetch.percent)
+            fetch is DictionaryFetch.State.Downloading -> getString(R.string.input_dictionary_downloading)
+            fetch is DictionaryFetch.State.Installing -> getString(R.string.input_dictionary_installing)
+            installed && RimeHost.state == RimeHost.State.PREPARING -> getString(R.string.input_dictionary_compiling)
+            installed && RimeHost.state == RimeHost.State.FAILED -> getString(R.string.input_dictionary_broken)
+            installed -> getString(R.string.input_dictionary_installed, version)
+            fetch is DictionaryFetch.State.Failed -> getString(R.string.input_dictionary_failed)
+            else -> getString(R.string.input_dictionary_missing)
+        }
+        val busy = fetch is DictionaryFetch.State.Downloading || fetch is DictionaryFetch.State.Installing
+        val action = if (installed) null else R.string.input_dictionary_action
+        return row(getString(R.string.input_dictionary_title, version), hint, action, !busy) { DictionaryFetch.start(this) }
+    }
+
+    private fun title() = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(56)
+        val back = FrameLayout(context).apply {
+            addView(icon(R.drawable.input_ic_back, R.color.input_text), FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
+            contentDescription = getString(R.string.input_settings_back)
+            isClickable = true
+            setOnClickListener { finish() }
+        }
+        addView(back, LinearLayout.LayoutParams(dp(56), dp(56)))
+        addView(label(getString(R.string.input_settings_title), 18f, R.color.input_text))
+    }
+
+    private fun section(text: Int) = label(getString(text), 11f, R.color.input_primary).apply {
+        letterSpacing = 0.1f
+        setPadding(dp(16), dp(16), dp(16), dp(4))
+    }
+
+    private fun row(title: Int, hint: Int, action: Int? = null, available: Boolean = true, onClick: () -> Unit = {}): View =
+        row(getString(title), getString(hint), action, available, onClick)
+
+    private fun row(title: String, hint: String, action: Int?, available: Boolean, onClick: () -> Unit): View {
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(label(title, 15f, R.color.input_text))
+            addView(label(hint, 12f, R.color.input_dim).apply { setPadding(0, dp(4), 0, 0) })
+        }
+        val row = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(56)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            addView(texts, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            if (action != null) {
+                addView(
+                    MaterialButton(context, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+                        text = getString(action)
+                        isEnabled = available
+                        setOnClickListener { onClick() }
+                    },
+                )
+            }
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(View(context).apply { setBackgroundColor(color(R.color.input_line)) }, LinearLayout.LayoutParams(MATCH_PARENT, dp(1)))
+        }
+    }
+}

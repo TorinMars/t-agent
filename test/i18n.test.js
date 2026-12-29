@@ -222,6 +222,8 @@ const CJK_ALLOWED = new Set([
   'test/mindmap-note.test.js',
   // The Android app's Chinese ("The Android app" in docs/design/interface-language.md): its one Chinese resource folder, nothing else of the app.
   ...ANDROID_ZH_FILES,
+  // The keyboard module's (test/input-app.test.js checks it against its English).
+  'apps/android/keyboard/src/main/res/values-zh/strings.xml',
 ]);
 function sourceFiles(dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -230,7 +232,9 @@ function sourceFiles(dir, out = []) {
     if (entry.name === 'worktrees' && path.basename(dir) === '.claude') continue;
     const full = path.join(dir, entry.name);
     // Gradle's output (the merged resources hold the Chinese again) and its cache are not source.
-    if (['build', '.gradle'].includes(entry.name) && path.relative(ROOT, full).startsWith(`apps${path.sep}android`)) continue;
+    if (['build', '.gradle', '.cache', '.cxx'].includes(entry.name) && path.relative(ROOT, full).startsWith(`apps${path.sep}android`)) continue;
+    // What the native builds of T-Input copy or write there (ignored by git).
+    if (['.build', 'dist'].includes(entry.name) && path.relative(ROOT, full).startsWith(`apps${path.sep}input-macos`)) continue;
     if (entry.isDirectory()) sourceFiles(full, out);
     else if (/\.(js|cjs|html|css|sh|py|sql|md|json|yml|yaml|svg|example|swift|kt|kts|xml)$/.test(entry.name) && entry.name !== 'package-lock.json') out.push(full);
   }

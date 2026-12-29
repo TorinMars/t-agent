@@ -1,6 +1,6 @@
-# mac
+# The Mac input method (T-Input)
 
-The macOS input method (InputMethodKit, Swift). Design: [../docs/design/engine.md](../docs/design/engine.md).
+The macOS input method (InputMethodKit, Swift). Design: [../../docs/design/input-engine.md](../../docs/design/input-engine.md).
 
 | Path | What it is |
 |---|---|
@@ -11,21 +11,22 @@ The macOS input method (InputMethodKit, Swift). Design: [../docs/design/engine.m
 | `Tests/TInputKitTests/` | Unit tests of the key handling. |
 | `Resources/` | `Info.plist` and the English and Chinese texts. |
 
-Needs Xcode. Both scripts fetch the pinned files into `vendor/` first and write only inside the repository and temporary folders.
+Needs Xcode. Both scripts fetch the pinned files into `~/.local/share/t-agent/input-vendor` first (`T_INPUT_VENDOR` overrides it) and write only there, inside this
+folder and in temporary folders.
 
 ```sh
-mac/scripts/check.sh   # unit tests, then nihao and friends through librime
-mac/scripts/build.sh   # build/mac/T-Input.app, ad-hoc signed, with a self-check of the bundle
+apps/input-macos/scripts/check.sh   # unit tests, then nihao and friends through librime
+apps/input-macos/scripts/build.sh   # apps/input-macos/dist/T-Input.app (also: npm run build:mac-input), ad-hoc signed, with a self-check of the bundle
 ```
 
-`swift test` alone runs the unit tests (from `mac/`, after `python3 -I ../shared/fetch.py librime-macos` once).
+`swift test` alone runs the unit tests (from this folder, after `python3 -I ../input-shared/fetch.py librime-macos` once).
 
 ## Installing
 
 Installing changes the Mac and **needs the owner's approval**; no script does it.
 
-1. `mac/scripts/build.sh`
-2. `mkdir -p "$HOME/Library/Input Methods" && ditto build/mac/T-Input.app "$HOME/Library/Input Methods/T-Input.app"`
+1. `npm run build:mac-input`
+2. `mkdir -p "$HOME/Library/Input Methods" && ditto apps/input-macos/dist/T-Input.app "$HOME/Library/Input Methods/T-Input.app"`
 3. Log out and log in, so that macOS finds the new input method.
 4. System Settings > Keyboard > Text Input > Edit... > + > Chinese, Simplified > T-Input > Add.
 5. Choose T-Input in the input menu. The first use compiles the dictionaries (a few seconds; plain letters until then).

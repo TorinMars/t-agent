@@ -1,14 +1,13 @@
 # Architecture
 
-> Part of the T-Input design. The index of all parts is [DESIGN.md](../../DESIGN.md).
+> Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
 ## Decisions of the owner (2026-12-29)
 
 - The typing engine is Rime (librime) on both platforms.
-- The first version has Chinese pinyin and English typing, voice input, and sync of the person's own words and frequencies through T-Agent.
-- The GitHub repository is private.
+- The first version has Chinese pinyin and English typing; voice input and sync of the person's own words come after.
+- The code is part of T-Agent's public repository, and the Android keyboard is part of the T-Agent app ([app-merge.md](app-merge.md)). This replaces the private repository, the separate app and the pairing of the first design.
 - The app shells are our own. Squirrel and Trime (GPL) are not forked.
-- Design is approved before anything is developed.
 
 ## The parts
 

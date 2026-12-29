@@ -1,12 +1,12 @@
 # Dictionaries and licences
 
-> Part of the T-Input design. The index of all parts is [DESIGN.md](../../DESIGN.md).
+> Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
 Licences below were read from the projects on GitHub on 2026-12-29. This is an engineering reading, not legal advice.
 
 ## The choice
 
-**rime-ice (雾凇拼音)** as the schema and dictionaries, on librime.
+**rime-ice (the pinyin schema "Wusong")** as the schema and dictionaries, on librime.
 
 - Simplified Chinese, actively maintained, a large word list, English and mixed Chinese-English words, a ready nine-key schema for later.
 - Its costs: GPL-3.0, and it needs librime-lua.
@@ -39,24 +39,18 @@ The alternatives:
 | rime-prelude, luna_pinyin, essay (only if used) | LGPL-3.0 |
 | Squirrel, Trime | GPL-3.0: read only, nothing copied |
 
-## What this means for this private project
+## What this means
 
-- **Using them for yourself is free of duties.** The GPL, LGPL and the others attach their main duties to giving the software to someone else.
-  T-Input runs only on the owner's devices, so nothing has to be published.
-- **BSD, MIT, Apache-2.0, BSL-1.0:** if the app is ever given to others, include the copyright and licence texts (Apache also its NOTICE file). The
-  code may stay closed.
-- **LGPL (only with luna_pinyin or essay):** if given to others, changes to those data files stay under LGPL.
-- **GPL (rime-ice):** if the app is ever given to anyone else with rime-ice inside, the rime-ice files and changes to them must be offered in source
-  under GPL-3.0, and whether the whole app then counts as one GPL work is debatable, the Lua scripts being code our engine runs. Before any
-  distribution: decide to release under GPL-3.0, or change the dictionaries (pinyin_simp or rime_wanxiang).
-- **Data provenance.** rime-ice compiles word lists from several sources (its headers name among others a Huayu list, THUOCL and Tencent word
-  vectors). Their own terms were not checked. That only matters before distribution.
-- To keep this clean, third-party data is **not committed** to this repository. `shared/fetch.py` fetches the pinned files into `vendor/`.
-  Our changes to the schema live in `shared/rime/` as Rime patch files (`*.custom.yaml`), written by us.
+This repository and its Releases are public, so what we distribute is bound by these licences.
+
+- **The APK carries no rime-ice file.** The phone downloads the pinned release from rime-ice's own GitHub page, checks its SHA-256 and shows its licence first. The Mac build fetches the same pins on the person's machine; its app is not distributed.
+- **The libraries in the APK** (librime, librime-lua, Lua, LevelDB, marisa-trie, OpenCC, yaml-cpp, Boost) have their notices in the keyboard's settings ("Open source notices"), written by `apps/android/rime/native/build.py` from the pinned sources.
+- **Data provenance.** rime-ice compiles word lists from several sources; their own terms were not checked. It matters only if the files are ever bundled.
+- Third-party data is **not committed**. `apps/input-shared/fetch.py` fetches the pinned files into the vendor folder. Our changes to the schema are Rime patch files in `apps/input-shared/rime/`, written by us.
 
 ## Pins
 
-The pins themselves are `shared/pins.json`. The macOS library and rime-ice were downloaded and match (2026-12-29); the deps archive's value is the one
+The pins themselves are `apps/input-shared/pins.json`. The macOS library and rime-ice were downloaded and match (2026-12-29); the deps archive's value is the one
 GitHub's release API reports.
 
 | What | Version | SHA-256 |

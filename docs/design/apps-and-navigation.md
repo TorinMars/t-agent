@@ -252,6 +252,10 @@ Platforms: the page on every client; engines with the capability `terminal:claud
 
 Mind map topics bound to sessions (2026-12-23, [mind-map-session-links.md](mind-map-session-links.md)) are part of the Mind maps app: no new app, pinned place or setting; its tcli commands are in the `mindmap` group.
 
+### Keyboard (the gate, answered)
+
+T-Input, the input method ([input.md](input.md); the owner's decision, 2026-12-29). (1) **Core or app?** App. Registry entry `input` ("Keyboard"), `platforms: ['web', 'android', 'mac']`, `screen: 'none'`. (2) **A pinned place?** None (`pinnable: false`). (3) **Settings?** Its own app page `app:input` (what the keyboard is and the door to the phone's native screen, `openApp:input`); turning it on, choosing it and the download are the person's, on the phone, so `tcli settings` has no entry. And: default off; no tcli group, no page-time surface, test area `input`; nothing of it is kept on the server; text in English and Chinese.
+
 ### Screenshot (the gate, answered)
 
 The owner's request (2026-12-28): screenshots with pinned pictures and text recognition in the Mac app ([mac-screenshot.md](mac-screenshot.md)). (1) **Core or app?** App. Registry entry `screenshot` ("Screenshot"), `platforms: ['mac']`, `screen: 'none'` (it has no screen in the page). (2) **A pinned place?** None (`pinnable: false`). (3) **Settings?** None in the page in this version: its switch ("Screenshot Tools", which is the app's on and off) and the shortcut presets are in the Mac app's menu bar menu, kept in that app's defaults on that Mac, so it is a choice of one device. `tcli settings` lists `app.screenshot` as set there.

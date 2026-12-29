@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Fetch the pinned third-party files of T-Input into vendor/.
+"""Fetch the pinned third-party files of T-Input into a folder of the user.
 
-Usage: python3 -I shared/fetch.py [name ...]      (no name: every pin)
+Usage: python3 -I apps/input-shared/fetch.py [name ...]      (no name: every pin)
 
-Each pin of shared/pins.json ends up in vendor/<name>/<version>/. An archive is
+Each pin of apps/input-shared/pins.json ends up in <vendor>/<name>/<version>/. An archive is
 downloaded into its own new folder, checked against its SHA-256 before anything
 reads it, unpacked into a new folder with every member checked, and only then
 moved into place. Nothing inside a download is ever run. A git pin is fetched at
-its exact commit. vendor/ is ignored by git. T_INPUT_VENDOR overrides it.
+its exact commit. <vendor> is ~/.local/share/t-agent/input-vendor; T_INPUT_VENDOR overrides it.
 """
 
 import hashlib
@@ -24,7 +24,8 @@ import urllib.request
 import zipfile
 
 SHARED = os.path.dirname(os.path.abspath(__file__))
-VENDOR = os.path.abspath(os.environ.get("T_INPUT_VENDOR") or os.path.join(SHARED, "..", "vendor"))
+# Outside the checkout, so that every worktree shares one copy of the downloads (about 1 GB, mostly Boost).
+VENDOR = os.path.abspath(os.environ.get("T_INPUT_VENDOR") or os.path.expanduser("~/.local/share/t-agent/input-vendor"))
 MARKER = ".t-input-pin"
 
 

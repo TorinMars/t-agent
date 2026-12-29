@@ -1,0 +1,74 @@
+// T-Input inside the T-Agent app ("T-Input" in docs/design/input.md, docs/design/app-merge.md): what must hold without Android or Swift, so CI checks it.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ROOT = path.join(__dirname, '..');
+const ANDROID = path.join(ROOT, 'apps/android');
+const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
+function walk(dir, out = []) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) walk(full, out); else out.push(full);
+  }
+  return out;
+}
+const sources = ['keyboard/src/main', 'rime/src/main/java'].flatMap(dir => walk(path.join(ANDROID, dir)));
+const kotlin = sources.filter(file => file.endsWith('.kt'));
+const manifest = read('apps/android/keyboard/src/main/AndroidManifest.xml').replace(/<!--[\s\S]*?-->/g, '');
+
+test('the only network code of the keyboard is the dictionary download, and it has no web view or cookies', () => {
+  assert.ok(kotlin.length > 10, `found ${kotlin.length} Kotlin files`);
+  const network = /\b(?:java\.net\.(?!URLDecoder)|HttpURLConnection|HttpsURLConnection|OkHttp|Socket\(|WebSocket)/;
+  assert.deepEqual(kotlin.filter(file => network.test(fs.readFileSync(file, 'utf8'))).map(file => path.basename(file)), ['DictionaryDownload.kt']);
+  assert.deepEqual(kotlin.filter(file => /\b(?:WebView|CookieManager)\b/.test(fs.readFileSync(file, 'utf8'))).map(file => path.basename(file)), []);
+});
+
+test('the keyboard asks for no permission and every component of it runs in the process :ime', () => {
+  assert.doesNotMatch(manifest, /<uses-permission/);
+  const components = manifest.match(/<(?:service|activity|receiver|provider)\b[\s\S]*?>/g) || [];
+  assert.ok(components.length >= 3);
+  for (const component of components) assert.match(component, /android:process=":ime"/, component);
+});
+
+test('every resource of the keyboard is named input_, so it cannot replace one of the app', () => {
+  const problems = [];
+  for (const file of walk(path.join(ANDROID, 'keyboard/src/main/res'))) {
+    const folder = path.basename(path.dirname(file));
+    if (!folder.startsWith('values')) {
+      if (!path.basename(file).startsWith('input_')) problems.push(path.basename(file));
+      continue;
+    }
+    for (const match of fs.readFileSync(file, 'utf8').matchAll(/<(?:string|color|dimen|style|plurals|string-array)\s+name="([^"]+)"/g)) {
+      if (!/^(?:input_|Theme\.input_)/.test(match[1])) problems.push(match[1]);
+    }
+  }
+  assert.deepEqual(problems, []);
+});
+
+test('the Chinese resources of the keyboard have the same names and placeholders as the English', () => {
+  const entries = folder => new Map([...read(`apps/android/keyboard/src/main/res/${folder}/strings.xml`).replace(/<!--[\s\S]*?-->/g, '')
+    .matchAll(/<string\s+name="([^"]+)"([^>]*)>([\s\S]*?)<\/string>/g)].filter(m => !/translatable="false"/.test(m[2]))
+    .map(m => [m[1], (m[3].match(/%(?:\d+\$)?[a-z]/g) || []).sort().join()]));
+  assert.deepEqual([...entries('values-zh')].sort(), [...entries('values')].sort());
+});
+
+test('the app starts nothing of its own in the keyboard process', () => {
+  const app = read('apps/android/app/src/main/java/local/tagent/android/TAgentApp.kt');
+  const onCreate = app.slice(app.indexOf('override fun onCreate'));
+  const guard = onCreate.indexOf('if (!mainProcess(this))');
+  assert.ok(guard > 0);
+  for (const call of ['CrashRecord.onStart', 'BluetoothBatteryMonitor.sync']) assert.ok(onCreate.indexOf(call) > guard, `${call} comes after the guard`);
+  assert.match(app, /if \(mainProcess\(base\)\) CrashRecord\.install/);
+});
+
+test('the dictionary is pinned, stays out of the APK and leaves out the same files on the phone and on the Mac', () => {
+  const pin = JSON.parse(read('apps/input-shared/pins.json'))['rime-ice'];
+  assert.match(pin.url, /^https:\/\/github\.com\//);
+  assert.match(pin.sha256, /^[0-9a-f]{64}$/);
+  const phone = [...read('apps/android/rime/src/main/java/local/tagent/android/rime/Dictionary.kt').match(/val LEFT_OUT = listOf\(([^)]*)\)/)[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);
+  const mac = [...read('apps/input-shared/assemble.py').match(/^LEFT_OUT = \(([^)]*)\)/m)[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);
+  // .t-input-pin is the mark the Mac's vendor folder keeps; it is not part of the release.
+  assert.deepEqual(phone, mac.filter(name => name !== '.t-input-pin'));
+});

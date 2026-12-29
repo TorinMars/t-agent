@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The dark theme of the approved screens (Material Design 2 dark surfaces). -->
 <resources>
-    <color name="bg">#121212</color>
-    <color name="keyboard">#181818</color>
-    <color name="key">#2C2C2C</color>
-    <color name="key_fn">#222222</color>
-    <color name="key_pressed">#484848</color>
-    <color name="text">#E6E6E6</color>
-    <color name="text_fn">#CFCFCF</color>
-    <color name="dim">#9A9A9A</color>
-    <color name="line">#2E2E2E</color>
-    <color name="primary">#90CAF9</color>
-    <color name="on_primary">#0B1A26</color>
-    <color name="warning">#FFCC80</color>
+    <color name="input_bg">#121212</color>
+    <color name="input_keyboard">#181818</color>
+    <color name="input_key">#2C2C2C</color>
+    <color name="input_key_fn">#222222</color>
+    <color name="input_key_pressed">#484848</color>
+    <color name="input_text">#E6E6E6</color>
+    <color name="input_text_fn">#CFCFCF</color>
+    <color name="input_dim">#9A9A9A</color>
+    <color name="input_line">#2E2E2E</color>
+    <color name="input_primary">#90CAF9</color>
+    <color name="input_on_primary">#0B1A26</color>
+    <color name="input_warning">#FFCC80</color>
 </resources>

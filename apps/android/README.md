@@ -22,6 +22,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/OpenLink.kt` | Pure. The app-first link `t-agent://open?to=<page path>` of the engine's handoff page (`GET /open`): the page path it carries and the rule that only a page path of the engine is used |
 | `app/src/main/java/local/tagent/android/core/AppDoors.kt` | Pure. The doors from the page's All apps and search to the native screens of the Android-only apps (T-Music, VPN, Skip ads, Floating ball): the registry id of an `openApp:<id>` message and the App settings item (and the part of its screen) that holds it |
 | `app/src/main/java/local/tagent/android/core/EdgeDrawer.kt` | Pure. "Left edge opens the task list": the exclusion strip, the edge of a Back, the order between the system's word and the touch guard, the scripts run in the page |
+| `app/src/main/java/local/tagent/android/core/ProcessRole.kt` | Pure. Whether this process is the main one or the keyboard's `:ime`, which starts none of what the main process starts |
 | `app/src/main/java/local/tagent/android/core/UrlPolicy.kt` | Pure. What stays in the web view and what opens in the browser, the seven page messages and who may send them, the camera and microphone rule, download names |
 | `app/src/main/java/local/tagent/android/core/EngineStore.kt` | Pure. The saved engine (name, id, addresses; the main engine, the only one the app works with), its "Sign in to the main engine" flag and the lock and update switch settings over a tiny key-value interface |
 | `app/src/main/java/local/tagent/android/core/Reachability.kt` | Pure state machine (health check, timer and clock injected): which address to use, failover, the offline state, the 5 second recheck (stopped while the app is in the background; no other engine is offered), and the texts of the view |
@@ -238,6 +239,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/PowerReportTest.kt` | The Battery section: the record, the lines and what they leave out |
 | `app/src/test/java/local/tagent/android/core/NoticesTest.kt` | The long-poll answer (reset, bad JSON, long fields), channels, ids, back-off, tap targets, the saved seq, address order, start rules |
 | `app/src/test/java/local/tagent/android/core/AppDoorsTest.kt` | The doors to the native screens of the Android-only apps: each registry id to its App settings item, the `openApp:<id>` message body (well-formed ids, malformed bodies) and unknown ids |
+| `app/src/test/java/local/tagent/android/core/ProcessRoleTest.kt` | Only the app's own process is the main one |
 | `app/src/test/java/local/tagent/android/core/OpenLinkTest.kt` | The path rule (valid paths, `//host`, backslash, schemes, encoded forms, too long, the handoff page itself) and the reading of the link |
 | `app/src/test/java/local/tagent/android/core/AlertsTest.kt` | Whether a call rings and vibrates (ringer mode, Do Not Disturb, a blocked channel), and why notices or calls stay quiet, in order of importance |
 | `app/src/test/java/local/tagent/android/core/ApkDeltaTest.kt` | Delta updates on small zip files: a reused entry with other padding, changed, added and stored entries, the signing block, zip64 and data descriptors, out-of-bounds answers, the fallback to the whole file, a wrong hash, resume in the middle of each range |
@@ -302,6 +304,10 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 
 The resources are in `app/src/main/res` (strings, T-Music's strings in `strings_music.xml`, the line's in `strings_line.xml`, their Simplified Chinese in `values-zh/`, the app's languages in `xml/locales_config.xml`, the dark Material Design 2 theme, layouts, the vector icons: a white "T" on #1E2230, and T-Music's white note on the same colour).
 
+## The keyboard
+
+`keyboard/` (the input method T-Input, in the process `:ime`) and `rime/` (librime through JNI and the dictionary download) are library modules of the same APK ("T-Input" in `docs/design/input.md`). Gradle builds librime from pinned sources (`rime/native/build.py`; the pins are in `../input-shared/pins.json`), so a build also needs Python 3, NDK 27.2.12479018 and CMake 3.31.6; the sources are fetched once into `~/.local/share/t-agent/input-vendor` (about 1 GB). `./gradlew ... -PnoNative` skips the native code for JVM tests only.
+
 ## Build
 
 You need a JDK 17 or newer and the Android SDK (platform 35, build tools, NDK 27.2.12479018 and CMake 3.22.1 for the launcher), and a network on the first build (the VPN core is downloaded once, checked, and cached in `apps/android/.cache/`). Nothing is installed by the build. On T01 they are in `~/.local/jdk17` and `~/.local/android-sdk`; `JAVA_HOME`, `ANDROID_HOME` and `ANDROID_SDK_ROOT` are used first when set.
@@ -320,7 +326,7 @@ The release build runs R8 (the app's own classes kept whole, nothing renamed), r
 npm run test:quick -- test/android-app.test.js
 ```
 
-The test checks the files and the manifest, and, when a JDK 17 and the SDK are found (and `CI` and `TA_SKIP_ANDROID_APP=1` are not set), runs `./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug`.
+The test checks the files and the manifest, and, when a JDK 17 and the SDK are found (and `CI` and `TA_SKIP_ANDROID_APP=1` are not set), runs the unit tests of `app`, `keyboard` and `rime` and builds a debug APK with `./gradlew --no-daemon`.
 
 ## Install
 

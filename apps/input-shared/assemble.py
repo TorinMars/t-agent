@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Put together the engine data both apps ship, from the fetched pins.
 
-Usage: python3 -I shared/assemble.py <new folder>
+Usage: python3 -I apps/input-shared/assemble.py <new folder>
 
 <folder>/shared/  librime's shared data folder: rime-ice of the pinned version,
                   without the schemas T-Input does not offer.
 <folder>/user/    files to copy into librime's user data folder before deploying:
-                  T-Input's *.custom.yaml patches (shared/rime/).
+                  T-Input's *.custom.yaml patches (apps/input-shared/rime/).
 
-The folder must not exist yet. Run shared/fetch.py rime-ice first.
+The folder must not exist yet. Run apps/input-shared/fetch.py rime-ice first.
 """
 
 import fnmatch
@@ -18,7 +18,8 @@ import shutil
 import sys
 
 SHARED = os.path.dirname(os.path.abspath(__file__))
-VENDOR = os.path.abspath(os.environ.get("T_INPUT_VENDOR") or os.path.join(SHARED, "..", "vendor"))
+VENDOR = os.path.abspath(os.environ.get("T_INPUT_VENDOR") or os.path.expanduser("~/.local/share/t-agent/input-vendor"))
+# The Android app downloads the release itself and leaves out the same files (apps/android/rime/.../Dictionary.kt).
 LEFT_OUT = ("squirrel.yaml", "weasel.yaml", "double_pinyin*", "t9.schema.yaml", ".t-input-pin")
 
 
@@ -34,7 +35,7 @@ def main(argv):
         version = json.load(handle)["rime-ice"]["version"]
     source = os.path.join(VENDOR, "rime-ice", version)
     if not os.path.isfile(os.path.join(source, ".t-input-pin")):
-        sys.exit("rime-ice %s is not fetched: python3 -I shared/fetch.py rime-ice" % version)
+        sys.exit("rime-ice %s is not fetched: python3 -I apps/input-shared/fetch.py rime-ice" % version)
     os.makedirs(out)
     shutil.copytree(source, os.path.join(out, "shared"), ignore=left_out)
     shutil.copytree(os.path.join(SHARED, "rime"), os.path.join(out, "user"))

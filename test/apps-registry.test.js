@@ -51,7 +51,7 @@ test('every entry is complete, and ids, aliases and DOM ids are unique', async (
   assert.deepEqual(REGISTRY.flatMap(validateEntry), []);
   assert.deepEqual([...CORE, ...APPS].map(entry => entry.id).sort(), REGISTRY.map(entry => entry.id).sort(), 'core and apps are the registry');
   assert.deepEqual(CORE.map(entry => entry.id), ['sessions', 'attention', 'settings'], 'the core of today');
-  assert.deepEqual(APPS.map(entry => entry.id), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'engine-proxy', 'mesh', 'clipboard', 'editor', 'music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb', 'bluetooth-battery', 'screenshot']);
+  assert.deepEqual(APPS.map(entry => entry.id), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'engine-proxy', 'mesh', 'clipboard', 'input', 'editor', 'music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb', 'bluetooth-battery', 'screenshot']);
   const names = [...REGISTRY.map(entry => entry.id), ...REGISTRY.flatMap(entry => entry.aliases.ids)];
   assert.equal(new Set(names).size, names.length, 'an id or an older id names one entry');
   const settingsIds = REGISTRY.flatMap(entry => entry.aliases.settings);
@@ -196,7 +196,7 @@ test('platforms: a list for a platform, and Android-only entries never reach the
   const android = offWeb.filter(entry => entry.platforms.includes('android'));
   assert.deepEqual(offWeb.filter(entry => !android.includes(entry)).map(entry => [entry.id, entry.platforms]), [['screenshot', ['mac']]], 'the Mac app\u2019s own part');
   assert.deepEqual(android.map(entry => entry.id), ['music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb', 'bluetooth-battery']);
-  assert.deepEqual(appsFor('android').map(entry => entry.id), ['mesh', 'clipboard', 'music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb', 'bluetooth-battery'], 'mesh and clipboard are page apps that also have a native screen for the phone');
+  assert.deepEqual(appsFor('android').map(entry => entry.id), ['mesh', 'clipboard', 'input', 'music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb', 'bluetooth-battery'], 'mesh, clipboard and input are page apps that also have a native screen for the phone');
   assert.ok(appsFor('web').every(entry => entry.platforms.includes('web')));
   assert.equal(appsFor('web').length + offWeb.length, REGISTRY.length);
   assert.deepEqual(appsFor('ios'), []);
@@ -318,9 +318,9 @@ test('every app that opens over the page is found by its id through appScreen, a
 });
 
 // Step 9 of "Migration": Usage time and Memories are apps with a screen, Browser extension is the one app that is its settings page only, and the usage surfaces come from the registry.
-test('Usage time and Memories have a screen of their own and a surface; Browser extension is the one settings-only app', async () => {
+test('Usage time and Memories have a screen of their own and a surface; Browser extension and Keyboard are the settings-only apps', async () => {
   const { REGISTRY, appById } = await registry();
-  assert.deepEqual(REGISTRY.filter(entry => entry.screen === 'none' && entry.platforms.includes('web')).map(entry => entry.id), ['browser'], 'on the page only Browser extension has no screen');
+  assert.deepEqual(REGISTRY.filter(entry => entry.screen === 'none' && entry.platforms.includes('web')).map(entry => entry.id), ['browser', 'input'], 'on the page only Browser extension and Keyboard have no screen');
   for (const [id, page, surface] of [['usage-time', 'usage-time', 'usage-time'], ['memories', 'memories', 'memories']]) {
     const entry = appById(id);
     assert.deepEqual([entry.screen, entry.page, entry.surface, entry.pinnable, entry.canDisable, entry.nav], ['lazy', page, surface, true, true, { rail: 'top', railId: `h5-nav-${id}`, ...(entry.nav.short ? { short: entry.nav.short } : {}) }], `${id}: pinnable, so an item of the rail like Mail's`);
@@ -347,7 +347,7 @@ test('Engine proxy: an app of the page, off by default, pinnable by the person, 
   assert.deepEqual([entry.kind, entry.screen, entry.page, entry.platforms, entry.default, entry.pinnable, entry.canDisable], ['app', 'lazy', 'engine-proxy', ['web'], 'off', true, true]);
   assert.deepEqual([entry.tcli, entry.surface, entry.test], [null, null, 'engine-proxy'], 'no tcli group; no page-time surface; its own test area');
   assert.deepEqual(entry.settings, { group: 'app:engine-proxy', page: 'app:engine-proxy', parts: ['engine-proxy'], device: [] });
-  assert.equal(REGISTRY.filter(item => item.platforms.includes('web') && !['engine-proxy', 'mesh', 'clipboard'].includes(item.id)).every(item => item.default === 'on'), true, 'the other apps of the page stay on by default');
+  assert.equal(REGISTRY.filter(item => item.platforms.includes('web') && !['engine-proxy', 'mesh', 'clipboard', 'input'].includes(item.id)).every(item => item.default === 'on'), true, 'the other apps of the page stay on by default');
   const { RAIL_DESTINATIONS } = await navModel();
   assert.equal(RAIL_DESTINATIONS.some(item => item.view === 'engine-proxy'), false, 'the rail gains no destination by code');
   const { PARTS } = await import('../scripts/h5-shell/settings-tabs.mjs');

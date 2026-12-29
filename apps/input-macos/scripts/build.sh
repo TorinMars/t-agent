@@ -1,20 +1,20 @@
 #!/bin/sh
-# Builds build/mac/T-Input.app with an ad-hoc signature, for this Mac's processor.
+# Builds apps/input-macos/dist/T-Input.app with an ad-hoc signature, for this Mac's processor.
 # Writes only inside the repository and a temporary folder; installs nothing.
 set -eu
 cd "$(dirname "$0")/.."
-root=$(cd .. && pwd)
-version=$(cat "$root/VERSION")
-app="$root/build/mac/T-Input.app"
-rime="$root/vendor/librime-macos/1.19.0/dist/lib"
+version=$(cat VERSION)
+app="$PWD/dist/T-Input.app"
+rime="${T_INPUT_VENDOR:-$HOME/.local/share/t-agent/input-vendor}/librime-macos/1.19.0/dist/lib"
 
-python3 -I ../shared/fetch.py librime-macos rime-ice
+python3 -I ../input-shared/fetch.py librime-macos rime-ice
+cp "${T_INPUT_VENDOR:-$HOME/.local/share/t-agent/input-vendor}/librime-macos/1.19.0/dist/include/rime_api.h" Sources/CRime/include/
 swift build -c release --product TInput
 binary="$(swift build -c release --show-bin-path)/TInput"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/t-input-build.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-python3 -I ../shared/assemble.py "$work/rime"
+python3 -I ../input-shared/assemble.py "$work/rime"
 
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks/rime-plugins" "$app/Contents/Resources"

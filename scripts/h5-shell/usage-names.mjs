@@ -143,7 +143,7 @@ const LABELS = {
   'h5-memories-clear-cancel': 'Cancel', 'h5-memories-clear-confirm': 'Clear', 'h5-memories-digest-again': 'Writing…', 'h5-memories-digest-enabled': 'Write a weekly digest',
   'h5-memories-digest-now': 'Writing…', 'h5-memories-digest-open': 'Open the task', 'h5-memories-export': 'Export JSON', 'h5-memories-export-csv': 'Export CSV', 'h5-memories-more': 'Loading…',
   'h5-memories-open': 'Open Memories', 'h5-memory-delete': 'Delete note', 'h5-memory-edit-button': 'Edit note', 'h5-memory-edit-cancel': 'Cancel', 'h5-memory-edit-save': 'Save',
-  'h5-memory-open': 'Open a note', 'h5-menu-action': 'Menu action', 'h5-mesh-remove': 'Remove', 'h5-mesh-routes-save': 'Save', 'h5-mesh-switch': 'Private network',
+  'h5-input-open': 'Keyboard settings', 'h5-memory-open': 'Open a note', 'h5-menu-action': 'Menu action', 'h5-mesh-remove': 'Remove', 'h5-mesh-routes-save': 'Save', 'h5-mesh-switch': 'Private network',
   'h5-mesh-switch-row': 'Private network', 'h5-mesh-wake': 'Wake', 'h5-more': 'More tools', 'h5-more-commands': 'Saved commands', 'h5-more-docs': 'Docs', 'h5-move-stop': 'Stop move',
   'h5-move-target-option': 'Company computer', 'h5-name-ask-save': 'Name', 'h5-name-ask-skip': 'Skip', 'h5-nav-item': 'Needs you', 'h5-nav-settings': 'Settings',
   'h5-needs-action': 'Request action', 'h5-needs-new-task': 'New task', 'h5-needs-open': 'Open', 'h5-needs-working': 'T-Attention', 'h5-new-task-cancel': 'Cancel', 'h5-new-task-create': 'Create',

@@ -1,0 +1,238 @@
+package local.tagent.android.keyboard.core
+
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
+import local.tagent.android.rime.InputEngine
+import local.tagent.android.rime.Keys
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** A small stand-in for librime: "ni" and "hao" are words, "nihao" is both together. */
+private class FakeEngine : InputEngine {
+    var buffer = ""
+    var learningOn = true
+    var touched = 0
+    private var pending: String? = null
+    private val words = mapOf("nihao" to listOf("\u4f60\u597d", "\u62df\u597d"), "ni" to listOf("\u4f60"), "hao" to listOf("\u597d"))
+
+    override fun processKey(key: Int): Boolean {
+        touched++
+        when (key) {
+            Keys.BACKSPACE -> buffer = buffer.dropLast(1)
+            Keys.RETURN -> {
+                pending = buffer
+                buffer = ""
+            }
+            else -> buffer += key.toChar()
+        }
+        return true
+    }
+
+    override fun takeCommit() = pending.also { pending = null }
+    override fun preedit() = buffer
+    override fun candidates(limit: Int): List<String> =
+        (words[buffer].orEmpty() + words.filterKeys { buffer != it && buffer.startsWith(it) }.values.flatten()).take(limit)
+
+    override fun select(index: Int): Boolean {
+        val chosen = candidates(100).getOrNull(index) ?: return false
+        val used = words.entries.first { chosen in it.value }.key.length
+        buffer = buffer.drop(used)
+        pending = chosen
+        return true
+    }
+
+    override fun clear() {
+        touched++
+        buffer = ""
+    }
+
+    override fun setLearning(enabled: Boolean) {
+        touched++
+        learningOn = enabled
+    }
+}
+
+private class FakeHost : Host {
+    var text = ""
+    var deleted = 0
+    var actions = mutableListOf<Int?>()
+    override fun commit(text: String) {
+        this.text += text
+    }
+    override fun deleteBackward() {
+        deleted++
+    }
+    override fun enter(action: Int?) {
+        actions.add(action)
+    }
+}
+
+class KeyboardControllerTest {
+    private val engine = FakeEngine()
+    private val host = FakeHost()
+    private val controller = KeyboardController(host) { engine }
+
+    private fun type(letters: String) = letters.forEach(controller::letter)
+
+    @Test
+    fun lettersComposeAndSpaceTakesTheFirstCandidate() {
+        type("nihao")
+        assertEquals("nihao", controller.preedit)
+        assertEquals("\u4f60\u597d", controller.candidates.first())
+        assertEquals("", host.text)
+        controller.space()
+        assertEquals("\u4f60\u597d", host.text)
+        assertFalse(controller.composing)
+    }
+
+    @Test
+    fun aPartialChoiceKeepsTheRest() {
+        type("nihao")
+        controller.pick(controller.candidates.indexOf("\u4f60"))
+        assertEquals("\u4f60", host.text)
+        assertEquals("hao", controller.preedit)
+    }
+
+    @Test
+    fun aSymbolFirstCommitsWhatIsComposed() {
+        type("nihao")
+        controller.symbol("\u3002")
+        assertEquals("\u4f60\u597d\u3002", host.text)
+    }
+
+    @Test
+    fun enterKeepsTheLettersAndOtherwiseActsOnTheField() {
+        type("ni")
+        controller.enter()
+        assertEquals("ni", host.text)
+        assertTrue(host.actions.isEmpty())
+        controller.enter()
+        assertEquals(listOf<Int?>(null), host.actions)
+    }
+
+    @Test
+    fun deleteGoesToTheCompositionThenToTheField() {
+        type("ni")
+        controller.delete()
+        assertEquals("n", controller.preedit)
+        controller.delete()
+        assertEquals(0, host.deleted)
+        controller.delete()
+        assertEquals(1, host.deleted)
+    }
+
+    @Test
+    fun englishGoesStraightThroughWithOneShotShift() {
+        controller.toggleLanguage()
+        controller.shiftOrBreak()
+        type("hi")
+        controller.space()
+        assertEquals("Hi ", host.text)
+        assertFalse(controller.composing)
+    }
+
+    @Test
+    fun switchingLanguageCommitsTheLetters() {
+        type("ni")
+        controller.toggleLanguage()
+        assertEquals("ni", host.text)
+        assertEquals(Language.ENGLISH, controller.language)
+    }
+
+    @Test
+    fun inPinyinTheShiftKeyIsASyllableBreak() {
+        type("xi")
+        controller.shiftOrBreak()
+        type("an")
+        assertEquals("xi'an", controller.preedit)
+        assertFalse(controller.shift)
+    }
+
+    @Test
+    fun aPasswordFieldNeverReachesTheEngine() {
+        controller.start(Field(secure = true))
+        engine.touched = 0
+        type("secret")
+        controller.toggleLanguage()
+        controller.delete()
+        controller.space()
+        controller.symbol("!")
+        controller.enter()
+        assertEquals("secret !", host.text)
+        assertEquals(0, engine.touched)
+        assertEquals("", controller.preedit)
+        assertEquals(Language.CHINESE, controller.language)
+    }
+
+    @Test
+    fun aFieldThatAsksForNoLearningTurnsLearningOff() {
+        controller.start(Field(noLearning = true))
+        assertFalse(engine.learningOn)
+        controller.start(Field())
+        assertTrue(engine.learningOn)
+    }
+
+    @Test
+    fun withoutAnEngineLettersAreTypedAsTheyAre() {
+        val early = KeyboardController(host) { null }
+        early.letter('a')
+        early.space()
+        assertEquals("a ", host.text)
+    }
+
+    @Test
+    fun theGridOpensOnlyWhileComposingAndClosesWhenItEnds() {
+        controller.toggleGrid()
+        assertFalse(controller.grid)
+        type("ni")
+        controller.toggleGrid()
+        assertTrue(controller.grid)
+        controller.pick(0)
+        assertFalse(controller.grid)
+    }
+
+    @Test
+    fun theSymbolPages() {
+        controller.toggleSymbols()
+        assertEquals(Page.NUMBERS, controller.page)
+        controller.toggleMore()
+        assertEquals(Page.SYMBOLS, controller.page)
+        controller.toggleSymbols()
+        assertEquals(Page.LETTERS, controller.page)
+        controller.start(Field(numeric = true))
+        assertEquals(Page.NUMBERS, controller.page)
+    }
+
+    @Test
+    fun rowsMatchTheScreens() {
+        assertEquals(listOf(10, 11, 9, 6), rows(Page.LETTERS, true).map { it.size })
+        assertEquals(listOf(10, 10, 9, 6), rows(Page.NUMBERS, true).map { it.size })
+        assertEquals("\u3002", (rows(Page.LETTERS, true).last()[4] as Key.Symbol).text)
+        assertEquals(".", (rows(Page.LETTERS, false).last()[4] as Key.Symbol).text)
+    }
+
+    @Test
+    fun longPhrasesTakeMoreCellsOfTheGrid() {
+        val words = listOf("a", "b", "long", "c", "d", "e", "f")
+        val rows = packGrid(words, 4) { if (it == "long") 3 else 1 }
+        assertEquals(listOf(listOf(0 to 1, 1 to 1), listOf(2 to 3, 3 to 1), listOf(4 to 1, 5 to 1, 6 to 1)), rows)
+    }
+
+    @Test
+    fun fieldsAreRecognised() {
+        val text = InputType.TYPE_CLASS_TEXT
+        assertTrue(Field.of(text or InputType.TYPE_TEXT_VARIATION_PASSWORD, 0).secure)
+        assertTrue(Field.of(text or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, 0).secure)
+        assertTrue(Field.of(text or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD, 0).secure)
+        assertTrue(Field.of(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD, 0).secure)
+        assertFalse(Field.of(text or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, 0).secure)
+        assertTrue(Field.of(text, EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING).noLearning)
+        assertEquals(EditorInfo.IME_ACTION_SEND, Field.of(text, EditorInfo.IME_ACTION_SEND).action)
+        assertNull(Field.of(text or InputType.TYPE_TEXT_FLAG_MULTI_LINE, EditorInfo.IME_ACTION_SEND).action)
+        assertNull(Field.of(text, EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION).action)
+        assertTrue(Field.of(InputType.TYPE_CLASS_PHONE, 0).numeric)
+    }
+}

@@ -1,7 +1,7 @@
 import AppKit
 import TInputKit
 
-/// The menu bar item "中 T-Input" / "A T-Input" and the input menu, shown while T-Input is in use.
+/// The menu bar item "\u{4E2D} T-Input" / "A T-Input" and the input menu, shown while T-Input is in use.
 final class ModeIndicator: NSObject, NSMenuDelegate {
     private let modes: ModeState
     private var item: NSStatusItem?
@@ -35,7 +35,7 @@ final class ModeIndicator: NSObject, NSMenuDelegate {
     }
 
     func update() {
-        item?.button?.image = Self.icon(modes.mode == .chinese ? "中" : "A")
+        item?.button?.image = Self.icon(modes.mode == .chinese ? "\u{4E2D}" : "A")
         item?.button?.setAccessibilityLabel(modes.mode == .chinese ? NSLocalizedString("Pinyin", comment: "")
                                                                    : NSLocalizedString("English", comment: ""))
     }

@@ -2,7 +2,7 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-**State (2026-12-29): design only. Nothing has been moved and no product code changed.**
+**State (2026-12-29): phases 0 and 1 are built** (the keyboard is in the repository and the app; what it is now: [input.md](input.md)). Differences from the plan below: the page's Keyboard app has no Mac install button or automatic rebuild yet, and the dictionary is downloaded by the phone only (the engine does not pass it on). Phases 2 to 6 are design.
 
 The owner's decisions (2026-12-29):
 

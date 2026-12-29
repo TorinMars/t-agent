@@ -1,6 +1,6 @@
 # The engine on each platform
 
-> Part of the T-Input design. The index of all parts is [DESIGN.md](../../DESIGN.md).
+> Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
 ## The common contract
 
@@ -22,7 +22,7 @@ release workflow builds the official macOS binaries with librime-lua, librime-oc
 
 ## macOS
 
-Built (phase 3); how to build and check it is in [mac/README.md](../../mac/README.md). Not yet installed on any Mac.
+Built (phase 3); how to build and check it is in [mac/README.md](../../apps/input-macos/README.md). Not yet installed on any Mac.
 
 - An app bundle for `~/Library/Input Methods/`, built with InputMethodKit: `IMKServer` and one `TInputController` (`IMKInputController`) per client.
   Composing text goes out with `setMarkedText`, committed text with `insertText`.
@@ -36,7 +36,7 @@ Built (phase 3); how to build and check it is in [mac/README.md](../../mac/READM
   with a key or a mouse click does not switch. The mode is one for the whole input method. In English mode keys never reach the engine.
 - A Command shortcut while composing inserts the typed letters first. In a secure field the composing text is dropped and keys pass through.
 - The candidate window is our own dark panel (`IMKCandidates` offers too little control), below the line, above it where there is no room.
-- The menu bar shows "中 T-Input" or "A T-Input" while T-Input is in use, with Pinyin and English; the system's input menu has the same two items.
+- The menu bar shows "\u4e2d T-Input" or "A T-Input" while T-Input is in use, with Pinyin and English; the system's input menu has the same two items.
   Voice, word sync and Preferences join them in their phases.
 - **Signing.** This Mac has no code-signing identity, so the build signs ad hoc. An ad-hoc signature changes with every build, and macOS may then ask
   for permissions again. A self-signed certificate made once, as t-browser does, is the proposal (needs the owner's approval). Whether macOS 27
@@ -48,7 +48,7 @@ Built (phase 3); how to build and check it is in [mac/README.md](../../mac/READM
 
 ## Android
 
-Built (phase 4); how to build and test it is in [android/README.md](../../android/README.md). Not yet used on a phone.
+Built (phase 4); how to build and test it is in [android/README.md](../../apps/android/keyboard/README.md). Not yet used on a phone.
 
 - One app: the keyboard service (`InputMethodService`), a settings screen, and a library module `engine` with librime and the JNI layer. Kotlin,
   `minSdk 26`, `targetSdk 35`, arm64-v8a only. No permissions at all, no backup, nothing logged.
@@ -72,7 +72,7 @@ Built (phase 4); how to build and test it is in [android/README.md](../../androi
   keys go straight through. Whether the English keyboard on a phone needs word suggestions is a question for the screen design; it would use the same
   English dictionary.
 - **What Rime learns.** Chinese words the person commits go into the user dictionary. rime-ice turns learning **off** for its English dictionary
-  (`enable_user_dict: false`), so English words and their frequencies are not learned. See the open question in [phases.md](phases.md).
+  (`enable_user_dict: false`), so English words and their frequencies are not learned. See the open question in [phases.md](input-phases.md).
 
 ## Sensitive fields
 

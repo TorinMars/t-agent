@@ -1,6 +1,6 @@
 # Privacy
 
-> Part of the T-Input design. The index of all parts is [DESIGN.md](../../DESIGN.md).
+> Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
 An input method sees everything a person types. These rules are fixed; a change needs the owner's decision.
 
@@ -12,25 +12,15 @@ around the cursor except what one editing action needs at that moment.
 
 ## May leave the device: the complete list
 
-To the owner's T-Agent, only after pairing:
+Today, one thing:
 
-1. At pairing and in requests: the one-time code, then the device token; the device's name, platform and T-Input version.
-2. A request for a speech token. It carries no audio and no text.
-3. When word sync is on: this device's user-dictionary snapshot (pinyin codes, words, counts and weights), the list of words the person deleted, and
-   the custom phrases.
+1. The dictionary download on the settings screen: a plain request to rime-ice's GitHub release page, carrying nothing about the person or what they type.
 
-To the speech service chosen in T-Agent (Alibaba Cloud or Tencent Cloud), only while the person is using voice input:
-
-4. The audio of that recording, straight from the device over TLS, with the hot words and language set in T-Agent. It does not pass through T-Agent.
-   The provider's own terms govern what it keeps.
-
-Nothing else. In particular no typed text reaches a model, and translation or rewriting features are not part of the first version.
-
-The only other network use is downloading an update, when that exists.
+Planned, each needing its own change to this document first: a speech token request to the main engine and, while voice input is used, the audio to the speech service chosen in T-Agent (straight from the device over TLS); word snapshots to the main engine when word sync is on. Nothing typed reaches a model.
 
 ## Sensitive fields
 
-Password and secure fields: no engine, no learning, no voice (see [engine.md](engine.md)). Fields that ask for no personal learning: nothing is learned
+Password and secure fields: no engine, no learning, no voice (see [engine.md](input-engine.md)). Fields that ask for no personal learning: nothing is learned
 and nothing is added to the dictionary; voice is off.
 
 ## The learned words are personal data
@@ -45,8 +35,7 @@ The user dictionary can hold names, places and work terms. So:
 
 ## Transport
 
-The device token and the words travel only over HTTPS, over the owner's private network (WireGuard), or on the same computer (loopback). Plain HTTP on
-a local network is refused (the owner's decision, 2026-12-29).
+Words and tokens travel only over HTTPS, the private network or loopback. Plain HTTP on a local network is refused (the owner's decision, 2026-12-29).
 
 ## Audio
 

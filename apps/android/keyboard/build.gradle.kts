@@ -1,23 +1,21 @@
 plugins {
-    id("com.android.application")
+    id("com.android.library")
     id("org.jetbrains.kotlin.android")
 }
 
+// The keyboard (T-Input): the InputMethodService, its views and settings, in the process :ime ("Processes" in docs/design/app-merge.md). Its manifest asks
+// for no permission, and its resources start with input_ so that they cannot be replaced by the app's of the same name.
 android {
-    namespace = "local.tinput.android"
+    namespace = "local.tagent.android.keyboard"
     compileSdk = 35
-    ndkVersion = "27.2.12479018"
+    resourcePrefix = "input_"
 
     defaultConfig {
-        applicationId = "local.tinput.android"
         minSdk = 26
-        targetSdk = 35
-        versionName = rootProject.extra["tinputVersionName"] as String
-        versionCode = rootProject.extra["tinputVersionCode"] as Int
-        ndk { abiFilters += "arm64-v8a" }
-        resourceConfigurations += listOf("en", "zh", "zh-rCN", "zh-rTW", "zh-rHK", "b+zh+Hans", "b+zh+Hant")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    // A library's test APK would otherwise target minSdk, and Android 14+ covers such an app with a warning that the on-device tests cannot see past.
+    testOptions { targetSdk = 35 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -26,7 +24,7 @@ android {
 }
 
 dependencies {
-    implementation(project(":engine"))
+    implementation(project(":rime"))
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")

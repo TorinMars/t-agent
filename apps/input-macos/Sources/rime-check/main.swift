@@ -52,9 +52,9 @@ check("schema is rime_ice", session.schema == "rime_ice")
 
 let nihao = type("nihao")
 show("nihao", nihao)
-check("nihao offers 你好 first", nihao?.candidates.first?.text == "你好")
+check("nihao offers \u{4F60}\u{597D} first", nihao?.candidates.first?.text == "\u{4F60}\u{597D}")
 check("5 candidates a page", nihao?.candidates.count == 5)
-check("space commits 你好", session.processKey(0x20, mask: 0) && session.takeCommit() == "你好")
+check("space commits \u{4F60}\u{597D}", session.processKey(0x20, mask: 0) && session.takeCommit() == "\u{4F60}\u{597D}")
 
 let shi = type("shi")
 _ = session.processKey(0x3d, mask: 0)  // =
@@ -78,7 +78,7 @@ check("raw input is kept", session.rawInput == "nihao")
 session.clear()
 check("clear ends composing", session.composition() == nil)
 
-check("comma gives a Chinese comma", session.processKey(0x2c, mask: 0) && session.takeCommit() == "，")
+check("comma gives a Chinese comma", session.processKey(0x2c, mask: 0) && session.takeCommit() == "\u{FF0C}")
 
 rime.shutdown()
 exit(failed ? 1 : 0)

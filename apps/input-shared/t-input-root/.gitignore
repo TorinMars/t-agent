@@ -25,3 +25,4 @@ custom_phrase.txt
 
 # SwiftPM
 .swiftpm/
+android/engine/src/main/jniLibs/

@@ -79,6 +79,32 @@ function saveLinks(db, taskId, { links, seen } = {}) {
   })();
 }
 
+// Changes one link only: its `url`, its `name` ('' gives the default name of the address) and / or its place `at` (an index; past the end is last).
+// Everything is read and written in one transaction, so what another device changed in other links stays. A field not given is kept; so are the id
+// and added_by. -> { before: { url, name, added_by, at }, link, at, links }.
+function editLink(db, taskId, linkId, { url, name, at } = {}) {
+  if (url === undefined && name === undefined && at === undefined) throw fault('INVALID_REQUEST', 'Nothing to change was given');
+  if (at !== undefined && !(Number.isInteger(at) && at >= 0)) throw fault('INVALID_REQUEST', 'The place of a link is a whole number');
+  return db.transaction(() => {
+    const rows = rowsOf(db, taskId);
+    const from = rows.findIndex(row => String(row.id) === String(linkId));
+    if (from < 0) throw noLink();
+    const row = rows[from];
+    if (url !== undefined || name !== undefined) {
+      const next = checkEntry({ url: url === undefined ? row.url : url, name: name === undefined ? row.name : name });
+      db.prepare('UPDATE task_links SET url = ?, name = ? WHERE id = ?').run(next.url, next.name, row.id);
+    }
+    const to = at === undefined ? from : Math.min(at, rows.length - 1);
+    if (to !== from) {
+      const ids = rows.map(item => item.id);
+      ids.splice(to, 0, ...ids.splice(from, 1));
+      renumber(db, ids);
+    }
+    const links = listLinks(db, taskId);
+    return { before: { url: row.url, name: row.name, added_by: row.added_by, at: from }, link: links[to], at: to, links };
+  })();
+}
+
 // -> { removed: { url, name, added_by, at }, links }; `at` is the index it had, so it can be put back.
 function removeLink(db, taskId, linkId) {
   return db.transaction(() => {
@@ -115,4 +141,4 @@ function importLinks(db, taskId, links) {
   }
 }
 
-module.exports = { CAPABILITY, listLinks, addLinks, saveLinks, removeLink, attachLinks, exportLinks, importLinks };
+module.exports = { CAPABILITY, listLinks, addLinks, saveLinks, editLink, removeLink, attachLinks, exportLinks, importLinks };

@@ -1,6 +1,6 @@
 ---
 name: tcli
-description: T-Agent's tcli command. Use it to manage files in the user's object storage (OSS): upload, download, list, copy, move, delete, share by link, put an image or build on the web; to drive the user's Chrome via the T-Agent extension (load the browser skill first); to keep the site library; to message the user by Telegram or email, or another session; to read and edit mind maps; to read their mail; to use T-Attention tasks; to report T-Agent problems or missing features.
+description: T-Agent's tcli command. Use it to manage files in object storage (OSS): upload, download, list, copy, move, delete, share by link, put images or builds on the web; to drive the user's Chrome via the T-Agent extension (load the browser skill first); to keep the site library; to message the user by Telegram or email, or another session; to read and edit mind maps; to read mail; to use T-Attention tasks; to add, list, edit, move or remove task links; to report T-Agent problems or missing features.
 ---
 
 # tcli
@@ -42,7 +42,7 @@ ${TA_TCLI:+node} "${TA_TCLI:-tcli}" help
 - `settings`: read and change T-Agent's settings. `tcli settings help`
 - `app`: apps on, off, pinned. `tcli app help`
 - `system`: update, restart. `tcli system help`
-- `task`: tasks and links. `tcli task help`
+- `task`: tasks, and the link bar's links (add, list, edit, move, remove). `tcli task help`
 - `progress`: a long command says `done total`; the chat shows a bar. `tcli progress help`
 - `report`: report a T-Agent problem or missing feature. `tcli report help`
 

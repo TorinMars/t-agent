@@ -40,6 +40,10 @@ On `/api/tasks/:id/links`, on an Engine's `/v1/tasks/:id/links` (`GET` needs `ta
   `seen` and not in `links` is removed, a row with an id is updated (`added_by` kept), an entry without an id is added, the order is that of `links`,
   and a row the dialog never saw stays after the others. An entry whose row was removed elsewhere meanwhile stays removed. One transaction; answers
   `{ links }`.
+- `PATCH /:linkId { url?, name?, at? }`: changes one link only, in one transaction, so nothing another device changed in other links is lost: its
+  address, its name (`''` gives the default name) and / or its index `at` (past the end is last). A field not given is kept, and so are the id and
+  `added_by`; the URL rules and codes are those above, without `index`. Answers `{ before: { url, name, added_by, at }, link, at, links }`. Used by
+  `tcli`, on its own engine only: the proxy of a linked engine does not forward it, and the page does not use it.
 - `DELETE /:linkId`: `{ removed: { url, name, added_by, at }, links }`, `at` being the index it had.
 
 Errors are `{ error: <English sentence>, code, index? }`: `INVALID_URL` and `NAME_TOO_LONG` (400, with `index` of the entry), `TOO_MANY_LINKS` (400),
@@ -61,8 +65,11 @@ field, so the move succeeds and the links are not there (the move dialog says so
 
 ## tcli
 
-`tcli task link list | add <url> [--name N] | rm <id|url|name>`, each with `[--task <id|title>]` and `--json`; without `--task` the task of the calling
-session. `add` and `rm` are of level normal ([agent-settings.md](agent-settings.md)): done at once without a question and recorded, for the own task
+`tcli task link list | add <url> [--name N] | edit <id|url|name> [--url U] [--name N] | move <id|url|name> <position> | rm <id|url|name>`, each with
+`[--task <id|title>]` and `--json`; without `--task` the task of the calling session. A link is named by its id, else its URL, else its name (any
+case); several matches are refused with their ids. `edit` needs `--url` or `--name` and changes only what is given (a name stays when only the URL
+changes; `--name ""` gives the default name of the URL). `move` takes the place as `list` shows it, counted from 1; past the end means last. `edit`
+and `move` say the old and the new value. `add`, `edit`, `move` and `rm` are of level normal ([agent-settings.md](agent-settings.md)): done at once without a question and recorded, for the own task
 and for another one, the level of `tcli task rename` (a link is small and easy to put back). `added_by` is the program of the calling terminal.
 
 ## The page

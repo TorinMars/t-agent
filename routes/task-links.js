@@ -1,4 +1,4 @@
-// The four link calls of a task, on the page's task routes (routes/tasks.js) and on the Engine API (routes/engine-v1.js). See "API" in
+// The five link calls of a task, on the page's task routes (routes/tasks.js) and on the Engine API (routes/engine-v1.js). See "API" in
 // docs/design/task-links.md. Errors answer { error: <English sentence>, code, index? }.
 const db = require('../db');
 const links = require('../services/task-links');
@@ -23,6 +23,7 @@ function addLinkRoutes(router, { base, ownedTask, read = [], write = [] }) {
   router.get(`${base}/links`, ...read, handle(id => ({ links: links.listLinks(db, id) })));
   router.post(`${base}/links`, ...write, handle((id, req) => ({ links: links.addLinks(db, id, req.body?.links, req.body?.at) })));
   router.put(`${base}/links`, ...write, handle((id, req) => ({ links: links.saveLinks(db, id, req.body || {}) })));
+  router.patch(`${base}/links/:linkId`, ...write, handle((id, req) => links.editLink(db, id, req.params.linkId, req.body || {})));
   router.delete(`${base}/links/:linkId`, ...write, handle((id, req) => links.removeLink(db, id, req.params.linkId)));
 }
 

@@ -107,7 +107,14 @@ Usage
   tcli task restore <id|title>
   tcli task link list
   tcli task link add <url> [--name N]
+  tcli task link edit <id|url|name> [--url U]
+                                   [--name N]
+  tcli task link move <id|url|name> <position>
   tcli task link rm <id|url|name>
+  edit changes only what is given; --name ""
+  gives the default name of the address. move
+  takes the place in the list, counted from 1
+  (past the end: last).
   The link commands are about the web links of
   this session's task; --task <id|title> names
   another one.
@@ -373,6 +380,13 @@ function createSystemGroup(shared) {
 }
 
 const linkLine = link => `${link.id}  ${link.name}  ${link.url}${link.added_by ? `  (${link.added_by})` : ''}`;
+// What `tcli task link add | edit | move | rm` says, with the old and the new value.
+const linkDone = {
+  add: link => `Added ${linkLine(link)}`,
+  rm: link => `Removed ${linkLine(link)}`,
+  edit: ({ before, link }) => [`Edited ${linkLine(link)}`, ...['url', 'name'].filter(key => before[key] !== link[key]).map(key => `  ${key}: ${before[key]} -> ${link[key]}`)].join('\n'),
+  move: ({ link, from, to }) => `Moved ${linkLine(link)}\n  position: ${from} -> ${to}`,
+};
 const taskLine = task => `#${task.id}  ${task.title}${task.archived ? '  (archived)' : ''}`;
 function createTaskGroup(shared) {
   const client = createClient(shared);
@@ -404,21 +418,34 @@ function createTaskGroup(shared) {
     archive: act('archive', 0, 'archive <id|title>'),
     restore: act('restore', 0, 'restore <id|title>'),
     async link(args, ctx) {
-      const { flags, positional } = parse('task', args, { values: ['task', 'name', 'wait'] });
+      const { flags, positional } = parse('task', args, { values: ['task', 'name', 'url', 'wait'] });
       const [command, value, ...rest] = positional;
       const relay = () => ctx.relay();
-      if (command === 'list' && value === undefined && flags.name === undefined) {
+      const given = name => flags[name] !== undefined;
+      if (command === 'list' && value === undefined && !given('name') && !given('url')) {
         const answer = await call(relay(), 'GET', '/task-links', { query: flags.task === undefined ? undefined : { task: flags.task } });
         ctx.out(flags.json ? JSON.stringify(answer, null, 2) : answer.links.map(linkLine).join('\n') || 'No links');
         return EXIT.ok;
       }
-      if (!['add', 'rm'].includes(command) || value === undefined || rest.length || (command === 'rm' && flags.name !== undefined)) {
-        throw usage('Usage: tcli task link list | add <url> [--name N] | rm <id|url|name>, each with [--task <id|title>]');
-      }
-      const body = { action: command, ...(command === 'add' ? { url: value, ...(flags.name === undefined ? {} : { name: flags.name }) } : { link: value }), ...(flags.task === undefined ? {} : { task: flags.task }) };
+      const position = /^\d+$/.test(rest[0] || '') ? Math.min(Number(rest[0]), Number.MAX_SAFE_INTEGER) : 0;
+      const right = value !== undefined && {
+        add: () => !rest.length && !given('url'),
+        rm: () => !rest.length && !given('url') && !given('name'),
+        edit: () => !rest.length && (given('url') || given('name')),
+        move: () => rest.length === 1 && position >= 1 && !given('url') && !given('name'),
+      }[command]?.();
+      if (!right) throw usage('Usage: tcli task link list | add <url> [--name N] | edit <id|url|name> [--url U] [--name N] | move <id|url|name> <position> | rm <id|url|name>, each with [--task <id|title>]');
+      const name = given('name') ? { name: flags.name } : {};
+      const what = {
+        add: () => ({ url: value, ...name }),
+        rm: () => ({ link: value }),
+        edit: () => ({ link: value, ...(given('url') ? { url: flags.url } : {}), ...name }),
+        move: () => ({ link: value, position }),
+      }[command]();
+      const body = { action: command, ...what, ...(flags.task === undefined ? {} : { task: flags.task }) };
       const used = relay();
       const answer = await call(used, 'POST', '/task-links', { body });
-      return finish(ctx, used, answer, flags, done => `${command === 'add' ? 'Added' : 'Removed'} ${linkLine(done.result)}`);
+      return finish(ctx, used, answer, flags, done => linkDone[command](done.result));
     },
   });
 }

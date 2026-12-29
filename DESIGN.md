@@ -211,7 +211,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.382.1 Claude chat: Reading help and Whole translation under a reply are icon buttons
 > v2.383.0 Update now, Restart now and Install now on a linked engine's row in the Update dialog: a waiting engine can be updated or restarted from another engine after a confirmation (POST /v1/update/restart, POST /api/remote-servers/:id/restart-update)
 > v2.383.1 Faster reading help: the model answers only the word and its meaning for numbered sentences, the page asks for pieces of about 1,500 characters three at a time and draws the marks piece by piece, a five-minute server cache, no reasoning step, at most 40 marks a reply
 > v2.384.0 Restart all engines together (now or when all are idle); the chat's model menu stays open until Done and only the clicked words react; whole translation one Chinese line per sentence with two-way highlight
@@ -231,3 +230,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.393.0 Background results in a row fold into one line and the newest reply shows in full.
 > v2.394.0 Tap a word in a Claude reply to translate it, again for the sentence and paragraph; on computers Option/Alt+click and a Translate button for a selection.
 > v2.395.0 Claude's suggested next message is a line above the input box: tap to edit, send it directly, or close it.
+> v2.396.0 Agents can edit and reorder a task's links with tcli task link edit and move

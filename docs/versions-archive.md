@@ -508,3 +508,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.380.1 Mac app: building with install no longer leaves a second T-Agent.app in the source folder
 > v2.381.0 Claude sessions open in chat by default: new ones, and existing idle ones the first time they are opened; a session you switch back stays in the terminal
 > v2.382.0 Claude chat: Reading help replaces Translate under a reply: the words above your Learn level are marked, a tap on a word shows its meaning and saves it to Learn, one more tap shows that sentence in Chinese, and the whole translation is the last step
+> v2.382.1 Claude chat: Reading help and Whole translation under a reply are icon buttons

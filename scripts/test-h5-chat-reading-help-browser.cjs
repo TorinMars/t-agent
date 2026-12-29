@@ -148,6 +148,14 @@ async function openChat(browser, base, wide, extra = {}) {
 const press = (t, locator) => (t.wide ? locator.click() : locator.tap());
 const shot = async (t, name) => { if (SHOTS) { await settled(t.page); await t.page.screenshot({ path: path.join(SHOTS, `${name}-${t.wide ? 'computer' : 'phone'}.png`) }); } };
 const answer = (page, needle) => page.locator('.h5-chat-answer', { hasText: needle });
+// The end of the last line of an answer: blank space, where a tap on an older one opens its menu.
+async function tapBlank(locator) {
+  const box = await locator.boundingBox();
+  await locator.scrollIntoViewIfNeeded();
+  await locator.page().waitForTimeout(250); // a tap that stops a scroll is ignored
+  const now = await locator.boundingBox();
+  await locator.page().touchscreen.tap(now.x + now.width - 4, now.y + now.height - 4);
+}
 
 // The box of a word in an answer's own text, brought into view first.
 async function wordBox(page, needle, word) {
@@ -171,7 +179,7 @@ async function wordBox(page, needle, word) {
 }
 async function tapWord(t, needle, word) {
   const box = await wordBox(t.page, needle, word);
-  await t.page.waitForTimeout(100);
+  await t.page.waitForTimeout(200); // a tap that stops a scroll is ignored
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
   if (t.wide) await t.page.mouse.click(x, y); else await t.page.touchscreen.tap(x, y);
@@ -218,20 +226,27 @@ async function flow(browser, base, engine, wide) {
   assert.ok(box.x >= 7.5 && box.x + box.width <= (wide ? 1440 : 390) - 7.5 && box.width <= 300.5);
   assert.equal(engine.db.prepare("SELECT COUNT(*) FROM learn_cards WHERE source = 'lookup' AND kind = 'word'").pluck().get(), 1);
   await page.locator('.h5-chat-help-saved', { hasText: '1 word saved to Learn' }).waitFor(WAIT);
-  await page.locator('.h5-chat-mark-current').first().waitFor(WAIT);
+  await page.locator(wide ? '.h5-chat-mark-current' : '.h5-chat-tap-light').first().waitFor(WAIT);
   await shot(t, 'word');
-  await press(t, page.locator('.h5-chat-word-sentence'));
-  await page.locator('.h5-chat-word-zh', { hasText: ZH }).waitFor(WAIT);
+  if (wide) {
+    // With a pointer the popover keeps "Sentence in Chinese".
+    await press(t, page.locator('.h5-chat-word-sentence'));
+    await page.locator('.h5-chat-word-zh', { hasText: ZH }).waitFor(WAIT);
+    await page.locator('.h5-chat-mark-sentence').first().waitFor(WAIT);
+    box = await pop.boundingBox();
+    const lines = await page.locator('.h5-chat-mark-sentence').evaluateAll(nodes => ({ top: Math.min(...nodes.map(node => node.getBoundingClientRect().top)), bottom: Math.max(...nodes.map(node => node.getBoundingClientRect().bottom)) }));
+    assert.ok(box.y + box.height <= lines.top + 1 || box.y >= lines.bottom - 1, `clear of the whole sentence ${JSON.stringify([box, lines])}`);
+  } else {
+    assert.equal(await page.locator('.h5-chat-word-sentence').count(), 0, 'a phone has no "Sentence in Chinese": a second tap gives it');
+    await page.touchscreen.tap(word.x + word.width / 2, word.y + word.height / 2);
+    await page.locator('.h5-chat-tap-zh', { hasText: ZH }).waitFor(WAIT);
+  }
   assert.deepEqual(state.sentences, [S.fails]);
-  await page.locator('.h5-chat-mark-sentence').first().waitFor(WAIT);
-  box = await pop.boundingBox();
-  const lines = await page.locator('.h5-chat-mark-sentence').evaluateAll(nodes => ({ top: Math.min(...nodes.map(node => node.getBoundingClientRect().top)), bottom: Math.max(...nodes.map(node => node.getBoundingClientRect().bottom)) }));
-  assert.ok(box.y + box.height <= lines.top + 1 || box.y >= lines.bottom - 1, `clear of the whole sentence ${JSON.stringify([box, lines])}`);
   await shot(t, 'sentence');
 
   // Outside closes: Escape with a keyboard, a tap elsewhere to touch.
   if (wide) await page.keyboard.press('Escape');
-  else await page.locator('.h5-chat-bubble').last().tap();
+  else await page.locator('.h5-chat-tap-close').tap();
   await pop.waitFor({ state: 'detached', ...WAIT });
   if (!wide) { await page.keyboard.press('Escape'); await page.locator('.h5-chat-pop').waitFor({ state: 'detached', ...WAIT }); }
 
@@ -282,7 +297,7 @@ async function flow(browser, base, engine, wide) {
   const older = answer(page, 'It failed at 02:14');
   if (wide) { await older.hover(); await older.locator('.h5-chat-float .h5-chat-help').click(); }
   else {
-    await older.tap({ position: { x: 4, y: 4 } });
+    await tapBlank(older);
     await page.locator('.h5-chat-pop-help').tap();
   }
   await older.locator('.h5-chat-help-line', { hasText: 'No words above your level (B1)' }).waitFor(WAIT);
@@ -305,6 +320,203 @@ async function flow(browser, base, engine, wide) {
   await page.locator('#h5-learn').waitFor(WAIT);
   assert.deepEqual(t.errors, []);
   await t.context.close();
+}
+
+// Tap translation (docs/design/claude-chat-tap-translate.md) with real touch taps: the four taps on a word, another word, empty space, a long press, a
+// link and a code block, without reading help, and the place of the text.
+async function taps(browser, base, engine) {
+  engine.db.prepare('DELETE FROM learn_cards').run();
+  Object.assign(engine.state, { mark: 'ok', words: [], sentences: [], whole: 0 });
+  const t = await openChat(browser, base, false);
+  const { page } = t;
+  const card = page.locator('.h5-chat-tap-card');
+  await answer(page, 'All 38 tests').waitFor(WAIT);
+  const before = await textBoxes(page);
+  const word = await tapWord(t, 'All 38 tests', 'premature');
+  const at = [word.x + word.width / 2, word.y + word.height / 2];
+  await page.locator('.h5-chat-word-meaning').waitFor(WAIT);
+  assert.deepEqual(engine.state.words, [{ word: 'premature', context: S.gone }]);
+  assert.equal(await card.getAttribute('data-level'), '0');
+  assert.equal(await page.locator('.h5-chat-help-line').count(), 0, 'reading help is off');
+  await page.locator('.h5-chat-tap-light').first().waitFor(WAIT);
+  const box = await card.boundingBox();
+  assert.ok(box.y + box.height <= word.y - 6, 'above the word');
+  await shot(t, 'tap-word');
+  await page.locator('.h5-chat-word-kept').waitFor(WAIT);
+  assert.equal(engine.db.prepare("SELECT COUNT(*) FROM learn_cards WHERE source = 'lookup'").pluck().get(), 1);
+  await page.touchscreen.tap(...at);
+  await page.locator('.h5-chat-tap-card[data-level="1"] .h5-chat-tap-zh').waitFor(WAIT);
+  assert.deepEqual(engine.state.sentences, [S.gone]);
+  await shot(t, 'tap-sentence');
+  await page.touchscreen.tap(...at);
+  await page.locator('.h5-chat-tap-card[data-level="2"] .h5-chat-tap-zh').waitFor(WAIT);
+  assert.deepEqual(await textBoxes(page), before, 'the text never moves');
+  await shot(t, 'tap-paragraph');
+  await page.touchscreen.tap(...at);
+  await card.waitFor({ state: 'detached', ...WAIT });
+  assert.equal(await page.locator('.h5-chat-tap-light').count(), 0);
+  // Another word starts again; the close button and Escape close.
+  await tapWord(t, 'All 38 tests', 'premature');
+  await tapWord(t, 'All 38 tests', 'committed');
+  await page.locator('.h5-chat-word[aria-label="committed"]').waitFor(WAIT);
+  await page.locator('.h5-chat-tap-close').tap();
+  await card.waitFor({ state: 'detached', ...WAIT });
+  await tapWord(t, 'All 38 tests', 'committed');
+  await page.keyboard.press('Escape');
+  await card.waitFor({ state: 'detached', ...WAIT });
+  // Back closes.
+  await tapWord(t, 'All 38 tests', 'committed');
+  await card.waitFor(WAIT);
+  await settled(page); // the history entry of the card is there
+  await page.goBack();
+  await card.waitFor({ state: 'detached', ...WAIT });
+  await answer(page, 'All 38 tests').waitFor(WAIT);
+  // A link and inline code keep their own tap; a long press translates nothing.
+  await tapWord(t, 'All 38 tests', 'sync.log');
+  await page.waitForTimeout(200);
+  assert.equal(await card.count(), 0);
+  const long = await wordBox(page, 'All 38 tests', 'committed');
+  const cdp = await t.context.newCDPSession(page);
+  const touchPoints = [{ x: long.x + 5, y: long.y + long.height / 2 }];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints });
+  await page.waitForTimeout(750);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(250);
+  assert.equal(await card.count(), 0, 'a long press is not a tap');
+  // In an older reply a tap on a word translates; blank space opens the menu.
+  await tapWord(t, 'It failed at 02:14', 'nights');
+  await page.locator('.h5-chat-word[aria-label="nights"]').waitFor(WAIT);
+  assert.equal(await page.locator('.h5-chat-pop').count(), 0);
+  await page.locator('.h5-chat-tap-close').tap();
+  await tapBlank(answer(page, 'It failed at 02:14'));
+  await page.locator('.h5-chat-pop-copy').waitFor(WAIT);
+  await page.keyboard.press('Escape');
+  // The person's own message is not translated.
+  await page.locator('.h5-chat-bubble').last().tap();
+  assert.equal(await card.count(), 0);
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+}
+
+// With a pointer: Option+click, the plain mouse kept as it was, a drag with the button and Option+T, and the hint that goes after three.
+async function mouse(browser, base, engine) {
+  Object.assign(engine.state, { mark: 'ok', words: [], sentences: [], whole: 0 });
+  const t = await openChat(browser, base, true, { permissions: ['clipboard-read', 'clipboard-write'] });
+  const { page } = t;
+  const card = page.locator('.h5-chat-tap-card');
+  const tip = page.locator('.h5-chat-tap-tip');
+  await tip.waitFor(WAIT);
+  const alt = async (needle, word) => {
+    const box = await wordBox(page, needle, word);
+    await page.waitForTimeout(100);
+    await page.keyboard.down('Alt');
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await page.keyboard.up('Alt');
+    return box;
+  };
+  // A plain click translates nothing.
+  await tapWord(t, 'All 38 tests', 'premature');
+  await page.waitForTimeout(200);
+  assert.equal(await card.count(), 0);
+  await alt('All 38 tests', 'premature');
+  await page.locator('.h5-chat-word-meaning').waitFor(WAIT);
+  assert.match(await page.locator('.h5-chat-tap-hint').textContent(), /click again for the sentence \u00b7 Esc closes/);
+  await shot(t, 'alt-word');
+  await alt('All 38 tests', 'premature');
+  await page.locator('.h5-chat-tap-card[data-level="1"] .h5-chat-tap-zh').waitFor(WAIT);
+  await alt('All 38 tests', 'premature');
+  await page.locator('.h5-chat-tap-card[data-level="2"] .h5-chat-tap-zh').waitFor(WAIT);
+  await alt('All 38 tests', 'premature');
+  await card.waitFor({ state: 'detached', ...WAIT });
+  await alt('All 38 tests', 'committed');
+  await card.waitFor(WAIT);
+  await page.mouse.click(5, 450);
+  await card.waitFor({ state: 'detached', ...WAIT });
+  assert.equal(await tip.isVisible(), true, 'two uses');
+  await alt('All 38 tests', 'committed');
+  await page.keyboard.press('Escape');
+  await card.waitFor({ state: 'detached', ...WAIT });
+  await tip.waitFor({ state: 'hidden', ...WAIT });
+
+  // Triple click and double click select as before.
+  const word = await wordBox(page, 'All 38 tests', 'premature');
+  await page.mouse.click(word.x + 3, word.y + word.height / 2, { clickCount: 3 });
+  assert.match(await page.evaluate(() => String(window.getSelection())), /premature/);
+  await page.waitForTimeout(150);
+  assert.equal(await page.locator('.h5-chat-tap-go, .h5-chat-tap-card').count(), 0);
+  await page.mouse.click(5, 450);
+
+  // A drag offers the button; nothing is sent before; copy works as before.
+  const sent = engine.state.sentences.length + engine.state.whole;
+  const from = await wordBox(page, 'nightly sync fails', 'found');
+  const to = await wordBox(page, 'nightly sync fails', 'quickly');
+  const drag = async () => {
+    await page.mouse.move(from.x + 1, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width, to.y + to.height / 2, { steps: 8 });
+    await page.mouse.up();
+  };
+  await drag();
+  const go = page.locator('.h5-chat-tap-go');
+  await go.waitFor(WAIT);
+  await page.waitForTimeout(150);
+  assert.equal(engine.state.sentences.length + engine.state.whole, sent, 'nothing is sent before the button');
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+c' : 'Control+c');
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /found why[\s\S]*quickly/);
+  await shot(t, 'selected');
+  await go.click();
+  await page.locator('.h5-chat-tap-card[data-level="selection"] .h5-chat-tap-zh').waitFor(WAIT);
+  await page.locator('.h5-chat-tap-copy').click();
+  await page.locator('.h5-chat-tap-copy', { hasText: 'Copied' }).waitFor(WAIT);
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await page.locator('.h5-chat-tap-zh').textContent());
+  await shot(t, 'selection');
+  await page.keyboard.press('Escape');
+  await card.waitFor({ state: 'detached', ...WAIT });
+  // Option+T does the same.
+  await page.mouse.click(5, 450);
+  await drag();
+  await go.waitFor(WAIT);
+  await page.keyboard.press('Alt+KeyT');
+  await page.locator('.h5-chat-tap-card[data-level="selection"]').waitFor(WAIT);
+  await page.locator('.h5-chat-tap-close').click();
+  await card.waitFor({ state: 'detached', ...WAIT });
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+}
+
+// While new text comes in the view stays as long as the card is open, and a finished block of that turn can be tapped. No connection is said, with Retry.
+async function holding(browser) {
+  const long = history();
+  long[3] = { ...long[3], message: { ...long[3].message, content: [fx.text(Array.from({ length: 16 }, (_, i) => `Paragraph ${i + 1}: the job waits longer after a failed attempt.`).join('\n\n'))] } };
+  const engine = createEngine(long);
+  const server = await new Promise(resolve => { const s = engine.app.listen(0, '127.0.0.1', () => resolve(s)); });
+  const t = await openChat(browser, `http://127.0.0.1:${server.address().port}`, false);
+  try {
+    const { page } = t;
+    const top = () => page.locator('.h5-chat-scroll').evaluate(node => [node.scrollTop, node.scrollHeight - node.scrollTop - node.clientHeight]);
+    await answer(page, 'All 38 tests').waitFor(WAIT);
+    await page.route('**/api/translate/word', route => route.abort());
+    await tapWord(t, 'All 38 tests', 'committed');
+    await page.locator('.h5-chat-tap-failed', { hasText: 'No connection' }).waitFor(WAIT);
+    await page.unroute('**/api/translate/word');
+    await page.locator('.h5-chat-tap-retry').tap();
+    await page.locator('.h5-chat-word-meaning').waitFor(WAIT);
+    const [was] = await top();
+    const say = (n, value) => engine.chat.push({ type: 'sdk', message: { type: 'assistant', uuid: fx.uuid(700 + n), message: { id: `held${n}`, role: 'assistant', content: [fx.text(value)] } } });
+    say(1, Array.from({ length: 8 }, (_, i) => `Later line ${i + 1} of the answer.`).join('\n\n'));
+    await answer(page, 'Later line 8').waitFor(WAIT);
+    await page.waitForTimeout(200);
+    assert.equal((await top())[0], was, 'the view does not move while the card is open');
+    await page.locator('.h5-chat-tap-close').tap();
+    await page.waitForFunction(() => { const node = document.querySelector('.h5-chat-scroll'); return node.scrollHeight - node.scrollTop - node.clientHeight < 4; }, null, WAIT);
+    await tapWord(t, 'Later line 8', 'Later');
+    await page.locator('.h5-chat-word[aria-label="Later"]').waitFor(WAIT);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.context.close();
+    server.closeAllConnections();
+    server.close();
+  }
 }
 
 async function failures(browser, base, engine) {
@@ -375,11 +587,11 @@ async function chinese(browser, base, engine) {
   await t.page.locator('.h5-chat-help-line', { hasText: '\u5df2\u6807 6 \u4e2a' }).waitFor(WAIT);
   assert.equal(await t.page.locator('.h5-chat-foot .h5-chat-help').getAttribute('aria-label'), '\u9605\u8bfb\u8f85\u52a9');
   assert.equal(await t.page.locator('.h5-chat-foot .h5-chat-translate').getAttribute('aria-label'), '\u5168\u6587\u7ffb\u8bd1');
-  await tapWord(t, 'nightly sync fails', 'intermittently');
+  const word = await tapWord(t, 'nightly sync fails', 'intermittently');
   await t.page.locator('.h5-chat-word-kept', { hasText: '\u5df2\u5b58\u5230 Learn' }).waitFor(WAIT);
-  assert.equal((await t.page.locator('.h5-chat-word-sentence').textContent()).trim(), '\u672c\u53e5\u4e2d\u6587');
-  await press(t, t.page.locator('.h5-chat-word-sentence'));
-  await t.page.locator('.h5-chat-word-zh', { hasText: ZH }).waitFor(WAIT);
+  assert.match(await t.page.locator('.h5-chat-tap-hint').textContent(), /\u6574\u53e5/);
+  await t.page.touchscreen.tap(word.x + word.width / 2, word.y + word.height / 2);
+  await t.page.locator('.h5-chat-tap-zh', { hasText: ZH }).waitFor(WAIT);
   await shot(t, 'chinese-sentence');
   await t.context.close();
 }
@@ -516,6 +728,9 @@ async function background(browser, wide) {
   try {
     const base = `http://127.0.0.1:${server.address().port}`;
     for (const wide of [false, true]) await flow(browser, base, engine, wide);
+    await taps(browser, base, engine);
+    await mouse(browser, base, engine);
+    await holding(browser);
     await failures(browser, base, engine);
     await pieces(browser);
     await chinese(browser, base, engine);

@@ -156,6 +156,7 @@ Every localStorage and sessionStorage key of the page and its chunks (`public/js
 | `h5-design-outline` | local | cache-of-shared-state | the outline column of the file sheet |
 | `ta-saved-commands-used` | local | cache-of-shared-state | the recency of saved commands (merged per command on the server) |
 | `ta-start-commands` | local | cache-of-shared-state | the recent initial commands of a new terminal (the Recent menu of the New session dialog) |
+| `h5-chat-translate-used` | local | cache-of-shared-state | how often a word of a reply was translated by Option+click (a JSON map `{ u<time>: ms }`, one entry a use, merged per entry; the dim hint under the reply goes after three; [claude-chat-tap-translate.md](claude-chat-tap-translate.md)) |
 | `h5-apps-on` | local | cache-of-shared-state | the apps that are on and have a screen of the page (a JSON list of ids, from `GET /api/apps`): the wide rail reads it at start, so it does not change after the first paint |
 | `h5-apps-pinned` | local | cache-of-shared-state | the apps pinned to the navigation rail (a JSON map `{ <app id>: ms }`, a negative time is an unpin; the order of the pins is the pin time): the page reads it at start, before the server answers ("Pins" below) |
 | `h5-apps-recent` | local | cache-of-shared-state | the Recent apps of the search and command bar (a JSON map `{ <app id>: ms }`, the time each app was last opened; the page reads it at start, before the server answers; "Recent apps" below) |

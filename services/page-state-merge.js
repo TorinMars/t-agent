@@ -57,7 +57,8 @@ const SIGNED_TIME_MAPS = new Set(['h5-tasks-expanded']);
 // `h5-apps-recent` ("Recent apps" in docs/design/apps-and-navigation.md) has the same shape with positive times only: { <app id>: last opened ms }, merged per app by the
 // later time, so the app opened last on any device comes first everywhere.
 // `h5-apps-known` ("Built in step 11" there) is the same shape with positive times: { <app id>: first seen ms }, the apps whose "New app" notice was settled; the union of two devices' maps.
-const FLAT_SIGNED_MAPS = new Set(['h5-apps-pinned', 'h5-apps-recent', 'h5-apps-known']);
+// `h5-chat-translate-used` (the uses of Option+click translation, one entry each) merges the same way, so no use of another device is lost.
+const FLAT_SIGNED_MAPS = new Set(['h5-apps-pinned', 'h5-apps-recent', 'h5-apps-known', 'h5-chat-translate-used']);
 const FLAT_MAX = 64;
 const FLAT_ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const MOVES_KEEP_MS = 30 * 24 * 60 * 60 * 1000;

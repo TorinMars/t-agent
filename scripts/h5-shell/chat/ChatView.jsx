@@ -39,6 +39,8 @@ import { asksOfSession } from '../attention-browser-requests.mjs';
 import { useLearnMode } from '../learn-mode.mjs';
 import { ChatDiscuss } from './ChatDiscuss.jsx';
 import { readingHelp } from './ReadingHelp.jsx';
+import { TapCardHost } from './TapTranslate.jsx';
+import { SelectionTranslate } from './SelectionTranslate.jsx';
 import { translatable } from './chat-translate.mjs';
 import { FIND_MAX, checkText, newestFinished } from './learn-mode-model.mjs';
 import { checks, discussion } from './learn-mode-store.mjs';
@@ -174,6 +176,8 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
   // The first `next` message has the button: it sends all of them.
   const sendNowId = chat.sendNow ? (chat.queue.find(item => item.priority !== 'later') || {}).id : undefined;
   const root = useRef(null);
+  const [area, setArea] = useState(null); // the same box, for what listens inside it
+  const holdRoot = useCallback(node => { root.current = node; setArea(node); }, []);
   const [height, setHeight] = useState(0);
   useEffect(() => {
     if (!root.current || typeof ResizeObserver === 'undefined') return undefined;
@@ -347,7 +351,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
   };
   return (
     <ChatFilesContext.Provider value={files}>
-      <Box ref={root} onClick={click} className="h5-chat-root" data-state={chat.state} data-empty={empty || undefined} sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, color: 'text.primary' }}>
+      <Box ref={holdRoot} onClick={click} className="h5-chat-root" data-state={chat.state} data-empty={empty || undefined} sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, color: 'text.primary' }}>
         {view.loading ? null : <Loading view={view} retry={() => controller.retry()} />}
         {tool && tool.name === 'find' ? <ChatFind root={root} phone={phone || embedded} search={search} jump={jumpToMatch} onClose={tools.close} /> : null}
         {view.olderFailed ? <Line name="h5-chat-history-failed" text={view.olderFailed} retry={() => { void controller.retryOlder(); }} /> : null}
@@ -360,6 +364,8 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
         {view.unsupported || view.failed ? null : <DecisionStrip open={waiting} request={request} sheet={phone || embedded} viewHeight={height} actions={decide} canJump={canJump} />}
         {askKey ? <BrowserAsk key={askKey} ui={ui} row={inRow} stacked={chat.pending.length > 0} /> : null}
         <ChatRequest row={inRow} pending={chat.pending} cwd={cwd} viewHeight={height} respond={(id, body) => controller.respond(id, body)} />
+        <TapCardHost area={area} onSetup={ctx.openTranslationSettings} ask={ctx.learn} />
+        <SelectionTranslate area={area} />
         {embedded ? null : <ChatDiscuss ui={ui} sheet={sheet} />}
         <ChatPanel open={panelOpen && !screen && !(talk && !sheet) && !(tool && tool.name === 'find' && !phone)} takeFocus={panel.takeFocus} phone={phone || embedded} chat={chat} cwd={cwd} onClose={panel.close} focus={panelFocus} stopTask={stopTask} output={output} />
         {tool && tool.name === 'pick' ? <RewindPicker chat={chat} sheet={phone || touch} more={chat.historyNext ? older : null} onPick={openRewind} onClose={tools.close} /> : null}

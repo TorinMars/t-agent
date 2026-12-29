@@ -9,6 +9,7 @@ import { t } from '../common.jsx';
 import { arrive } from '../motion.mjs';
 import { collect, rectsOf } from './reading-help-dom.mjs';
 import { readingHelp } from './ReadingHelp.jsx';
+import { tapCard } from './TapTranslate.jsx';
 import { litOf, locate, outOfView, pairs, pinAfterTap, sentenceHolding, sentencesOf } from './line-pairs.mjs';
 
 // ---- The English side ----
@@ -98,6 +99,8 @@ function usePairs(turn, parts, box, touch) {
   const [hover, setHover] = useState(null);
   const [pin, setPin] = useState(null);
   const pop = useSyncExternalStore(readingHelp.subscribe, () => { const open = readingHelp.pop(); return open && open.turn === turn ? open : null; });
+  // A translation card open on a word keeps its sentence lit too.
+  const card = useSyncExternalStore(tapCard.subscribe, () => { const open = tapCard.get(); return open && open.mode === 'tap' && open.key === turn ? open : null; });
   const rows = useSyncExternalStore(pairs.subscribe, () => pairs.roots(turn).length);
   const [edge, setEdge] = useState(null);
   const cache = useRef(null);
@@ -140,6 +143,8 @@ function usePairs(turn, parts, box, touch) {
         const open = readingHelp.pop();
         // A tapped word opened its popover, which keeps its sentence lit.
         if (open && open.turn === turn && open.root.contains(event.target)) { setPin(null); return; }
+        const tapped = tapCard.get();
+        if (tapped && tapped.key === turn && tapped.root.contains(event.target)) { setPin(null); return; }
         setPin(was => pinAfterTap(was, at(event.target, event.clientX, event.clientY)));
       };
       document.addEventListener('click', tap);
@@ -162,11 +167,12 @@ function usePairs(turn, parts, box, touch) {
 
   const [word, setWord] = useState(null);
   useEffect(() => {
-    if (!pop) { setWord(null); return; }
+    const shown = pop ? { root: pop.root, start: pop.start } : card ? { root: card.root, start: card.spans[0].start } : null;
+    if (!shown) { setWord(null); return; }
     const { roots, at: where } = places();
-    const id = sentenceHolding(where, roots.indexOf(pop.root), pop.start);
+    const id = sentenceHolding(where, roots.indexOf(shown.root), shown.start);
     setWord(id === null ? null : { id, src: 'en' });
-  }, [pop, places, rows]);
+  }, [pop, card, places, rows]);
   const lit = litOf({ hover, word, pin });
   const id = lit ? lit.id : null;
   const src = lit ? lit.src : null;

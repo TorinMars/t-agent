@@ -2,7 +2,7 @@
 
 > Part of the T-Agent Browser design. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-**Status: a proposal (2026-12-29). Nothing is built.** Work starts when the owner approves it and answers "Decisions for the owner". Facts about the engines were checked in the sources under "Sources" on that date; anything marked *to be tested* or *estimate* was not.
+**Status (2026-12-29): approved as recommended. Phase 0 is done and confirms WebView; phase 1 (the browser) is built in `android/` and not released.** The app does not talk to T-Agent yet. Facts about the engines were checked in the sources under "Sources" on that date; anything marked *estimate* was not checked. Where "Phase 0 results" differs from a section above it, the results are right.
 
 ## Summary
 
@@ -28,7 +28,7 @@
 | Bookmarks and folders | Yes | The same records and merge rule, see "Bookmarks and sync" |
 | History | Yes, on the phone only | Not synced, as on the desktop |
 | Downloads | Yes | The app downloads into the public Downloads folder through MediaStore. Agent downloads ask first |
-| Private tabs | Yes, only where WebView supports profiles | A separate WebView profile, deleted when the last private tab closes. Without profile support the menu item is hidden |
+| Private tabs | Yes, only where WebView supports profiles | A separate WebView profile, emptied when the last private tab closes and deleted at the next start (WebView cannot delete a profile the process has used). Without profile support the menu item is hidden |
 | Agent control, approvals, Stop, Take over | Yes | See "Agent control" |
 | Site permissions | Yes | Android's runtime permission first, then the site's own answer. Never granted while a session holds the tab |
 | Passwords | Android Autofill | The person's password manager (Bitwarden or another) fills through Android. The app stores no passwords |
@@ -71,7 +71,7 @@ It is **not** part of the T-Agent Android app. That app is a shell around the T-
 
 ### Shared logic in JavaScript, not rewritten
 
-`shared/gate.js`, `risk*.js`, `redact.js`, `site.js`, `steps.js` and the bookmark merge and digest rules are reviewed JavaScript. A Kotlin rewrite would be a second thing to audit and would drift. The plan: bundle them at build time and run them in a JavaScript sandbox with no network and no web content (`androidx.javascriptengine`, or an invisible WebView that loads only app assets); Kotlin does the sockets, storage, views and engine calls. *To be tested in phase 0*; if it does not work well, the rules are ported to Kotlin and checked against the same test vectors.
+`shared/gate.js`, `risk*.js`, `redact.js`, `site.js`, `steps.js` and the bookmark merge and digest rules are reviewed JavaScript. A Kotlin rewrite would be a second thing to audit and would drift. The plan: bundle them at build time and run them in an invisible WebView that loads only app assets, with network loads blocked (phase 0 ruled out `androidx.javascriptengine`); Kotlin does the sockets, storage, views and engine calls. That WebView appears as a DevTools target like a tab and must never be offered to a session.
 
 ## Bookmarks and sync
 
@@ -104,11 +104,11 @@ Rules, the same as the desktop unless said:
 - A question can also be answered on a T-Agent page, as today. The first answer wins.
 - Screen off, app closed or app in the background: commands answer `BROWSER_UNAVAILABLE` with the reason "the phone app is not in front". A later version may keep working for one session with a foreground service (type `specialUse`) and a visible notification with Stop.
 
-*To be tested in phase 0:* drawing and input of a tab that is not shown (the desktop needed "focus emulation"); the DevTools protocol calls for screenshots and file upload in WebView; input that pages accept as real.
+A tab a session holds stays attached to the window and visible **under** the tab the person sees: only then can it be captured (see "Phase 0 results").
 
 ### The DevTools socket
 
-Turning WebView debugging on opens a local socket. Chromium accepts connections to it only from the app's own user, `shell` and `root`; other apps are refused. But anyone with **adb access to the phone** (a computer the person authorised, or a remote adb forward to T-Agent) can then read pages and cookies of the browser without passing the permission gate.
+Turning WebView debugging on opens a local socket. Chromium accepts connections to it only from the app's own user, `shell` and `root`; other apps are refused. WebView also turns debugging on by itself, and ignores the app's "off", when the app is debuggable or the phone runs a `userdebug` or `eng` system: only a release build is ever given to a phone, and on such a system the settings screen must say that the socket is always open. But anyone with **adb access to the phone** (a computer the person authorised, or a remote adb forward to T-Agent) can then read pages and cookies of the browser without passing the permission gate.
 
 - Debugging is on only while "Let agent sessions use this browser" is on, and is off by default.
 - While adb (USB or wireless debugging) is enabled on the phone, the settings screen says so in a warning.
@@ -147,7 +147,7 @@ This repository is public: documents, tests and screenshots carry no private add
 5. A session never gets: private tabs, other tabs, saved permissions changes, certificate warnings, autofill or passkey prompts. While a password manager fills or a passkey sheet is open, commands on that tab wait.
 6. Native screens of the app (settings, pairing, approvals) cannot be reached by any command.
 7. No analytics, no third-party SDK, no address sent anywhere for suggestions until the person presses Go (suggestions come from local history and bookmarks).
-8. Permissions of the app: internet, network state, notifications, camera (QR and sites), microphone and location (only for sites the person allows). No accessibility service, no overlay, no `REQUEST_INSTALL_PACKAGES` unless in-app update is chosen.
+8. Permissions of the app: internet, network state, notifications, camera (QR and sites), microphone and location (only for sites the person allows). Passkeys add `CREDENTIAL_MANAGER_SET_ORIGIN`. No accessibility service, no overlay, no `REQUEST_INSTALL_PACKAGES` unless in-app update is chosen.
 9. Logs never hold a token, a body, a typed value or a full address.
 10. Exported components are only the link intents; a link must be an absolute `http` or `https` address, as on the desktop.
 
@@ -180,11 +180,46 @@ t-agent's "gate for new features" applies: an app, not core; no pinned place; se
 
 Minimum Android version: 10 (the browser role). This is a proposal; the T-Agent Android app supports Android 8.
 
+## Phase 0 results
+
+Measured on 2026-12-29 on an emulator (Android 15, `userdebug`, Android System WebView 124.0.6367.219) with throwaway code.
+
+| Question | Result |
+| --- | --- |
+| DevTools socket from inside the app | Works: `webview_devtools_remote_<pid>`, HTTP and WebSocket over `LocalSocket`, one target per WebView |
+| Another app on the socket | Refused (`Permission denied`) |
+| `adb` (shell) on the socket | Allowed, as the design says |
+| Switching debugging off | **Not testable on this system**, where it stays on. Chromium's source (`SharedStatics.setWebContentsDebuggingEnabled`) ignores the call when `isDebugAndroidOrApp()` and applies it otherwise. To be checked on the owner's phone before phase 3 ships |
+| Protocol calls that work | `Runtime` (evaluate, bindings, console, exceptions), `Page` (navigate, frame tree, isolated world, scripts on new document, screenshot, also beyond the viewport), `Input` (mouse, touch, keys, text, IME), `DOM.setFileInputFiles` with a file of the app, `Accessibility.getFullAXTree`, `Network` events and cookies, `Emulation`, `Page.handleJavaScriptDialog` (the app needs its own `onJsConfirm`) |
+| Protocol calls that do not | `Page.printToPDF`, `Target.createTarget`, `Browser.getWindowForTarget` (the app makes tabs itself) |
+| Input is real to pages | Yes: `isTrusted` is true for protocol input and for native `MotionEvent`s |
+| A tab covered by another view or WebView | Draws, runs at full frame rate, is captured, takes input |
+| A tab `INVISIBLE`, `GONE`, detached or moved off screen | Input arrives, but `Page.captureScreenshot` never answers |
+| App in the background or screen off | Page hidden, no frames, no screenshot. Matches "the phone app is not in front" |
+| Shared rules in `androidx.javascriptengine` | Redaction vectors pass (65 of 65), but there is no `URL`, so `shared/site.js` answers `null` without an error: **not used** |
+| Shared rules in an invisible WebView | All 65 vectors pass, sites are right, 3 ms to load the bundle, 100 calls in 30 ms, network loads blocked |
+| Google sign-in | The OAuth and the account sign-in pages load in the WebView with its own user agent; no `disallowed_useragent` at that step. Whether Google refuses after the address is entered needs a real account: **not tested** |
+| Passkeys | The feature is supported; with no provider signed in, `credentials.create` fails with `NotReadableError`. Bitwarden trusts Google's and its community's lists of browsers and lets the person add another app ("Trusted by You", its Privileged apps setting), so no approval request is needed for it: not tried with an account |
+| A phone without Google services | **Not tested** (none at hand). The app uses no Google library |
+| Profiles, proxy override, multiprocess | Supported |
+
+The engine choice stands.
+
+## Phase 1: what is built
+
+`android/` (Kotlin, application id `local.tagent.browser`, Android 10 or later; how to build and test it: [android/README.md](../../android/README.md)). Tabs (restored at the next start, unloaded past six or when memory is short, recently closed), the address bar with suggestions from bookmarks and history only, four search engines and a custom one, find in page, desktop site, pinch zoom, history, bookmarks and folders with the records of [browser-app-data.md](browser-app-data.md) in SQLite, downloads through MediaStore, site permissions, private tabs, file upload, full-screen video, HTTP sign-in, certificate warnings, links to other apps (asked), the default-browser request, clear browsing data, English and Chinese. Passkeys are switched on for the WebView. Third-party cookies are accepted, as on the desktop.
+
+`core/` holds the pure logic with its JVM tests. Pages are reached only through the `Engine` and `EngineTab` interfaces. CI builds the APK and runs the unit tests and lint; the instrumented tests run on an emulator by hand.
+
+Not covered by a test: camera and microphone, the file chooser, full-screen video, the certificate and HTTP sign-in dialogs, links to other apps, the default-browser request, a page process that ends. `blob:` downloads are not supported, and a download ends with the app. Site icons are not shown (a tile with two letters).
+
 ## Screens
 
 A clickable prototype (invented data) accompanies this design: page with address bar, tabs, bookmarks, history, menu, a session working in a tab with approval and Stop, pairing and settings. Its link is given to the owner and is not written here.
 
 ## Decisions for the owner
+
+The owner approved all of them as recommended on 2026-12-29: WebView; private network and public HTTPS; no agent control while the app is not in front in the first version; the DevTools socket with the rules above; `android/` here; APK on the public GitHub Release with update from the app; passkeys as in "Passkeys and sign-in".
 
 1. **Engine:** WebView (recommended), or GeckoView to get extensions and probably Google sign-in, at about 90 MB and a second automation implementation.
 2. **Google sign-in:** is it essential on the phone? If yes, this may decide question 1.

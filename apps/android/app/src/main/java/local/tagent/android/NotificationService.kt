@@ -309,7 +309,7 @@ class NotificationService : Service() {
         }
         tooOldShown = tooOld
         // A connection that comes back may have missed the event of a copy (the engine keeps events in memory only).
-        if (next == NotifyConnection.CONNECTED && state != NotifyConnection.CONNECTED) store.notifyBase?.let { ClipboardSync.receive(this, it) }
+        if (next == NotifyConnection.CONNECTED && state != NotifyConnection.CONNECTED) store.notifyBase?.let { ClipboardSync.receive(this, it); PhoneConfigSync.sync(this, it, force = true) }
         publish(this, next)
         OngoingNotice.refresh(this)
         // The break that just ended is sent now, not at the end of the next held poll.

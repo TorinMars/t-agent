@@ -5644,6 +5644,7 @@ I18n.add({
   "One-way connections and tokens": "单向连接和令牌",
   "undo": "撤销",
   "Started: how it ended is not recorded": "已开始：结果未记录",
+  "Waiting for the phone": "等待手机",
   "Read the whole change before you answer: lines with - are removed, lines with + are added.": "回答前请看完整改动：以 - 开头的行会删除，以 + 开头的行会新增。",
   // The Editor app (scripts/h5-shell/Editor*.jsx; docs/design/file-editor.md)
   "Screenshot": "截图",

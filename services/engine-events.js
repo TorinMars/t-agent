@@ -11,6 +11,7 @@
 //   skip-rules     engine   services/android-skip-rules.js: the merged rules the phone fetches changed (their stamp), here or by the settings sync
 //   app-update     engine   services/android-apk.js: a newer app is ready on this engine (data { version })
 //   clipboard      engine   services/shared-clipboard.js: a new entry of the shared clipboard, or the app turned on or off; services/clipboard-phones.js: a phone's switch (no data: the app reads the list)
+//   phone-config   engine   services/phone-config.js: a change waits for the phone, or a new snapshot of its settings is asked for (no data: the app fetches)
 //   mesh-wake      engine   services/mesh-phone.js: a request to the phone of the private network (data { action: 'wake' | 'remove', id, member, at }): bring the tunnel up and answer, or forget the registration
 // `person` events go to the poller of that login, `engine` events to every login of this engine (the rules and the APK are one per engine).
 //
@@ -22,6 +23,7 @@ const TOPICS = Object.freeze({
   'skip-rules': 'engine',
   'app-update': 'engine',
   'mesh-wake': 'engine',
+  'phone-config': 'engine',
   clipboard: 'engine',
 });
 const TOPIC_NAMES = Object.freeze(Object.keys(TOPICS));

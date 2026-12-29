@@ -27,6 +27,9 @@ enum class EventAction {
 
     /** `clipboard`: the shared clipboard has a new entry, or a switch changed: ClipboardSync.receive. */
     FETCH_CLIPBOARD,
+
+    /** `phone-config`: a change of this app's settings waits, or the engine asks for them: PhoneConfigSync.sync. */
+    SYNC_PHONE_CONFIG,
 }
 
 object EngineEvents {
@@ -42,6 +45,7 @@ object EngineEvents {
         "app-update" to EventAction.CHECK_UPDATE,
         "mesh-wake" to EventAction.MESH_WAKE,
         "clipboard" to EventAction.FETCH_CLIPBOARD,
+        "phone-config" to EventAction.SYNC_PHONE_CONFIG,
     )
 
     const val MAX_EVENTS = 50

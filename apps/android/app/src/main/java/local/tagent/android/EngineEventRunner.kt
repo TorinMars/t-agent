@@ -32,6 +32,7 @@ object EngineEventRunner {
                 // SkipAdService reads the new copy at its next window change (SkipRulesFile.read sees the file's new time and size).
                 EventAction.FETCH_SKIP_RULES -> SkipRulesSync.fetch(app, base, force = true)
                 EventAction.FETCH_CLIPBOARD -> ClipboardSync.receive(app, base)
+                EventAction.SYNC_PHONE_CONFIG -> PhoneConfigSync.sync(app, base, force = true)
                 EventAction.MESH_WAKE -> Live.background { MeshController.handleEvent(app, event) }
                 EventAction.CHECK_UPDATE -> {
                     if (EngineEvents.updateWorthChecking(event, BuildConfig.VERSION_NAME) { a, b -> VersionCompare.isNewer(a, b) }) {

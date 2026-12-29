@@ -51,6 +51,7 @@
 | [plan-usage.md](docs/design/plan-usage.md) | Plan usage bars, server side: Claude plan windows (5 hours, 7 days) read through the Claude Agent SDK helper `lib/claude-sdk.js`, states, account hashes, the schedule and turn-end reads, `GET/POST …/agent-usage` on `/api`, `/v1` and the forward, `agent-usage:read`. | 9 KB |
 | [tcli.md](docs/design/tcli.md) | The `tcli` command of agent sessions: environment, relay, `tcli oss`, `tcli notify`, `tcli mindmap` (create, read, update and delete maps and topics, its relay and converters), `tcli session` (a message to another session, opened when it is not running; targets, guards, the record), exit codes, reading browser recordings (`record items` filters, `record requests`), `browser status`, browser tabs (`open --keep`, dialogs, closing), the site entry schema. | 55 KB |
 | [agent-settings.md](docs/design/agent-settings.md) | `tcli settings`, `app`, `system`, `task` and the session commands: the settings registry, the levels, the person's confirmation, the record and Undo, the classification table. | 15 KB |
+| [phone-settings.md](docs/design/phone-settings.md) | `tcli phone`: agent sessions read and change the Android app's settings: the report, the delivery and its expiry, levels, the phone's switch, the inventory. | 6 KB |
 | [agent-reports.md](docs/design/agent-reports.md) | Agent reports (`tcli report`): agents report problems with T-Agent itself and missing features from any engine; storage and sync per report, fields, limits, repeats, secrets, commands, the relay, known limitations (no page yet). | 12 KB |
 | [agent-rule-files.md](docs/design/agent-rule-files.md) | `AGENTS.md` and `CLAUDE.md` of new and existing tasks. | 1 KB |
 | [shared-rules.md](docs/design/shared-rules.md) | The Claude rules shared by every linked engine: a shared setting edited in Settings → Claude, written into each engine's shared rules file; replaced the rules and skills sync. | 9 KB |
@@ -220,7 +221,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.385.0 Sessions can use the browser of a linked computer: a switch on that computer (off by default, T-Agent Browser only), its approvals also answerable on the session's computer and phone, no fallback to another browser
 > v2.385.1 Fix the VPN (TUN) mode that never started (a syntax error in the start script); a failed start or stop now records its step and macOS error number in the VPN log and shows it on the card
 > v2.385.2 VPN (TUN): the root core gets the geo and provider data files of the normal core, keeps its output in a log, and shows its last error line on the card
 > v2.385.3 VPN (TUN): start the core without nohup, which fails under the administrator script; log every step of start and stop with its time and result
@@ -240,3 +240,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.396.1 A tap on the suggested message sends it, a stopped chat turn says Interrupted, and Mac screenshots take several texts and can be moved after annotating
 > v2.397.0 A new Mail inbox: clear unread marks, read on open, an unread count with Mark all as read and Undo, date headings and previews without style code
 > v2.397.1 Chat sessions on DeepSeek and GLM list the provider's own models and let you choose the effort levels they support
+> v2.398.0 Agents can read and change the Android app's settings with tcli phone, with confirmation for sensitive ones and an off switch on the phone

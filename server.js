@@ -414,6 +414,8 @@ app.use('/api/android-app/vpn-apps', require('./routes/vpn').createVpnAppsRouter
 // Clash apps. Behind the login and the main-engine gate of /api/android-app above.
 app.use('/api/android-app/vpn-config', require('./routes/vpn').createVpnAppConfigRouter());
 // The phone's events for the VPN log (docs/design/vpn-log.md), behind the login and the main-engine gate of /api/android-app above.
+// The settings of the Android app, reported and taken by the app (docs/design/phone-settings.md), behind the same gates.
+app.use('/api/android-app/config', require('./routes/phone-config').createPhoneConfigRouter());
 app.use('/api/android-app/vpn-log', require('./routes/vpn-log').createVpnLogUploadRouter());
 app.use('/api/browser-workflows', require('./routes/browser-workflows').createBrowserWorkflowsRouter({ bridge: () => browserBridge, recordings: () => browserRecordings }));
 app.use('/api/environment', require('./routes/environment').createEnvironmentRouter());

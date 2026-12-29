@@ -36,6 +36,8 @@ class TAgentApp : Application() {
         CrashRecord.onStart(this)
         // The Bluetooth battery reminder listens for as long as the process lives, whatever started it.
         BluetoothBatteryMonitor.sync(this)
+        // Reports the settings to the engine after they change ("Phone settings" in docs/design/phone-settings.md).
+        PhoneConfigSync.watch(this)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

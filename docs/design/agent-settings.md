@@ -4,6 +4,8 @@ Part of [DESIGN.md](../../DESIGN.md).
 
 An agent session reads and changes T-Agent's settings and operates T-Agent for the person with `tcli settings`, `tcli app`, `tcli system`, `tcli task` and `tcli session new|open|rename|stop|view` (the owner's request, 2026-12-22; `view` 2026-12-23).
 
+The settings of the Android app on the phone are `tcli phone`, with the same levels, confirmation, record and Undo: [phone-settings.md](phone-settings.md).
+
 ## One write path
 
 - `lib/settings-registry.js` is the list of settings: id, part of the Settings pages, title, scope, type, values, level, and the page route that reads and writes it.

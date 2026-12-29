@@ -213,6 +213,28 @@ The engine choice stands.
 
 Not covered by a test: camera and microphone, the file chooser, full-screen video, the certificate and HTTP sign-in dialogs, links to other apps, the default-browser request, a page process that ends. `blob:` downloads are not supported, and a download ends with the app. Site icons are not shown (a tile with two letters).
 
+## Bars that hide
+
+The top bar (with the find bar and the load progress) and the bottom bar slide away while a page is scrolled down, as in mobile Chrome. The rules are pure code in `core/BarRules.kt`; `ui/BarLayout.kt` applies them.
+
+- **Moving:** both bars follow the finger. Bars let go half way glide to the nearer end (200 ms, fast out slow in).
+- **They come back** on any upward scroll, when the page arrives at its top, on a tap within 12 dp of the top or bottom of the page area (the page gets no click), on a new page or another tab, on the address bar and find, and whenever a dialog or sheet takes the focus (menu, permission question, certificate warning, sign-in).
+- **They stay** on the start page and suggestions, on a page that cannot scroll at least the two bars' height once they are gone, while finding, while the keyboard is up, and while a screen reader explores by touch.
+- **No relayout per step:** while the bars move, the page view is only translated; its height changes once when they leave their place and once when they are back. Because the view moves with the finger, the page itself does not scroll while the bars take the movement, so the content moves as far as the finger, not twice as far. When the bars are shown the page ends above the bottom bar, so elements fixed to the bottom stay reachable; while the bars move, such an element is under the bottom bar.
+- **Scrolling boxes inside a page:** WebView reports no scrolling of inner elements. At each touch the app asks the page whether the element under the finger is in a scrolling box or has `touch-action: none` (`elementFromPoint`, no bridge into the page). If so the bars stay for that gesture.
+
+Known limits:
+
+- A frame from another site, or a shadow tree, is not looked into: a touch there moves the bars as on the page itself.
+- A page that handles touches with `preventDefault` alone, and can also scroll, still moves the bars.
+- A page that rewrites its address while it is scrolled brings the bars back.
+- The page's `vh` units follow the height of the view, so they change when the bars leave or return.
+- Within the last bars' height of a page, leaving bars can move the content once by up to that height.
+- A short flick that ends while the bars still move carries less momentum.
+- A page too busy to answer the question above keeps the bars where they are.
+
+`BarRulesTest` covers the rules; the instrumented `BarsTest` scrolls with real touches.
+
 ## Screens
 
 A clickable prototype (invented data) accompanies this design: page with address bar, tabs, bookmarks, history, menu, a session working in a tab with approval and Stop, pairing and settings. Its link is given to the owner and is not written here.

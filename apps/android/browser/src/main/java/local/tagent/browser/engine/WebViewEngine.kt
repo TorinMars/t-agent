@@ -33,6 +33,16 @@ import local.tagent.browser.core.originOf
 
 private const val PRIVATE_PREFIX = "private-"
 
+private class PageView(context: Context) : WebView(context) {
+    fun documentHeight() = computeVerticalScrollRange()
+}
+
+// Is the touched element, or one around it below the page itself, a scrolling box or one that handles touches alone?
+private const val SCROLLS_INSIDE = """(function(fx,fy){var v=window.visualViewport,
+x=v?v.offsetLeft+fx*v.width:fx*innerWidth,y=v?v.offsetTop+fy*v.height:fy*innerHeight,e=document.elementFromPoint(x,y);
+for(;e&&e!==document.body&&e!==document.documentElement;e=e.parentElement){var s=getComputedStyle(e);
+if(s.touchAction==='none'||/(auto|scroll)/.test(s.overflowY)&&e.scrollHeight>e.clientHeight+1)return true}return false})"""
+
 /** Android System WebView. A private tab lives in a profile of its own, which is emptied and later deleted. */
 class WebViewEngine(private val context: Context) : Engine {
     override val privateSupported = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
@@ -54,7 +64,7 @@ class WebViewEngine(private val context: Context) : Engine {
 
     override fun newTab(private: Boolean, host: TabHost): EngineTab {
         check(!private || privateSupported) { "private tabs need WebView profiles" }
-        val view = WebView(context)
+        val view = PageView(context)
         if (private) {
             privateProfile()
             WebViewCompat.setProfile(view, privateName!!)
@@ -89,7 +99,7 @@ class WebViewEngine(private val context: Context) : Engine {
 
 // WrongConstant: lint does not know WEB_AUTHENTICATION among the features of this androidx.webkit version.
 @SuppressLint("SetJavaScriptEnabled", "WrongConstant")
-private class WebViewTab(private val web: WebView, override val private: Boolean, private val host: TabHost, cookies: CookieManager) : EngineTab {
+private class WebViewTab(private val web: PageView, override val private: Boolean, private val host: TabHost, cookies: CookieManager) : EngineTab {
     override val view: View get() = web
     override var url = ABOUT_BLANK
         private set
@@ -99,6 +109,12 @@ private class WebViewTab(private val web: WebView, override val private: Boolean
         private set
     override val canGoBack get() = web.canGoBack()
     override val canGoForward get() = web.canGoForward()
+    override val contentHeight get() = web.documentHeight()
+
+    override fun scrollsInside(x: Float, y: Float, answer: (Boolean) -> Unit) {
+        if (web.width == 0 || web.height == 0) return
+        web.evaluateJavascript("$SCROLLS_INSIDE(${x / web.width},${y / web.height})") { answer(it == "true") }
+    }
     private val phoneAgent: String = web.settings.userAgentString
     private var destroyed = false
     /** Where the main frame is going: a certificate problem is reported before the page starts. */
@@ -137,6 +153,7 @@ private class WebViewTab(private val web: WebView, override val private: Boolean
         web.webViewClient = Client()
         web.webChromeClient = Chrome()
         web.setDownloadListener { address, agent, disposition, mime, length -> host.download(this, address, agent, disposition, mime, length) }
+        web.setOnScrollChangeListener { _, _, y, _, before -> host.scrolled(this, before, y) }
         web.setFindListener { current, total, done -> if (done) host.findResult(this, if (total == 0) 0 else current + 1, total) }
     }
 

@@ -14,6 +14,7 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.accessibility.AccessibilityManager
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -45,7 +46,11 @@ import local.tagent.browser.core.SiteAnswer
 import local.tagent.browser.core.SiteKind
 import local.tagent.browser.core.SiteStep
 import local.tagent.browser.core.Suggestion
+import local.tagent.browser.core.BarSituation
 import local.tagent.browser.core.addressFor
+import local.tagent.browser.core.barsCanHide
+import local.tagent.browser.core.barsLocked
+import local.tagent.browser.core.reachedTop
 import local.tagent.browser.core.displayParts
 import local.tagent.browser.core.externalLink
 import local.tagent.browser.core.hostOf
@@ -70,6 +75,8 @@ class MainActivity : AppCompatActivity(), TabHost {
     private lateinit var root: FrameLayout
     private lateinit var topBar: LinearLayout
     private lateinit var bottomBar: LinearLayout
+    lateinit var bars: BarLayout
+        private set
     private lateinit var content: FrameLayout
     private lateinit var pages: FrameLayout
     private lateinit var startPage: ScrollView
@@ -91,6 +98,9 @@ class MainActivity : AppCompatActivity(), TabHost {
 
     private val stack = mutableListOf<Screen>()
     private var editing = false
+    private var keyboardShown = false
+    /** The tab, address and loading state the bars last saw: a new page or another tab shows them. */
+    private var barsSaw = Triple(0L, "", false)
     private var leaveFullscreen: (() -> Unit)? = null
     private var fileResult: ValueCallback<Array<Uri>>? = null
     private var permissionResult: ((Boolean) -> Unit)? = null
@@ -273,11 +283,12 @@ class MainActivity : AppCompatActivity(), TabHost {
             iconButton(R.drawable.ic_add, getString(R.string.new_tab)) { newTab() },
         ).forEach { bottomBar.addView(it, LinearLayout.LayoutParams(0, dp(48), 1f)) }
 
-        main.addView(topBar, MATCH, WRAP)
-        main.addView(findBar, MATCH, WRAP)
-        main.addView(progress, LinearLayout.LayoutParams(MATCH, dp(2)))
-        main.addView(content, LinearLayout.LayoutParams(MATCH, 0, 1f))
-        main.addView(bottomBar, MATCH, WRAP)
+        val top = column(topBar, findBar).apply {
+            addView(progress, LinearLayout.LayoutParams(MATCH, dp(2)))
+            setBackgroundColor(color(R.color.background))
+        }
+        bars = BarLayout(this, content, top, bottomBar, barPage)
+        main.addView(bars, LinearLayout.LayoutParams(MATCH, 0, 1f))
         screens = FrameLayout(this)
         fullscreenBox = FrameLayout(this).apply { visibility = View.GONE; setBackgroundColor(0xFF000000.toInt()) }
 
@@ -288,13 +299,49 @@ class MainActivity : AppCompatActivity(), TabHost {
         root.addView(inside, MATCH, MATCH)
         root.addView(fullscreenBox, MATCH, MATCH)
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val system = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
-            inside.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard))
+            inside.setPadding(system.left, system.top, system.right, maxOf(system.bottom, keyboard))
             bottomBar.visibility = if (keyboard > 0) View.GONE else View.VISIBLE
+            keyboardShown = keyboard > 0
+            if (keyboardShown) bars.show(false)
             WindowInsetsCompat.CONSUMED
         }
         setContentView(root)
+    }
+
+    // ---- The bars that hide.
+
+    private val barPage = object : BarLayout.Page {
+        private fun situation(): BarSituation {
+            val page = browser.currentPage
+            return BarSituation(
+                webPage = page != null && startPage.visibility != View.VISIBLE && suggestions.visibility != View.VISIBLE,
+                contentHeight = page?.contentHeight ?: 0,
+                fullHeight = bars.height,
+                barsHeight = bars.barsHeight,
+                finding = findBar.visibility == View.VISIBLE,
+                editingAddress = editing,
+                keyboard = keyboardShown,
+                touchExploration = getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled,
+            )
+        }
+
+        override fun canHide() = barsCanHide(situation())
+        override fun locked() = barsLocked(situation())
+        override fun scrollsInside(x: Float, y: Float, answer: (Boolean) -> Unit) {
+            browser.currentPage?.scrollsInside(x, y, answer)
+        }
+    }
+
+    /** A dialog, a sheet (the menu, a permission question, a warning) or another window takes the focus: the bars come back. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) bars.show()
+    }
+
+    override fun scrolled(tab: EngineTab, before: Int, now: Int) {
+        if (isCurrent(tab) && reachedTop(before, now)) bars.show()
     }
 
     private fun watch(changed: (String) -> Unit) = object : TextWatcher {
@@ -332,6 +379,9 @@ class MainActivity : AppCompatActivity(), TabHost {
         starButton.setImageResource(if (marked) R.drawable.ic_star_filled else R.drawable.ic_star)
         starButton.isEnabled = isWebUrl(tab.url)
         if (!loading) progress.visibility = View.INVISIBLE
+        val (seenTab, seenUrl, seenLoading) = barsSaw
+        if (seenTab != tab.id || seenUrl != tab.url || loading && !seenLoading) bars.show()
+        barsSaw = Triple(tab.id, tab.url, loading)
         val blank = tab.url == ABOUT_BLANK && (page == null || page.url == ABOUT_BLANK && !page.canGoBack)
         startPage.visibility = if (blank) View.VISIBLE else View.GONE
         if (blank) fillStartPage()
@@ -392,6 +442,7 @@ class MainActivity : AppCompatActivity(), TabHost {
 
     private fun startEditing() {
         editing = true
+        bars.show()
         val tab = browser.current
         address.setText(if (tab.url == ABOUT_BLANK) "" else tab.url)
         address.selectAll()
@@ -552,6 +603,7 @@ class MainActivity : AppCompatActivity(), TabHost {
 
     fun startFind() {
         clearScreens()
+        bars.show()
         topBar.visibility = View.GONE
         findBar.visibility = View.VISIBLE
         findField.setText("")

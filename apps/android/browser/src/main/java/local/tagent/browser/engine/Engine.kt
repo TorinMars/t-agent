@@ -18,6 +18,8 @@ interface TabHost {
     fun titled(tab: EngineTab, url: String, title: String)
     fun progress(tab: EngineTab, percent: Int)
     fun findResult(tab: EngineTab, current: Int, total: Int)
+    /** The page scrolled from [before] to [now], in pixels. */
+    fun scrolled(tab: EngineTab, before: Int, now: Int)
     /** A page wants a new tab for a link; the returned tab receives it, or null to refuse. */
     fun newTab(opener: EngineTab): EngineTab?
     fun close(tab: EngineTab)
@@ -41,6 +43,10 @@ interface EngineTab {
     val loading: Boolean
     val canGoBack: Boolean
     val canGoForward: Boolean
+    /** The height of the whole document, in pixels of the view. */
+    val contentHeight: Int
+    /** Asks whether the point (in pixels of the view) is in a part of the page that scrolls, or takes touches, by itself. */
+    fun scrollsInside(x: Float, y: Float, answer: (Boolean) -> Unit)
     var desktop: Boolean
     fun load(url: String)
     fun reload()

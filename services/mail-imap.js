@@ -18,7 +18,9 @@ const LIMITS = Object.freeze({
   inlineImagesTotal: 4 * 1024 * 1024,
   pageDefault: 30,
   pageMax: 100,
+  markMax: 500, // one "Mark all as read"
   snippetBytes: 1200,
+  snippetHtmlBytes: 32 * 1024, // a second look at an HTML part whose start held no text (style code)
   callMs: 20 * 1000, // one call of the reader on the server
   streamMs: 10 * 60 * 1000, // an attachment stream
   idleMs: 30 * 1000, // a connection with nothing to do is closed after this
@@ -199,6 +201,12 @@ function createMailImap({ createClient = options => new ImapFlow(options), limit
     return Object.keys(out).length ? out : { all: true };
   }
 
+  // How many messages of the open folder are unread. `found`: the answer of the list's own search when it asked for the unread ones only.
+  async function unreadIn(client, query, found) {
+    if (query && query.unread && Object.keys(query).length === 1) return found.length;
+    try { const unseen = await client.search({ seen: false }, { uid: true }); return Array.isArray(unseen) ? unseen.length : undefined; } catch { return undefined; }
+  }
+
   async function messages(account, { folder = 'INBOX', limit = lim.pageDefault, beforeUid = 0, query = null } = {}) {
     const size = Math.min(Math.max(Number(limit) || lim.pageDefault, 1), lim.pageMax);
     return withClient(account, async client => {
@@ -206,6 +214,8 @@ function createMailImap({ createClient = options => new ImapFlow(options), limit
       try {
         const uidValidity = validityOf(client);
         const found = await client.search(searchOf(query), { uid: true });
+        // The count of the whole folder, once per list: only with its first page.
+        const unread = beforeUid ? undefined : await unreadIn(client, query, Array.isArray(found) ? found : []);
         const all = (Array.isArray(found) ? found : []).filter(uid => !beforeUid || uid < beforeUid).sort((a, b) => b - a);
         const page = all.slice(0, size);
         const rows = page.length ? await client.fetchAll(page.join(','), { uid: true, flags: true, envelope: true, internalDate: true, size: true, bodyStructure: true }, { uid: true }) : [];
@@ -213,7 +223,7 @@ function createMailImap({ createClient = options => new ImapFlow(options), limit
         const snippets = await snippetsFor(client, rows);
         const items = page.map(uid => byUid.get(uid)).filter(Boolean).map(row => summaryOf(account, folder, uidValidity, row, snippets.get(row.uid)));
         items.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || b.uid - a.uid);
-        return { folder, uidValidity, messages: items, nextBeforeUid: all.length > size ? page[page.length - 1] : 0, total: all.length };
+        return { folder, uidValidity, messages: items, nextBeforeUid: all.length > size ? page[page.length - 1] : 0, total: all.length, unread };
       } finally { lock.release(); }
     }, { folder });
   }
@@ -223,23 +233,30 @@ function createMailImap({ createClient = options => new ImapFlow(options), limit
     const groups = new Map();
     for (const row of rows) {
       const node = parse.textPartOf(row.bodyStructure);
-      if (!node) continue;
-      const key = parse.partOf(node);
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push({ uid: row.uid, node });
+      if (node) groupOf(groups, parse.partOf(node)).push({ uid: row.uid, node });
     }
     const out = new Map();
+    await readSnippets(client, groups, lim.snippetBytes, out);
+    // An HTML part may start with kilobytes of style code: those whose start had no text are read again, further.
+    const again = new Map();
+    for (const [key, members] of groups) {
+      for (const member of members) if (!out.get(member.uid) && String(member.node.type || '').toLowerCase() === 'text/html') groupOf(again, key).push(member);
+    }
+    await readSnippets(client, again, lim.snippetHtmlBytes, out);
+    return out;
+  }
+  const groupOf = (groups, key) => { if (!groups.has(key)) groups.set(key, []); return groups.get(key); };
+  async function readSnippets(client, groups, maxLength, out) {
     for (const [key, members] of groups) {
       try {
         const nodes = new Map(members.map(member => [member.uid, member.node]));
-        const fetched = await client.fetchAll(members.map(member => member.uid).join(','), { uid: true, bodyParts: [{ key, start: 0, maxLength: lim.snippetBytes }] }, { uid: true });
+        const fetched = await client.fetchAll(members.map(member => member.uid).join(','), { uid: true, bodyParts: [{ key, start: 0, maxLength }] }, { uid: true });
         for (const row of fetched) {
           const body = row.bodyParts && (row.bodyParts.get(key) || row.bodyParts.get(key.toLowerCase()));
           if (body) out.set(row.uid, parse.snippetOf(nodes.get(row.uid), body));
         }
       } catch { /* no snippets */ }
     }
-    return out;
   }
 
   // ---- One message ----
@@ -316,6 +333,42 @@ function createMailImap({ createClient = options => new ImapFlow(options), limit
     }, { folder: parsed.folder });
   }
 
+  // "Mark all as read": the unread messages of a folder that match the search, the newest `max` of them. -> { ids (those changed), total (all that matched) }
+  async function markAllRead(account, { folder = 'INBOX', query = null, max = lim.markMax } = {}) {
+    return withClient(account, async client => {
+      const lock = await lockFolder(client, folder, { readOnly: false });
+      try {
+        const uidValidity = validityOf(client);
+        const found = await client.search(searchOf({ ...(query || {}), unread: true }), { uid: true });
+        const all = (Array.isArray(found) ? found : []).sort((a, b) => b - a);
+        const uids = all.slice(0, Math.max(0, max));
+        if (uids.length) await client.messageFlagsAdd(uids.join(','), ['\\Seen'], { uid: true });
+        return { ids: uids.map(uid => ids.makeId({ account: account.id, folder, uidValidity, uid })), total: all.length };
+      } finally { lock.release(); }
+    }, { folder });
+  }
+
+  // Several messages of one folder marked at once (the Undo of "Mark all as read"). -> { ids } those that are still there.
+  async function setSeenMany(account, list, seen) {
+    const parsed = list.map(parsedOf);
+    const { folder } = parsed[0];
+    return withClient(account, async client => {
+      const lock = await lockFolder(client, folder, { readOnly: false });
+      try {
+        parsed.forEach(item => checkValidity(client, item));
+        const found = await client.search({ uid: parsed.map(item => item.uid).join(',') }, { uid: true });
+        const there = new Set(Array.isArray(found) ? found : []);
+        const changed = parsed.map((item, index) => ({ uid: item.uid, id: list[index] })).filter(item => there.has(item.uid));
+        if (changed.length) {
+          const set = changed.map(item => item.uid).join(',');
+          if (seen) await client.messageFlagsAdd(set, ['\\Seen'], { uid: true });
+          else await client.messageFlagsRemove(set, ['\\Seen'], { uid: true });
+        }
+        return { ids: changed.map(item => item.id) };
+      } finally { lock.release(); }
+    }, { folder });
+  }
+
   // The folder a message is archived to: the \Archive folder; Gmail (X-GM-EXT-1, or the preset): All Mail, and the message leaves the inbox.
   function archiveFolderOf(list, client, connection) {
     const flagged = list.find(entry => entry.specialUse === '\\Archive');
@@ -379,7 +432,7 @@ function createMailImap({ createClient = options => new ImapFlow(options), limit
     }, { folder: parsed.folder });
   }
 
-  return { folders, messages, message, attachment, setSeen, archive, move, test, dropAccount, closeAll, limits: lim, openConnections: () => [...slots.values()].filter(slot => slot.client).length };
+  return { folders, messages, message, attachment, setSeen, setSeenMany, markAllRead, archive, move, test, dropAccount, closeAll, limits: lim, openConnections: () => [...slots.values()].filter(slot => slot.client).length };
 }
 
 module.exports = { createMailImap, MailError, LIMITS, mapError };

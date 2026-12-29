@@ -127,6 +127,12 @@ test('the page: presets, add an account (the login is tried), list, read, search
   const back = await call(main.page, 'POST', `/messages/${encodeURIComponent(archived.body.id)}/unarchive`, { folder: 'INBOX' });
   assert.equal(back.body.folder, 'INBOX');
   assert.equal((await call(main.page, 'GET', '/messages')).body.messages.length, 2);
+  assert.equal((await call(main.page, 'GET', '/messages')).body.unread, 1);
+  const marked = await call(main.page, 'POST', '/messages/mark-all', {});
+  assert.equal(marked.body.ids.length, 1);
+  assert.equal((await call(main.page, 'GET', '/messages')).body.unread, 0);
+  assert.equal((await call(main.page, 'POST', '/messages/mark-many', { ids: marked.body.ids, read: false })).body.ids.length, 1);
+  assert.equal((await call(main.page, 'GET', '/messages')).body.unread, 1);
   assert.equal((await call(main.page, 'GET', '/messages/garbage')).body.error, 'MAIL_INVALID_ID');
   assert.equal((await call(main.page, 'PUT', '/enabled', { enabled: false })).body.enabled, false);
   assert.equal((await call(main.page, 'GET', '/messages')).body.error, 'MAIL_DISABLED');
@@ -157,7 +163,7 @@ test('the relay: the terminal credential only, this machine only; it reads, sear
   // What an agent may not do.
   for (const [method, route, body] of [
     ['POST', '/accounts', fields], ['PATCH', `/accounts/${account.id}`, { label: 'x' }], ['DELETE', `/accounts/${account.id}`, undefined], ['PUT', '/enabled', { enabled: false }],
-    ['POST', `/messages/${encodeURIComponent(archived.body.id)}/unarchive`, {}],
+    ['POST', `/messages/${encodeURIComponent(archived.body.id)}/unarchive`, {}], ['POST', '/messages/mark-all', {}], ['POST', '/messages/mark-many', { ids: [], read: false }],
   ]) {
     const refused = await call(main.relay, method, route, body, AUTH);
     assert.equal(refused.status, 403, `${method} ${route}`);
@@ -179,6 +185,7 @@ test('the main engine answers only the routes of the allow list', () => {
     ['GET', '/mail/status'], ['PUT', '/mail/enabled'], ['GET', '/mail/accounts'], ['POST', '/mail/accounts'], ['PATCH', '/mail/accounts/ma-abcd1234'], ['DELETE', '/mail/accounts/ma-abcd1234'], ['POST', '/mail/import'],
     ['POST', '/mail/folders'], ['POST', '/mail/messages/list'], ['GET', `/mail/messages/${id}`], ['GET', `/mail/messages/${id}/attachments/r.pdf/base64`],
     ['POST', `/mail/messages/${id}/mark`], ['POST', `/mail/messages/${id}/archive`], ['POST', `/mail/messages/${id}/unarchive`],
+    ['POST', '/mail/messages/mark-all'], ['POST', '/mail/messages/mark-many'],
   ]) assert.equal(allowsHomeRequest(method, path), true, `${method} ${path}`);
   for (const [method, path] of [
     ['GET', '/mail/messages'], ['DELETE', `/mail/messages/${id}`], ['GET', `/mail/messages/${id}/attachments/r.pdf`], ['POST', '/mail/accounts/ma-abcd1234'], ['GET', '/mail/accounts/ma-abcd1234/password'],
@@ -228,6 +235,8 @@ test('through the main engine: nothing is kept here, every call goes to it, an a
   assert.equal(file.text, 'PDFBYTES');
   assert.match(file.headers.get('content-disposition'), /filename="r\.pdf"/);
   assert.equal((await call(other.page, 'POST', `/messages/${encodeURIComponent(report.id)}/mark`, { read: true })).body.unread, false);
+  const marked = await call(other.page, 'POST', '/messages/mark-all', {});
+  assert.equal((await call(other.page, 'POST', '/messages/mark-many', { ids: marked.body.ids, read: false })).body.ids.length, marked.body.ids.length);
   const archived = await call(other.page, 'POST', `/messages/${encodeURIComponent(report.id)}/archive`, {});
   assert.equal((await call(other.page, 'POST', `/messages/${encodeURIComponent(archived.body.id)}/unarchive`, { folder: 'INBOX' })).body.folder, 'INBOX');
   assert.equal((await call(other.page, 'GET', '/folders?account=' + added.body.account.id)).body.folders.length, 2);

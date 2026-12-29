@@ -56,6 +56,24 @@ export const fullTime = (iso, locale = undefined) => {
   return iso && !Number.isNaN(at.getTime()) ? at.toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }) : '';
 };
 
+// How long an opened message stays unread before the page marks it read.
+export const READ_AFTER_MS = 1000;
+
+// The date heading of a row: 'today' (and a date ahead of the clock), 'yesterday' or 'earlier'; a date that cannot be read counts as earlier.
+export function dateGroup(iso, now = new Date()) {
+  const at = new Date(iso);
+  if (!iso || Number.isNaN(at.getTime())) return 'earlier';
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (at >= start) return 'today';
+  return at >= new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1) ? 'yesterday' : 'earlier';
+}
+
+// The body of "Mark all as read": the list's own filters, without its paging.
+export function markAllBody({ account = '', folder = '', search = '' } = {}) {
+  const { limit, ...body } = Object.fromEntries(new URLSearchParams(listQuery({ account, folder, search })));
+  return body;
+}
+
 export const senderOf = person => (person && (person.name || person.address)) || '';
 export const personText = person => (person ? (person.name && person.name !== person.address ? `${person.name} <${person.address}>` : person.address) : '');
 
@@ -73,7 +91,13 @@ export function appendPage(current, page) {
   return [...current, ...page.filter(item => !seen.has(item.id))];
 }
 export const withoutMessage = (list, id) => list.filter(item => item.id !== id);
-export const withUnread = (list, id, unread) => list.map(item => (item.id === id ? { ...item, unread } : item));
+export const withUnread = (list, ids, unread) => { const wanted = new Set([].concat(ids)); return list.map(item => (wanted.has(item.id) && item.unread !== unread ? { ...item, unread } : item)); };
+// Rows read while the Unread filter is on stay in it until the filter is chosen again: `kept` are those, joined to a new page of the server by date.
+export function withKept(page, kept) {
+  const seen = new Set(page.map(item => item.id));
+  const extra = [...kept].filter(item => !seen.has(item.id));
+  return extra.length ? [...page, ...extra].sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))) : page;
+}
 
 // The row to show after the open message left the list (archived): the one that took its place, else the one before it, else none.
 export function neighbour(list, id) {

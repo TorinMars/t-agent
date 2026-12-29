@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -6,60 +6,90 @@ import CircularProgress from '@mui/material/CircularProgress';
 import IconButton from '@mui/material/IconButton';
 import InputAdornment from '@mui/material/InputAdornment';
 import ListItemButton from '@mui/material/ListItemButton';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import { useTheme } from '@mui/material/styles';
 import mailHtml from '../../lib/mail-html.js';
 import TextField from './TextField.jsx';
-import { Pill, api, errorText, named, t, keep } from './common.jsx';
+import { Pill, api, errorText, named, t, tfill, keep } from './common.jsx';
 import { LayerSub, TopLayer } from './TopLayer.jsx';
 import { Icon } from './Icons.jsx';
 import './mail-icons.mjs';
-import { DENSE_FIELD, DENSE_ROW, POINTER } from './dense-rows.mjs';
-import { appendPage, fullTime, listQuery, neighbour, personText, senderOf, sizeText, timeLabel, withUnread, withoutMessage } from './mail-model.mjs';
+import { DENSE_FIELD, POINTER } from './dense-rows.mjs';
+import { TOUCH } from './theme.mjs';
+import { READ_AFTER_MS, appendPage, dateGroup, fullTime, listQuery, markAllBody, neighbour, personText, senderOf, sizeText, timeLabel, withKept, withUnread, withoutMessage } from './mail-model.mjs';
 import { appTarget, clearAppTarget, isApp } from './store.mjs';
 import { useDocumentKey } from './document-key.mjs';
 
-// The inbox page ("The inbox page" in docs/design/mail.md): the mail of every account the person added (Settings, Plugin market, Mail), merged, newest first,
-// with a search box, an account and folder filter, and the reading view. A dialog over the page, opened from the Mail plugin page ("Open inbox") or by the
-// link /h5?mail=1 or /h5?mail=<message id>: full screen on a phone (a message opens in a second full-screen dialog over the list, so Back returns to the
-// list), the list and the reading pane side by side on a computer. Reading never marks a message read (the server reads with BODY.PEEK): "Mark as read" is
-// a button. Archive moves the message to the archive folder, with Undo in its capsule. The body of a message is HTML from other people: it is shown only
-// in a sandboxed iframe (no scripts, forms or same origin) with a content security policy, its remote images are blocked until "Show images", and its links open
+// The inbox page ("The inbox page" in docs/design/mail.md; the approved prototype pr-ggz4sqkpn3): the mail of every account the person added (Settings,
+// Plugin market, Mail), merged, newest first under date headings, with a search box, a mailbox and folder choice, All / Unread and "Mark all as read", and
+// the reading view. A dialog over the page, opened from the Mail plugin page ("Open inbox") or by the link /h5?mail=1 or /h5?mail=<message id>: full screen
+// on a phone (a message opens in a second full-screen dialog over the list, so Back returns to the list), the list and the reading pane side by side on a
+// computer. A message the person opens is marked read after about a second (the server still reads it with BODY.PEEK); "Mark as unread" takes it back.
+// Archive moves the message to the archive folder, with Undo in its capsule. The body of a message is HTML from other people: it is shown only in a
+// sandboxed iframe (no scripts, forms or same origin) with a content security policy, its remote images are blocked until "Show images", and its links open
 // in a new tab. The accounts and their codes never reach this page; it holds messages only.
 const PAGE = 30;
-// With a pointer a message is two lines, 44px (dense-rows.mjs): the sender and the time, then the subject with the snippet and the mailbox at the right.
-const DENSE_MAIL = { [POINTER]: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gridTemplateRows: `${DENSE_ROW.text} ${DENSE_ROW.text}`, columnGap: 1, alignContent: 'center' } };
-const DENSE_MAIL_BODY = { display: 'contents', [POINTER]: { display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0, gridColumn: 1, gridRow: 2 } };
-const ONE_LINE_TEXT = { lineHeight: DENSE_ROW.text };
 const FRAME_STYLE = { width: '100%', height: '100%', border: 0, display: 'block', background: '#fff', colorScheme: 'light' };
-
-// A dot in the colour of the account of a message: the chip of a row and of the reading header.
-function Chip({ color, label, size = 10 }) {
-  return <Box component="span" className="h5-mail-chip" title={keep(label)} data-color={color} sx={{ display: 'inline-block', flex: '0 0 auto', width: size, height: size, borderRadius: '50%', bgcolor: color || 'text.disabled' }} />;
+const GROUPS = { today: 'Today', yesterday: 'Yesterday', earlier: 'Earlier' };
+// The bar in the colour of an account and its name, at the end of a row and of the reading header.
+function AccountMark({ color, label, sx }) {
+  const theme = useTheme();
+  const look = theme.mail;
+  return (
+    <Box component="span" className="h5-mail-account-name" translate="no" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flex: '0 0 auto', fontSize: look.account, lineHeight: 1.2, color: 'text.disabled', minWidth: 0, ...sx }}>
+      <Box component="span" className="h5-mail-chip" data-color={color} sx={{ flex: '0 0 auto', width: look.mark.width, height: look.mark.height, borderRadius: `${look.mark.radius}px`, bgcolor: look.accounts[color] || color || 'text.disabled' }} />
+      <Box component="span" sx={{ maxWidth: 96, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</Box>
+    </Box>
+  );
 }
 
-function Row({ message, selected, multi, onOpen }) {
-  const bold = message.unread ? 700 : 400;
+// One message: the dot of an unread one in its gutter, the sender and time over the subject, the snippet and the mailbox. With a pointer two buttons
+// (mark, archive) take the place of the time under the pointer; a phone has neither.
+function Row({ message, selected, multi, onOpen, onToggle, onArchive }) {
+  const theme = useTheme();
+  const look = theme.mail;
+  const unread = message.unread;
+  const bold = unread ? 700 : 400;
+  const line = { display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, height: look.line, [TOUCH]: { height: look.lineTouch } };
+  const oneLine = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, lineHeight: `${look.line}px` };
+  const toggleName = unread ? t('Mark as read') : t('Mark as unread');
   return (
-    <ListItemButton
-      className="h5-mail-row" data-id={message.id} data-unread={message.unread ? 'true' : 'false'} selected={selected} onClick={() => onOpen(message.id)}
-      sx={{ alignItems: 'flex-start', gap: 1.5, px: 2, py: 1, minHeight: 72, borderBottom: 1, borderColor: 'divider', [POINTER]: { gap: 1, px: 1, py: '1.5px', minHeight: DENSE_ROW.twoLines } }}
+    <Box
+      className="h5-mail-item"
+      sx={{
+        position: 'relative', '&:hover .h5-mail-acts, &:has(:focus-visible) .h5-mail-acts': { opacity: 1, pointerEvents: 'auto' },
+        'html:not([data-input="touch"]) &:hover .h5-mail-time, html:not([data-input="touch"]) &:hover .h5-mail-clip, html:not([data-input="touch"]) &:has(:focus-visible) .h5-mail-time, html:not([data-input="touch"]) &:has(:focus-visible) .h5-mail-clip': { visibility: 'hidden' },
+      }}
     >
-      <Box sx={{ pt: 0.75, [POINTER]: { pt: 0, height: 20, display: 'flex', alignItems: 'center' } }}><Chip color={message.accountColor} label={message.accountLabel || ''} /></Box>
-      <Box sx={{ flex: '1 1 auto', minWidth: 0, ...DENSE_MAIL }}>
-        <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, [POINTER]: { gridColumn: '1 / -1' } }}>
-          <Typography className="h5-mail-sender" variant="subtitle2" noWrap translate="no" sx={{ flex: '1 1 auto', fontWeight: bold, minWidth: 0, [POINTER]: ONE_LINE_TEXT }}>{senderOf(message.from) || t('(unknown sender)')}</Typography>
-          {message.hasAttachments ? <Box component="span" className="h5-mail-clip" sx={{ display: 'inline-flex', color: 'text.secondary' }}><Icon name="attachment" size={16} /></Box> : null}
-          <Typography className="h5-mail-time" variant="caption" color={message.unread ? 'text.primary' : 'text.secondary'} sx={{ flex: '0 0 auto', fontWeight: bold }}>{timeLabel(message.date)}</Typography>
+      <ListItemButton
+        className="h5-mail-row" data-id={message.id} data-unread={unread ? 'true' : 'false'} selected={selected} onClick={() => onOpen(message.id)}
+        sx={{ alignItems: 'center', p: 0, pr: 1, height: look.row, [TOUCH]: { height: look.rowTouch }, boxSizing: 'border-box', borderBottom: 1, borderColor: 'divider' }}
+      >
+        <Box sx={{ flex: `0 0 ${look.gutter}px`, display: 'flex', justifyContent: 'center', alignSelf: 'center', height: 2 * look.line, [TOUCH]: { height: 2 * look.lineTouch } }}>
+          {unread ? <Box component="span" className="h5-mail-dot" sx={{ width: look.dot, height: look.dot, borderRadius: '50%', bgcolor: 'primary.main', mt: `${(look.line - look.dot) / 2}px`, [TOUCH]: { mt: `${(look.lineTouch - look.dot) / 2}px` } }} /> : null}
         </Box>
-        <Box sx={DENSE_MAIL_BODY}>
-        <Typography className="h5-mail-subject" variant="body2" noWrap translate="no" sx={{ fontWeight: bold, [POINTER]: { ...ONE_LINE_TEXT, flex: '0 1 auto', minWidth: 0 } }}>{message.subject || t('(no subject)')}</Typography>
-        <Typography className="h5-mail-snippet" variant="body2" color="text.secondary" translate="no" sx={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere', [POINTER]: { ...ONE_LINE_TEXT, display: 'block', flex: '1 1 0', minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' } }}>{message.snippet}</Typography>
+        <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
+          <Box sx={line}>
+            <Typography className="h5-mail-sender" variant="body2" translate="no" sx={{ ...oneLine, flex: '1 1 auto', fontWeight: bold, color: unread ? 'text.primary' : 'text.secondary' }}>{senderOf(message.from) || t('(unknown sender)')}</Typography>
+            {message.hasAttachments ? <Box component="span" className="h5-mail-clip" sx={{ display: 'inline-flex', color: 'text.disabled' }}><Icon name="attachment" size={look.clip} /></Box> : null}
+            <Typography className="h5-mail-time" variant="caption" sx={{ flex: '0 0 auto', color: unread ? 'primary.main' : 'text.disabled', fontWeight: unread ? 500 : 400 }}>{timeLabel(message.date)}</Typography>
+          </Box>
+          <Box sx={line}>
+            <Typography className="h5-mail-subject" variant="body2" translate="no" sx={{ ...oneLine, flex: '0 1 auto', maxWidth: '68%', fontWeight: bold, color: unread ? 'text.primary' : 'text.secondary' }}>{message.subject || t('(no subject)')}</Typography>
+            <Typography className="h5-mail-snippet" variant="body2" translate="no" sx={{ ...oneLine, flex: '1 1 0', fontSize: look.snippet, color: unread ? 'text.secondary' : 'text.disabled' }}>{message.snippet}</Typography>
+            {multi && message.accountLabel ? <AccountMark color={message.accountColor} label={message.accountLabel} /> : null}
+          </Box>
         </Box>
-        {multi && message.accountLabel ? <Typography className="h5-mail-account-name" variant="caption" color="text.secondary" noWrap translate="no" component="div" sx={{ [POINTER]: { ...ONE_LINE_TEXT, gridColumn: 2, gridRow: 2, maxWidth: 120 } }}>{message.accountLabel}</Typography> : null}
+      </ListItemButton>
+      <Box className="h5-mail-acts" sx={{ position: 'absolute', top: 0, right: 4, display: 'flex', opacity: 0, pointerEvents: 'none', bgcolor: look.hover.background, borderRadius: `${look.hover.button / 2}px`, [TOUCH]: { display: 'none' } }}>
+        {[['h5-mail-row-toggle', toggleName, unread ? 'mailRead' : 'mailUnread', onToggle], ['h5-mail-row-archive', t('Archive'), 'archived', onArchive]].map(([name, label, icon, run]) => (
+          <IconButton key={name} className={name} size="small" onClick={() => run(message)} {...named(label)} sx={{ width: look.hover.button, height: look.hover.button, p: 0 }}><Icon name={icon} size={look.hover.icon} /></IconButton>
+        ))}
       </Box>
-    </ListItemButton>
+    </Box>
   );
 }
 
@@ -115,47 +145,60 @@ function Body({ message, images }) {
   );
 }
 
-// The reading view: the headers, the actions, the attachments and the body. `message` is the answer of GET /api/mail/messages/:id.
-function Reading({ summary, detail, images, onImages, onToggleRead, onArchive, busy, onBack }) {
+// The reading view: a compact header (subject, sender and time, recipients, the actions and attachments), a slim line about remote images, and the body.
+// `message` is the answer of GET /api/mail/messages/:id.
+function Reading({ summary, detail, images, onImages, onToggleRead, onArchive, busy, onBack, multi, wide }) {
+  const theme = useTheme();
+  const look = theme.mail;
   const message = detail.message;
   const view = message || summary;
   if (!view) return null;
   const unread = message ? message.unread : summary.unread;
-  const attachments = message ? message.attachments || [] : [];
+  const attachments = message ? (message.attachments || []).filter(item => !item.inline) : [];
+  const from = view.from || {};
+  const date = view.date ? (dateGroup(view.date) === 'today' ? `${t('Today')} ${timeLabel(view.date)}` : fullTime(view.date)) : '';
+  const dim = { fontSize: 12, lineHeight: '18px', color: 'text.disabled', overflowWrap: 'anywhere' };
+  const action = { minWidth: 0, height: 28, [TOUCH]: { height: 44 } };
   return (
     <Box className="h5-mail-reading" data-id={view.id} sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: '1 1 auto' }}>
-      <Box sx={{ px: 2, py: 1.5, borderBottom: 1, borderColor: 'divider', display: 'flex', flexDirection: 'column', gap: 0.5, flex: '0 0 auto', maxHeight: '45%', overflowY: 'auto' }}>
-        <Typography className="h5-mail-title" variant="h6" component="h3" translate="no" sx={{ overflowWrap: 'anywhere' }}>{view.subject || t('(no subject)')}</Typography>
+      <Box sx={{ px: 2, py: 1, borderBottom: 1, borderColor: 'divider', flex: '0 0 auto', maxHeight: '45%', overflowY: 'auto' }}>
+        <Typography className="h5-mail-title" variant="subtitle1" component="h3" translate="no" sx={{ fontWeight: 500, lineHeight: '24px', overflowWrap: 'anywhere' }}>{view.subject || t('(no subject)')}</Typography>
+        <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0 }}>
+          <Typography className="h5-mail-from" variant="body2" translate="no" sx={{ minWidth: 0, flex: '1 1 auto', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={keep(personText(from))}>
+            <Box component="span" sx={{ fontWeight: 500 }}>{senderOf(from) || t('(unknown sender)')}</Box>
+            {from.name && from.address && from.name !== from.address ? <Box component="span" sx={{ color: 'text.disabled' }}>{` <${from.address}>`}</Box> : null}
+          </Typography>
+          <Typography className="h5-mail-date" variant="caption" color="text.disabled" sx={{ flex: '0 0 auto' }}>{date}</Typography>
+        </Box>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-          <Chip color={view.accountColor} label={view.accountLabel || ''} />
-          <Typography className="h5-mail-from" variant="body2" translate="no" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{personText(view.from)}</Typography>
+          {message && message.to && message.to.length ? <Typography className="h5-mail-to" component="div" translate="no" sx={{ ...dim, minWidth: 0 }}>{`${t('To')}: ${message.to.map(personText).join(', ')}`}</Typography> : null}
+          {multi && view.accountLabel ? <AccountMark color={view.accountColor} label={view.accountLabel} /> : null}
         </Box>
-        {message && message.to && message.to.length ? <Typography className="h5-mail-to" variant="body2" color="text.secondary" translate="no" sx={{ overflowWrap: 'anywhere' }}>{`${t('To')}: ${message.to.map(personText).join(', ')}`}</Typography> : null}
-        {message && message.cc && message.cc.length ? <Typography className="h5-mail-cc" variant="body2" color="text.secondary" translate="no" sx={{ overflowWrap: 'anywhere' }}>{`${t('Cc')}: ${message.cc.map(personText).join(', ')}`}</Typography> : null}
-        <Typography className="h5-mail-date" variant="caption" color="text.secondary">{[fullTime(view.date), view.accountLabel].filter(Boolean).join(' · ')}</Typography>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, pt: 0.5 }}>
-          <Button className="h5-mail-toggle-read" size="small" disabled={busy || !message} startIcon={<Icon name={unread ? 'mailRead' : 'mailUnread'} size={18} />} onClick={onToggleRead}>{unread ? t('Mark as read') : t('Mark as unread')}</Button>
-          <Button className="h5-mail-archive" size="small" disabled={busy || !message} startIcon={<Icon name="archived" size={18} />} onClick={onArchive}>{t('Archive')}</Button>
+        {message && message.cc && message.cc.length ? <Typography className="h5-mail-cc" component="div" translate="no" sx={dim}>{`${t('Cc')}: ${message.cc.map(personText).join(', ')}`}</Typography> : null}
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5, mt: 0.5, ml: -1 }}>
+          <Button className="h5-mail-toggle-read" size="small" sx={action} disabled={busy || !message} startIcon={<Icon name={unread ? 'mailRead' : 'mailUnread'} size={18} />} onClick={onToggleRead}>{unread ? t('Mark as read') : t('Mark as unread')}</Button>
+          <Button className="h5-mail-archive" size="small" sx={action} disabled={busy || !message} startIcon={<Icon name="archived" size={18} />} onClick={onArchive}>{t('Archive')}</Button>
+          {attachments.length ? (
+            <Box className="h5-mail-attachments" sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, ml: 1 }}>
+              {attachments.map(item => (
+                <Pill
+                  key={item.index} component="a" className="h5-mail-attachment" href={`/api/mail/messages/${encodeURIComponent(view.id)}/attachments/${item.index}`} download={item.filename}
+                  label={<><Icon name="attachment" size={14} /><span translate="no" style={{ marginLeft: 4, overflowWrap: 'anywhere' }}>{`${item.filename} (${sizeText(item.size)})`}</span></>}
+                  sx={{ textDecoration: 'none', height: 'auto', minHeight: 24, py: 0.25, whiteSpace: 'normal', [TOUCH]: { minHeight: 44 } }}
+                />
+              ))}
+            </Box>
+          ) : null}
         </Box>
-        {attachments.length ? (
-          <Box className="h5-mail-attachments" sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, pt: 0.5 }}>
-            {attachments.filter(item => !item.inline).map(item => (
-              <Pill
-                key={item.index} component="a" className="h5-mail-attachment" href={`/api/mail/messages/${encodeURIComponent(view.id)}/attachments/${item.index}`} download={item.filename}
-                label={<><Icon name="attachment" size={14} /><span translate="no" style={{ marginLeft: 4, overflowWrap: 'anywhere' }}>{`${item.filename} (${sizeText(item.size)})`}</span></>}
-                sx={{ textDecoration: 'none', height: 'auto', minHeight: 28, py: 0.25, whiteSpace: 'normal' }}
-              />
-            ))}
-          </Box>
-        ) : null}
-        {message && message.remoteImages > 0 && !images ? (
-          <Box className="h5-mail-images-note" sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-            <Typography variant="body2" color="text.secondary" sx={{ flex: '1 1 12rem' }}>{t('Pictures from other websites are not loaded: they tell the sender that you read this.')}</Typography>
-            <Button className="h5-mail-images" size="small" startIcon={<Icon name="image" size={18} />} onClick={onImages}>{t('Show images')}</Button>
-          </Box>
-        ) : null}
         {message && message.truncated ? <Typography variant="body2" color="text.secondary">{t('The message is large: only its first part is shown.')}</Typography> : null}
       </Box>
+      {message && message.remoteImages > 0 && !images ? (
+        <Box className="h5-mail-images-note" sx={{ display: 'flex', alignItems: 'center', gap: 1, height: look.note, pl: 2, pr: 1, flex: '0 0 auto', borderBottom: 1, borderColor: 'divider', color: 'text.disabled', [TOUCH]: { height: look.noteTouch } }}>
+          <Icon name="image" size={14} />
+          <Typography variant="caption" sx={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{wide ? t('Remote images are not loaded: loading them tells the sender you read this.') : t('Remote images are not loaded.')}</Typography>
+          <Button className="h5-mail-images" size="small" sx={{ flex: '0 0 auto', ...action }} onClick={onImages}>{t('Show images')}</Button>
+        </Box>
+      ) : null}
       <Box sx={{ flex: '1 1 auto', minHeight: 240, position: 'relative', bgcolor: '#fff' }}>
         {detail.status === 'loading' ? <Box sx={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'background.paper' }}><CircularProgress size={28} aria-label={t('Loading…')} /></Box> : null}
         {detail.status === 'error' ? (
@@ -182,7 +225,8 @@ export function MailPage({ state, ui }) {
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [draft, setDraft] = useState('');
   const [search, setSearch] = useState('');
-  const [list, setList] = useState({ status: 'loading', messages: [], nextCursor: null, errors: [], error: '', more: false });
+  const [list, setList] = useState({ status: 'loading', messages: [], nextCursor: null, errors: [], error: '', more: false, unread: undefined });
+  const [marking, setMarking] = useState(false);
   const [selected, setSelected] = useState('');
   const [detail, setDetail] = useState({ id: '', status: 'idle', message: null, error: '' });
   const [shown, setShown] = useState({}); // message id -> its images are allowed
@@ -192,7 +236,11 @@ export function MailPage({ state, ui }) {
   const detailRequests = useRef(0);
   const listRef = useRef(list);
   listRef.current = list;
+  const kept = useRef(new Map()); // rows read while the Unread filter is on
+  const handled = useRef(''); // the opened message is not marked by itself (again)
 
+  const theme = useTheme();
+  const look = theme.mail;
   const accounts = status && status.accounts ? status.accounts : [];
   const multi = accounts.length > 1;
 
@@ -203,10 +251,13 @@ export function MailPage({ state, ui }) {
     try {
       const answer = await api('GET', `/api/mail/messages?${listQuery({ account, folder, unread: unreadOnly, search, cursor, limit: PAGE })}`);
       if (mine !== requests.current) return;
-      setList(current => ({ status: 'ready', messages: append ? appendPage(current.messages, answer.messages || []) : answer.messages || [], nextCursor: answer.nextCursor || null, errors: answer.errors || [], error: '', more: false }));
+      setList(current => ({
+        status: 'ready', messages: append ? appendPage(current.messages, answer.messages || []) : withKept(answer.messages || [], unreadOnly ? kept.current.values() : []),
+        nextCursor: answer.nextCursor || null, errors: answer.errors || [], error: '', more: false, unread: append ? current.unread : answer.unread,
+      }));
     } catch (error) {
       if (mine !== requests.current) return;
-      setList(current => ({ ...current, status: append ? 'ready' : 'error', error: errorText(error), more: false, ...(append ? {} : { messages: [], nextCursor: null }) }));
+      setList(current => ({ ...current, status: append ? 'ready' : 'error', error: errorText(error), more: false, ...(append ? {} : { messages: [], nextCursor: null, unread: undefined }) }));
     }
   }, [account, folder, unreadOnly, search]);
 
@@ -221,10 +272,11 @@ export function MailPage({ state, ui }) {
   }, [open, readStatus]);
   useEffect(() => {
     if (!open || !status) return;
-    if (!status.enabled || !accounts.length) { setList({ status: 'ready', messages: [], nextCursor: null, errors: [], error: '', more: false }); return; }
+    if (!status.enabled || !accounts.length) { setList({ status: 'ready', messages: [], nextCursor: null, errors: [], error: '', more: false, unread: undefined }); return; }
     void readList();
   }, [open, status, readList]); // eslint-disable-line react-hooks/exhaustive-deps -- `accounts` follows `status`
   // The folders of the chosen account (the choice is only for one account: every account has its own).
+  useEffect(() => { kept.current.clear(); }, [account, folder, search]);
   useEffect(() => {
     setFolder('');
     setFolders([]);
@@ -238,6 +290,7 @@ export function MailPage({ state, ui }) {
 
   const openMessage = useCallback(async id => {
     setSelected(id);
+    handled.current = '';
     const mine = ++detailRequests.current;
     setDetail({ id, status: 'loading', message: null, error: '' });
     try {
@@ -254,37 +307,84 @@ export function MailPage({ state, ui }) {
     clearAppTarget(ui, 'mail');
     if (target.id) void openMessage(target.id);
   }, [open, mailTarget]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The first message of the list on a computer, so the reading pane is not empty.
-  useEffect(() => {
-    if (open && wide && !selected && list.status === 'ready' && list.messages.length) void openMessage(list.messages[0].id);
-  }, [open, wide, selected, list.status, list.messages, openMessage]);
-
   const refresh = useCallback(() => { void readStatus(); void readList(); }, [readStatus, readList]);
   const pull = usePullToRefresh(scroller, open && touch, refresh);
 
   const submitSearch = event => { if (event) event.preventDefault(); setSearch(draft.trim()); };
   const closeReading = () => { detailRequests.current += 1; setSelected(''); setDetail({ id: '', status: 'idle', message: null, error: '' }); };
+  // "All" and "Unread" read the list again, the chosen one too: the rows read meanwhile leave the Unread view.
+  const chooseFilter = unread => { kept.current.clear(); if (unread === unreadOnly) void readList(); else setUnreadOnly(unread); };
 
+  // The rows, the open message and the count follow a change of the read state. `delta`: what it does to the unread count of the list.
+  const applyRead = (rows, read, delta) => {
+    const ids = rows.map(row => row.id);
+    for (const row of rows) {
+      if (read && unreadOnly) kept.current.set(row.id, { ...row, unread: false });
+      else kept.current.delete(row.id);
+    }
+    setList(current => ({ ...current, messages: withUnread(current.messages, ids, !read), unread: current.unread === undefined ? undefined : Math.max(0, current.unread + delta) }));
+    setDetail(current => (current.message && ids.includes(current.message.id) ? { ...current, message: { ...current.message, unread: !read } } : current));
+  };
+  // Whether a message is one of those the count is about (the chosen mailbox and folder).
+  const counted = message => (!account || message.account === account) && message.folder === (folder || 'INBOX');
+  const setRead = async (message, read) => {
+    if (message.id === selected) handled.current = message.id;
+    try {
+      const answer = await api('POST', `/api/mail/messages/${encodeURIComponent(message.id)}/mark`, { read });
+      applyRead([message], !answer.unread, counted(message) ? (answer.unread ? 1 : -1) : 0);
+    } catch (error) { ui.notify(errorText(error), 'error'); }
+  };
+  const toggleRow = message => void setRead(message, message.unread);
   const toggleRead = async () => {
     const message = detail.message;
     if (!message || busy) return;
     setBusy(true);
-    try {
-      const answer = await api('POST', `/api/mail/messages/${encodeURIComponent(message.id)}/mark`, { read: message.unread });
-      setDetail(current => (current.message && current.message.id === message.id ? { ...current, message: { ...current.message, unread: answer.unread } } : current));
-      setList(current => ({ ...current, messages: withUnread(current.messages, message.id, answer.unread) }));
-    } catch (error) { ui.notify(errorText(error), 'error'); } finally { setBusy(false); }
+    try { await setRead(message, message.unread); } finally { setBusy(false); }
   };
 
-  const archive = async () => {
+  // An opened message is marked read once it has been on the screen for a moment; another one or closing cancels it.
+  const setReadRef = useRef(setRead);
+  setReadRef.current = setRead;
+  const shownId = detail.message && detail.message.id === selected ? selected : '';
+  useEffect(() => {
+    if (!open || !shownId || handled.current === shownId || !detail.message.unread) return undefined;
     const message = detail.message;
+    const timer = setTimeout(() => void setReadRef.current(message, true), READ_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [open, shownId]); // eslint-disable-line react-hooks/exhaustive-deps -- the message is the one shown
+
+  const markAll = async () => {
+    if (marking) return;
+    setMarking(true);
+    handled.current = selected;
+    try {
+      const answer = await api('POST', '/api/mail/messages/mark-all', markAllBody({ account, folder, search }));
+      const ids = answer.ids || [];
+      const wanted = new Set(ids);
+      applyRead([...listRef.current.messages.filter(row => wanted.has(row.id)), ...ids.filter(id => !listRef.current.messages.some(row => row.id === id)).map(id => ({ id }))], true, -ids.length);
+      if (answer.errors && answer.errors.length) ui.notify(answer.errors.map(item => `${keep(item.label)}: ${t(item.message)}`).join(' '), 'error');
+      const undo = async () => {
+        try {
+          await api('POST', '/api/mail/messages/mark-many', { ids, read: false });
+          kept.current.clear();
+          setDetail(current => (current.message && wanted.has(current.message.id) ? { ...current, message: { ...current.message, unread: true } } : current));
+          void readList();
+        } catch (error) { ui.notify(`${t('Could not undo')}: ${errorText(error)}`, 'error'); }
+      };
+      if (ids.length) ui.notify(answer.capped ? tfill('The newest {1} were marked as read; more are unread', ids.length) : tfill('{1} marked as read', ids.length), 'info', { action: { label: 'Undo', run: () => { void undo(); } } });
+    } catch (error) { ui.notify(errorText(error), 'error'); } finally { setMarking(false); }
+  };
+
+  const archive = async message => {
     if (!message || busy) return;
     setBusy(true);
     try {
       const done = await api('POST', `/api/mail/messages/${encodeURIComponent(message.id)}/archive`, {});
-      const next = wide ? neighbour(listRef.current.messages, message.id) : null;
-      setList(current => ({ ...current, messages: withoutMessage(current.messages, message.id) }));
-      if (next) void openMessage(next); else closeReading();
+      const current = message.id === selected;
+      const next = current && wide ? neighbour(listRef.current.messages, message.id) : null;
+      kept.current.delete(message.id);
+      setList(before => ({ ...before, messages: withoutMessage(before.messages, message.id), unread: before.unread !== undefined && message.unread && counted(message) ? Math.max(0, before.unread - 1) : before.unread }));
+      if (current) { if (next) void openMessage(next); else closeReading(); }
       const undo = done.id ? async () => {
         try {
           await api('POST', `/api/mail/messages/${encodeURIComponent(done.id)}/unarchive`, { folder: done.from || 'INBOX' });
@@ -297,7 +397,7 @@ export function MailPage({ state, ui }) {
 
   const summary = list.messages.find(item => item.id === selected) || null;
   const reading = selected && (summary || detail.message || detail.status !== 'idle')
-    ? <Reading summary={summary || (detail.message ? detail.message : null)} detail={detail.id === selected ? detail : { status: 'loading', message: null, error: '' }} images={Boolean(shown[selected])} onImages={() => setShown(current => ({ ...current, [selected]: true }))} onToggleRead={() => void toggleRead()} onArchive={() => void archive()} busy={busy} onBack={closeReading} />
+    ? <Reading summary={summary || (detail.message ? detail.message : null)} detail={detail.id === selected ? detail : { status: 'loading', message: null, error: '' }} images={Boolean(shown[selected])} onImages={() => setShown(current => ({ ...current, [selected]: true }))} onToggleRead={() => void toggleRead()} onArchive={() => void archive(detail.message)} busy={busy} onBack={closeReading} multi={multi} wide={wide} />
     : null;
 
   const off = status && !status.enabled;
@@ -325,37 +425,57 @@ export function MailPage({ state, ui }) {
         </Box>
       ) : null}
       {!off && !none && list.status === 'ready' && !list.messages.length && !list.errors.length ? <Typography className="h5-mail-empty" color="text.secondary" sx={{ p: 3 }}>{search || unreadOnly ? t('No messages match.') : t('No messages.')}</Typography> : null}
-      {list.messages.map(message => <Row key={message.id} message={message} selected={message.id === selected} multi={multi} onOpen={id => void openMessage(id)} />)}
+      {list.messages.map((message, index) => {
+        const group = dateGroup(message.date);
+        const heading = index === 0 || dateGroup(list.messages[index - 1].date) !== group;
+        return (
+          <Fragment key={message.id}>
+            {heading ? <Typography component="h3" className="h5-mail-group" sx={{ height: look.group, boxSizing: 'border-box', display: 'flex', alignItems: 'flex-end', pb: 0.5, pl: `${look.gutter}px`, pr: 1, m: 0, fontSize: look.groupText, fontWeight: 500, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'text.disabled', borderBottom: 1, borderColor: 'divider' }}>{t(GROUPS[group])}</Typography> : null}
+            <Row message={message} selected={message.id === selected} multi={multi} onOpen={id => void openMessage(id)} onToggle={toggleRow} onArchive={item => void archive(item)} />
+          </Fragment>
+        );
+      })}
       {list.nextCursor ? <Box sx={{ p: 1.5, display: 'flex', justifyContent: 'center' }}><Button id="h5-mail-more" disabled={list.more} onClick={() => void readList({ cursor: list.nextCursor, append: true })}>{list.more ? t('Loading…') : t('Load more')}</Button></Box> : null}
     </Box>
   );
 
+  const count = list.unread;
+  const choice = { height: look.choice, [TOUCH]: { height: look.choiceTouch } };
+  const searchHeight = { [TOUCH]: { '& .MuiOutlinedInput-root': { height: look.search } } };
+  const choiceWidth = { '& select.MuiInputBase-input': { pl: 1, pr: 3 }, '& .MuiNativeSelect-icon': { right: 2 }, flex: `0 0 ${look.choiceWidth}px`, width: look.choiceWidth, [TOUCH]: { flexBasis: `${look.choiceWidthTouch}px`, width: look.choiceWidthTouch } };
   const filters = !off && !none ? (
-    <Box className="h5-mail-filters" sx={{ px: 2, py: 1, display: 'flex', flexDirection: 'column', gap: 1, borderBottom: 1, borderColor: 'divider', flex: '0 0 auto', [POINTER]: { px: 1, py: 0.5, gap: 0.5 } }}>
-      <Box component="form" onSubmit={submitSearch} role="search">
-        <TextField
-          id="h5-mail-search" size="small" sx={DENSE_FIELD} fullWidth autoComplete="off" type="search" placeholder={t('Search mail')} value={draft} onChange={event => setDraft(event.target.value)}
-          inputProps={{ 'aria-label': t('Search mail'), enterKeyHint: 'search', autoCapitalize: 'off', spellCheck: false }}
-          InputProps={{
-            startAdornment: <InputAdornment position="start"><Icon name="search" size={20} /></InputAdornment>,
-            endAdornment: draft ? <InputAdornment position="end"><IconButton className="h5-mail-search-clear" edge="end" size="small" onClick={() => { setDraft(''); setSearch(''); }} {...named(t('Clear search'))}><Icon name="close" size={18} /></IconButton></InputAdornment> : null,
-          }}
-        />
-      </Box>
-      <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+    <Box className="h5-mail-filters" sx={{ px: 1, pt: 1, pb: 0.5, display: 'flex', flexDirection: 'column', gap: 0.5, borderBottom: 1, borderColor: 'divider', flex: '0 0 auto' }}>
+      <Box sx={{ display: 'flex', gap: 1 }}>
+        <Box component="form" onSubmit={submitSearch} role="search" sx={{ flex: '1 1 0', minWidth: 0 }}>
+          <TextField
+            id="h5-mail-search" size="small" sx={[DENSE_FIELD, searchHeight]} fullWidth autoComplete="off" type="search" placeholder={t('Search mail')} value={draft} onChange={event => setDraft(event.target.value)}
+            inputProps={{ 'aria-label': t('Search mail'), enterKeyHint: 'search', autoCapitalize: 'off', spellCheck: false }}
+            InputProps={{
+              startAdornment: <InputAdornment position="start"><Icon name="search" size={20} /></InputAdornment>,
+              endAdornment: draft ? <InputAdornment position="end"><IconButton className="h5-mail-search-clear" edge="end" size="small" onClick={() => { setDraft(''); setSearch(''); }} {...named(t('Clear search'))}><Icon name="close" size={18} /></IconButton></InputAdornment> : null,
+            }}
+          />
+        </Box>
         {multi ? (
-          <TextField id="h5-mail-account" select size="small" value={account} onChange={event => setAccount(event.target.value)} inputProps={{ 'aria-label': t('Mailbox') }} sx={{ flex: '1 1 8rem', minWidth: 0, ...DENSE_FIELD }}>
+          <TextField id="h5-mail-account" select size="small" value={account} onChange={event => setAccount(event.target.value)} inputProps={{ 'aria-label': t('Mailbox') }} sx={[choiceWidth, DENSE_FIELD, searchHeight]}>
             <option value="">{t('All mailboxes')}</option>
             {accounts.map(item => <option key={item.id} value={item.id} translate="no">{item.label}</option>)}
           </TextField>
         ) : null}
-        {account && folders.length ? (
-          <TextField id="h5-mail-folder" select size="small" value={folder} onChange={event => setFolder(event.target.value)} inputProps={{ 'aria-label': t('Folder') }} sx={{ flex: '1 1 8rem', minWidth: 0, ...DENSE_FIELD }}>
-            <option value="">{t('Inbox')}</option>
-            {folders.filter(item => item.kind !== 'inbox').map(item => <option key={item.path} value={item.path} translate="no">{item.name}</option>)}
-          </TextField>
-        ) : null}
-        <Pill id="h5-mail-unread-only" className="h5-mail-unread-only" aria-pressed={unreadOnly} label={t('Unread')} tone={unreadOnly ? 'primary' : 'default'} filled={unreadOnly} onClick={() => setUnreadOnly(value => !value)} />
+      </Box>
+      {account && folders.length ? (
+        <TextField id="h5-mail-folder" select size="small" value={folder} onChange={event => setFolder(event.target.value)} inputProps={{ 'aria-label': t('Folder') }} sx={[DENSE_FIELD, searchHeight]}>
+          <option value="">{t('Inbox')}</option>
+          {folders.filter(item => item.kind !== 'inbox').map(item => <option key={item.path} value={item.path} translate="no">{item.name}</option>)}
+        </TextField>
+      ) : null}
+      <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'center', justifyContent: 'space-between' }}>
+        <ToggleButtonGroup size="small" value={unreadOnly ? 'unread' : 'all'} aria-label={t('Show')}>
+          {[['all', 'h5-mail-all', t('All')], ['unread', 'h5-mail-unread-only', count === undefined ? t('Unread') : tfill('Unread ({1})', count)]].map(([value, id, label]) => (
+            <ToggleButton key={value} id={id} value={value} color="primary" onClick={() => chooseFilter(value === 'unread')} sx={{ ...choice, px: 1.5, py: 0, textTransform: 'none', fontSize: 13 }}>{label}</ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+        <Button id="h5-mail-mark-all" size="small" disabled={marking || !count} title={list.status === 'ready' && count === undefined && !list.errors.length ? t('The main engine needs an update') : undefined} onClick={() => void markAll()} sx={{ ...choice, px: 1, whiteSpace: 'nowrap', fontSize: 13 }}>{t('Mark all as read')}</Button>
       </Box>
     </Box>
   ) : null;
@@ -369,7 +489,7 @@ export function MailPage({ state, ui }) {
           </Box>
           {wide ? (
             <Box className="h5-mail-right" sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, flex: '1 1 auto' }}>
-              {reading || <Typography className="h5-mail-none" color="text.secondary" sx={{ p: 3 }}>{none || off ? '' : t('Select a message to read it.')}</Typography>}
+              {reading || <Typography className="h5-mail-none" color="text.secondary" sx={{ px: 2, py: 3 }}>{none || off ? '' : count === undefined ? t('Select a message to read it.') : tfill('{1} unread. Select a message to read it.', count)}</Typography>}
             </Box>
           ) : null}
         </Box>

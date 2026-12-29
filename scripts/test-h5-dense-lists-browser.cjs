@@ -135,14 +135,14 @@ const MODES = [
           const what = `${mode.name} ${list.name} ${JSON.stringify(found)}`;
           if (mode.name.startsWith('pointer')) {
             const twoLines = list.name !== 'prototypes';
-            assert.ok(found.max <= (twoLines ? 44.5 : 32.5), what); // a divider is part of a row
+            assert.ok(found.max <= (list.name === 'mail' ? 48.5 : twoLines ? 44.5 : 32.5), what); // a divider is part of a row; a mail row is 48px
             // A short text is one line where the row is wide; a narrow window wraps it onto the second one.
             if (list.name !== 'mail' && mode.name === 'pointer') assert.ok(found.min <= 32.5, what);
             if (found.button) assert.ok(found.button[0] >= 28 && found.button[0] <= 32 && found.button[1] >= 28 && found.button[1] <= 32, what);
             if (found.search) assert.ok(found.search <= 32.5, what);
             assert.ok(found.overflow <= 0, what);
           } else {
-            assert.ok(found.min >= 48, what);
+            assert.ok(found.min >= (list.name === 'mail' ? 56 : 48), what);
             if (found.button) assert.ok(found.button[1] >= 43.5, what);
             if (found.search) assert.ok(found.search >= 39.5, what);
           }

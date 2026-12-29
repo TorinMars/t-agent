@@ -15,9 +15,11 @@
 //   DELETE /accounts/:id             (page)  -> 204
 //   GET    /folders?account=                 -> { account, folders: [{ path, name, kind, messages?, unseen? }] }
 //   GET    /messages?account=&folder=&limit=&cursor=&unread=1&q=&from=&to=&subject=&since=&before=
-//                                            -> { messages: [summary], nextCursor, errors }  (no account: the inbox of every account, merged)
+//                                            -> { messages: [summary], nextCursor, errors, unread? } (unread: the folder's count, with the first page)  (no account: the inbox of every account, merged)
 //   GET    /messages/:id                     -> the message (text, sanitized html, attachments)
 //   GET    /messages/:id/attachments/:name   the attachment (a name or its number), as a download
+//   POST   /messages/mark-all        (page)  { account?, folder?, q?, from?, to?, subject?, since?, before? } -> { ids, limit, capped, errors }
+//   POST   /messages/mark-many       (page)  { ids, read } -> { ids, errors }   (the Undo of mark-all)
 //   POST   /messages/:id/mark                { read: boolean } -> { id, unread }
 //   POST   /messages/:id/archive             -> { id, folder, from, archived }
 //   POST   /messages/:id/unarchive   (page)  { folder? } -> { id, folder, from, archived: false }   (the Undo of an archive)
@@ -107,6 +109,8 @@ function createMailRouter({ backend, getBackend, agent = false, trustForwarded =
       });
     });
   }));
+  router.post('/messages/mark-all', pageOnly, parseBody, wrap(async (req, res) => { reply(res, await store().markAll(isObject(req.body) ? req.body : {})); }));
+  router.post('/messages/mark-many', pageOnly, parseBody, wrap(async (req, res) => { reply(res, await store().markMany(isObject(req.body) ? req.body.ids : null, isObject(req.body) ? req.body.read : undefined)); }));
   router.post('/messages/:id/mark', parseBody, wrap(async (req, res) => { reply(res, await store().mark(req.params.id, isObject(req.body) ? req.body.read : undefined)); }));
   router.post('/messages/:id/archive', parseBody, wrap(async (req, res) => { reply(res, await store().archive(req.params.id)); }));
   router.post('/messages/:id/unarchive', pageOnly, parseBody, wrap(async (req, res) => { reply(res, await store().unarchive(req.params.id, isObject(req.body) ? textOf(req.body.folder) : undefined)); }));

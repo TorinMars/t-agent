@@ -135,7 +135,7 @@ const LABELS = {
   'h5-link-unlink-accept': 'Remove', 'h5-link-unlink-cancel': 'Cancel', 'h5-linked-answers': 'Accept answers to requests from linked devices', 'h5-list-more': 'Details', 'h5-listen-dock-close': 'Close player',
   'h5-listen-dock-open': 'Open Listen', 'h5-listen-dock-play': 'Pause', 'h5-logout': 'Log out', 'h5-mac-app-reopen': 'Reopen the Mac app', 'action:Reopen': 'Reopen', 'action:Later': 'Later', 'h5-mail-account-edit': 'Edit', 'h5-mail-account-remove': 'Remove', 'h5-mail-add': 'Add a mailbox',
   'h5-mail-add-save': 'Checking the login…', 'h5-mail-archive': 'Archive', 'h5-mail-close': 'Close', 'h5-mail-edit-save': 'Checking the login…', 'h5-mail-enabled': 'Mail',
-  'h5-mail-images': 'Show images', 'h5-mail-more': 'Loading…', 'h5-mail-open': 'Open inbox', 'h5-mail-reader-back': 'Back', 'h5-mail-refresh': 'Refresh', 'h5-mail-row': '(unknown sender)',
+  'h5-mail-images': 'Show images', 'h5-mail-mark-all': 'Mark all as read', 'h5-mail-more': 'Loading…', 'h5-mail-open': 'Open inbox', 'h5-mail-reader-back': 'Back', 'h5-mail-refresh': 'Refresh', 'h5-mail-row': '(unknown sender)',
   'h5-mail-search-clear': 'Clear search', 'h5-mail-toggle-read': 'Mark as read', 'h5-main-engine-option': 'This device', 'h5-market-confirm-cancel': 'Cancel',
   'h5-market-confirm-install': 'Update', 'h5-market-git-next': 'Check', 'h5-market-git-open': 'Install from Git URL…', 'h5-market-kind-filter': 'Kind filter',
   'h5-market-link-open': 'Link local folder…', 'h5-market-link-save': 'Link', 'h5-market-prepare-again': 'Prepare again', 'h5-market-remove-confirm': 'Unlink', 'h5-market-source-add': 'Add',

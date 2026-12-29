@@ -3,11 +3,12 @@
 // - phone 390x844 (touch): the inbox lists the messages of two accounts merged (account chips, unread in bold, snippets, a clip for attachments); a message opens in
 //   a second full-screen dialog; its HTML is in a sandboxed iframe (`allow-popups` only, no scripts, no same origin) with a content security policy: a script
 //   and an onerror handler in the message do nothing, the remote image is not requested until "Show images" (then the frame's policy allows it), links open in a
-//   new tab; reading marks nothing read; Mark as read / unread, Archive with Undo in its capsule, search words, the unread filter, Load more with the cursor.
+//   new tab; a message opened for a second is marked read (not when left sooner), "Mark as unread" stays; Archive with Undo, search words, All / Unread with
+//   the count, Mark all as read with Undo, Load more with the cursor, date headings.
 // - the link ?mail=<id> opens the inbox on that message; ?mail=1 opens the list.
 // - the plugin page: the provider list with its hints (Outlook listed as not supported, with the reason), an add with a wrong code shows the server's message and
 //   stores nothing, an add that passes lists the mailbox, no code is ever drawn, Edit and Remove, the switch, Open inbox.
-// - computer 1440x900 (mouse): the list and the reading pane side by side, the first message open.
+// - computer 1440x900 (mouse): the list and the reading pane side by side, no message open by itself; rows of 48px, hover buttons to mark and archive.
 // - phone in Chinese: the page's texts are translated.
 // H5_SHOT_DIR=<dir> saves screenshots (phones at 3x).
 const { chromium } = require('playwright');
@@ -101,7 +102,18 @@ async function openPage(browser, { wide = false, chinese = false, model, query =
         const limit = Number(searchParams.get('limit')) || 30;
         const start = cursor ? Number(cursor) : 0;
         const page = list.slice(start, start + Math.min(limit, model.pageSize || 30));
-        return json({ messages: page, nextCursor: start + page.length < list.length ? String(start + page.length) : null, errors: model.accountErrors || [] });
+        const unread = model.messages.filter(item => (!searchParams.get('account') || item.account === searchParams.get('account')) && item.unread).length;
+        return json({ messages: page, nextCursor: start + page.length < list.length ? String(start + page.length) : null, errors: model.accountErrors || [], ...(cursor ? {} : { unread }) });
+      }
+      if (pathname === '/api/mail/messages/mark-all') {
+        const changed = model.messages.filter(item => item.unread && (!body().account || item.account === body().account));
+        for (const item of changed) item.unread = false;
+        return json({ ids: changed.map(item => item.id), limit: 500, capped: false, errors: [] });
+      }
+      if (pathname === '/api/mail/messages/mark-many') {
+        const input = body();
+        for (const item of model.messages) if (input.ids.includes(item.id)) item.unread = !input.read;
+        return json({ ids: input.ids, errors: [] });
       }
       const one = /^\/api\/mail\/messages\/([^/]+)(?:\/(mark|archive|unarchive))?$/.exec(pathname);
       if (one) {
@@ -172,6 +184,12 @@ const calls = (model, prefix) => model.calls.filter(call => call.startsWith(pref
       assert.equal(await first.locator('.h5-mail-clip').count(), 1, 'a clip for a message with an attachment');
       assert.equal(await first.locator('.h5-mail-chip').getAttribute('data-color'), QQ.color, 'the colour of its account');
       assert.equal(await page.locator('.h5-mail-row').nth(1).locator('.h5-mail-chip').getAttribute('data-color'), WORK.color);
+      assert.equal(await first.locator('.h5-mail-dot').count(), 1, 'a dot for an unread message');
+      assert.equal(await page.locator('.h5-mail-row').nth(2).locator('.h5-mail-dot').count(), 0);
+      assert.equal(await page.locator('.h5-mail-group').count() >= 1, true, 'date headings');
+      assert.equal(await page.locator('#h5-mail-unread-only').textContent(), 'Unread (3)');
+      assert.equal(await first.evaluate(row => row.getBoundingClientRect().height), 60, 'a row under a finger');
+      assert.equal(await page.locator('.h5-mail-acts').first().isVisible(), false, 'no hover buttons on a phone');
       assert.equal(await page.locator('.h5-mail-row').nth(2).getAttribute('data-unread'), 'false');
       const weights = await page.evaluate(() => [...document.querySelectorAll('.h5-mail-row')].map(row => Number(getComputedStyle(row.querySelector('.h5-mail-subject')).fontWeight)));
       assert.ok(weights[0] >= 700 && weights[2] <= 400, `unread is bold, read is not: ${weights}`);
@@ -196,7 +214,7 @@ const calls = (model, prefix) => model.calls.filter(call => call.startsWith(pref
       await press(page.locator('#h5-mail-unread-only'));
       await page.waitForFunction(() => [...document.querySelectorAll('.h5-mail-row')].length === 3 && [...document.querySelectorAll('.h5-mail-row')].every(row => row.dataset.unread === 'true'));
       assert.ok(calls(model, 'GET /api/mail/messages?').some(call => /unread=1/.test(call)));
-      await press(page.locator('#h5-mail-unread-only'));
+      await press(page.locator('#h5-mail-all'));
       await page.waitForFunction(() => [...document.querySelectorAll('.h5-mail-row')].some(row => row.dataset.unread === 'false'));
       await page.locator('#h5-mail-account').selectOption(QQ.id);
       await page.waitForFunction(() => document.querySelectorAll('.h5-mail-row').length === 2);
@@ -214,8 +232,10 @@ const calls = (model, prefix) => model.calls.filter(call => call.startsWith(pref
       assert.equal(await page.locator('.h5-mail-attachment').count(), 1, 'the inline logo is not listed');
       assert.match(await page.locator('.h5-mail-attachment').textContent(), /report\.pdf \(20 KB\)/);
       assert.equal(await page.locator('.h5-mail-attachment').getAttribute('href'), `/api/mail/messages/${encodeURIComponent(idOf(QQ, 4))}/attachments/1`);
-      assert.equal(model.messages[0].unread, true, 'opening a message does not mark it read');
-      assert.equal(calls(model, 'POST /api/mail/messages').length, 0, 'no write when a message is opened');
+      assert.equal(calls(model, 'POST /api/mail/messages').length, 0, 'not marked at once');
+      await page.waitForFunction(() => /unread/i.test(document.querySelector('.h5-mail-toggle-read').textContent));
+      assert.equal(model.messages[0].unread, false, 'read after about a second');
+      assert.ok(calls(model, 'POST /api/mail/messages').some(call => /\/mark \{"read":true\}$/.test(call)));
 
       // The sandbox: the attributes, the policy, nothing from the message runs, the remote image is not asked for.
       const attributes = await page.locator('.h5-mail-frame').evaluate(frame => ({ sandbox: frame.getAttribute('sandbox'), referrer: frame.getAttribute('referrerpolicy'), srcdoc: frame.getAttribute('srcdoc'), images: frame.dataset.images }));
@@ -232,7 +252,7 @@ const calls = (model, prefix) => model.calls.filter(call => call.startsWith(pref
       assert.ok(frame, 'the message is in a frame');
       assert.match(await frame.locator('body').innerText(), /Hello Ann/);
       assert.equal(await frame.evaluate(() => document.querySelector('base').target), '_blank');
-      assert.match(await page.locator('.h5-mail-images-note').textContent(), /Pictures from other websites are not loaded/);
+      assert.match(await page.locator('.h5-mail-images-note').textContent(), /Remote images are not loaded\./);
       await assertFits(page, 'message');
       await shot('message-390');
       await press(page.locator('.h5-mail-images'));
@@ -243,14 +263,12 @@ const calls = (model, prefix) => model.calls.filter(call => call.startsWith(pref
       assert.ok(model.remote.length >= 1, `after "Show images" the image is asked for: ${model.remote.length}`);
       assert.equal(await page.locator('.h5-mail-images').count(), 0, 'the button is gone');
 
-      // Mark as read, then unread again; reading changed nothing before.
-      await press(page.locator('.h5-mail-toggle-read'));
-      await page.waitForFunction(() => /unread/i.test(document.querySelector('.h5-mail-toggle-read').textContent));
-      assert.ok(calls(model, 'POST /api/mail/messages').some(call => /\/mark \{"read":true\}$/.test(call)));
-      assert.equal(model.messages[0].unread, false);
+      // Mark as unread takes it back and stays.
       await press(page.locator('.h5-mail-toggle-read'));
       await page.waitForFunction(() => /as read/i.test(document.querySelector('.h5-mail-toggle-read').textContent));
       assert.ok(calls(model, 'POST /api/mail/messages').some(call => /\/mark \{"read":false\}$/.test(call)));
+      await page.waitForTimeout(1300);
+      assert.equal(model.messages[0].unread, true, 'not marked again by itself');
 
       // Archive with Undo.
       await press(page.locator('.h5-mail-archive'));
@@ -263,6 +281,37 @@ const calls = (model, prefix) => model.calls.filter(call => call.startsWith(pref
       await page.waitForFunction(() => document.querySelectorAll('.h5-mail-row').length === 3);
       assert.ok(calls(model, 'POST /api/mail/messages').some(call => /\/unarchive \{"folder":"INBOX"\}$/.test(call)));
 
+      // Left before the second is over: nothing is marked.
+      const marks = () => calls(model, 'POST /api/mail/messages').filter(call => /\/mark /.test(call)).length;
+      const marked = marks();
+      await press(page.locator('.h5-mail-row').nth(1));
+      await page.locator('.h5-mail-reader .h5-mail-title').waitFor();
+      await press(page.locator('.h5-mail-reader-back'));
+      await page.waitForTimeout(1300);
+      assert.equal(marks(), marked, 'closed sooner: not marked');
+      // A row read while Unread is on stays until the filter is chosen again.
+      await press(page.locator('#h5-mail-unread-only'));
+      await page.waitForFunction(() => [...document.querySelectorAll('.h5-mail-row')].every(row => row.dataset.unread === 'true'));
+      const unreadRows = await page.locator('.h5-mail-row').count();
+      await press(page.locator('.h5-mail-row').first());
+      await page.waitForFunction(() => /unread/i.test((document.querySelector('.h5-mail-toggle-read') || {}).textContent || ''));
+      await press(page.locator('.h5-mail-reader-back'));
+      assert.equal(await page.locator('.h5-mail-row').count(), unreadRows, 'the read row stays');
+      assert.equal(await page.locator('.h5-mail-row').first().getAttribute('data-unread'), 'false');
+      await press(page.locator('#h5-mail-unread-only'));
+      await page.waitForFunction(count => document.querySelectorAll('.h5-mail-row').length === count - 1, unreadRows);
+      await press(page.locator('#h5-mail-all'));
+      await page.waitForFunction(() => document.querySelectorAll('.h5-mail-row').length === 3);
+      // Mark all as read, with Undo of exactly those.
+      const unreadNow = model.messages.filter(item => item.unread).length;
+      await press(page.locator('#h5-mail-mark-all'));
+      await page.waitForFunction(() => document.querySelector('#h5-mail-unread-only').textContent === 'Unread (0)');
+      assert.equal(await page.locator('.h5-mail-dot').count(), 0);
+      assert.equal(await page.locator('#h5-mail-mark-all').isDisabled(), true);
+      await shot('marked-390');
+      await press(page.locator('.h5-notice-action-button[data-action="Undo"]').last());
+      await page.waitForFunction(count => document.querySelector('#h5-mail-unread-only').textContent === `Unread (${count})`, unreadNow);
+      assert.ok(calls(model, 'POST /api/mail/messages/mark-many').length === 1);
       // Refresh reads again; a failing server is said, with Try again.
       const before = calls(model, 'GET /api/mail/messages?').length;
       await press(page.locator('#h5-mail-refresh'));
@@ -416,9 +465,23 @@ const calls = (model, prefix) => model.calls.filter(call => call.startsWith(pref
       const { page, errors, settled, shot } = await openPage(browser, { model, wide: true });
       await page.evaluate(() => window.H5UI.actions.openMail());
       await page.locator('.h5-mail-row').first().waitFor();
+      await settled();
+      assert.equal(await page.locator('.h5-mail-right .h5-mail-title').count(), 0, 'no message opens by itself');
+      assert.match(await page.locator('.h5-mail-none').textContent(), /^3 unread\. Select a message to read it\./);
+      assert.equal(await page.locator('.h5-mail-row').first().evaluate(row => row.getBoundingClientRect().height), 48);
+      await shot('list-1440');
+      // The hover buttons: mark as read, without opening.
+      await page.locator('.h5-mail-item').nth(1).hover();
+      await page.locator('.h5-mail-item').nth(1).locator('.h5-mail-row-toggle').click();
+      await page.waitForFunction(() => document.querySelectorAll('.h5-mail-row')[1].dataset.unread === 'false');
+      assert.equal(await page.locator('.h5-mail-right .h5-mail-title').count(), 0);
+      await page.locator('.h5-mail-item').nth(1).locator('.h5-mail-row-toggle').click();
+      await page.waitForFunction(() => document.querySelectorAll('.h5-mail-row')[1].dataset.unread === 'true');
+      await shot('hover-1440');
+      await page.locator('.h5-mail-row').first().click();
       await page.waitForFunction(() => document.querySelector('.h5-mail-right .h5-mail-title'));
       await settled();
-      assert.equal(await page.locator('.h5-mail-right .h5-mail-title').textContent(), 'Quarterly report', 'the first message is open');
+      assert.equal(await page.locator('.h5-mail-right .h5-mail-title').textContent(), 'Quarterly report');
       const boxes = await page.evaluate(() => ({ left: document.querySelector('.h5-mail-left').getBoundingClientRect().toJSON(), right: document.querySelector('.h5-mail-right').getBoundingClientRect().toJSON() }));
       assert.ok(boxes.left.right <= boxes.right.left + 1 && boxes.left.width >= 380 && boxes.right.width > 600, `side by side: ${JSON.stringify(boxes)}`);
       assert.equal(await page.locator('.h5-mail-reader').count(), 0, 'no second dialog on a computer');
@@ -436,6 +499,7 @@ const calls = (model, prefix) => model.calls.filter(call => call.startsWith(pref
       assert.deepEqual(drawn.slice(0, 2), [pageBackground, 'rgb(255, 255, 255)']);
       assert.match(drawn[2], /See you soon/);
       assert.equal(await page.locator('.h5-mail-row').nth(1).evaluate(row => row.classList.contains('Mui-selected')), true);
+      await page.waitForFunction(() => document.querySelectorAll('.h5-mail-row')[1].dataset.unread === 'false');
       await shot('message-1440');
       // Archive on a computer moves to the next message.
       await page.locator('.h5-mail-archive').click();
@@ -456,12 +520,12 @@ const calls = (model, prefix) => model.calls.filter(call => call.startsWith(pref
       await page.locator('.h5-mail-row').first().waitFor();
       assert.equal(await page.locator('#h5-mail-title').textContent(), '\u90ae\u4ef6');
       assert.equal(await page.locator('#h5-mail-search').getAttribute('placeholder'), '\u641c\u7d22\u90ae\u4ef6');
-      assert.equal(await page.locator('#h5-mail-unread-only').textContent(), '\u672a\u8bfb');
+      assert.equal(await page.locator('#h5-mail-unread-only').textContent(), '\u672a\u8bfb\uff083\uff09');
       await press(page.locator('.h5-mail-row').first());
       await page.locator('.h5-mail-images').waitFor();
       assert.equal(await page.locator('.h5-mail-images').textContent(), '\u663e\u793a\u56fe\u7247');
       assert.equal(await page.locator('.h5-mail-archive').textContent(), '\u5f52\u6863');
-      assert.equal(await page.locator('.h5-mail-toggle-read').textContent(), '\u6807\u4e3a\u5df2\u8bfb');
+      assert.match(await page.locator('.h5-mail-toggle-read').textContent(), /^\u6807\u4e3a(\u5df2|\u672a)\u8bfb$/);
       await press(page.locator('.h5-mail-archive'));
       await page.locator('.h5-notice-capsule').waitFor();
       assert.match(await page.locator('.h5-notice-capsule').first().textContent(), /\u5df2\u5f52\u6863/);

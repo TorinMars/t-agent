@@ -114,6 +114,10 @@ Groups
            update the reports
            (tcli report help)
 
+  phone    read and change the settings of
+           the T-Agent app on the user's
+           Android phone (tcli phone help)
+
   progress say how far a long command is, to
            show a bar in the chat view
            (tcli progress help)
@@ -526,6 +530,7 @@ GROUPS.settings = require('./tcli-settings').createSettingsGroup({ ...helpers, p
 GROUPS.app = require('./tcli-settings').createAppGroup({ ...helpers, parseArgs, callJson });
 GROUPS.system = require('./tcli-settings').createSystemGroup({ ...helpers, parseArgs, callJson });
 GROUPS.task = require('./tcli-settings').createTaskGroup({ ...helpers, parseArgs, callJson });
+GROUPS.phone = require('./tcli-phone').createPhoneGroup({ ...helpers, parseArgs, callJson });
 GROUPS.notebook = require('./tcli-notebook').createNotebookGroup({ ...helpers, parseArgs, callJson });
 GROUPS.progress = require('./tcli-progress').createProgressGroup();
 

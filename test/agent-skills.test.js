@@ -360,6 +360,7 @@ const HELP_RULES = {
   report: { '': ['report bug', 'report request', 'REPORT_HAS_SECRET', 'REPORT_TOO_MANY', 'Never put secrets', 'tell the user in one line what you reported', 'Not for problems in the user\'s own project', 'not in a T-Agent terminal'] },
   browser: { '': ['help topic', 'tcli browser help'], tabs: ['TAB_NOT_ALLOWED'], secrets: ['<redacted:N>'] },
   engine: { '': ['Only the main engine can', 'Run only what the user', 'never print or copy secrets', 'Put the command after -- so its own options', 'the time limit is 124', 'tcli engine exec K01 -- uname -a', 'Refusals (exit 2)'] },
+  phone: { '': ['needs you on', 'is dropped', 'the user is asked on the T-Agent', 'Read before you change', 'only on the phone', 'Exit codes'] },
   settings: { '': ['Read before you change', 'Change only what the user asked for', 'never a reason to change', 'page refused', 'the user is asked on the T-Agent', 'say what was changed', 'Exit codes'] },
   app: { '': ['keeps its data', 'asks', 'Change only what the user asked for', 'Exit codes'] },
   system: { '': ['update and restart ask the user first', 'ends every terminal', 'Exit codes'] },

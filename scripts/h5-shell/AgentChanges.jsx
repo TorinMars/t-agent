@@ -10,7 +10,7 @@ import { NoteRow, RowNotes, SettingsPart, ThingRow } from './SettingRows.jsx';
 import { sinceWords, timeOf } from './ago.mjs';
 import { dense } from './theme.mjs';
 
-const RESULTS = { started: 'Started: how it ended is not recorded', failed: 'Failed', denied: 'Denied', expired: 'No answer in time', cancelled: 'Cancelled', stale: 'The value changed meanwhile: nothing was changed' };
+const RESULTS = { started: 'Started: how it ended is not recorded', 'waiting for the phone': 'Waiting for the phone', failed: 'Failed', denied: 'Denied', expired: 'No answer in time', cancelled: 'Cancelled', stale: 'The value changed meanwhile: nothing was changed' };
 
 // A long value (shared rules) takes three lines in the list; the question before the change showed it whole.
 const CLAMP = { display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' };
@@ -18,8 +18,8 @@ const CLAMP = { display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 've
 const FIRST = 10;
 // The two lines of one change: what it was, and when (ago.mjs; the exact time as its title), by which session, on which engine and how it ended.
 function lines(change) {
-  const what = change.kind === 'setting'
-    ? `${t(change.title)}: ${t(change.old_text)} → ${t(change.new_text)}`
+  const what = change.kind === 'setting' || change.kind === 'phone'
+    ? `${change.kind === 'phone' ? `${change.phone}: ` : ''}${t(change.title)}: ${t(change.old_text)} → ${t(change.new_text)}`
     : `${t(change.title)}${change.subject ? `: ${change.subject}` : ''}`;
   // Where the person answered, when it was on the page of a linked engine ("Answering from a linked engine" in docs/design/agent-settings.md).
   const where = change.answered_on && change.answered_on.name;

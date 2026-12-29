@@ -298,6 +298,7 @@ function createAgentRelayRouter({
   service = () => require('../services/agent-settings').getAgentSettings(),
   operations = null,
   grants = undefined,
+  phoneConfig = () => require('../services/phone-config').getPhoneConfig(),
 } = {}) {
   const router = express.Router();
   const s = () => (typeof service === 'function' ? service() : service);
@@ -330,6 +331,22 @@ function createAgentRelayRouter({
   routes.post('/undo', handle(req => s().undo(req.tcliCaller, text(object(req.body).id, 40))));
   routes.get('/requests/:id', handle(req => s().status(req.tcliCaller, req.params.id, Math.max(0, Math.min(WAIT_MAX_S, Number.parseInt(req.query.wait, 10) || 0)) * 1000)));
   routes.delete('/requests/:id', handle(req => s().cancel(req.tcliCaller, req.params.id)));
+  // The settings of the Android app (services/phone-config.js). The person's answer to a `confirm` change is the one of /requests.
+  const phone = () => (typeof phoneConfig === 'function' ? phoneConfig() : phoneConfig);
+  const phoneOf = req => text(req.query.phone || object(req.body).phone, 80);
+  routes.get('/phone/phones', handle(() => phone().phones()));
+  routes.get('/phone/config', handle(req => phone().view(phoneOf(req), { q: text(req.query.q) })));
+  routes.get('/phone/config/:id', handle(req => phone().view(phoneOf(req), { id: req.params.id })));
+  routes.post('/phone/config/:id', handle(req => {
+    const body = object(req.body);
+    const action = body.action === undefined ? 'set' : body.action;
+    if (action === 'set') {
+      if (!Object.hasOwn(body, 'value')) throw problem('INVALID_VALUE', 'A value is required');
+      return phone().set(req.tcliCaller, req.params.id, body.value, { phone: phoneOf(req) });
+    }
+    if (action !== 'add' && action !== 'rm') throw problem('UNKNOWN_ACTION', 'The action is set, add or rm');
+    return phone().edit(req.tcliCaller, action, req.params.id, body.item, { phone: phoneOf(req) });
+  }));
   routes.get('/apps', handle(() => ops().apps()));
   routes.post('/apps/:id', handle(req => ops().app(req.tcliCaller, req.params.id, object(req.body).action)));
   routes.get('/system', handle(req => ops().system(engineOf(req))));

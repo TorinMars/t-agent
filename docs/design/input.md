@@ -18,7 +18,7 @@ T-Input types Chinese pinyin and English on Android phones and on Macs, with [Ri
 
 - One app: the keyboard appears as "T-Input" in Android's list of keyboards, from the T-Agent app. App settings > Keyboard turns it on, chooses it and downloads the dictionary. The page's Keyboard app (`app:input`, off until turned on) leads there.
 - No permission of its own, and no DevTools socket or WebView in its process. `TAgentApp` starts only the language there ("Processes" in [app-merge.md](app-merge.md)).
-- The only network use is one download of the dictionary ([input-privacy.md](input-privacy.md)); `test/input-app.test.js` keeps it that way.
+- The keyboard's own network use is the dictionary download and voice input ([input-privacy.md](input-privacy.md)); `test/input-app.test.js` keeps it that way. Everything else goes through the app's main process ("Voice input" and "Clipboard auto-send" below).
 - The dictionary (rime-ice) is not in the APK: it is downloaded on first use and checked against its SHA-256. Without it the keyboard types plain letters.
 - The dictionaries are compiled again only when the dictionary, our patches or librime change, not after an app update.
 - arm64 only (on another processor the keyboard cannot load librime and types plain letters).
@@ -27,6 +27,23 @@ T-Input types Chinese pinyin and English on Android phones and on Macs, with [Ri
 ## On the Mac
 
 `npm run build:mac-input` builds `apps/input-macos/dist/T-Input.app`; installing is done by the person ([apps/input-macos/README.md](../../apps/input-macos/README.md)). Building, installing and updating it from T-Agent's page is not built yet.
+
+## Voice input
+
+Chinese first, English inside it, with the speech service chosen in T-Agent (Tencent is the one the owner uses; Bailian works the same way). Audio goes from the device straight to the provider with a short-lived token or signed address; no key is on the phone or in the input method, and nothing is written to disk.
+
+- **One protocol, three clients.** `test-support/speech-protocol.json` holds recorded exchanges of both providers. The page (`test/speech-protocol.test.js`), the Android keyboard (`VoiceProtocolTest`) and the Mac (`SpeechProtocolTests`) replay it.
+- **Android.** Hold the mic key, speak, release to insert; slide up to cancel. The keyboard (`:ime`) records and connects itself. It never reads the login cookie: the app's main process asks `POST /api/android-app/speech/token` for it, over a `ContentProvider` that is not exported (`ImeBridgeProvider`, `core/ImeBridge.kt`). The first press asks for the microphone through a small activity. Off in password fields, in fields that ask for no personal learning and with the "Voice input" switch of the keyboard's settings.
+- **Mac.** Hold right Option for 0.3 s, speak, release; Esc cancels, and so does using right Option with another key. A capsule under the caret shows the level and the words. It asks `POST /api/input/speech-token`, which answers only a direct request of this computer that carries the token in `<data home>/input-speech.json` (mode 0600, new at every start of T-Agent; `services/input-local.js`). Off under Secure Event Input and with "Voice input" in the input menu (a setting of that Mac, since it is tied to its microphone).
+- **When it cannot work** it says why on the screen: signed out, no connection, no permission, not set up, the engine is not the main one, or what the provider refused.
+- **Open:** whether macOS lets an input method record (spike S5, [input-phases.md](input-phases.md)). The build is signed ad hoc, so macOS may ask for the microphone again after each rebuild. If an input method cannot record, the fallback of "Mac input method" in [app-merge.md](app-merge.md) (T-Agent.app records) is still to build.
+
+## Clipboard auto-send
+
+While T-Input is the selected Android keyboard, new text copies go to the shared clipboard ([shared-clipboard.md](shared-clipboard.md)). The keyboard hears the copy (`clip/ClipSender.kt`), decides (`core/ClipAutoSend.kt`) and hands the text to the main process, which sends it under the app's own switches: the app is on and "Share this phone's clipboard" is on.
+
+- **Skipped:** clips flagged sensitive, anything copied while a password field is focused, clips the app itself wrote (no echo), empty text, more than 200,000 characters, the same text again, and a copy older than 5 minutes found when the keyboard opens. Nothing is queued when it cannot be sent.
+- **Switch:** "Send what I copy" in the keyboard's settings, on by default. The text is never logged; only the time of the last handled copy is stored.
 
 ## Tests
 
@@ -45,5 +62,5 @@ The Mac prototype `pr-wkqa0dul7d` and the Android prototype, both in T-Agent's P
 | [input-engine.md](input-engine.md) | librime on macOS and Android, learning, sensitive fields. |
 | [input-dictionaries-and-licences.md](input-dictionaries-and-licences.md) | Dictionaries, licences, pins. |
 | [input-privacy.md](input-privacy.md) | What stays on the device and what may leave it. |
-| [input-t-agent.md](input-t-agent.md) | Voice input and word sync (not built). |
+| [input-t-agent.md](input-t-agent.md) | The earlier design of voice input and word sync (word sync not built). |
 | [input-phases.md](input-phases.md) | Spikes and what is left. |

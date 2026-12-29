@@ -15,6 +15,16 @@ import android.widget.FrameLayout
 class KeyView(context: Context, private val capColor: Int, private val pressedColor: Int, private val repeats: Boolean, private val action: () -> Unit) :
     FrameLayout(context) {
 
+    /** A key that is held rather than pressed (the mic): told of the finger going down, how far it moved up in dp, and lifting ([HoldKey.up] false when taken away). */
+    interface HoldKey {
+        fun down()
+        fun move(upDp: Float)
+        fun up(lifted: Boolean)
+    }
+
+    var hold: HoldKey? = null
+    private var downY = 0f
+
     private val cap = FrameLayout(context)
     private val shape = GradientDrawable().apply {
         cornerRadius = context.dp(5).toFloat()
@@ -41,6 +51,23 @@ class KeyView(context: Context, private val capColor: Int, private val pressedCo
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        val held = hold
+        if (held != null) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    shape.setColor(pressedColor)
+                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    downY = event.rawY
+                    held.down()
+                }
+                MotionEvent.ACTION_MOVE -> held.move((downY - event.rawY) / resources.displayMetrics.density)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    release()
+                    held.up(event.actionMasked == MotionEvent.ACTION_UP)
+                }
+            }
+            return true
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 shape.setColor(pressedColor)

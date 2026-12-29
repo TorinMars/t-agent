@@ -52,8 +52,8 @@ object SharedClipboard {
     const val LIST_MAX_BYTES = 5 * 1024 * 1024
 
     /** The label and the extra of a clip this app put there itself, so it is not sent back. */
-    const val CLIP_LABEL = "tagent:shared-clipboard"
-    const val RECEIVED_EXTRA = "local.tagent.android.clipboard.RECEIVED"
+    const val CLIP_LABEL = ClipMarks.LABEL
+    const val RECEIVED_EXTRA = ClipMarks.RECEIVED_EXTRA
 
     private const val ROOT = "/api/android-app/clipboard"
     private fun root(base: String) = base.trimEnd('/') + ROOT

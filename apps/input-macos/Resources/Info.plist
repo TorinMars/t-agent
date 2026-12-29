@@ -18,6 +18,10 @@
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>InputMethodConnectionName</key><string>com.torinmars.inputmethod.TInput_Connection</string>
   <key>InputMethodServerControllerClass</key><string>TInputController</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>T-Input records while you hold right Option, to turn your speech into text.</string>
+  <key>NSAppTransportSecurity</key>
+  <dict><key>NSAllowsLocalNetworking</key><true/></dict>
   <key>TISIntendedLanguage</key><string>zh-Hans</string>
   <key>tsInputMethodCharacterRepertoireKey</key>
   <array><string>Hans</string><string>Latn</string></array>

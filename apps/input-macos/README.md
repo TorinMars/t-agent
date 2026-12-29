@@ -21,6 +21,10 @@ apps/input-macos/scripts/build.sh   # apps/input-macos/dist/T-Input.app (also: n
 
 `swift test` alone runs the unit tests (from this folder, after `python3 -I ../input-shared/fetch.py librime-macos` once).
 
+## Voice input
+
+Hold right Option, speak, release; Esc cancels. "Voice input" in [../../docs/design/input.md](../../docs/design/input.md). It needs T-Agent running on the same Mac with voice input set up there, and macOS asks for the microphone at the first use (not yet tried with an installed copy).
+
 ## Installing
 
 Installing changes the Mac and **needs the owner's approval**; no script does it.

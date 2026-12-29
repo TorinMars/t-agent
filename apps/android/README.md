@@ -12,11 +12,11 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 
 | File | What is in it |
 |------|---------------|
-| `app/src/main/java/local/tagent/android/core/Json.kt` | Pure. A small JSON reader and writer (`org.json` is only a stub in unit tests) |
+| `wire/src/main/java/local/tagent/android/core/Json.kt` | Pure. A small JSON reader and writer (`org.json` is only a stub in unit tests) |
 | `app/src/main/java/local/tagent/android/core/AdbFrames.kt` | Remote ADB: the binary frames of the stream protocol (open, data, credit, close), twin of lib/remote-adb-frames.js |
 | `app/src/main/java/local/tagent/android/core/AdbForward.kt` | Remote ADB: the streams on the phone, one per adb connection, with credit; sockets and wire behind interfaces |
 | `app/src/main/java/local/tagent/android/core/AdbRemote.kt` | Remote ADB: the adb ports found, the auto-off choices, the retry wait, the phase of the screen, the commands and the engine's state message |
-| `app/src/main/java/local/tagent/android/core/WsClient.kt` | A small WebSocket client (handshake, masked frames, ping, close) over a socket, for Remote ADB's connection to the engine |
+| `wire/src/main/java/local/tagent/android/core/WsClient.kt` | A small WebSocket client (handshake, masked frames, ping, close) over a socket, for Remote ADB's connection to the engine |
 | `app/src/main/java/local/tagent/android/core/Urls.kt` | Pure. Parsing of http(s) addresses, origins, the form the app keeps addresses in, the typed address, page paths, local network or remote |
 | `app/src/main/java/local/tagent/android/core/Pairing.kt` | Pure. The pairing link `t-agent://pair?d=...` (strict checks of every field, a refusal as a `PairingError`), the countdown, the sign-in address |
 | `app/src/main/java/local/tagent/android/core/OpenLink.kt` | Pure. The app-first link `t-agent://open?to=<page path>` of the engine's handoff page (`GET /open`): the page path it carries and the rule that only a page path of the engine is used |
@@ -79,6 +79,8 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/MeshRestore.kt` | Pure. The private network coming back after an update, a restart and the end of the process: what is kept, when it starts and when it asks |
 | `app/src/main/java/local/tagent/android/core/MeshBeside.kt` | Pure. The private network beside the T-Agent VPN: the proxy and rules the VPN core gets, the home network overlap, the keepalive after a wake and the changes between the two ways |
 | `app/src/main/java/local/tagent/android/core/VpnSlot.kt` | Pure. Android's one VPN slot: for each path that may start one of the two VPNs, whether `prepare()` may be called, the person is asked, or the other VPN is left alone |
+| `app/src/main/java/local/tagent/android/core/KeyboardSettings.kt` | Pure. The two switches of the keyboard that send something off the phone |
+| `wire/src/main/java/local/tagent/android/core/ImeBridge.kt` | Pure. The names of the calls between the keyboard's process and the main process, and the mark of the app's own clips |
 | `app/src/main/java/local/tagent/android/core/SharedClipboard.kt` | Pure. The shared clipboard on the phone: the requests to the engine, its answers, which entry goes onto the phone's clipboard, the size limits and how a send ended |
 | `app/src/main/java/local/tagent/android/core/ClipBubble.kt` | Pure. The bubble at the floating line: when it shows, its preview, its timings and swipe, its place, what a tap ends as |
 | `app/src/main/java/local/tagent/android/core/ClipPanel.kt` | Pure. The panel "Recent clipboard" at the floating line: which entries it lists, a row's text and age, its size and place |
@@ -168,6 +170,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/ClipboardSync.kt` | The shared clipboard: the fetch on the engine's event, writing the clipboard (text and pictures), the send, this install's id and the phone's switch |
 | `app/src/main/java/local/tagent/android/ClipboardSendActivity.kt` | The one-tap send (a windowless activity) and the share target "Shared clipboard" |
 | `app/src/main/java/local/tagent/android/ClipboardTile.kt` | The Quick Settings tile "Send clipboard" |
+| `app/src/main/java/local/tagent/android/ImeBridgeProvider.kt` | The keyboard's door to the main process (not exported): a speech token, copied text for the shared clipboard, the two switches |
 | `app/src/main/java/local/tagent/android/ClipboardActivity.kt` | The Shared clipboard screen of App settings |
 | `app/src/main/java/local/tagent/android/ClipBubbleWindow.kt` | The window of the bubble beside the floating line: what another device copied, the tap that pastes or copies, the swipe |
 | `app/src/debug/java/local/tagent/android/ClipBubbleDebugReceiver.kt` | Debug builds only: raises the bubble from `adb shell am broadcast`, for the emulator |
@@ -292,6 +295,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/MeshRestoreTest.kt` | The private network coming back: the state, the decision, the limit, the notification and the order with the VPN |
 | `app/src/test/java/local/tagent/android/core/MeshBesideTest.kt` | The private network beside the VPN: the config, the names, the modes, the home network, the helper's config, the keepalive, the changes between the ways and the report |
 | `app/src/test/java/local/tagent/android/core/VpnSlotTest.kt` | The VPN slot: every path, with and without another VPN, allowed or not, and that the consent is not asked about before |
+| `app/src/test/java/local/tagent/android/core/KeyboardSettingsTest.kt` | The keyboard's two switches |
 | `app/src/test/java/local/tagent/android/core/SharedClipboardTest.kt` | The shared clipboard: the receive rule and the phone's own entries, the size limits, the requests, the answers, the send results, the event and the row's button |
 | `app/src/test/java/local/tagent/android/core/ClipBubbleTest.kt` | The bubble: when it shows, the preview cut, the timer, the swipe, the tap outcome, the place |
 | `app/src/test/java/local/tagent/android/core/ClipPanelTest.kt` | The panel "Recent clipboard": the listed entries, a row's text and age, its size and place |

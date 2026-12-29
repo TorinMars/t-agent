@@ -142,6 +142,12 @@ class KeyboardController(private val host: Host, private val engine: () -> Input
         onChange()
     }
 
+    /** What is being composed goes in with the first candidates: before voice input writes after it. */
+    fun finishComposing() {
+        flush()
+        onChange()
+    }
+
     fun toggleGrid() {
         grid = !grid && composing
         engine()?.let { if (composing) candidates = it.candidates(if (grid) GRID_CANDIDATES else BAR_CANDIDATES) }

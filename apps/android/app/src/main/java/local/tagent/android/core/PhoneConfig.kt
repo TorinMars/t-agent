@@ -27,6 +27,7 @@ object PhoneConfig {
         "vpn.on", "vpn.mode", "vpn.detailed-log", "vpn.test-less-often", "vpn.consent",
         "mesh.registered", "mesh.on", "mesh.idle-minutes", "mesh.wake-over-vpn",
         "clipboard.bubble",
+        "keyboard.voice", "keyboard.clip-send",
         "bt-battery.on", "bt-battery.threshold",
         "adb.on", "adb.auto-off",
         "music.permission", "music.show-short", "music.show-lyrics", "music.sort", "music.launcher-icon",

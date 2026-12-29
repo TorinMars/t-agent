@@ -1,0 +1,804 @@
+{
+ "note": "Recorded protocol exchanges of the speech providers, replayed against public/js/voice-input.js, the Android keyboard (Kotlin) and the Mac input method (Swift). Each step: one input, then what is sent and reported.",
+ "cases": [
+  {
+   "name": "bailian: audio waits for the task, results, finish",
+   "config": {
+    "url": "wss://dashscope.example/api-ws/v1/inference",
+    "token": "tok en",
+    "model": "fun-asr-realtime",
+    "language": "zh",
+    "noiseThreshold": 0.1,
+    "vocabularyId": "vocab-1",
+    "hotwords": "T-Agent, Rime"
+   },
+   "url": "wss://dashscope.example/api-ws/v1/inference?api_key=tok%20en",
+   "steps": [
+    {
+     "audio": 32,
+     "sends": [],
+     "events": []
+    },
+    {
+     "open": true,
+     "sends": [
+      {
+       "json": {
+        "header": {
+         "action": "run-task",
+         "task_id": "*",
+         "streaming": "duplex"
+        },
+        "payload": {
+         "task_group": "audio",
+         "task": "asr",
+         "function": "recognition",
+         "model": "fun-asr-realtime",
+         "parameters": {
+          "format": "pcm",
+          "sample_rate": 16000,
+          "language_hints": [
+           "zh"
+          ],
+          "speech_noise_threshold": 0.1,
+          "vocabulary_id": "vocab-1"
+         },
+         "input": {
+          "context": [
+           {
+            "role": "user",
+            "content": [
+             {
+              "type": "input_text",
+              "text": "T-Agent, Rime"
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ],
+     "events": []
+    },
+    {
+     "server": {
+      "header": {
+       "event": "task-started"
+      }
+     },
+     "sends": [
+      {
+       "bytes": 32
+      }
+     ],
+     "events": [
+      {
+       "event": "ready"
+      }
+     ]
+    },
+    {
+     "audio": 48,
+     "sends": [
+      {
+       "bytes": 48
+      }
+     ],
+     "events": []
+    },
+    {
+     "server": {
+      "header": {
+       "event": "result-generated"
+      },
+      "payload": {
+       "output": {
+        "sentence": {
+         "text": "\u4e0b\u5348\u4e09\u70b9\u5f00\u4f1a",
+         "sentence_id": 1,
+         "sentence_end": false
+        }
+       }
+      }
+     },
+     "sends": [],
+     "events": [
+      {
+       "event": "result",
+       "text": "\u4e0b\u5348\u4e09\u70b9\u5f00\u4f1a",
+       "id": 1,
+       "final": false
+      }
+     ]
+    },
+    {
+     "server": {
+      "header": {
+       "event": "result-generated"
+      },
+      "payload": {
+       "output": {
+        "sentence": {
+         "heartbeat": true,
+         "text": ""
+        }
+       }
+      }
+     },
+     "sends": [],
+     "events": []
+    },
+    {
+     "server": {
+      "header": {
+       "event": "result-generated"
+      },
+      "payload": {
+       "output": {
+        "sentence": {
+         "text": "\u4e0b\u5348\u4e09\u70b9\u5f00\u4f1a\uff0c\u6211\u5148\u628a release notes \u5199\u5b8c\u3002",
+         "sentence_id": 1,
+         "sentence_end": true
+        }
+       }
+      }
+     },
+     "sends": [],
+     "events": [
+      {
+       "event": "result",
+       "text": "\u4e0b\u5348\u4e09\u70b9\u5f00\u4f1a\uff0c\u6211\u5148\u628a release notes \u5199\u5b8c\u3002",
+       "id": 1,
+       "final": true
+      }
+     ]
+    },
+    {
+     "finish": true,
+     "sends": [
+      {
+       "json": {
+        "header": {
+         "action": "finish-task",
+         "task_id": "*",
+         "streaming": "duplex"
+        },
+        "payload": {
+         "input": {}
+        }
+       }
+      }
+     ],
+     "events": []
+    },
+    {
+     "audio": 16,
+     "sends": [],
+     "events": []
+    },
+    {
+     "server": {
+      "header": {
+       "event": "task-finished"
+      }
+     },
+     "sends": [],
+     "events": [
+      {
+       "event": "done"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "bailian: released before the task started",
+   "config": {
+    "url": "wss://dashscope.example/api-ws/v1/inference",
+    "token": "t",
+    "model": "m",
+    "language": ""
+   },
+   "url": "wss://dashscope.example/api-ws/v1/inference?api_key=t",
+   "steps": [
+    {
+     "open": true,
+     "sends": [
+      {
+       "json": {
+        "header": {
+         "action": "run-task",
+         "task_id": "*",
+         "streaming": "duplex"
+        },
+        "payload": {
+         "task_group": "audio",
+         "task": "asr",
+         "function": "recognition",
+         "model": "m",
+         "parameters": {
+          "format": "pcm",
+          "sample_rate": 16000
+         },
+         "input": {}
+        }
+       }
+      }
+     ],
+     "events": []
+    },
+    {
+     "audio": 16,
+     "sends": [],
+     "events": []
+    },
+    {
+     "finish": true,
+     "sends": [],
+     "events": []
+    },
+    {
+     "server": {
+      "header": {
+       "event": "task-started"
+      }
+     },
+     "sends": [
+      {
+       "bytes": 16
+      },
+      {
+       "json": {
+        "header": {
+         "action": "finish-task",
+         "task_id": "*",
+         "streaming": "duplex"
+        },
+        "payload": {
+         "input": {}
+        }
+       }
+      }
+     ],
+     "events": [
+      {
+       "event": "ready"
+      }
+     ]
+    },
+    {
+     "server": {
+      "header": {
+       "event": "task-finished"
+      }
+     },
+     "sends": [],
+     "events": [
+      {
+       "event": "done"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "bailian: the service refuses the task",
+   "config": {
+    "url": "wss://dashscope.example/api-ws/v1/inference",
+    "token": "t",
+    "model": "m",
+    "language": ""
+   },
+   "url": "wss://dashscope.example/api-ws/v1/inference?api_key=t",
+   "steps": [
+    {
+     "open": true,
+     "sends": [
+      {
+       "json": {
+        "header": {
+         "action": "run-task",
+         "task_id": "*",
+         "streaming": "duplex"
+        },
+        "payload": {
+         "task_group": "audio",
+         "task": "asr",
+         "function": "recognition",
+         "model": "m",
+         "parameters": {
+          "format": "pcm",
+          "sample_rate": 16000
+         },
+         "input": {}
+        }
+       }
+      }
+     ],
+     "events": []
+    },
+    {
+     "server": {
+      "header": {
+       "event": "task-failed",
+       "error_message": "bad model"
+      }
+     },
+     "sends": [],
+     "events": [
+      {
+       "event": "error",
+       "kind": "service",
+       "message": "Speech recognition failed: bad model"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "bailian: the connection closes by itself",
+   "config": {
+    "url": "wss://dashscope.example/api-ws/v1/inference",
+    "token": "t",
+    "model": "m",
+    "language": ""
+   },
+   "url": "wss://dashscope.example/api-ws/v1/inference?api_key=t",
+   "steps": [
+    {
+     "open": true,
+     "sends": [
+      {
+       "json": {
+        "header": {
+         "action": "run-task",
+         "task_id": "*",
+         "streaming": "duplex"
+        },
+        "payload": {
+         "task_group": "audio",
+         "task": "asr",
+         "function": "recognition",
+         "model": "m",
+         "parameters": {
+          "format": "pcm",
+          "sample_rate": 16000
+         },
+         "input": {}
+        }
+       }
+      }
+     ],
+     "events": []
+    },
+    {
+     "socket": "close",
+     "sends": [],
+     "events": [
+      {
+       "event": "error",
+       "kind": "closed",
+       "message": "The speech recognition connection closed unexpectedly"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tencent: first answer, results, end",
+   "config": {
+    "provider": "tencent",
+    "url": "wss://asr.cloud.tencent.com/asr/v2/1250000000?engine_model_type=16k_zh_en&signature=abc",
+    "model": "16k_zh_en"
+   },
+   "url": "wss://asr.cloud.tencent.com/asr/v2/1250000000?engine_model_type=16k_zh_en&signature=abc",
+   "steps": [
+    {
+     "open": true,
+     "sends": [],
+     "events": []
+    },
+    {
+     "server": {
+      "code": 0
+     },
+     "sends": [],
+     "events": [
+      {
+       "event": "ready"
+      }
+     ]
+    },
+    {
+     "audio": 32,
+     "sends": [
+      {
+       "bytes": 32
+      }
+     ],
+     "events": []
+    },
+    {
+     "server": {
+      "code": 0,
+      "result": {
+       "voice_text_str": "hello wor",
+       "index": 0,
+       "slice_type": 1
+      }
+     },
+     "sends": [],
+     "events": [
+      {
+       "event": "result",
+       "text": "hello wor",
+       "id": 0,
+       "final": false
+      }
+     ]
+    },
+    {
+     "server": {
+      "code": 0,
+      "result": {
+       "voice_text_str": "hello world.",
+       "index": 0,
+       "slice_type": 2
+      }
+     },
+     "sends": [],
+     "events": [
+      {
+       "event": "result",
+       "text": "hello world.",
+       "id": 0,
+       "final": true
+      }
+     ]
+    },
+    {
+     "server": {
+      "code": 0,
+      "result": {
+       "voice_text_str": "Next one",
+       "index": 1,
+       "slice_type": 1
+      }
+     },
+     "sends": [],
+     "events": [
+      {
+       "event": "result",
+       "text": " Next one",
+       "id": 1,
+       "final": false
+      }
+     ]
+    },
+    {
+     "server": {
+      "code": 0,
+      "result": {
+       "voice_text_str": "\u4e0b\u5348\u4e09\u70b9\u5f00\u4f1a",
+       "index": 1,
+       "slice_type": 2
+      }
+     },
+     "sends": [],
+     "events": [
+      {
+       "event": "result",
+       "text": "\u4e0b\u5348\u4e09\u70b9\u5f00\u4f1a",
+       "id": 1,
+       "final": true
+      }
+     ]
+    },
+    {
+     "finish": true,
+     "sends": [
+      {
+       "json": {
+        "type": "end"
+       }
+      }
+     ],
+     "events": []
+    },
+    {
+     "server": {
+      "code": 0,
+      "final": 1
+     },
+     "sends": [],
+     "events": [
+      {
+       "event": "done"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tencent: audio and release before the first answer",
+   "config": {
+    "provider": "tencent",
+    "url": "wss://asr.cloud.tencent.com/asr/v2/1250000000?engine_model_type=16k_zh_en&signature=abc",
+    "model": "16k_zh_en"
+   },
+   "url": "wss://asr.cloud.tencent.com/asr/v2/1250000000?engine_model_type=16k_zh_en&signature=abc",
+   "steps": [
+    {
+     "open": true,
+     "sends": [],
+     "events": []
+    },
+    {
+     "audio": 32,
+     "sends": [],
+     "events": []
+    },
+    {
+     "audio": 64,
+     "sends": [],
+     "events": []
+    },
+    {
+     "finish": true,
+     "sends": [],
+     "events": []
+    },
+    {
+     "server": {
+      "code": 0
+     },
+     "sends": [
+      {
+       "bytes": 32
+      },
+      {
+       "bytes": 64
+      },
+      {
+       "json": {
+        "type": "end"
+       }
+      }
+     ],
+     "events": [
+      {
+       "event": "ready"
+      }
+     ]
+    },
+    {
+     "server": {
+      "code": 0,
+      "result": {
+       "voice_text_str": "\u4e0b\u5348\u4e09\u70b9\u5f00\u4f1a",
+       "index": 0,
+       "slice_type": 2
+      },
+      "final": 1
+     },
+     "sends": [],
+     "events": [
+      {
+       "event": "result",
+       "text": "\u4e0b\u5348\u4e09\u70b9\u5f00\u4f1a",
+       "id": 0,
+       "final": true
+      },
+      {
+       "event": "done"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tencent: error 4002",
+   "config": {
+    "provider": "tencent",
+    "url": "wss://asr.cloud.tencent.com/asr/v2/1250000000?engine_model_type=16k_zh_en&signature=abc",
+    "model": "16k_zh_en"
+   },
+   "url": "wss://asr.cloud.tencent.com/asr/v2/1250000000?engine_model_type=16k_zh_en&signature=abc",
+   "steps": [
+    {
+     "open": true,
+     "sends": [],
+     "events": []
+    },
+    {
+     "server": {
+      "code": 4002,
+      "message": "slow"
+     },
+     "sends": [],
+     "events": [
+      {
+       "event": "error",
+       "kind": "key",
+       "message": "Tencent Cloud refused the key: check the SecretId, SecretKey and App ID"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tencent: error 4003",
+   "config": {
+    "provider": "tencent",
+    "url": "wss://asr.cloud.tencent.com/asr/v2/1250000000?engine_model_type=16k_zh_en&signature=abc",
+    "model": "16k_zh_en"
+   },
+   "url": "wss://asr.cloud.tencent.com/asr/v2/1250000000?engine_model_type=16k_zh_en&signature=abc",
+   "steps": [
+    {
+     "open": true,
+     "sends": [],
+     "events": []
+    },
+    {
+     "server": {
+      "code": 4003,
+      "message": "slow"
+     },
+     "sends": [],
+     "events": [
+      {
+       "event": "error",
+       "kind": "not_enabled",
+       "message": "Speech recognition is not enabled for this Tencent Cloud account: turn it on in the Tencent Cloud console"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tencent: error 4004",
+   "config": {
+    "provider": "tencent",
+    "url": "wss://asr.cloud.tencent.com/asr/v2/1250000000?engine_model_type=16k_zh_en&signature=abc",
+    "model": "16k_zh_en"
+   },
+   "url": "wss://asr.cloud.tencent.com/asr/v2/1250000000?engine_model_type=16k_zh_en&signature=abc",
+   "steps": [
+    {
+     "open": true,
+     "sends": [],
+     "events": []
+    },
+    {
+     "server": {
+      "code": 4004,
+      "message": "slow"
+     },
+     "sends": [],
+     "events": [
+      {
+       "event": "error",
+       "kind": "quota",
+       "message": "The Tencent Cloud account has no speech recognition quota left or is overdue"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tencent: error 4006",
+   "config": {
+    "provider": "tencent",
+    "url": "wss://asr.cloud.tencent.com/asr/v2/1250000000?engine_model_type=16k_zh_en&signature=abc",
+    "model": "16k_zh_en"
+   },
+   "url": "wss://asr.cloud.tencent.com/asr/v2/1250000000?engine_model_type=16k_zh_en&signature=abc",
+   "steps": [
+    {
+     "open": true,
+     "sends": [],
+     "events": []
+    },
+    {
+     "server": {
+      "code": 4006,
+      "message": "slow"
+     },
+     "sends": [],
+     "events": [
+      {
+       "event": "error",
+       "kind": "busy",
+       "message": "Too many speech recognition connections at once; please retry later"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tencent: error 4008",
+   "config": {
+    "provider": "tencent",
+    "url": "wss://asr.cloud.tencent.com/asr/v2/1250000000?engine_model_type=16k_zh_en&signature=abc",
+    "model": "16k_zh_en"
+   },
+   "url": "wss://asr.cloud.tencent.com/asr/v2/1250000000?engine_model_type=16k_zh_en&signature=abc",
+   "steps": [
+    {
+     "open": true,
+     "sends": [],
+     "events": []
+    },
+    {
+     "server": {
+      "code": 4008,
+      "message": "slow"
+     },
+     "sends": [],
+     "events": [
+      {
+       "event": "error",
+       "kind": "service",
+       "message": "Speech recognition failed: slow"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tencent: key without permission",
+   "config": {
+    "provider": "tencent",
+    "url": "wss://asr.cloud.tencent.com/asr/v2/1250000000?engine_model_type=16k_zh_en&signature=abc",
+    "model": "16k_zh_en"
+   },
+   "url": "wss://asr.cloud.tencent.com/asr/v2/1250000000?engine_model_type=16k_zh_en&signature=abc",
+   "steps": [
+    {
+     "open": true,
+     "sends": [],
+     "events": []
+    },
+    {
+     "server": {
+      "code": 4002,
+      "message": "CAM permission denied"
+     },
+     "sends": [],
+     "events": [
+      {
+       "event": "error",
+       "kind": "permission",
+       "message": "The Tencent Cloud key has no permission for speech recognition: allow it in Tencent Cloud access management (a key limited to storage cannot use it)"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tencent: the connection fails",
+   "config": {
+    "provider": "tencent",
+    "url": "wss://asr.cloud.tencent.com/asr/v2/1250000000?engine_model_type=16k_zh_en&signature=abc",
+    "model": "16k_zh_en"
+   },
+   "url": "wss://asr.cloud.tencent.com/asr/v2/1250000000?engine_model_type=16k_zh_en&signature=abc",
+   "steps": [
+    {
+     "socket": "error",
+     "sends": [],
+     "events": [
+      {
+       "event": "error",
+       "kind": "connect",
+       "message": "Cannot reach the speech recognition service; check the network"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -261,6 +261,9 @@ const sessionMiddleware = session({
   },
 });
 
+// The input method of this computer asks for a speech token, without a login: only a direct request from this computer with the token of this run
+// (routes/input.js, "Voice input" in docs/design/input.md). Before the session, so that it makes none.
+app.use('/api/input', require('./routes/input').createInputRouter());
 app.use(sessionMiddleware);
 app.use((req, res, next) => {
   // Local enrollment also works in production over direct loopback HTTP.
@@ -317,6 +320,8 @@ app.use('/api/android-app/mesh', require('./routes/mesh-phone').createMeshAppRou
 // The shared clipboard of the Android app (routes/clipboard.js, "The API of the page and the Android app" in docs/design/shared-clipboard.md): behind the main-engine gate above.
 app.use('/api/android-app/clipboard', require('./routes/clipboard').createClipboardRouter());
 app.use('/api/android-app/vpn-profile', require('./routes/vpn').createVpnProfileRouter());
+// A short-lived speech token for the Android keyboard (and nothing else of the voice settings; "Voice input" in docs/design/input.md). Behind the main-engine gate above.
+app.use('/api/android-app/speech', require('./routes/speech').createSpeechRouter({ tokenOnly: true }));
 // The handoff page of app-first links (routes/open.js, "App-first links" in docs/design/open-links.md): GET /open?to=<page path of this engine>. It holds no data and needs
 // no login (the target page asks for it), so it is before the login gate; only a page path of this engine is accepted, anything else is 400.
 app.use('/open', require('./routes/open').createOpenRouter());
@@ -1020,6 +1025,8 @@ const macAppRebuild = macAppAutobuild.createMacAppAutobuild({ dataDir: dataHome.
 macAppAutobuild.setShared(macAppRebuild);
 
 server.listen(config.port, config.host, () => {
+  // The token the Mac input method reads from the data folder (services/input-local.js).
+  if (process.platform === 'darwin') require('./services/input-local').publishInputAccess({ root: dataHome.paths().root, port: config.port });
   const listeningPort = server.address().port;
   serverLock.update({ port: listeningPort });
   serviceLinks.start({ port: listeningPort });

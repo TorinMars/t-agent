@@ -20,13 +20,16 @@ function createSpeechRouter(options = {}) {
   router.service = service;
   router.use(clientOrigin, options.requireAuth || require('../middleware/auth'), express.json({ limit: '16kb' }));
   const owner = req => req.session.user.login;
-  router.get('/config', (req, res) => {
-    const config = service.getConfig(owner(req));
-    if (!linked) return res.json(config);
-    res.json({ ...config, shared_from: service.isConfigured(owner(req)) ? null : linked.sharedFrom('speech') });
-  });
-  router.put('/config', (req, res) => res.json(service.saveConfig(owner(req), req.body)));
-  router.delete('/config', (req, res) => res.json(service.clearConfig(owner(req))));
+  // `tokenOnly`: the mount of the phone app and of this computer's input method (routes/input.js) gives a token and nothing else.
+  if (!options.tokenOnly) {
+    router.get('/config', (req, res) => {
+      const config = service.getConfig(owner(req));
+      if (!linked) return res.json(config);
+      res.json({ ...config, shared_from: service.isConfigured(owner(req)) ? null : linked.sharedFrom('speech') });
+    });
+    router.put('/config', (req, res) => res.json(service.saveConfig(owner(req), req.body)));
+    router.delete('/config', (req, res) => res.json(service.clearConfig(owner(req))));
+  }
   // A short-lived token for the browser's own WebSocket to the speech service; the audio never passes through this server.
   router.post('/token', async (req, res, next) => {
     try {
@@ -42,7 +45,7 @@ function createSpeechRouter(options = {}) {
     } catch (error) { next(error); }
   });
   // Whether the saved settings of the engine in use work ("Test" on the settings page).
-  router.post('/test', async (req, res, next) => {
+  if (!options.tokenOnly) router.post('/test', async (req, res, next) => {
     try { res.set('Cache-Control', 'no-store').json(await service.test(owner(req))); } catch (error) { next(error); }
   });
   router.use(speechErrors);

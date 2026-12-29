@@ -15,6 +15,7 @@ import local.tagent.android.core.BluetoothBattery
 import local.tagent.android.core.EngineStore
 import local.tagent.android.core.DeviceName
 import local.tagent.android.core.FloatBallSettings
+import local.tagent.android.core.KeyboardSettings
 import local.tagent.android.core.GestureAction
 import local.tagent.android.core.LineSettings
 import local.tagent.android.core.MeshIdle
@@ -39,7 +40,7 @@ import local.tagent.android.core.Unavailable
  */
 object PhoneConfigSync {
     /** The files whose change means the report may have changed. */
-    private val FILES = listOf("tagent", FloatBallSettings.PREFS, "tagent_vpn", "tagent_mesh", "tagent_adb", "tagent_bt_battery", "tagent_clipboard", MusicSettings.PREFS)
+    private val FILES = listOf("tagent", FloatBallSettings.PREFS, "tagent_vpn", "tagent_mesh", "tagent_adb", "tagent_bt_battery", "tagent_clipboard", KeyboardSettings.PREFS, MusicSettings.PREFS)
     private const val DEBOUNCE_MS = 3000L
     private const val SETTLE_MS = 2500L
 
@@ -219,6 +220,9 @@ object PhoneConfigSync {
         add("mesh.idle-minutes", mesh.idleMinutes.toString())
         add("mesh.wake-over-vpn", mesh.allowWakeOverVpn)
         add("clipboard.bubble", ClipboardSync.bubbleOn(app))
+        val keyboard = KeyboardSettings(PrefsStore(app, KeyboardSettings.PREFS))
+        add("keyboard.voice", keyboard.voice)
+        add("keyboard.clip-send", keyboard.clipSend)
         val bluetooth = BluetoothBatteryMonitor.isOn(app)
         add("bt-battery.on", bluetooth, needs = if (!bluetooth && !BluetoothBatteryMonitor.permitted(app)) "bluetooth-permission" else null)
         add("bt-battery.threshold", BluetoothBatteryMonitor.threshold(app).toString())
@@ -286,6 +290,8 @@ object PhoneConfigSync {
             }
             "mesh.wake-over-vpn" -> MeshStore(app).allowWakeOverVpn = value as? Boolean ?: return bad()
             "clipboard.bubble" -> ClipboardSync.setBubble(app, value as? Boolean ?: return bad())
+            "keyboard.voice" -> KeyboardSettings(PrefsStore(app, KeyboardSettings.PREFS)).voice = value as? Boolean ?: return bad()
+            "keyboard.clip-send" -> KeyboardSettings(PrefsStore(app, KeyboardSettings.PREFS)).clipSend = value as? Boolean ?: return bad()
             "bt-battery.on" -> {
                 val on = value as? Boolean ?: return bad()
                 if (on && !BluetoothBatteryMonitor.permitted(app)) return needs("bluetooth-permission")

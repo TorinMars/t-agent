@@ -345,7 +345,7 @@ const SINGLE_ROW = { boxSizing: 'border-box', height: 57, display: 'flex', align
 // - 'open': our row, one terminal row over the program's prompt row (Claude's or a shell's), from the terminal's first text column to the right edge (InputLine.jsx);
 // - 'collapsed': folded, only the button on the program's mark: the terminal's input shows;
 // - 'none': nothing is drawn (Claude asks a question, another screen is in the prompt's place, a shell runs a command, or no prompt row was seen yet);
-// - 'chat': a Claude chat ("The composer" in docs/design/claude-chat-page.md): the same row at the bottom of the page. What Claude Code draws around the row in
+// - 'chat': a Claude chat ("The composer" in docs/design/claude-chat-composer.md): the same row at the bottom of the page. What Claude Code draws around the row in
 //   a terminal is the page's here: a rule above and below it (one cell high each, the line in the middle) and the footer rows (chat/ChatFooter.jsx).
 // Over the prompt it is taken out of the page layout (`position: absolute`), so the terminal keeps the whole height and typing, growing and folding never resize
 // it; only the mode itself does. Its left, right and bottom are written straight to the element (`apply`), so following the prompt costs no React drawing.
@@ -510,7 +510,7 @@ const BLOCK_SURFACE = theme => ({
     '& #h5-translate #h5-translate-input, & #h5-translate .h5-translate-input textarea': { caretColor: 'transparent', '&::placeholder': { color: 'transparent' } },
     '& .h5-ib-end': { visibility: 'hidden' },
   },
-  // A chat, in the page layout ("The input box and the rows under it" in docs/design/claude-chat-page.md): the input box, a card as wide as the
+  // A chat, in the page layout ("The input box and the rows under it" in docs/design/claude-chat-composer.md): the input box, a card as wide as the
   // conversation's reading column (`CHAT_CARD`: the images that wait, the draft and its controls), under it the two rows of facts and, in an empty chat,
   // the suggestions. A draft of several lines makes the box grow upward, and the conversation above gets that much shorter.
   // Shell mode: the draft starts with "!" ("Shell commands" in docs/design/claude-chat-commands.md).
@@ -1426,15 +1426,14 @@ export function TranslateBar({ state, pointer = false, single = false, line = fa
   const row = single;
   const boxed = state.chat && !line; // the classic composer of a chat; with the input row the chat's box is the row's
   const chat = state.chat ? state.chatView : null;
-  // With a request open: a reply; while a turn runs: what sending does now; else the suggested next message, on one line.
-  const suggestion = chat && !chat.request && !chat.running && chat.info && chat.info.suggestion ? chat.info.suggestion : '';
+  // With a request open: a reply; while a turn runs: what sending does now. The suggested next message has its own line over the box.
   // What the empty box says: the keys on a computer, the arrow's hold on the input row of a touch screen; the classic touch draft box keeps its own words (its
   // primary Send translates). An idle chat names what can be typed besides a message.
   const plain = t(pointer ? (APPLE ? 'Enter sends, Option+Enter translates' : 'Enter sends, Alt+Enter translates') : line ? 'Hold Send: new line' : 'Chinese → English, then send');
   const words = !state.chat ? plain
     : chat.request ? t(line && !pointer ? 'Reply to Claude' : 'You can also reply to Claude directly…')
       : chat.running ? t(pointer ? 'Enter to queue' : 'Add to the queue')
-        : suggestion || t('Message Claude \u00b7 ! shell \u00b7 / commands');
+        : t('Message Claude \u00b7 ! shell \u00b7 / commands');
   // In a chat's one-line box every placeholder is cut to what it shows.
   const own = state.chat && words !== plain;
   const fitted = useFitted(own ? words : '');
@@ -1444,7 +1443,7 @@ export function TranslateBar({ state, pointer = false, single = false, line = fa
     <OutlinedInput
       id="h5-translate-input" className={`h5-translate-input${state.translating ? ' translating' : ''}`} fullWidth size="small" inputComponent="textarea"
       placeholder={placeholder}
-      inputProps={{ rows: 1, enterKeyHint: 'send', translate: suggestion ? 'no' : undefined, 'aria-label': t(state.chat ? 'Message to Claude' : 'Text for the terminal, sent as typed or translated to English first'), style: { resize: 'none' } }}
+      inputProps={{ rows: 1, enterKeyHint: 'send', 'aria-label': t(state.chat ? 'Message to Claude' : 'Text for the terminal, sent as typed or translated to English first'), style: { resize: 'none' } }}
       sx={boxed ? CHAT_INPUT : single ? SINGLE_INPUT : PHONE_INPUT}
     />
   );

@@ -254,6 +254,8 @@ function infoHandler(req, res) {
       'terminal:claude-chat-decisions',
       // .../chat/pictures/:messageId/:index answers the bytes of a picture of the person's message; history and `user` events carry their sizes.
       'terminal:claude-chat-pictures',
+      // .../chat/suggestion/dismiss closes the suggested next message on every page.
+      'terminal:claude-chat-suggestion',
       // terminal:claude-backend: POST /v1/tasks/:id/terminals takes `backend: 'deepseek'` for agent 'claude' (a Claude terminal that runs the Claude Code CLI on DeepSeek's
       // Anthropic-compatible API), GET /v1/tasks/:id/terminals lists it as `backend`, and agent-sessions of claude name the backend of a session. An older Engine ignores
       // the field and would start Anthropic's Claude, so a Client refuses the create for it (docs/design/claude-backends.md).

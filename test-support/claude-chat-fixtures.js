@@ -256,6 +256,7 @@ function createChatStub({ history = historyMessages(), info = INFO, state = 'idl
         res.json({ servers: chat.mcp });
       });
       app.post(`${path}/interrupt`, json, (req, res) => { note(req); res.json({ ok: true }); });
+      app.post(`${path}/suggestion/dismiss`, json, (req, res) => { note(req); chat.info.suggestion = null; res.json({ ok: true }); chat.push({ type: 'info', info: chat.info }); });
       app.post(`${path}/requests/:id`, json, (req, res) => {
         note(req);
         if (!chat.pending.some(entry => entry.id === req.params.id)) return res.status(409).json({ error: 'REQUEST_GONE' });

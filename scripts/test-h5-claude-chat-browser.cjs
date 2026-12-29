@@ -1166,32 +1166,101 @@ async function row(browser, base, engine, { wide, width = 390, zh = false, class
   await changes.locator('.h5-chat-changed').waitFor(WAIT);
   assert.match(await changes.locator('.h5-chat-changed').textContent(), /scripts\/build-page-bundles\.js.*\+2 \u22121/);
   await shot(page, `row-${name}-changes-open.png`);
-  // The suggested next message: the empty box's placeholder on one line; taking it never sends it.
+  // The suggested next message: one line over the box; nothing moves when it comes or goes, and the box keeps its own hint.
   const messages = calls(engine, '/messages').length;
+  const nextLine = page.locator('.h5-chat-next');
+  const words = nextLine.locator('.h5-chat-next-text');
+  const rootSize = () => page.locator('.h5-chat-scroll').evaluate(node => [node.clientHeight, node.scrollHeight, node.scrollTop].join(' '));
   assert.equal(await placeholder(), hint);
+  assert.equal(await nextLine.count(), 0);
+  // Opening the changes held the view where it was: back to the end.
+  if (await page.locator('.h5-chat-latest').count()) await press(page.locator('.h5-chat-latest'));
+  await page.locator('.h5-chat-latest').waitFor({ state: 'detached', ...WAIT });
+  await settled(page);
+  const still = await rootSize();
   setInfo(engine, { suggestion: 'Run\nthe tests' });
-  await until(async () => (await placeholder()) === 'Run the tests', 'a suggestion on one line');
+  await nextLine.waitFor(WAIT);
+  await settled(page);
+  assert.equal(await rootSize(), still, 'nothing moved');
+  assert.equal(await placeholder(), hint, 'the hint stays');
+  assert.equal(await words.getAttribute('title'), 'Run\nthe tests');
+  const lineBox = await nextLine.boundingBox();
+  assert.equal(Math.round(lineBox.height), wide ? 32 : 40);
+  const answer = await page.locator('#h5-terminal .h5-chat-foot').last().boundingBox();
+  assert.ok(answer.y + answer.height <= lineBox.y + 1, `over nothing (${answer.y + answer.height} ${lineBox.y})`);
+  if (!wide) for (const button of await nextLine.locator('button').all()) assert.ok((await button.boundingBox()).height >= 44, '44px to tap');
   await shot(page, `row-${name}-suggestion.png`);
-  if (wide) {
-    await input.focus();
-    await page.keyboard.press('Tab');
-    assert.equal(await input.inputValue(), 'Run\nthe tests');
-    await input.fill('');
-    await page.keyboard.press('ArrowRight');
-  } else await input.tap({ position: { x: 20, y: classic ? 20 : 6 } });
-  await until(async () => (await input.inputValue()) === 'Run\nthe tests', `taken (${name})`);
+  // A tap on the box only puts the caret there; Enter in the empty box does nothing and Escape does not close the line.
+  await press(input);
+  assert.equal(await input.inputValue(), '');
+  await input.press('Enter');
+  await input.press('Escape');
+  await nextLine.waitFor(WAIT);
+  // Taken: a tap on the words, and on a computer Tab and the Right arrow.
+  const taken = async how => {
+    await until(async () => (await input.inputValue()) === 'Run\nthe tests', `taken by ${how} (${name})`);
+    await nextLine.waitFor({ state: 'detached', ...WAIT });
+  };
+  await press(words);
+  await taken('a tap');
+  assert.equal(await input.evaluate(node => node === document.activeElement && node.selectionStart === node.value.length), true, 'focused, the caret at the end');
   await shot(page, `row-${name}-suggestion-taken.png`);
   await input.fill('');
+  await nextLine.waitFor(WAIT);
+  if (wide) for (const key of ['Tab', 'ArrowRight']) {
+    await input.focus();
+    await page.keyboard.press(key);
+    await taken(key);
+    await input.fill('');
+    await nextLine.waitFor(WAIT);
+  }
+  // A draft, also "!" or "/", hides it.
+  for (const draft of ['No', '!', '/']) {
+    await input.fill(draft);
+    await nextLine.waitFor({ state: 'detached', ...WAIT });
+    await input.fill('');
+    await nextLine.waitFor(WAIT);
+  }
+  await input.evaluate(node => node.blur());
   setInfo(engine, { suggestion: LONG });
-  await until(async () => (await placeholder()).endsWith('\u2026'), 'cut with an ellipsis');
-  assert.ok(LONG.startsWith((await placeholder()).slice(0, -1)));
-  assert.ok(Math.abs((await height()) - empty) <= 1, 'still one line');
-  await input.pressSequentially('No');
-  assert.equal(await input.inputValue(), 'No');
-  await input.fill('');
+  await until(async () => (await words.getAttribute('title')) === LONG, 'the long one');
+  assert.equal(await words.locator('span').first().evaluate(node => node.scrollWidth > node.clientWidth), true, 'cut with an ellipsis');
+  assert.equal(Math.round((await nextLine.boundingBox()).height), wide ? 32 : 40, 'still one line');
+  // Scrolled up it is away, and back at the end it is there again.
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: size.width, height: 460 });
+  await until(() => page.locator('.h5-chat-scroll').evaluate(node => node.scrollHeight - node.clientHeight > 150), 'a view to scroll');
+  await settled(page);
+  await page.locator('.h5-chat-scroll').evaluate(node => { node.scrollTop -= 120; });
+  await nextLine.waitFor({ state: 'detached', ...WAIT });
+  await page.locator('.h5-chat-scroll').evaluate(node => { node.scrollTop = node.scrollHeight; });
+  await nextLine.waitFor(WAIT);
+  await page.setViewportSize(size);
   assert.equal(calls(engine, '/messages').length, messages, 'never sent by itself');
+  // Away during voice input and while a request waits; back when the reason ends.
+  const voice = state => page.evaluate(value => document.getElementById('h5-voice').dispatchEvent(new CustomEvent('voice-state', { detail: { state: value }, bubbles: true })), state);
+  await voice('listening');
+  await nextLine.waitFor({ state: 'detached', ...WAIT });
+  await voice('idle');
+  await nextLine.waitFor(WAIT);
+  engine.chat.ask(fx.PERMISSION);
+  await nextLine.waitFor({ state: 'detached', ...WAIT });
+  engine.chat.resolve(fx.PERMISSION.id);
+  await nextLine.waitFor(WAIT);
+  // Close: gone, and the server is told which one.
+  await press(nextLine.locator('.h5-chat-next-dismiss'));
+  await nextLine.waitFor({ state: 'detached', ...WAIT });
+  await until(() => calls(engine, '/suggestion/dismiss').some(call => call.body.text === LONG), 'dismissed');
+  // Send: the whole text as it is, at once.
+  setInfo(engine, { suggestion: 'Show me the diff' });
+  await nextLine.waitFor(WAIT);
+  await press(nextLine.locator('.h5-chat-next-send'));
+  await until(() => calls(engine, '/messages').length === messages + 1, 'sent');
+  assert.equal(calls(engine, '/messages').at(-1).body.text, 'Show me the diff');
+  await nextLine.waitFor({ state: 'detached', ...WAIT });
+  assert.equal(await input.inputValue(), '');
   setInfo(engine, { suggestion: null }); // as the server sends one that is dropped
-  await until(async () => (await placeholder()).slice(0, 8) === hint.slice(0, 8), `gone (${name}: ${await placeholder()} / ${hint})`);
+  engine.chat.calls.length = 0;
   // A turn: the running step with its time, and what the box says then; Stop, and Send beside it for a draft.
   engine.chat.setState('running');
   engine.chat.push({ type: 'user', id: 'u-run', text: 'Look at the other branch.', images: 0, source: 'page' });

@@ -1,4 +1,4 @@
-// The two rows under a Claude chat's input box ("The input box and the rows under it" in docs/design/claude-chat-page.md): what Claude Code's own footer
+// The two rows under a Claude chat's input box ("The input box and the rows under it" in docs/design/claude-chat-composer.md): what Claude Code's own footer
 // says in a terminal, in the page's font at 12px. The first: the model and the effort (and the plan's usage near its limit), bold, one button for the menu
 // of the model; at its right end, dim, the working folder's own name, its git branch and the context used. The second: the permission mode in Claude Code's words, the background
 // tasks at work, and what goes on now (the turn, what Claude waits for, an error); never more than these two rows and never more than one line each. Drawn by the chat view into the bottom area (`#h5-chat-footer`,

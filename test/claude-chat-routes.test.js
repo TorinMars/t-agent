@@ -490,6 +490,13 @@ test('the Engine API and the forwarding of the Client; an Engine without the cap
   assert.deepEqual((await call('DELETE', `${proxyBase}/queue/r2`)).body, { ok: true });
   query.state('idle');
 
+  // The close button of the suggestion line, on each mount; a linked engine says it has it.
+  assert.ok(info.capabilities.includes('terminal:claude-chat-suggestion'));
+  for (const base of [chatUrl(task.id, id), engineBase, proxyBase]) {
+    const answer = await call('POST', `${base}/suggestion/dismiss`, { text: 'Run the tests' }, base === engineBase ? auth : undefined);
+    assert.deepEqual([answer.status, answer.body], [200, { ok: true }], base);
+  }
+
   // Phase 2, the same way on the three mounts.
   for (const capability of ['switch', 'commands', 'search', 'export', 'files', 'progress', 'stop-task']) assert.ok(info.capabilities.includes(`terminal:claude-chat-${capability}`), capability);
   for (const base of [chatUrl(task.id, id), proxyBase]) {
@@ -508,7 +515,7 @@ test('the Engine API and the forwarding of the Client; an Engine without the cap
   assert.equal((await call('GET', `${engine}/v1/tasks/${theirs.id}/terminals/${id}/chat/export`, undefined, auth)).status, 404);
 
   const old = `${proxy}/api/remote-servers/${oldRemoteId}/tasks/${task.id}/terminals`;
-  for (const [method, url, body] of [['POST', old, { agent: 'claude', ui: 'chat' }], ['GET', `${old}/${id}/chat`], ['POST', `${old}/${id}/chat/messages`, { id: 'x', text: 'y' }], ['GET', `${old}/${id}/chat/events`]]) {
+  for (const [method, url, body] of [['POST', old, { agent: 'claude', ui: 'chat' }], ['GET', `${old}/${id}/chat`], ['POST', `${old}/${id}/chat/messages`, { id: 'x', text: 'y' }], ['POST', `${old}/${id}/chat/suggestion/dismiss`, {}], ['GET', `${old}/${id}/chat/events`]]) {
     const answer = await call(method, url, body);
     assert.deepEqual([answer.status, answer.body.error], [501, 'CHAT_UNSUPPORTED'], `${method} ${url}`);
   }

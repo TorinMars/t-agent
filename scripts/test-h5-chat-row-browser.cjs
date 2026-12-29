@@ -1,4 +1,4 @@
-// The bottom of a Claude chat: the input box and the two rows under it ("The input box and the rows under it" in docs/design/claude-chat-page.md), in
+// The bottom of a Claude chat: the input box and the two rows under it ("The input box and the rows under it" in docs/design/claude-chat-composer.md), in
 // real headless Chromium against a stand-in engine with the `/chat` routes of test-support/claude-chat-fixtures.js. Claude is never started.
 // - the geometry at 390 and 320px (touch), on a computer and on a narrow one, in English and Chinese: the box as wide as the reading column, the draft's
 //   first letter and the rows' first words on the answer's text, the folder under the end of the person's message, the rows outside the box, the box's

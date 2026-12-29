@@ -92,7 +92,10 @@ const PROBE = () => {
       lowest = Math.max(lowest, rect.bottom);
       rows.set(node.dataset.key, rect.top - view.top);
     }
-    const wanted = Math.min(view.height - 16, box.scrollHeight - 16);
+    // At the end, the room the list keeps there for the suggestion line is empty on purpose.
+    const last = [...box.querySelectorAll('[data-key]')].at(-1);
+    const room = last && last.getBoundingClientRect().top < view.bottom ? parseFloat(getComputedStyle(last.parentElement).getPropertyValue('--h5-chat-end')) || 0 : 0;
+    const wanted = Math.min(view.height - 16, box.scrollHeight - 16) - room;
     return { rows, top: proto.get.call(box), height: box.scrollHeight, view: box.clientHeight, blank: Math.max(0, wanted - covered) };
   };
   probe.start = () => {

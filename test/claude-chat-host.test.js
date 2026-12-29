@@ -650,6 +650,28 @@ test('a suggestion that comes after the result and before the turn is said to be
   t.host.dispose();
 });
 
+test('a closed suggestion is gone for every page, and a newer one is left', async () => {
+  const t = setup();
+  const events = t.watch();
+  await t.say('hi');
+  const query = t.sdk.last();
+  query.init();
+  query.result();
+  query.state('idle');
+  await until(() => t.host.snapshot(1, 'a').state === 'idle', 'idle');
+  query.emit({ type: 'prompt_suggestion', suggestion: 'Run the tests' });
+  const info = () => t.host.snapshot(1, 'a').info;
+  await until(() => info().suggestion, 'the suggestion');
+  assert.deepEqual(t.host.dismissSuggestion(1, 'a', { text: 'an older one' }), { ok: true });
+  assert.equal(info().suggestion, 'Run the tests');
+  const before = events.length;
+  assert.deepEqual(t.host.dismissSuggestion(1, 'a', { text: 'Run the tests' }), { ok: true });
+  assert.equal(info().suggestion, null);
+  assert.ok(events.slice(before).some(event => event.type === 'info' && event.info.suggestion === null), 'said on the stream');
+  assert.deepEqual(t.host.dismissSuggestion(1, 'a'), { ok: true });
+  t.host.dispose();
+});
+
 test('no suggestion stands in plan mode or after an interrupted reply', async () => {
   const t = setup();
   await t.say('hi');

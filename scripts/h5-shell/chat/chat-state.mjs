@@ -214,7 +214,7 @@ function userMessage(state, message, ctx, extra, fromHistory, origin = null) {
   // Any other origin than the person: only what Claude Code's own text stands for is shown.
   if (origin && origin !== 'human' && !read.note && !read.divider) return state;
   if (read.skip && !images) return state;
-  if (read.note) return addNote(state, read.note);
+  if (read.note) return addNote(state, read.note, 'dim', 'interrupted'); // one note with the turn's own result
   if (read.divider) return append(state, { kind: 'divider', key: `d:${ctx.uuid}`, text: read.divider });
   return append(state, { kind: 'user', key: `u:${ctx.uuid}`, id: ctx.uuid, text: read.text || '', images, ...(picturesOf(content) ? { pictures: picturesOf(content) } : {}), at: ctx.at, fromHistory: true });
 }
@@ -268,15 +268,19 @@ function shellHistory(state, said, ctx) {
 }
 
 // ── SDK messages ──
+// A line of Claude Code's own about how a turn ended, for its developers: it is never shown.
+const INTERNAL_LINE = /^\s*\[ede_diagnostic\]/;
+const reasonOf = text => String(text || '').split('\n').find(line => line.trim() && !INTERNAL_LINE.test(line)) || '';
 function resultMessage(state, message) {
   const failed = message.subtype !== 'success' || message.is_error;
   if (!failed) return state;
-  const errors = Array.isArray(message.errors) ? message.errors.filter(Boolean) : [];
+  const errors = (Array.isArray(message.errors) ? message.errors : []).map(reasonOf).filter(Boolean);
   const reason = message.subtype === 'error_max_turns' ? 'The turn reached its limit of steps'
     : message.subtype === 'error_max_budget_usd' ? 'The turn reached its spending limit' : 'The turn ended with an error';
-  const detail = errors[0] || (typeof message.result === 'string' ? message.result : '');
-  if (/interrupt|abort/i.test(detail)) return addNote(state, 'Interrupted', 'dim', 'interrupted');
-  return addNote(state, reason, 'error', 'result', String(detail).split('\n')[0].slice(0, 300) || null);
+  const detail = errors[0] || (typeof message.result === 'string' ? reasonOf(message.result) : '');
+  // `stopped_by_person`: the server's mark; the words are for a stop it did not ask for itself.
+  if (message.stopped_by_person || /interrupt|abort/i.test(detail)) return addNote(state, 'Interrupted', 'dim', 'interrupted');
+  return addNote(state, reason, 'error', 'result', detail.slice(0, 300) || null);
 }
 
 function sdk(state, message, at) {

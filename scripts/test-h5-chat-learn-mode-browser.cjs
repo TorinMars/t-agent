@@ -326,7 +326,7 @@ async function flow(browser, base, engine, wide) {
   engine.chat.push({ type: 'info', info: engine.chat.info });
   // The line is there only at the end of the conversation.
   await page.locator('.h5-chat-scroll').evaluate(node => { node.scrollTop = node.scrollHeight; });
-  await press(t, page.locator('.h5-chat-next-send'));
+  await press(t, page.locator('.h5-chat-next-text'));
   await page.locator('.h5-chat-bubble', { hasText: 'Show me what was changed' }).waitFor(WAIT);
   await page.waitForTimeout(500);
   assert.equal(state.checked.length, checks, 'a suggestion is not checked');

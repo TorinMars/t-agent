@@ -1,6 +1,7 @@
 // The suggested next message: one line over the input box, in the room the conversation keeps at its end ("The composer" in
-// docs/design/claude-chat-composer.md; the owner's approved prototype pr-wmax5f5lnm). Close at the left, the text in the middle (a tap puts it into
-// the box), send at the right. None of the buttons takes the focus from the box, so a phone's keyboard stays as it is.
+// docs/design/claude-chat-composer.md; the owner's approved prototype pr-wmax5f5lnm). Close at the left, the text in the middle (a tap sends it),
+// edit at the right (puts it into the box; the owner's decision, 2026-12-29). None of the buttons takes the focus from the box on a tap, so a phone's
+// keyboard stays as it is.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -37,6 +38,7 @@ export function ChatSuggestionLine({ ui, controller, text, offered, touch, canDi
     input.focus({ preventScroll: true });
     input.setSelectionRange(input.value.length, input.value.length);
   };
+  // `spent` hides the line at once, so a second tap finds nothing to send.
   const run = async action => {
     setSpent(shown);
     if (!await action()) setSpent('');
@@ -55,15 +57,15 @@ export function ChatSuggestionLine({ ui, controller, text, offered, touch, canDi
             <Icon name="close" size={14} />
           </ButtonBase>
         ) : null}
-        <ButtonBase className="h5-chat-next-text" title={shown} onClick={take} translate="no"
+        <ButtonBase className="h5-chat-next-text" {...named(t('Send suggestion'))} aria-describedby="h5-chat-next-words" onClick={() => { void run(() => ui.actions.chatSendSuggestion(shown)); }}
           sx={theme => ({ flex: '1 1 auto', minWidth: 0, height: '100%', justifyContent: 'flex-start', px: canDismiss ? 0.75 : 1.5, font: 'inherit', color: 'text.secondary', [TOUCH]: { height: theme.chat.suggestion.tap }, '&:hover': { bgcolor: 'action.hover' } })}>
-          <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shown}</Box>
+          <Box component="span" id="h5-chat-next-words" translate="no" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shown}</Box>
         </ButtonBase>
         {touch ? null : <Box component="span" className="h5-chat-next-key" sx={theme => ({ flex: '0 0 auto', px: 1, whiteSpace: 'nowrap', color: 'text.disabled', fontSize: theme.chat.suggestion.key })}>{t('Tab to edit')}</Box>}
-        <ButtonBase className="h5-chat-next-send" {...named(t('Send suggestion'))} onClick={() => { void run(() => ui.actions.chatSendSuggestion(shown)); }}
-          sx={theme => ({ flex: `0 0 ${theme.chat.suggestion.send}px`, height: '100%', color: 'primary.main', [TOUCH]: { flexBasis: theme.chat.suggestion.sendTouch, height: theme.chat.suggestion.tap }, '&:hover': { bgcolor: 'action.hover' } })}>
+        <ButtonBase className="h5-chat-next-edit" {...named(t('Edit suggestion'))} onClick={take}
+          sx={theme => ({ flex: `0 0 ${theme.chat.suggestion.edit}px`, height: '100%', color: 'primary.main', [TOUCH]: { flexBasis: theme.chat.suggestion.editTouch, height: theme.chat.suggestion.tap }, '&:hover': { bgcolor: 'action.hover' } })}>
           <Box component="span" sx={theme => ({ display: 'grid', placeItems: 'center', width: theme.chat.suggestion.disc, height: theme.chat.suggestion.disc, border: 1, borderColor: 'primary.main', borderRadius: '50%', [TOUCH]: { width: theme.chat.suggestion.discTouch, height: theme.chat.suggestion.discTouch } })}>
-            <Icon name="arrowUp" size={14} />
+            <Icon name="edit" size={14} />
           </Box>
         </ButtonBase>
       </Box>

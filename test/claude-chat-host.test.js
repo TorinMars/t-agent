@@ -1291,3 +1291,31 @@ test('command screens: what Claude Code answers, rules and switches written to t
   assert.deepEqual(await t.host.loginCode(1, 'a', { code: 'good#s' }), { done: true });
   t.host.dispose();
 });
+
+test('a provider session lists the provider models, never what Claude Code answers, and keeps its choices within them', async () => {
+  const { providerModels } = require('../lib/agent-backends');
+  const list = providerModels('deepseek', {});
+  const fake = createFakeSdk();
+  const loadSdk = async () => {
+    const sdk = await fake.loadSdk();
+    return { ...sdk, query: input => Object.assign(sdk.query(input), { supportedModels: async () => [{ value: 'fable', displayName: 'Fable', supportsEffort: true }] }) };
+  };
+  const saved = [];
+  const t = setup({ host: { loadSdk }, adapter: { modelsFor: backend => (backend ? list : null), saveModels: (...given) => saved.push(given) }, launch: { backend: 'deepseek', model: 'deepseek-flash[1m]', effort: 'max' } });
+  t.row('d', { backend: 'deepseek' });
+  await t.host.submit(1, 'd', { id: 'm1', text: 'hi' });
+  await until(() => fake.queries.length, 'the query');
+  await tick();
+  const query = fake.last();
+  assert.deepEqual(t.host.snapshot(1, 'd').info.models, list);
+  assert.deepEqual(saved, []);
+  let { info } = await t.host.settings(1, 'd', { model: 'deepseek-v4-pro[1m]', effort: 'low' });
+  assert.deepEqual([info.model, info.effort], ['deepseek-v4-pro[1m]', 'low']);
+  assert.deepEqual(query.calls.slice(-2), [['setModel', 'deepseek-v4-pro[1m]'], ['applyFlagSettings', { effortLevel: 'low' }]]);
+  ({ info } = await t.host.settings(1, 'd', { effort: null }));
+  assert.equal(info.effort, 'max');
+  assert.deepEqual(query.calls.at(-1), ['applyFlagSettings', { effortLevel: 'max' }]);
+  ({ info } = await t.host.settings(1, 'd', { model: 'opus', effort: 'medium' }));
+  assert.deepEqual([info.model, info.effort], ['deepseek-flash[1m]', 'max']);
+  t.host.dispose();
+});

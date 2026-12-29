@@ -68,8 +68,8 @@ The saved defaults of new Claude terminals (Settings, "Claude") apply to a new c
 
 | Terminal flag | SDK option |
 | --- | --- |
-| `--model X` | `model: 'X'` (Official only) |
-| `--effort X` | `effort: 'X'` (Official only) |
+| `--model X` | `model: 'X'` (Official: the saved one; a provider: the session's model of the provider, see below) |
+| `--effort X` | `effort: 'X'` (a provider: a level its model has, else the provider's default) |
 | `--permission-mode X` | `permissionMode: 'X'` (`bypassPermissions` also sets `allowDangerouslySkipPermissions`) |
 | no `--permission-mode` | `permissions.defaultMode` of the project's local, the project's, then the user's settings file, else `default` |
 
@@ -179,9 +179,10 @@ On `/api/tasks`, `/v1/tasks` (token scope `terminal:execute`, the token's own ta
 **Models and effort.** `info.models` is `{ id, name, efforts, description?, resolved? }` from the SDK's `supportedModels` (`efforts` empty: the model
 has no effort; `description`: its one line, trimmed, at most 120 characters, left out when empty; `resolved`: the full id an alias stands for, the
 SDK's `resolvedModel`). A list kept before the last two existed is used as it is. The last
-list of a backend is kept (`system_state` `claude_chat_models_v1:<backend>`, this engine only) and offered before a process runs; before there is one,
-the Official backend offers Fable, Opus, Sonnet and Haiku (Haiku without effort) and another provider none. `effort: null` in `POST settings` goes back to the
-model's own default (`applyFlagSettings({ effortLevel: null })`). A change made while the process is starting goes into its launch options.
+list of Official is kept (`system_state` `claude_chat_models_v1:official`, this engine only) and offered before a process runs; before there is one,
+the Official backend offers Fable, Opus, Sonnet and Haiku (Haiku without effort). A provider session never shows these or what Claude Code lists: its list is
+the provider's models ("Models and effort of a provider session" in [agent-backends.md](agent-backends.md)). `effort: null` in `POST settings` goes back to the
+model's own default (on a provider, the provider's default) (`applyFlagSettings({ effortLevel: null })`). A change made while the process is starting goes into its launch options.
 
 The routes for `!` commands, MCP servers and the command screens are in [claude-chat-commands.md](claude-chat-commands.md).
 

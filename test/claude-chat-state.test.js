@@ -870,3 +870,18 @@ test('a `!` command is one row: live, from the history, and not twice', async ()
   assert.deepEqual(rows.map(row => [row.type, row.item.command, row.item.exitCode]), [['shell', 'npm run nope', 1], ['shell', 'ls', 0]]);
   assert.equal(rows[0].item.stderr, 'Missing script </bash-stderr>');
 });
+
+test('a provider list: every model in the first menu under its own name, its levels, and an older engine keeps the control off', async () => {
+  const { modelMenu, modelEntry, modelLabel, shortModel, effortsOf } = await import('../scripts/h5-shell/chat/chat-format.mjs');
+  const { providerModels } = require('../lib/agent-backends');
+  const models = providerModels('deepseek', {});
+  const info = { backend: 'deepseek', models, model: 'deepseek-v4-pro' };
+  assert.deepEqual([modelMenu(info).main.map(entry => entry.id), modelMenu(info).more], [['deepseek-flash[1m]', 'deepseek-v4-pro[1m]'], []]);
+  assert.equal(modelEntry(info).id, 'deepseek-v4-pro[1m]');
+  assert.deepEqual([modelLabel(info), shortModel(info)], ['DeepSeek V4 Pro', 'DeepSeek V4 Pro']);
+  assert.deepEqual(effortsOf(info), { levels: ['low', 'high', 'max'], reason: null });
+  const none = { backend: 'glm', models: providerModels('glm', { claudeModel: 'glm-4.7' }), model: 'glm-4.7' };
+  assert.deepEqual(effortsOf(none), { levels: [], reason: 'This model has no effort levels' });
+  const older = { backend: 'deepseek', models: [{ id: 'opus', name: 'Opus', efforts: ['low'] }], model: 'opus' };
+  assert.equal(effortsOf(older).reason, 'This provider chooses the effort itself');
+});

@@ -155,7 +155,8 @@ What a narrow line shortens first (`statusShape` in chat-format.mjs, by the line
 - `default` on the button is named by the full id it stands for ("Opus 5.6") when that is known, else by its own name; its row in the menu always keeps its own name.
 - The current model is matched by its id, then by `resolved`, then by either without a date, then by family.
 - A row's list (`#h5-chat-submenu`) is on a computer a second surface beside the row (to the right when there is room, else to the left), opened by a click, by resting the pointer on the row, or by the Right arrow or Enter; Left arrow or Escape closes it alone and gives the focus back to the row. On a phone it takes the first list's place in the sheet, under a back arrow and its title; Back (and Escape) returns to the first list. There is never a sheet over a sheet.
-- Effort (`#h5-chat-effort`): the levels of the current model; a model without levels, or a provider that chooses itself, leaves the row disabled with the reason as its second line.
+- A provider session (a list marked `provider`): every model of the provider is a row of the first list, none under More models, and the effort levels are the current model's ("Models and effort of a provider session" in [agent-backends.md](agent-backends.md)).
+- Effort (`#h5-chat-effort`): the levels of the current model; a model without levels, or the provider list of an older engine, leaves the row disabled with the reason as its second line.
 
 **The mode** (`#h5-chat-mode`): the current mode's short name; a tap opens a small menu (a sheet on a phone) with every mode and a line saying what it means; Skip permissions in the error colour, and listed only when allowed.
 

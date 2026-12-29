@@ -242,6 +242,7 @@ export function modelName(entry, current = '') {
 export function modelLabel(info) {
   const id = str(info && info.model);
   if (!id) return idLabel(modelEntry(info)?.resolved);
+  if (providerList(info)) return modelEntry(info)?.name || id;
   const listed = listedModel(info && info.models, id);
   if (listed && listed.id === 'default') return idLabel(listed.resolved) || idLabel(id) || listed.name || id;
   return listed && listed.name ? modelName(listed, id) : idLabel(id) || id;
@@ -259,11 +260,16 @@ function listedModel(list, id) {
   return models.find(model => model.id === id) || own.find(model => model.resolved === id)
     || own.find(model => undated(model.id) === undated(id) || (model.resolved && undated(model.resolved) === undated(id))) || null;
 }
+// A provider session whose server lists the provider's own models (an older engine lists Claude's aliases there).
+const providerList = info => Boolean(info && info.backend && Array.isArray(info.models) && info.models.length && info.models.every(model => model && model.provider));
+const unwindowed = id => str(id).replace(/\[\d+m\]$/i, '');
 // The entry of the model list the session's model is: as listedModel, else by family (the process reports "claude-opus-5-6", the list names "opus"),
 // else, while none is chosen, the list's own "default".
 export function modelEntry(info) {
   const models = info && Array.isArray(info.models) ? info.models : [];
   const id = str(info && info.model);
+  // A provider's models are one family: only the name itself (with or without its context window) counts.
+  if (providerList(info)) return models.find(model => model.id === id) || models.find(model => unwindowed(model.id) === unwindowed(id)) || null;
   if (!id) return models.find(model => model.id === 'default') || null;
   const family = modelFamily(id);
   return listedModel(models, id) || models.find(model => model.id !== 'default' && modelFamily(model.id) === family) || null;
@@ -274,6 +280,7 @@ const FAMILY_ORDER = ['fable', 'opus', 'sonnet', 'haiku'];
 export function modelMenu(info) {
   const models = (info && Array.isArray(info.models) ? info.models : []).filter(model => model && model.id);
   const current = modelEntry(info);
+  if (providerList(info)) return { main: models, more: [], current };
   const families = new Map();
   const more = [];
   for (const model of models) {
@@ -290,9 +297,9 @@ export function modelMenu(info) {
 }
 // The effort levels to offer: { levels, reason }. No levels: the control is off and `reason` says why.
 export function effortsOf(info) {
-  if (info && info.backend) return { levels: [], reason: 'This provider chooses the effort itself' };
+  if (info && info.backend && !providerList(info)) return { levels: [], reason: 'This provider chooses the effort itself' };
   const entry = modelEntry(info);
-  const levels = entry && Array.isArray(entry.efforts) ? entry.efforts : EFFORTS.map(([id]) => id);
+  const levels = entry && Array.isArray(entry.efforts) ? entry.efforts : providerList(info) ? [] : EFFORTS.map(([id]) => id);
   return { levels, reason: levels.length ? null : 'This model has no effort levels' };
 }
 // The short name for a narrow row: with the version, without the remark in brackets ("Sonnet 5.6 (1M context)" -> "Sonnet 5.6").

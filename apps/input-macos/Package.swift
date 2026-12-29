@@ -18,6 +18,11 @@ let package = Package(
             dependencies: ["TInputRime", "TInputKit"],
             linkerSettings: linkRime + [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", rimeLib])]
         ),
+        .executableTarget(
+            name: "TInput",
+            dependencies: ["TInputRime", "TInputKit"],
+            linkerSettings: linkRime + [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
+        ),
         .testTarget(name: "TInputKitTests", dependencies: ["TInputKit"]),
     ]
 )

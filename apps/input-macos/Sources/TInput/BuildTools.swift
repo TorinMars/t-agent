@@ -1,0 +1,89 @@
+import AppKit
+import InputMethodKit
+import TInputKit
+import TInputRime
+
+/// What the build script runs the built app for. Each ends the process.
+enum BuildTools {
+    static func writeIcon(to file: URL) -> Never {
+        let reps = [1, 2].map { scale -> NSBitmapImageRep in
+            let size = NSSize(width: 16, height: 16)
+            let rep = bitmap(size: size, scale: CGFloat(scale))
+            draw(into: rep) { ModeIndicator.icon("中", size: size).draw(in: NSRect(origin: .zero, size: size)) }
+            return rep
+        }
+        finish(NSBitmapImageRep.representationOfImageReps(in: reps, using: .tiff, properties: [:]), at: file)
+    }
+
+    static func renderCandidates(to file: URL) -> Never {
+        let view = CandidateView()
+        view.composition = Composition(
+            preedit: "jin tian tian qi", cursor: 16,
+            candidates: ["今天天气", "今天", "金田", "今田"].map { Candidate(text: $0) })
+        view.frame = NSRect(origin: .zero, size: view.fittingSize)
+        let rep = bitmap(size: view.bounds.size, scale: 2)
+        view.cacheDisplay(in: view.bounds, to: rep)
+        finish(rep.representation(using: .png, properties: [:]), at: file)
+    }
+
+    /// librime from the bundle's Frameworks, its plugins and the bundled data.
+    static func selfCheck(userData: URL) -> Never {
+        // macOS creates the controller by the name in Info.plist.
+        let controller = Bundle.main.object(forInfoDictionaryKey: "InputMethodServerControllerClass") as? String
+        guard controller.flatMap(NSClassFromString) is IMKInputController.Type else {
+            print("self-check FAILED: no controller class \(controller ?? "-")")
+            exit(1)
+        }
+        do {
+            try RimeLibrary.installPatches(from: AppContext.patches, into: userData)
+            let rime = try RimeLibrary(sharedData: AppContext.sharedData, userData: userData)
+            rime.startDeployment()
+            rime.waitForDeployment()
+            let handler = KeyHandler(engine: rime.makeSession(), modes: ModeState())
+            func type(_ text: String) -> KeyResult {
+                var result = KeyResult()
+                for character in text {
+                    let code = character == " " ? 49 : 0
+                    result = handler.handle(KeyInput(kind: .keyDown, keyCode: code, characters: String(character)), secure: false)
+                }
+                return result
+            }
+            let composed = type("nihao").composition
+            let committed = type(" ").commit
+            let date = type("rq").composition?.candidates.first?.text ?? ""
+            _ = handler.commitRaw()
+            rime.shutdown()
+            let ok = composed?.candidates.first?.text == "你好" && committed == "你好" && date.hasPrefix("20")
+            print("self-check \(ok ? "ok" : "FAILED"): librime \(rime.version), nihao gives \(committed ?? "-"), rq gives \(date)")
+            exit(ok ? 0 : 1)
+        } catch {
+            print("self-check FAILED: \(error.localizedDescription)")
+            exit(1)
+        }
+    }
+
+    private static func bitmap(size: NSSize, scale: CGFloat) -> NSBitmapImageRep {
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        rep.size = size
+        return rep
+    }
+
+    private static func draw(into rep: NSBitmapImageRep, _ drawing: () -> Void) {
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        drawing()
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    private static func finish(_ data: Data?, at file: URL) -> Never {
+        do {
+            try data!.write(to: file)
+            exit(0)
+        } catch {
+            print(error.localizedDescription)
+            exit(1)
+        }
+    }
+}

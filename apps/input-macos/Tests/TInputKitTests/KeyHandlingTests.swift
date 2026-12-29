@@ -153,6 +153,13 @@ final class KeyHandlerTests: XCTestCase {
         XCTAssertEqual(seen, [.english, .chinese])
     }
 
+    func testLeavingAFieldWithNothingTypedChangesNothing() {
+        XCTAssertEqual(handler.commitRaw(), KeyResult())
+        typeText("ab")
+        XCTAssertEqual(handler.commitRaw().commit, "ab")
+        XCTAssertEqual(handler.commitRaw(), KeyResult())
+    }
+
     func testPasswordFieldNeverReachesTheEngine() {
         XCTAssertFalse(send(key("p"), secure: true).handled)
         _ = send(flags(.shift, at: 1), secure: true)

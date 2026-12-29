@@ -1,0 +1,114 @@
+import AppKit
+import Carbon.HIToolbox
+import InputMethodKit
+import TInputKit
+
+/// One per text field of each application (named in Info.plist).
+@objc(TInputController)
+final class TInputController: IMKInputController {
+    private let handler = KeyHandler(engine: AppContext.shared.makeEngine(), modes: AppContext.shared.modes)
+    private var shiftDownAt: TimeInterval = 0
+
+    override func recognizedEvents(_ sender: Any!) -> Int {
+        Int(NSEvent.EventTypeMask([.keyDown, .flagsChanged]).rawValue)
+    }
+
+    override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
+        guard let event, let client = sender as? IMKTextInput else { return false }
+        AppContext.shared.active = self
+        if event.type == .flagsChanged { noteMouse(event) }
+        let result = handler.handle(input(from: event), secure: IsSecureEventInputEnabled())
+        apply(result, to: client)
+        return result.handled
+    }
+
+    private func input(from event: NSEvent) -> KeyInput {
+        var modifiers: Modifiers = []
+        let flags = event.modifierFlags
+        if flags.contains(.shift) { modifiers.insert(.shift) }
+        if flags.contains(.control) { modifiers.insert(.control) }
+        if flags.contains(.option) { modifiers.insert(.option) }
+        if flags.contains(.command) { modifiers.insert(.command) }
+        if flags.contains(.capsLock) { modifiers.insert(.capsLock) }
+        // Only key events have characters; asking a modifier change for them raises.
+        let isKey = event.type == .keyDown
+        return KeyInput(kind: isKey ? .keyDown : .flagsChanged, keyCode: Int(event.keyCode),
+                        characters: isKey ? event.characters ?? "" : "",
+                        plainCharacters: isKey ? event.charactersIgnoringModifiers ?? "" : "",
+                        modifiers: modifiers, time: event.timestamp)
+    }
+
+    /// Shift held for a mouse click is not a tap of Shift.
+    private func noteMouse(_ event: NSEvent) {
+        if event.modifierFlags.contains(.shift) {
+            shiftDownAt = event.timestamp
+            return
+        }
+        let held = event.timestamp - shiftDownAt
+        let clicked = [CGEventType.leftMouseDown, .rightMouseDown, .otherMouseDown].contains {
+            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) < held
+        }
+        if clicked { handler.mouseUsed() }
+    }
+
+    private func apply(_ result: KeyResult, to client: IMKTextInput) {
+        let nowhere = NSRange(location: NSNotFound, length: NSNotFound)
+        if let commit = result.commit { client.insertText(commit, replacementRange: nowhere) }
+        guard result.changed else { return }
+        let composition = result.composition
+        let preedit = composition?.preedit ?? ""
+        let marked = NSAttributedString(string: preedit, attributes: [.underlineStyle: NSUnderlineStyle.single.rawValue])
+        client.setMarkedText(marked, selectionRange: NSRange(location: composition?.cursor ?? 0, length: 0),
+                             replacementRange: nowhere)
+        guard let composition, !composition.candidates.isEmpty else {
+            AppContext.shared.panel.hide()
+            return
+        }
+        var line = NSRect.zero
+        client.attributes(forCharacterIndex: 0, lineHeightRectangle: &line)
+        AppContext.shared.panel.show(composition, at: line, owner: self)
+    }
+
+    private var currentClient: IMKTextInput? { client() }
+
+    func selectCandidate(at index: Int) {
+        if let client = currentClient { apply(handler.selectCandidate(at: index), to: client) }
+    }
+
+    func changePage(backward: Bool) {
+        if let client = currentClient { apply(handler.changePage(backward: backward), to: client) }
+    }
+
+    func switchMode(to mode: InputMode) {
+        let result = handler.switchMode(to: mode)
+        if let client = currentClient { apply(result, to: client) }
+    }
+
+    override func activateServer(_ sender: Any!) {
+        super.activateServer(sender)
+        AppContext.shared.active = self
+        // Keys arrive as on a US keyboard, whatever the person's Latin layout is.
+        (sender as? IMKTextInput)?.overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.ABC")
+        AppContext.shared.indicator.show()
+    }
+
+    override func deactivateServer(_ sender: Any!) {
+        commitComposition(sender)
+        AppContext.shared.panel.hide()
+        AppContext.shared.indicator.hideSoon()
+        super.deactivateServer(sender)
+    }
+
+    override func commitComposition(_ sender: Any!) {
+        if let client = sender as? IMKTextInput { apply(handler.commitRaw(), to: client) }
+    }
+
+    // The system's input menu shows the same two items as the menu bar item.
+    override func menu() -> NSMenu! {
+        AppContext.shared.indicator.makeMenu(target: self, pinyin: #selector(choosePinyin(_:)),
+                                             english: #selector(chooseEnglish(_:)))
+    }
+
+    @objc private func choosePinyin(_ sender: Any?) { switchMode(to: .chinese) }
+    @objc private func chooseEnglish(_ sender: Any?) { switchMode(to: .english) }
+}

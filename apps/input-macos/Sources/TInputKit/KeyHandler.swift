@@ -76,6 +76,7 @@ public final class KeyHandler {
     /// The text field is being left: keep what was typed.
     public func commitRaw() -> KeyResult {
         var result = KeyResult()
+        guard composing else { return result }
         let raw = engine.rawInput
         engine.clear()
         composing = false

@@ -185,14 +185,14 @@ export function WordPopover({ root, ask = false }) {
 }
 const BUTTON = { alignSelf: 'flex-start', minWidth: 0, ml: -1, px: 1, fontSize: 12, fontWeight: 600, [TOUCH]: { minHeight: 44 } };
 // "Ask" beside "Sentence in Chinese" (English learning mode): the discussion about the sentence, with the count of what was asked about it.
-function AskSentence({ pop, first }) {
+export function AskSentence({ pop, first, onDone = () => {} }) {
   const target = useMemo(() => ({ about: 'reply', sentence: pop.drawn.slice(0, SENTENCE_MAX).trim(), word: pop.word.slice(0, WORD_MAX), nth: pop.drawnNth, around: pop.around, turn: pop.turn }), [pop.drawn, pop.word, pop.drawnNth, pop.around, pop.turn]);
   const key = threadKey(target);
   const thread = useSyncExternalStore(threads.subscribe, () => threads.get(key));
   useEffect(() => { void threads.load(target); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps -- once per popover
   const count = questionCount(thread.messages);
   return (
-    <Button size="small" className="h5-chat-word-ask" onClick={() => { readingHelp.close(); discussion.open(target); }} sx={{ ...BUTTON, ml: first ? -1 : 0 }}>{count ? tfill('Ask about it ({1})', count) : t('Ask about it')}</Button>
+    <Button size="small" className="h5-chat-word-ask" onClick={() => { readingHelp.close(); onDone(); discussion.open(target); }} sx={{ ...BUTTON, ml: first ? -1 : 0 }}>{count ? tfill('Ask about it ({1})', count) : t('Ask about it')}</Button>
   );
 }
 function Popover({ pop, ask }) {

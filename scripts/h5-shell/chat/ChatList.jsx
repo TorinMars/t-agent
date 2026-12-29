@@ -8,6 +8,7 @@ import { t, tfill } from '../common.jsx';
 import { Icon } from '../Icons.jsx';
 import { TOUCH } from '../theme.mjs';
 import { arrive } from '../motion.mjs';
+import { tapCard } from './TapTranslate.jsx';
 
 const LIMIT = 400; // rows drawn when the end is shown
 const STEP = 200; // rows added when the person reads up to the top of them
@@ -127,6 +128,7 @@ export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sen
     const next = { count: left_.length, waits: left_.some(row => row.waits), first: left_.length ? left_[0].key : null };
     setResults(was => (was.count === next.count && was.waits === next.waits && was.first === next.first ? was : next));
   };
+  const cardHolds = () => { const card = tapCard.get(); return Boolean(card && box.current && box.current.contains(card.root)); };
   // After anything changed what is drawn or how tall it is, before it is painted: to the end while following; else the remembered row stays put.
   const keep = () => {
     const node = box.current;
@@ -136,7 +138,7 @@ export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sen
       if (row && !node.clientHeight) return; // not laid out yet
       if (row) node.scrollTop = row.offsetTop - restore.current.offset;
       restore.current = null;
-    } else if (follow.current) {
+    } else if (follow.current && !cardHolds()) { // an open translation card holds the view (claude-chat-tap-translate.md)
       if (node.scrollHeight - node.scrollTop - node.clientHeight > 0) node.scrollTop = node.scrollHeight;
     } else if (anchor.current && anchor.current.node.isConnected) {
       const moved = anchor.current.node.offsetTop - anchor.current.top;
@@ -201,6 +203,7 @@ export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sen
     }
   }, [rows, drawn, updating]);
   useLayoutEffect(() => keeper.current());
+  useEffect(() => tapCard.subscribe(() => keeper.current()), []); // shut: the end is followed again
   // After that look: what a line or a group line stands for that is new and was not seen. It is said until the rows change again.
   useLayoutEffect(() => {
     const next = new Map();

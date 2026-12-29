@@ -281,6 +281,10 @@ const CHAT = {
     width: 300, edge: 8, gap: 8, radius: 8, shadow: '0 5px 15px rgba(0, 0, 0, 0.6)', title: 14, text: 13, meta: 12, small: 11,
     pair: 'rgba(144, 202, 249, 0.18)', outOfView: { height: 22, text: 11, ground: 'rgba(18, 18, 18, 0.94)' },
   },
+  // Tap or Option+click translation and a selection's card (docs/design/claude-chat-tap-translate.md; the owner's approved prototypes pr-08b02o1ecs and
+  // pr-1p52ks2quw): the tint of what is shown; `width` of a word's card, `wide` of a sentence's, a paragraph's or a selection's on a computer (a phone's is
+  // the screen less 12px at each side); `maxDock` of the view's height when it fits neither above nor below; `selectionMax` of a selection's card.
+  tap: { select: 'rgba(144, 202, 249, 0.28)', width: 300, wide: 420, edge: 8, gap: 8, radius: 8, shadow: '0 5px 15px rgba(0, 0, 0, 0.6)', title: 14, text: 13, meta: 11, maxDock: 0.4, selectionMax: '40vh' },
   // "English learning mode" ("English learning mode" in docs/design/claude-chat-page.md; the owner's request of 2026-12-28, prototypes
   // pr-yx3trsiwtv and pr-xwd6zoryj4). The check under the person's message: `text` / `line` its type, `rule` / `inset` the 2px rule at its left and
   // the room after it, `max` its width, `tint` / `tintWeight` the changed words, `button` / `buttonTouch` its text buttons (`pressedInset`: the tint

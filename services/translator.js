@@ -491,7 +491,7 @@ function createTranslator({ db, sessionSecret, fetchImpl = (...args) => fetch(..
       const all = read(owner);
       const cacheKey = `${owner}|${all.provider}|${all.providers[all.provider].model}|${word.toLowerCase()}|${context}`;
       if (wordCache.has(cacheKey)) { const hit = wordCache.get(cacheKey); wordCache.delete(cacheKey); wordCache.set(cacheKey, hit); return hit; } // most recently used last
-      const raw = await complete(owner, WORD_PROMPT, JSON.stringify({ word, sentence: context }));
+      const raw = await complete(owner, WORD_PROMPT, JSON.stringify({ word, sentence: context }), { thinking: false }); // a short lookup needs no reasoning
       const entry = parseWordAnswer(raw, word);
       wordCache.set(cacheKey, entry);
       if (wordCache.size > WORD_CACHE_SIZE) wordCache.delete(wordCache.keys().next().value);

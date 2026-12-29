@@ -75,8 +75,8 @@ export function placeItems(text, items, skipped = () => false) {
   return placed;
 }
 
-// The sentence of `text` around the place `offset`: cut at sentence ends and line ends. `nth`: how often the word stood before it in that sentence.
-export function sentenceAt(text, offset, word) {
+// Where the sentence of `text` around the place `offset` stands: cut at sentence ends and line ends.
+export function sentenceRange(text, offset) {
   const ends = /[.!?\u3002\uff01\uff1f]+["'\u201d\u2019)\]]*(?=\s|$)|\n+/g;
   let from = 0;
   let to = text.length;
@@ -85,6 +85,11 @@ export function sentenceAt(text, offset, word) {
     if (end <= offset) from = match.index + match[0].length;
     else { to = end; break; }
   }
+  return { from, to };
+}
+// That sentence as one line. `nth`: how often the word stood before it in that sentence.
+export function sentenceAt(text, offset, word) {
+  const { from, to } = sentenceRange(text, offset);
   const nth = Math.max(0, wordMatches(text, word, from, offset).length);
   return { sentence: text.slice(from, to).replace(/\s+/g, ' ').trim(), nth };
 }
@@ -186,38 +191,45 @@ export function createReadingHelp(api = requests()) {
     else set(key, failure.message === NOT_SET_UP ? { status: 'setup' } : { status: 'failed', message: said(failure) });
   }
 
-  // A meaning is on the screen: the word stays underlined, and its card is posted once a page load.
-  async function shown(id, key, hit, data) {
+  // A meaning was on the screen: the word stays underlined, and its card is posted once a page load. -> true when the server has the card.
+  async function keep(key, hit, data) {
     const entry = { word: hit.word, sentence: hit.sentence, nth: hit.nth, looked: true };
     if (!turn(key).looked.some(known => sameItem(known, entry))) set(key, { looked: [...turn(key).looked, entry] });
     const en = String(data.base || hit.word);
     const zh = String(data.meaning || '');
-    if (!zh) return;
+    if (!zh) return false;
     const name = en.toLowerCase();
     if (!cards.has(name)) {
       cards.set(name, Promise.resolve().then(() => api.save({ kind: 'word', en, zh, source: 'lookup', ...(data.phonetic ? { phonetic: data.phonetic } : {}), context: clipContext(hit.sentence, hit.word) })).catch(() => 'none'));
     }
-    if (await cards.get(name) !== 'saved') return;
+    if (await cards.get(name) !== 'saved') return false;
     const words = kept.get(key) || new Set();
     words.add(name);
     kept.set(key, words);
     if (turn(key).saved !== words.size) set(key, { saved: words.size });
-    update(id, { kept: true });
+    return true;
   }
+  async function shown(id, key, hit, data) { if (await keep(key, hit, data)) update(id, { kept: true }); }
 
-  async function lookUp(id, key, hit) {
+  // The meaning of a word of a turn: the mark's own, else asked once. `onLoading()` before a request. -> { status: 'done', data } | { status: 'failed', message }.
+  async function meaning(key, hit, mark = null, onLoading = () => {}) {
+    const known = mark && !mark.looked ? mark : turn(key).words.find(word => sameItem(word, hit));
+    if (known) return { status: 'done', data: { meaning: known.zh, phonetic: known.phonetic } };
     const cache = `${key}\n${hit.word.toLowerCase()}\n${hit.sentence}`;
     let entry = meanings.get(cache);
     if (!entry || entry.status === 'failed') {
       entry = { status: 'loading', request: api.word(hit.word, clipContext(hit.sentence, hit.word, 500)).then(data => ({ status: 'done', data }), error => ({ status: 'failed', message: said(error) })) };
       meanings.set(cache, entry);
     }
-    update(id, { meaning: { status: entry.status, data: entry.data, message: entry.message } });
-    if (entry.status !== 'done') {
-      entry = await entry.request;
-      meanings.set(cache, entry);
-      update(id, { meaning: entry });
-    }
+    if (entry.status !== 'loading') return entry;
+    onLoading();
+    entry = await entry.request;
+    meanings.set(cache, entry);
+    return entry;
+  }
+  async function lookUp(id, key, hit) {
+    const entry = await meaning(key, hit, null, () => update(id, { meaning: { status: 'loading' } }));
+    update(id, { meaning: entry });
     // Saved only when it was shown: the popover may have gone while the answer was on its way.
     if (entry.status === 'done' && pop && pop.id === id) await shown(id, key, hit, entry.data);
   }
@@ -255,6 +267,8 @@ export function createReadingHelp(api = requests()) {
       return data ? shown(id, key, hit, data) : lookUp(id, key, hit);
     },
     close: () => { if (pop) setPop(null); },
+    meaning,
+    keep,
     // "Sentence in Chinese": shows it, asking once; again after a failure.
     async chinese() {
       if (!pop) return;

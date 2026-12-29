@@ -824,7 +824,11 @@ async function parts(browser, base, engine, wide, width = 390) {
   if (wide) {
     await earlier.hover(); await earlier.locator('.h5-chat-float .h5-chat-translate').click();
   } else {
-    await earlier.tap({ position: { x: 4, y: 4 } }); await page.locator('.h5-chat-pop-translate').tap();
+    // The menu opens from blank space (a tap on a word translates it): the end of the last line. A tap that stops a scroll is ignored.
+    await earlier.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(250);
+    const blank = await earlier.boundingBox();
+    await page.touchscreen.tap(blank.x + blank.width - 4, blank.y + blank.height - 4); await page.locator('.h5-chat-pop-translate').tap();
   }
   await earlier.locator('.h5-chat-translation').waitFor(WAIT);
   await shot(page, `translate-older-${wide ? 'computer' : 'phone'}.png`);
@@ -1140,11 +1144,14 @@ async function row(browser, base, engine, { wide, width = 390, zh = false, class
     await shot(page, `row-${name}-message.png`);
     await page.keyboard.press('Escape');
     await pop.waitFor({ state: 'detached', ...WAIT });
-    await older.tap({ position: { x: 20, y: 8 } });
+    // From blank space, the end of the last line: a tap on a word translates it.
+    const end = await older.boundingBox();
+    const blank = { position: { x: end.width - 4, y: end.height - 4 } };
+    await older.tap(blank);
     await pop.waitFor(WAIT);
     assert.equal(await pop.locator('.h5-chat-pop-copy').count(), 1);
     assert.equal(await pop.locator('.h5-chat-pop-rewind').count(), 0);
-    await older.tap({ position: { x: 20, y: 8 } });
+    await older.tap(blank);
     await pop.waitFor({ state: 'detached', ...WAIT });
   }
   assert.equal(await at(), before, 'nothing moved');

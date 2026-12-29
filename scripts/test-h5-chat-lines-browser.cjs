@@ -270,6 +270,7 @@ async function phone(browser, base, engine, extra = {}) {
 
   // A marked word opens its popover, and the sentence is lit with it.
   const marked = await englishAt(page, 'premature');
+  await page.waitForTimeout(200); // a tap that stops a scroll is ignored
   await page.touchscreen.tap(marked.x, marked.y);
   await page.locator('.h5-chat-word-meaning').waitFor(WAIT);
   assert.deepEqual(await litLines(page), [ZH.get(EN[6])]);

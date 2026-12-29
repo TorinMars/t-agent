@@ -535,6 +535,26 @@ test('interrupt cancels what waits and asks the query to stop', async () => {
   t.host.dispose();
 });
 
+test('the result of a turn the person stopped is marked, and only that one', async () => {
+  const t = setup();
+  await t.say('long work');
+  const query = t.sdk.last();
+  query.init();
+  query.state('running');
+  const results = [];
+  t.host.subscribe(1, 'a', 0, line => { const event = JSON.parse(line); if (event.type === 'sdk' && event.message.type === 'result') results.push(Boolean(event.message.stopped_by_person)); });
+  const failure = { subtype: 'error_during_execution', is_error: true, result: undefined, errors: ['[ede_diagnostic] result_type=user'] };
+  await t.host.interrupt(1, 'a');
+  query.result(failure);
+  query.state('idle');
+  await until(() => t.host.snapshot(1, 'a').state === 'idle', 'the turn ended');
+  await t.say('again', 'a');
+  query.result(failure);
+  await until(() => results.length === 2, 'both results');
+  assert.deepEqual(results, [true, false]);
+  t.host.dispose();
+});
+
 test('Stop of a turn ends the turn only: background tasks go on until each is stopped', async () => {
   const t = setup();
   await t.say('delegate');

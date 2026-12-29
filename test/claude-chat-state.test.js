@@ -712,6 +712,23 @@ test('without an origin only a message that is as a whole the notice is one; wha
   assert.deepEqual(shown(h), [['bg', 'Agent "Count the files" finished'], ['user', mention], ['user', `${notice()}\nplease explain this`], ['user', typed], ['note', 'Interrupted']]);
 });
 
+const DIAGNOSTIC = '[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null';
+
+test('a turn the person stopped is one dim "Interrupted" note; the diagnostic line of Claude Code is never a reason', async () => {
+  const failed = extra => ({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: [DIAGNOSTIC], ...extra });
+  const notes = h => h.state.items.filter(item => item.kind === 'note').map(item => [item.text, item.tone, item.detail]);
+  const stopped = await harness();
+  stopped.do({ type: 'history', next: null, messages: [entry(1, 'user', '[Request interrupted by user]')] });
+  stopped.sdk(failed({ stopped_by_person: true }));
+  assert.deepEqual(notes(stopped), [['Interrupted', 'dim', null]], 'not twice after the transcript said it');
+  const error = await harness();
+  error.sdk(failed());
+  assert.deepEqual(notes(error), [['The turn ended with an error', 'error', null]]);
+  const said = await harness();
+  said.sdk(failed({ errors: [DIAGNOSTIC, 'The API failed\nmore'] }));
+  assert.deepEqual(notes(said), [['The turn ended with an error', 'error', 'The API failed']]);
+});
+
 test('terminal wrappers: a ! command and its output read as one shell row, pasted text loses its tags', async () => {
   const h = await harness();
   h.do({ type: 'history', next: null, messages: [

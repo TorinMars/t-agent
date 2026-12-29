@@ -435,6 +435,7 @@ function createClaudeChatHost({
     entry.answered = false;
     if (entry.turnActive) return;
     entry.interrupted = false;
+    entry.stopAsked = false;
     dropSuggestion(entry);
     cancelTimer(entry.recycleTimer);
     entry.turnActive = true;
@@ -589,6 +590,7 @@ function createClaudeChatHost({
     if (cut) entry.tracker.report('end');
     entry.turnActive = false;
     entry.turnStartedAt = null;
+    entry.stopAsked = false;
     entry.stateEvents = false;
     entry.quiet = 0;
     entry.background = new Map();
@@ -822,7 +824,10 @@ function createClaudeChatHost({
       flushDelta(entry);
       entry.log.dropDeltas(message.message.id);
     }
-    emit(entry, { type: 'sdk', message });
+    // Claude Code does not say in a turn's result that the person stopped it: the page is told here ("Stop of a turn" in docs/design/claude-chat.md).
+    const stopped = message.type === 'result' && entry.stopAsked && Boolean(message.is_error || message.subtype !== 'success');
+    if (message.type === 'result') entry.stopAsked = false;
+    emit(entry, { type: 'sdk', message: stopped ? { ...message, stopped_by_person: true } : message });
     const todos = entry.todos.read(message);
     if (todos) emit(entry, { type: 'todos', todos });
 
@@ -1722,7 +1727,7 @@ function createClaudeChatHost({
     for (const id of [...entry.pending.keys()]) settle(entry, id, 'cancelled', { behavior: 'deny', message: 'The person stopped the turn.', interrupt: true });
     setState(entry);
     // Nothing is suggested from a reply that was cut off.
-    if (entry.turnActive) entry.interrupted = true;
+    if (entry.turnActive) { entry.interrupted = true; entry.stopAsked = true; }
     entry.calls.clear();
     refreshSendNow(entry);
     const { query, gen } = entry;

@@ -224,7 +224,7 @@ async function phoneChecks(browser, reduced) {
   assert.deepEqual(await pinnedIds(page), ['learn']);
   assert.equal((await page.locator('#h5-all-apps-hint').textContent()).trim(), 'Pinned apps are first on the rail');
   assert.equal((await page.locator('#h5-all-apps-how').textContent()).trim(), 'Touch and hold an app for its menu');
-  assert.equal((await page.locator('#h5-all-apps-add .h5-all-apps-count').textContent()).trim(), '3', 'three apps are off (Usage time, Private network and Shared clipboard)');
+  assert.equal((await page.locator('#h5-all-apps-add .h5-all-apps-count').textContent()).trim(), '4', 'four apps are off (Usage time, Private network, Shared clipboard and Keyboard)');
   assert.deepEqual(await page.locator('.h5-all-apps-more').count(), 0, 'no ⋯ button in touch mode: touch and hold is the way');
   const small = await page.locator('#h5-all-apps-grid .h5-all-apps-open').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()).filter(r => r.width < 44 || r.height < 44).length);
   assert.equal(small, 0, 'every tile is a touch target');
@@ -271,7 +271,7 @@ async function phoneChecks(browser, reduced) {
   await waitMenu(page);
   await pickItem(page, 'off');
   await page.locator('.h5-all-apps-tile[data-id="mail"]').waitFor({ state: 'detached' });
-  assert.equal((await page.locator('#h5-all-apps-add .h5-all-apps-count').textContent()).trim(), '4');
+  assert.equal((await page.locator('#h5-all-apps-add .h5-all-apps-count').textContent()).trim(), '5');
   await undo(page, 'Mail turned off');
   await page.locator('.h5-all-apps-tile[data-id="mail"]').waitFor();
   assert.ok(!db.off.has('mail'));
@@ -280,7 +280,7 @@ async function phoneChecks(browser, reduced) {
   await page.locator('#h5-all-apps-add').tap();
   await waitAllClosed(page);
   await page.locator('#h5-market-list .h5-catalog-row').first().waitFor();
-  assert.deepEqual(await page.locator('#h5-market-list .h5-catalog-row[data-type="app"]').evaluateAll(nodes => nodes.map(node => node.dataset.id).sort()), ['clipboard', 'mesh', 'usage-time']);
+  assert.deepEqual(await page.locator('#h5-market-list .h5-catalog-row[data-type="app"]').evaluateAll(nodes => nodes.map(node => node.dataset.id).sort()), ['clipboard', 'input', 'mesh', 'usage-time']);
   await page.waitForTimeout(400);
   await shot(page, `phone-add-apps${tag}`);
   calls.length = 0;

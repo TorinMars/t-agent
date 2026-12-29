@@ -4155,7 +4155,7 @@ I18n.add({
   "You can change this back at any time. Running sessions are not changed.": "你随时可以改回来。正在运行的会话不受影响。",
   "Use it": "使用",
   "What a new Claude session starts with. A session you resume keeps what it had. “Claude Code’s default” passes nothing, so Claude Code decides.": "新的 Claude 会话开始时用的设置。继续的旧会话保持原样。“Claude Code 默认”表示什么都不传，由 Claude Code 自己决定。",
-  "On DeepSeek and GLM the provider chooses the model and the thinking; only the approval level applies there.": "在 DeepSeek 和 GLM 上，模型和思考由服务商决定，只有审批等级会生效。",
+  "On DeepSeek and GLM these model and thinking defaults do not apply, only the approval level does; a chat chooses them in its own menu.": "在 DeepSeek 和 GLM 上，这里的默认模型和思考强度不生效，只有审批等级生效；聊天里可以在自己的菜单中选择。",
   "thinking effort": "思考强度",
   "approval level": "审批等级",
   "permission mode": "权限模式",

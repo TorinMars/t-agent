@@ -104,7 +104,7 @@ export function SessionDefaultsSection({ opened }) {
       hint={supported ? (
         <>
           <Hint>{t('What a new Claude session starts with. A session you resume keeps what it had. “Claude Code’s default” passes nothing, so Claude Code decides.')}</Hint>
-          <Hint id="h5-session-defaults-note">{t('On DeepSeek and GLM the provider chooses the model and the thinking; only the approval level applies there.')}</Hint>
+          <Hint id="h5-session-defaults-note">{t('On DeepSeek and GLM these model and thinking defaults do not apply, only the approval level does; a chat chooses them in its own menu.')}</Hint>
           <Feedback id="h5-session-defaults-feedback" feedback={feedback} />
           <SyncNote id="h5-session-defaults-sync" note={synced} />
         </>

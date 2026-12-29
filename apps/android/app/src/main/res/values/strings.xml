@@ -946,6 +946,10 @@
     <string name="mesh_vpn_back_text">The private network stopped, and the VPN it replaced is still off. Tap to open Android’s VPN settings.</string>
 
     <!-- The shared clipboard (ClipboardActivity.kt and the one-tap send). -->
+    <string name="settings_keyboard">Keyboard</string>
+    <string name="settings_keyboard_off">T-Input is off</string>
+    <string name="settings_keyboard_on">T-Input is on</string>
+    <string name="settings_keyboard_chosen">T-Input is the current keyboard</string>
     <string name="settings_clipboard">Shared clipboard</string>
     <string name="settings_clipboard_on">On</string>
     <string name="settings_clipboard_paused">Sharing is off for this phone</string>

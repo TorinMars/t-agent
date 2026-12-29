@@ -1,0 +1,43 @@
+# Privacy
+
+> Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
+
+An input method sees everything a person types. These rules are fixed; a change needs the owner's decision.
+
+## Stays on the device
+
+Keys, composing text, candidates, committed text, the text around the cursor, which app is in front, clipboard contents. None of it is sent, logged or
+kept beyond the user dictionary and the custom phrases. There is no telemetry, no crash upload and no analytics. The app does not read the text
+around the cursor except what one editing action needs at that moment.
+
+## May leave the device: the complete list
+
+Today, one thing:
+
+1. The dictionary download on the settings screen: a plain request to rime-ice's GitHub release page, carrying nothing about the person or what they type.
+
+Planned, each needing its own change to this document first: a speech token request to the main engine and, while voice input is used, the audio to the speech service chosen in T-Agent (straight from the device over TLS); word snapshots to the main engine when word sync is on. Nothing typed reaches a model.
+
+## Sensitive fields
+
+Password and secure fields: no engine, no learning, no voice (see [engine.md](input-engine.md)). Fields that ask for no personal learning: nothing is learned
+and nothing is added to the dictionary; voice is off.
+
+## The learned words are personal data
+
+The user dictionary can hold names, places and work terms. So:
+
+- Word sync is off until the person turns it on for that device.
+- On the device it lives in the app's private storage and is left out of Android backup. On T-Agent it is in the data home, readable by its owner only
+  (0700 folder, 0600 files), proposed encrypted with the session secret as other T-Agent secrets are.
+- The person can delete one word, clear the learned words of a device, and delete everything T-Agent holds; removing a device deletes its snapshot.
+- A word list is never written to a log, a test fixture or this repository.
+
+## Transport
+
+Words and tokens travel only over HTTPS, the private network or loopback. Plain HTTP on a local network is refused (the owner's decision, 2026-12-29).
+
+## Audio
+
+Recording starts only on the person's action, shows that it is on, stops on release or tap, and ends by itself after a few minutes (T-Agent's page
+uses 5). Audio is not written to disk.

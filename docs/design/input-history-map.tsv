@@ -1,0 +1,10 @@
+old_t_input_commit	commit_here	subject
+0af36ee27cc0cceaf9e5024312fb72f8a07342a2	e63ee618eef675062473044ae389dc0ec82c526b	Start T-Input: repository layout and the proposed design
+7c5ad4f8fd974fda3cd1d2b677c289740ee44b1f	5e67dc77062b82058783fc774bd91b5a712109c5	Record the owner's approval of the design and screens
+427f922f7354cf5268a6e9a5e2b5ac744b51299f	ccf037ec0a2569c481e9d89e4e4be4acddf98756	Add shared engine pins, the fetch and assemble scripts and the Rime patch
+97d7ec7ad691bbc7c566270d8bb6892d8a135626	6a5df5d4fbceb1c31f9a9a6d391e505e4b472671	Add the Mac engine wrapper, key handling and tests (spike S1 passes)
+1d2e0225cfcb5a35007370b12ac0c7ff30212526	f2fa6338e1b29228c57687edd86d0d8462c2fccb	Add the Mac input method app with candidate window, input menu and build script
+4a39dc23722b15eee89935e42120a615f3668c05	14ce2ff3e1442eb32902af1e225a22ecdb289cff	Pin the sources of the Android engine build
+c9a83cfe52683e0e0098c5297e202e074484a4f9	0a7f8467d05933e1de849d6d6302a4ec00367114	Build librime for Android and wrap it in an engine module (spikes S2 to S4)
+3b66c462e77a418677722236c65db2f24f9d2956	505df802d034779dec212d376862cfe382fae2f0	Document the Mac input method, spike S1 and the install steps
+8d7a035c8646a27f6966d7ffd78f49c1a6aee13f	9fcfd1b864d0e33d446404a21796f431433d7b12	Add the Android keyboard with pinyin and English typing

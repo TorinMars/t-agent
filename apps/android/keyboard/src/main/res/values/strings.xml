@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="input_app_name">T-Input</string>
+    <string name="input_subtype_name">Chinese pinyin and English</string>
+
+    <string name="input_mode_pinyin">Pinyin</string>
+    <string name="input_mode_english">English</string>
+    <string name="input_status_line">T-Input · %1$s</string>
+    <string name="input_status_preparing">T-Input · Preparing the dictionary…</string>
+    <string name="input_status_failed">T-Input · The dictionary could not be prepared</string>
+    <string name="input_password_notice">Password field. Microphone is off and nothing you type is learned or synced.</string>
+    <string name="input_voice_later">Voice input comes in a later version.</string>
+    <string name="input_all_candidates">All candidates</string>
+
+    <string name="input_key_delete">Delete</string>
+    <string name="input_key_enter">Enter</string>
+    <string name="input_key_shift">Shift</string>
+    <string name="input_key_break">Syllable break</string>
+    <string name="input_key_space">Space</string>
+    <string name="input_key_language">Chinese or English</string>
+    <string name="input_key_mic">Voice input, not available yet</string>
+    <string name="input_key_symbols">Numbers and symbols</string>
+    <string name="input_key_letters">Letters</string>
+    <string name="input_key_more">More symbols</string>
+    <string name="input_key_digits">Numbers</string>
+    <string name="input_open_settings">T-Input settings</string>
+    <string name="input_hide_keyboard">Hide keyboard</string>
+    <string name="input_show_all">Show all candidates</string>
+    <string name="input_collapse">Collapse</string>
+
+    <string name="input_settings_title">T-Input settings</string>
+    <string name="input_settings_back">Back</string>
+    <string name="input_section_keyboard">KEYBOARD</string>
+    <string name="input_enable_title">Turn T-Input on</string>
+    <string name="input_enable_hint">In the system list of keyboards</string>
+    <string name="input_enable_done">T-Input is on</string>
+    <string name="input_enable_action">OPEN</string>
+    <string name="input_choose_title">Use T-Input now</string>
+    <string name="input_choose_hint">Choose it as the current keyboard</string>
+    <string name="input_choose_done">T-Input is the current keyboard</string>
+    <string name="input_choose_action">CHOOSE</string>
+    <string name="input_section_words">WORDS AND VOICE</string>
+    <string name="input_later_title">Voice input and word sync</string>
+    <string name="input_later_hint">Come in a later version</string>
+    <string name="input_section_privacy">PRIVACY</string>
+    <string name="input_privacy_title">Password fields</string>
+    <string name="input_privacy_hint">Microphone and word learning are always off there</string>
+    <string name="input_status_missing">T-Input \u00b7 Dictionary not downloaded</string>
+    <string name="input_section_dictionary">DICTIONARY</string>
+    <string name="input_dictionary_title">rime-ice %1$s (GPL-3.0)</string>
+    <string name="input_dictionary_missing">About 19 MB from github.com/iDvel/rime-ice, under its own licence. Without it the keyboard types plain letters.</string>
+    <string name="input_dictionary_downloading">Downloading\u2026</string>
+    <string name="input_dictionary_downloading_percent">Downloading %1$d%%</string>
+    <string name="input_dictionary_installing">Checking and unpacking\u2026</string>
+    <string name="input_dictionary_compiling">Preparing the dictionary\u2026</string>
+    <string name="input_dictionary_installed">Installed, version %1$s</string>
+    <string name="input_dictionary_broken">The dictionary could not be prepared</string>
+    <string name="input_dictionary_failed">The download did not finish. Try again.</string>
+    <string name="input_dictionary_action">DOWNLOAD</string>
+    <string name="input_notices_title">Open source notices</string>
+    <string name="input_notices_hint">The libraries of the keyboard\u2019s engine</string>
+    <string name="input_notices_action">SHOW</string>
+    <string name="input_notices_missing">The notices are not in this build.</string>
+</resources>

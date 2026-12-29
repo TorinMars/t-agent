@@ -29,7 +29,9 @@ val buildCore = tasks.register<Exec>("buildCore") {
     outputs.file(file("src/main/jniLibs/arm64-v8a/libtagentcore.so"))
     outputs.dir(file("src/main/assets/licenses"))
 }
-tasks.named("preBuild") { dependsOn(buildCore) }
+// -PnoNative (the JVM tests in CI) leaves out the native builds.
+val noNative = providers.gradleProperty("noNative").isPresent
+if (!noNative) tasks.named("preBuild") { dependsOn(buildCore) }
 
 // The phone's member of the private network ("The phone as a member" in docs/design/private-network.md): tagent-mesh-tun from apps/mesh, packed as
 // lib/arm64-v8a/libtagentmesh.so and started by MeshVpnService with the launcher library, like the core.
@@ -42,7 +44,7 @@ val buildMesh = tasks.register<Exec>("buildMesh") {
     inputs.file(rootProject.file("../../scripts/android-app/build-mesh.js"))
     outputs.file(file("src/main/jniLibs/arm64-v8a/libtagentmesh.so"))
 }
-tasks.named("preBuild") { dependsOn(buildMesh) }
+if (!noNative) tasks.named("preBuild") { dependsOn(buildMesh) }
 
 android {
     namespace = "local.tagent.android"
@@ -119,11 +121,14 @@ android {
         // The core is packed byte for byte as scripts/android-app/build-core.js built it (already without symbols): the build's strip step would rewrite it
         // (scripts/android-app/build.js checks the hash in the APK).
         jniLibs.keepDebugSymbols += "**/libtagentcore.so"
+        // Stripped already by rime/native/build.py: kept as it is, so that a delta update reuses it.
+        jniLibs.keepDebugSymbols += "**/librime.so"
         resources.excludes += setOf("META-INF/LICENSE*", "META-INF/AL2.0", "META-INF/LGPL2.1")
     }
 }
 
 dependencies {
+    implementation(project(":keyboard"))
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")

@@ -141,6 +141,7 @@ The person may work on engine K01 with a session that runs on engine TM1 (the ow
 | `app.maps.pinned` | normal | shared | Mind maps pinned |
 | `app.protos` | normal | shared | Prototypes app |
 | `app.protos.pinned` | normal | shared | Prototypes pinned |
+| `app.input` | normal | shared | Keyboard app |
 | `app.learn` | normal | shared | Learn app |
 | `app.learn.pinned` | normal | shared | Learn pinned |
 | `app.mail` | normal or confirm | shared | Mail app (confirm to turn on) |

@@ -1,0 +1,4 @@
+.build/
+.swiftpm/
+dist/
+Sources/CRime/include/rime_api.h

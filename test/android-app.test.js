@@ -1,7 +1,7 @@
 // The Android shell app (apps/android): a Kotlin app around the T-Agent page, built with Gradle on a machine with a JDK 17 and the Android SDK.
 // See apps/android/README.md and scripts/android-app/build.js.
 // - Everywhere: the split of pure files (core/, no android.* or androidx.* import) and screens, the README names every Kotlin file, no CJK
-//   text in the folder but its Chinese resources (res/values-zh), the manifest (link filter, permissions, cleartext), the version from VERSION.json, the four bridge names, the Material
+//   text in the folder but its Chinese resources (res/values-zh, the app's and the keyboard's), the manifest (link filter, permissions, cleartext), the version from VERSION.json, the four bridge names, the Material
 //   Design 2 theme, the ignore file, the Gradle wrapper, and the finders of scripts/android-app/build.js with fake folders.
 // - When a JDK 17 or newer and the Android SDK are found, and CI and TA_SKIP_ANDROID_APP=1 are not set: Gradle runs the unit tests and builds
 //   the debug APK. Nothing is installed, no device or emulator is used. Elsewhere that part is skipped with a message.
@@ -76,9 +76,9 @@ test('apps/android/README.md names every Kotlin file and the build and install c
 // the English); everything else, Kotlin and tests included, has no CJK (write Chinese test text as \u escapes).
 test('the texts of the app are resources: English in values, Chinese only in values-zh (no CJK anywhere else in apps/android or scripts/android-app)', () => {
   let files = 0;
-  const zhFolder = path.join(MAIN, 'res', 'values-zh') + path.sep;
+  const zhFolders = [MAIN, path.join(FOLDER, 'keyboard', 'src', 'main')].map(main => path.join(main, 'res', 'values-zh') + path.sep);
   for (const file of [...walk(FOLDER), ...walk(SCRIPT_DIR)]) {
-    if (BINARY.test(file) || file.startsWith(zhFolder)) continue;
+    if (BINARY.test(file) || zhFolders.some(folder => file.startsWith(folder))) continue;
     files += 1;
     const lines = read(file).split('\n').map((line, index) => [index + 1, line]).filter(([, line]) => CJK.test(line));
     assert.deepEqual(lines, [], `CJK text in ${path.relative(ROOT, file)}`);
@@ -228,9 +228,9 @@ test('the Android-only apps: the registry, the Kotlin doors (core/AppDoors.kt) a
   const android = registry.appsFor('android');
   // The same ids in the same order: adding an Android entry to the registry without its door (or the reverse) fails here.
   assert.deepEqual(pairs.map(pair => pair[0]), android.map(entry => entry.id));
-  // The Android-only entries are native screens; `mesh` and `clipboard` are page apps on the web that also have a native screen for the phone.
+  // The Android-only entries are native screens; `mesh`, `clipboard` and `input` are apps of the web too, with a native screen for the phone.
   const androidOnly = android.filter(entry => !entry.platforms.includes('web'));
-  assert.deepEqual(android.map(entry => entry.id).filter(id => !['mesh', 'clipboard'].includes(id)), androidOnly.map(entry => entry.id));
+  assert.deepEqual(android.map(entry => entry.id).filter(id => !['mesh', 'clipboard', 'input'].includes(id)), androidOnly.map(entry => entry.id));
   assert.deepEqual(androidOnly.map(entry => entry.id), registry.REGISTRY.filter(entry => entry.screen === 'native').map(entry => entry.id), 'every native entry is Android-only and the reverse');
   for (const entry of androidOnly) assert.deepEqual([entry.platforms, entry.screen, entry.nav, entry.pinnable], [['android'], 'native', null, false], `${entry.id} is a native screen of the app, not on the bar or the rail`);
   // Each door leads to an item of App settings (the screens are opened through SettingsActivity: MainActivity.onOpenAppRequested).
@@ -603,7 +603,7 @@ test('build.js: the version, the version code, local.properties text, the option
   assert.throws(() => build.parseArgs(['--wat']), /Unknown option/);
   assert.deepEqual(build.gradleTasks({ debug: false, test: false }), [':app:assembleRelease']);
   assert.deepEqual(build.gradleTasks({ debug: true, test: false }), [':app:assembleDebug']);
-  assert.deepEqual(build.gradleTasks({ debug: false, test: true }), [':app:testDebugUnitTest']);
+  assert.deepEqual(build.gradleTasks({ debug: false, test: true }), [':app:testDebugUnitTest', ':keyboard:testDebugUnitTest', ':rime:testDebugUnitTest']);
   assert.match(build.apkPath({ debug: true }), /outputs\/apk\/debug\/app-debug\.apk$/);
   assert.match(build.apkPath({ debug: false }), /outputs\/apk\/release\/app-release\.apk$/);
   const script = read(path.join(SCRIPT_DIR, 'build.js'));

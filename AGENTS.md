@@ -13,12 +13,20 @@
 - The app lives in its own repository, `TorinMars/t-browser`, which builds, installs and updates it. t-agent has no copy of its source and does not build it: a change to the app is made in t-browser.
 - `lib/browser-app-contract/` holds copies of four t-browser files the server loads. Never edit them here: renew them with `node scripts/sync-browser-app-contract.js --from <t-browser folder>`.
 
+## T-Input, the input method
+
+- `apps/android/keyboard`, `apps/android/rime`, `apps/input-macos` and `apps/input-shared` ("Where it is" in `docs/design/input.md`).
+- Privacy: never log, print, store in a test fixture or send what a person types. Password fields: no engine, no learning, no voice. A new thing that leaves the device is added to `docs/design/input-privacy.md` first and needs the owner's decision.
+- The keyboard runs in `:ime`: it must not read the login cookie or create a WebView there. Its resources start with `input_`.
+- Do not copy code from Squirrel or Trime (GPL-3.0). A new dependency or data set is pinned in `apps/input-shared/pins.json` and listed with its licence; no third-party data is committed.
+- Do not install or replace the Mac input method (identifier `com.torinmars.inputmethod.TInput`) without the owner's approval. On the emulator, put the previous keyboard back after a run.
+
 ## Language
 
 - All source code, comments, documentation, test names, commit messages and agent rules are written in English.
 - User-facing text in the UI, error messages from the server and CLI output are written in English. The Chinese UI is a translation layer: add the Chinese text to `public/js/i18n-zh-ui.js` (client text), `public/js/i18n-zh-server.js` (server messages) or `public/js/i18n-zh-extra.js` (sentences assembled from several pieces), keyed by the exact English text. See "Interface language" in `docs/design/interface-language.md`.
 - The Android app's native screens are translated with Android resources: new native text goes in English into `apps/android/app/src/main/res/values/strings.xml` (or `strings_music.xml`) and in Chinese into the same file under `res/values-zh/`, with the same name and placeholders. Kotlin has no user-facing literals: `core/` returns kinds or keys and the Android side (`Words.kt`) maps them to resources. See "The Android app" in `docs/design/interface-language.md`.
-- Chinese characters may appear only in those dictionaries, in the Android app's `res/values-zh/`, and in test fixtures that exist to prove that Chinese user content (translator input, terminal output, file names) is handled. `test/i18n.test.js` fails when Chinese shows up anywhere else, when an Android string, plural or array has no Chinese or other placeholders, and on English literals handed to the screens in the app's Kotlin. Where a regular expression needs a CJK range, write it with `\u` escapes.
+- Chinese characters may appear only in those dictionaries, in the Android modules' `res/values-zh/`, in the Mac input method's `zh-Hans.lproj`, and in test fixtures that exist to prove that Chinese user content (translator input, terminal output, file names) is handled. `test/i18n.test.js` fails when Chinese shows up anywhere else, when an Android string, plural or array has no Chinese or other placeholders, and on English literals handed to the screens in the app's Kotlin. Where a regular expression needs a CJK range, write it with `\u` escapes.
 - Content created or entered by users (tasks, documents, file names, terminal input) must keep working with Chinese and any other language.
 
 ## One experience on every device and engine

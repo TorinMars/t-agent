@@ -41,7 +41,7 @@ module.exports = {
     { file: 'test/ios-app-swift.test.js', inputs: ['apps/ios/**', 'scripts/ios-app/**'], toolchain: ['swiftc', '--version'] },
     // The Gradle build of the Android app (unit tests and a debug APK) when a JDK 17 and the Android SDK are found; VERSION.json is not an input,
     // since every release changes it and only the version name would differ.
-    { file: 'test/android-app.test.js', inputs: ['apps/android/**', 'scripts/android-app/**', 'services/app-pairing.js', 'test-support/skip-rules/**'], env: ['TA_SKIP_ANDROID_APP', 'JAVA_HOME', 'ANDROID_HOME'], timeout: 600 },
+    { file: 'test/android-app.test.js', inputs: ['apps/android/**', 'apps/input-shared/**', 'scripts/android-app/**', 'services/app-pairing.js', 'test-support/skip-rules/**'], env: ['TA_SKIP_ANDROID_APP', 'JAVA_HOME', 'ANDROID_HOME'], timeout: 600 },
     // The Go tests of the VPN core (go test -race) and its build for the phone, when a Go 1.21 or newer is found.
     {
       file: 'test/android-core-go.test.js', inputs: ['apps/android/core/**', 'scripts/android-app/build-core.js'],
@@ -104,6 +104,7 @@ module.exports = {
   // covered by that (a source that nothing else reaches is still a full run).
   sourceScans: [
     { test: 'test/h5-undeclared-names.test.js', sources: ['scripts/h5-shell/**', 'scripts/mindmap/**', 'scripts/notebook/**', 'public/js/*.js', 'lib/*.{js,mjs}', 'services/attention-schedule.js'] },
+    { test: 'test/input-app.test.js', sources: ['apps/android/{keyboard,rime}/**', 'apps/android/app/src/main/java/local/tagent/android/TAgentApp.kt', 'apps/input-shared/**', 'apps/input-macos/**'] },
   ],
 
   // Files that tests load without a path the selection can follow: a require() with a computed name (`i18n-zh-${name}.js`), a list of file
@@ -226,6 +227,11 @@ module.exports = {
       name: 'mesh',
       sources: [H + 'Mesh*.jsx', H + 'mesh*.mjs', H + 'screen-mesh.jsx'],
       tests: ['scripts/test-h5-mesh-browser.cjs'],
+    },
+    {
+      name: 'input',
+      sources: [H + 'KeyboardApp.jsx', 'apps/input-macos/**', 'apps/input-shared/**'],
+      tests: ['scripts/test-h5-settings-pages-browser.cjs'],
     },
     {
       name: 'clipboard',

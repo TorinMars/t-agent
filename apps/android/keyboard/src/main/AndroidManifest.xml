@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The keyboard (docs/design/input.md). No permissions of its own: the app's INTERNET serves the one dictionary download. Everything runs in the process :ime, so
+     a crash of librime cannot take down the VPN, the notifications or the floating ball, and its memory is separate ("Processes" in docs/design/app-merge.md). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+
+        <service
+            android:name=".ime.TInputService"
+            android:exported="true"
+            android:label="@string/input_app_name"
+            android:permission="android.permission.BIND_INPUT_METHOD"
+            android:process=":ime">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/input_method" />
+        </service>
+
+        <!-- Opened from App settings and from the system's keyboard settings. -->
+        <activity
+            android:name=".KeyboardSettingsActivity"
+            android:exported="true"
+            android:label="@string/input_app_name"
+            android:process=":ime"
+            android:theme="@style/Theme.input_Keyboard" />
+
+        <activity
+            android:name=".NoticesActivity"
+            android:exported="false"
+            android:process=":ime"
+            android:theme="@style/Theme.input_Keyboard" />
+    </application>
+</manifest>

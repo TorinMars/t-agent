@@ -1,6 +1,9 @@
 # Build output and tool state.
 build/
 app/build/
+keyboard/build/
+rime/build/
+rime/.cxx/
 .gradle/
 .kotlin/
 .idea/
@@ -19,3 +22,7 @@ app/src/main/assets/licenses/
 .cache/
 .cxx/
 app/.cxx/
+# The keyboard's librime (rime/native/build.py; the downloads are in ~/.local/share/t-agent/input-vendor).
+rime/src/main/jniLibs/
+rime/src/main/cpp/include/
+rime/src/main/assets/licenses/

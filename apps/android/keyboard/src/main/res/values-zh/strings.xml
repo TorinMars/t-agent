@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="input_app_name">T-Input</string>
+    <string name="input_subtype_name">中文拼音和英文</string>
+
+    <string name="input_mode_pinyin">拼音</string>
+    <string name="input_mode_english">英文</string>
+    <string name="input_status_line">T-Input · %1$s</string>
+    <string name="input_status_preparing">T-Input · 正在准备词库…</string>
+    <string name="input_status_failed">T-Input · 词库准备失败</string>
+    <string name="input_password_notice">密码框：麦克风已关闭，输入的内容不会被学习或同步。</string>
+    <string name="input_voice_later">语音输入将在以后的版本提供。</string>
+    <string name="input_all_candidates">全部候选</string>
+
+    <string name="input_key_delete">删除</string>
+    <string name="input_key_enter">回车</string>
+    <string name="input_key_shift">大写</string>
+    <string name="input_key_break">分词</string>
+    <string name="input_key_space">空格</string>
+    <string name="input_key_language">中英切换</string>
+    <string name="input_key_mic">语音输入，暂不可用</string>
+    <string name="input_key_symbols">数字和符号</string>
+    <string name="input_key_letters">字母</string>
+    <string name="input_key_more">更多符号</string>
+    <string name="input_key_digits">数字</string>
+    <string name="input_open_settings">T-Input 设置</string>
+    <string name="input_hide_keyboard">收起键盘</string>
+    <string name="input_show_all">显示全部候选</string>
+    <string name="input_collapse">收起</string>
+
+    <string name="input_settings_title">T-Input 设置</string>
+    <string name="input_settings_back">返回</string>
+    <string name="input_section_keyboard">键盘</string>
+    <string name="input_enable_title">启用 T-Input</string>
+    <string name="input_enable_hint">在系统的键盘列表中</string>
+    <string name="input_enable_done">T-Input 已启用</string>
+    <string name="input_enable_action">打开</string>
+    <string name="input_choose_title">现在使用 T-Input</string>
+    <string name="input_choose_hint">设为当前键盘</string>
+    <string name="input_choose_done">T-Input 是当前键盘</string>
+    <string name="input_choose_action">选择</string>
+    <string name="input_section_words">词库和语音</string>
+    <string name="input_later_title">语音输入和词库同步</string>
+    <string name="input_later_hint">将在以后的版本提供</string>
+    <string name="input_section_privacy">隐私</string>
+    <string name="input_privacy_title">密码框</string>
+    <string name="input_privacy_hint">那里的麦克风和词语学习始终关闭</string>
+    <string name="input_status_missing">T-Input · 尚未下载词库</string>
+    <string name="input_section_dictionary">词库</string>
+    <string name="input_dictionary_title">rime-ice %1$s（GPL-3.0）</string>
+    <string name="input_dictionary_missing">从 github.com/iDvel/rime-ice 下载约 19 MB，适用其自身的许可证。没有它，键盘只能输入英文字母。</string>
+    <string name="input_dictionary_downloading">正在下载…</string>
+    <string name="input_dictionary_downloading_percent">正在下载 %1$d%%</string>
+    <string name="input_dictionary_installing">正在校验并解压…</string>
+    <string name="input_dictionary_compiling">正在准备词库…</string>
+    <string name="input_dictionary_installed">已安装，版本 %1$s</string>
+    <string name="input_dictionary_broken">词库准备失败</string>
+    <string name="input_dictionary_failed">下载没有完成，请重试。</string>
+    <string name="input_dictionary_action">下载</string>
+    <string name="input_notices_title">开源声明</string>
+    <string name="input_notices_hint">键盘引擎使用的开源库</string>
+    <string name="input_notices_action">查看</string>
+    <string name="input_notices_missing">本版本未包含开源声明。</string>
+</resources>

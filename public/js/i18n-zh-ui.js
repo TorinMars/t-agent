@@ -7054,3 +7054,12 @@ I18n.add({
   'Rewind from the menu': '从菜单回退',
   'Fork from the menu': '从菜单分叉',
 });
+// The Keyboard app (scripts/h5-shell/KeyboardApp.jsx, the registry).
+I18n.add({
+  'T-Input, the input method': 'T-Input 输入法',
+  'Type Chinese and English with T-Input': '用 T-Input 输入中文和英文',
+  'T-Input types Chinese pinyin and English. On an Android phone it comes with the T-Agent app: turn it on and download its dictionary in the app.': 'T-Input 可输入中文拼音和英文。在 Android 手机上它随 T-Agent 应用一起提供：在应用中启用并下载词库。',
+  'On a Mac, build it in the T-Agent folder with npm run build:mac-input and install it as apps/input-macos/README.md says.': '在 Mac 上，在 T-Agent 目录中运行 npm run build:mac-input 构建，然后按 apps/input-macos/README.md 安装。',
+  'Keyboard on this phone': '本机键盘设置',
+  'Keyboard settings': '键盘设置',
+});

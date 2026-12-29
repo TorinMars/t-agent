@@ -8,7 +8,9 @@
 //
 //   node scripts/android-app/build.js            release APK (signed with apps/android/signing.properties, else the debug keystore)
 //   node scripts/android-app/build.js --debug    debug APK
-//   node scripts/android-app/build.js --test     only the unit tests (:app:testDebugUnitTest)
+//   node scripts/android-app/build.js --test     only the unit tests (testDebugUnitTest of :app, :keyboard and :rime)
+//
+// The keyboard's librime (apps/android/rime) also needs Python 3, the NDK and CMake 3.31.6; see docs/design/input-engine.md.
 //
 // It needs a JDK 17 or newer and the Android SDK (platform 35, build tools); nothing is installed by this script. The finders look at
 // the environment first (JAVA_HOME, ANDROID_HOME, ANDROID_SDK_ROOT), then at the places T-Agent machines use.
@@ -100,7 +102,7 @@ function parseArgs(argv) {
 }
 
 function gradleTasks(options) {
-  if (options.test) return [':app:testDebugUnitTest'];
+  if (options.test) return [':app:testDebugUnitTest', ':keyboard:testDebugUnitTest', ':rime:testDebugUnitTest'];
   return [options.debug ? ':app:assembleDebug' : ':app:assembleRelease'];
 }
 
@@ -273,14 +275,16 @@ function findAapt2(sdk) {
 
 // The problems of a release build after R8 (an empty list when it is sound). `mapping`: R8's mapping text; `seeds`: R8's seeds.txt (what the keep rules
 // kept, with its name); `manifest`: the merged manifest; `resources`: the APK's resource names (null when aapt2 is missing: then it says so).
-function releaseProblems({ mapping, seeds, manifest, resources, chinese, resDir, javaDir }) {
+function releaseProblems({ mapping, seeds, manifest, resources, chinese, resDir, javaDir, libraries = [] }) {
   const problems = [];
   const classes = mappingClasses(mapping);
   if (!classes.size) return ['R8 wrote no mapping'];
-  for (const name of [...manifestClasses(manifest), ...resourceClasses(resDir), ...importedKeptClasses(javaDir)]) {
+  // The app's own sources and resources, and those of its library modules (keyboard, rime).
+  const modules = [{ resDir, javaDir }, ...libraries];
+  for (const name of [...manifestClasses(manifest), ...modules.flatMap(module => [...resourceClasses(module.resDir), ...importedKeptClasses(module.javaDir)])]) {
     if (!classes.has(name)) problems.push(`${name} (named by the manifest, the app's XML or its sources) is not in the release build`);
   }
-  for (const [name, methods] of nativeClasses(javaDir)) {
+  for (const [name, methods] of modules.flatMap(module => [...nativeClasses(module.javaDir)])) {
     if (!classes.has(name)) { problems.push(`${name} with native methods is not in the release build`); continue; }
     // A native method has no code, so the mapping lists it only when it is renamed; seeds.txt lists it when a keep rule holds its name.
     const block = mappingBlock(mapping, name);
@@ -291,9 +295,9 @@ function releaseProblems({ mapping, seeds, manifest, resources, chinese, resDir,
     }
   }
   if (resources === null) problems.push('aapt2 was not found: the resources of the release build were not checked');
-  else for (const name of declaredResources(resDir)) if (!resources.has(name)) problems.push(`the resource ${name} was removed from the release build`);
+  else for (const name of modules.flatMap(module => [...declaredResources(module.resDir)])) if (!resources.has(name)) problems.push(`the resource ${name} was removed from the release build`);
   // The Chinese strings must survive the language filter (undefined: not checked, null with the English ones: aapt2 is missing, said above).
-  if (resources !== null && chinese) for (const name of declaredChinese(resDir)) if (!chinese.has(name)) problems.push(`the Chinese of ${name} was removed from the release build (the language filter)`);
+  if (resources !== null && chinese) for (const name of modules.flatMap(module => [...declaredChinese(module.resDir)])) if (!chinese.has(name)) problems.push(`the Chinese of ${name} was removed from the release build (the language filter)`);
   return problems;
 }
 
@@ -390,6 +394,7 @@ function main(argv = process.argv.slice(2)) {
         chinese: dump && dump.status === 0 ? apkChinese(dump.stdout) : undefined,
         resDir: path.join(APP_DIR, 'app', 'src', 'main', 'res'),
         javaDir: path.join(APP_DIR, 'app', 'src', 'main', 'java'),
+        libraries: ['keyboard', 'rime'].map(name => ({ resDir: path.join(APP_DIR, name, 'src', 'main', 'res'), javaDir: path.join(APP_DIR, name, 'src', 'main', 'java') })),
       });
     } catch (error) {
       problems = [`the release build could not be checked: ${error.message}`];

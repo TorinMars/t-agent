@@ -1,0 +1,9 @@
+# T-Input's changes to rime-ice's default.yaml. librime reads *.custom.yaml from
+# the user data folder, so each app copies this folder there before deploying.
+patch:
+  # Full pinyin only (simplified, 26 keys).
+  schema_list:
+    - schema: rime_ice
+  "menu/page_size": 5
+  # No Rime schema menu: the apps have their own menus.
+  "switcher/hotkeys": []

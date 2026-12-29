@@ -11,8 +11,8 @@ const { execFileSync } = require('node:child_process');
 const RECORD = 'built-from.json';
 const PRODUCTS = {
   mesh: { dist: 'apps/mesh/dist/release', inputs: ['apps/mesh', 'scripts/mesh/build.js'] },
-  // The APK holds the private network's phone member, so apps/mesh is one of its sources. The version of VERSION.json is compared with t-agent.json instead.
-  android: { dist: 'apps/android/dist', inputs: ['apps/android', 'apps/mesh', 'scripts/android-app'] },
+  // The APK holds the private network's phone member, so apps/mesh is one of its sources, and the keyboard's pins and patches in apps/input-shared are too. The version of VERSION.json is compared with t-agent.json instead.
+  android: { dist: 'apps/android/dist', inputs: ['apps/android', 'apps/mesh', 'apps/input-shared', 'scripts/android-app'] },
 };
 
 const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');

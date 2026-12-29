@@ -2,6 +2,9 @@ package local.tagent.android
 
 import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
+import android.view.inputmethod.InputMethodManager
+import local.tagent.android.keyboard.KeyboardSettingsActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import local.tagent.android.core.AppSettings
 import local.tagent.android.core.FloatBallSettings
@@ -101,6 +104,7 @@ class SettingsActivity : SettingsScreen() {
                 SettingsItem.REMOTE_ADB -> R.string.settings_remote_adb to R.drawable.ic_settings_remote_adb
                 SettingsItem.BLUETOOTH_BATTERY -> R.string.bt_battery_title to R.drawable.ic_settings_bluetooth_battery
                 SettingsItem.CLIPBOARD -> R.string.settings_clipboard to R.drawable.ic_clipboard
+                SettingsItem.KEYBOARD -> R.string.settings_keyboard to R.drawable.ic_settings_keyboard
                 SettingsItem.MUSIC -> R.string.settings_music to R.drawable.ic_music_note
                 SettingsItem.NOTIFICATIONS -> R.string.settings_notifications to R.drawable.ic_settings_notifications
                 SettingsItem.ACCOUNT -> R.string.settings_account to R.drawable.ic_settings_account
@@ -124,6 +128,7 @@ class SettingsActivity : SettingsScreen() {
             SettingsItem.REMOTE_ADB -> startActivity(forward(AdbActivity::class.java))
             SettingsItem.BLUETOOTH_BATTERY -> startActivity(forward(BluetoothBatteryActivity::class.java))
             SettingsItem.CLIPBOARD -> startActivity(forward(ClipboardActivity::class.java))
+            SettingsItem.KEYBOARD -> startActivity(Intent(this, KeyboardSettingsActivity::class.java))
             SettingsItem.MUSIC -> {
                 // The person is past the main screen's lock: T-Music's screens do not ask again ("Entry points" in docs/design/android-music.md).
                 MusicLock.markUnlocked()
@@ -200,6 +205,8 @@ class SettingsActivity : SettingsScreen() {
             clipboardOn = ClipboardSync.enabled(this),
             clipboardShare = ClipboardSync.shares(this),
             music = music,
+            keyboardOn = getSystemService(InputMethodManager::class.java).enabledInputMethodList.any { it.packageName == packageName },
+            keyboardChosen = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.startsWith("$packageName/") == true,
             musicDetail = playing?.title ?: songs?.let { MusicLibrary.filter(it, showShort).size.toString() }.orEmpty(),
         )
     }
@@ -219,6 +226,9 @@ class SettingsActivity : SettingsScreen() {
             SummaryKey.CLIPBOARD_APP_OFF -> getString(R.string.settings_clipboard_app_off)
             SummaryKey.CLIPBOARD_PAUSED -> getString(R.string.settings_clipboard_paused)
             SummaryKey.CLIPBOARD_ON -> getString(R.string.settings_clipboard_on)
+            SummaryKey.KEYBOARD_OFF -> getString(R.string.settings_keyboard_off)
+            SummaryKey.KEYBOARD_ON -> getString(R.string.settings_keyboard_on)
+            SummaryKey.KEYBOARD_CHOSEN -> getString(R.string.settings_keyboard_chosen)
             SummaryKey.BALL_SHOWN -> getString(R.string.settings_ball_line_shown)
             SummaryKey.BALL_HIDDEN -> getString(R.string.settings_ball_line_hidden)
             SummaryKey.BALL_OFF -> getString(R.string.settings_skip_state_off)

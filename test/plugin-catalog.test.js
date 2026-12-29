@@ -64,7 +64,7 @@ test('the one list: apps and plugins by name, installed or available, with their
   const counts = catalogueCounts(items);
   assert.equal(counts.installed + counts.available, items.length);
   const ids = rows => rows.map(item => (item.app ? item.app.id : item.entry.id));
-  assert.deepEqual(ids(tabItems(items, { tab: 'available' })).sort(), ['clipboard', 'engine-proxy', 'learn', 'mesh', 'old-one', 'pager'].filter(id => by(id) && !by(id).installed).sort());
+  assert.deepEqual(ids(tabItems(items, { tab: 'available' })).sort(), ['clipboard', 'engine-proxy', 'input', 'learn', 'mesh', 'old-one', 'pager'].filter(id => by(id) && !by(id).installed).sort());
   assert.deepEqual(ids(tabItems(items, { tab: 'installed', kind: 'listener' })), ['claude', 'word-count']);
   assert.deepEqual(ids(tabItems(items, { tab: 'available', q: 'pages YOU' })), ['pager']);
   assert.deepEqual(ids(tabItems(items, { tab: 'installed', q: 'pages YOU' })), []);
@@ -132,7 +132,7 @@ test('a page has its sections: features without Every device, built-in ones that
   // The parts of the plugins are in the group Apps and plugins, those of T-Attention in its page of General, those of an app in the app's page of the Settings home.
   for (const [id, [group, , page]] of Object.entries(PARTS)) {
     if (!page) continue;
-    if (page.startsWith('app:')) { assert.equal(group, page, id); assert.ok(pageOfPart(id) === page || ['usage-time', 'usage-memories', 'usage-digest', 'engine-proxy', 'mesh', 'clipboard', 'editor'].includes(id), id); } else if (page === 'feature:attention') { assert.equal(group, 't-attention', id); assert.equal(pageOfPart(id), page, id); }
+    if (page.startsWith('app:')) { assert.equal(group, page, id); assert.ok(pageOfPart(id) === page || ['usage-time', 'usage-memories', 'usage-digest', 'engine-proxy', 'mesh', 'clipboard', 'editor', 'input'].includes(id), id); } else if (page === 'feature:attention') { assert.equal(group, 't-attention', id); assert.equal(pageOfPart(id), page, id); }
     else { assert.equal(group, 'plugins', id); assert.equal(pageOfPart(id), page, id); }
   }
   assert.equal(pageOfPart('learn-enabled'), 'app:learn');

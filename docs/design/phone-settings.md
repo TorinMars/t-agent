@@ -52,6 +52,7 @@ Not covered, and why:
 - The app's language: follows the language chosen on the page.
 - Notification channels, Do Not Disturb, the full-screen permission of calls, the maker's autostart page, test notification and test call: Android's own screens or one-off actions.
 - Joining the private network the first time, and replacing another app's VPN: the person agrees on the phone.
+- The keyboard (T-Input): it has no setting of its own yet (it only remembers the last language used); turning it on is Android's own screen and downloading the dictionary is an action.
 - T-Music playlists and favourites, export and import, the lyric folder grants: content and Android grants.
 - "Reset to defaults", "Check for updates", "Update now": actions, not settings.
 

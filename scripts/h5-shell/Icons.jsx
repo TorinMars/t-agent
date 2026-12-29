@@ -193,6 +193,8 @@ PATHS.noteShrink = 'M881.7 187.4l-45.1-45.1a8.03 8.03 0 00-11.3 0L667.8 299.9l-5
 // SELF-DRAWN ICONS. Used only where the library has no clearly recognisable icon (see "UI icons" in AGENTS.md). Drawn on a 24 grid as outlines
 // (stroke 1.5, round caps and joins, no fill), so they match the weight of the library icons at 22px. They use the standard keyboard symbols.
 export const DRAWN = {
+  // The Keyboard app (T-Input): a keyboard with its keys and space bar. The library has no keyboard icon in this repository.
+  keyboard: 'M3 6.5h18v11H3z M6.5 10h.01 M10 10h.01 M13.5 10h.01 M17 10h.01 M8 14h8',
   // Claude chat (the library's bulb, robot, unordered-list and layout icons are not in this repository; drawn on the same grid): a run command, a
   // thought, a sub-agent, a to-do list, the side panel, the command slash, send and jump down; the status row's git branch.
   branch: 'M7 4.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z M7 15.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z M17 6.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z M7 8.5v7 M17 10.5c0 3.5-4 3-10 5',

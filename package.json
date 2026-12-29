@@ -22,7 +22,8 @@
     "build:android": "node scripts/android-app/build.js",
     "build:mesh": "node scripts/mesh/build.js",
     "build:mindmap": "esbuild scripts/mindmap/entry.js --bundle --minify --format=iife --global-name=MindMapUI --jsx=automatic --loader:.css=text --define:process.env.NODE_ENV=\\\"production\\\" --outfile=public/js/mindmap-ui.js",
-    "build:notebook": "esbuild scripts/notebook/entry.js --bundle --minify --format=iife --global-name=NotebookUI --jsx=automatic --loader:.css=text --define:process.env.NODE_ENV=\\\"production\\\" --outfile=public/js/notebook-ui.js"
+    "build:notebook": "esbuild scripts/notebook/entry.js --bundle --minify --format=iife --global-name=NotebookUI --jsx=automatic --loader:.css=text --define:process.env.NODE_ENV=\\\"production\\\" --outfile=public/js/notebook-ui.js",
+    "build:mac-input": "sh apps/input-macos/scripts/build.sh"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.355",

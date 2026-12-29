@@ -152,6 +152,23 @@ func runSnipSelfTest(check: (String, Bool) -> Void) {
           && snipResize(rect, handle: .bottomRight, to: CGPoint(x: 5000, y: 5000), in: screen).maxX == 960)
     check("snip geometry: moving keeps the size and stays on the screen", snipMove(rect, dx: -500, dy: 5000, in: screen) == CGRect(x: 0, y: 480, width: 200, height: 120)
           && snipMove(rect, dx: 10, dy: -10, in: screen) == CGRect(x: 110, y: 90, width: 200, height: 120))
+    check("snip geometry: the border between the handles, 6 points each side",
+          snipHit(at: CGPoint(x: 150, y: 100), of: rect) == .border && snipHit(at: CGPoint(x: 150, y: 95), of: rect) == .border
+          && snipHit(at: CGPoint(x: 305, y: 140), of: rect) == .border && snipHit(at: CGPoint(x: 150, y: 215), of: rect) == .border
+          && snipHit(at: CGPoint(x: 150, y: 93), of: rect) == .outside && snipHit(at: CGPoint(x: 150, y: 107), of: rect) == .inside
+          && snipHit(at: CGPoint(x: 200, y: 100), of: rect) == .handle(.top)
+          && snipHit(at: CGPoint(x: 12, y: 2), of: CGRect(x: 0, y: 0, width: 40, height: 8)) == .border)
+    check("snip cursors: a hand on the border, resize cursors on the handles",
+          snipHoverCursor(at: CGPoint(x: 150, y: 100), selection: rect) == .openHand
+          && snipHoverCursor(at: CGPoint(x: 150, y: 150), selection: rect) == .crosshair && snipHoverCursor(at: .zero, selection: nil) == .crosshair
+          && SnipHandle.allCases.map { snipCursor(for: $0) } == [.resizeFalling, .resizeUpDown, .resizeRising, .resizeLeftRight,
+                                                                 .resizeFalling, .resizeUpDown, .resizeRising, .resizeLeftRight])
+    check("snip text field: as wide as its content, a small minimum, inside the selection",
+          snipTextFieldFrame(at: CGPoint(x: 120, y: 130), content: 0, height: 26, in: rect) == CGRect(x: 120, y: 130, width: 24, height: 26)
+          && snipTextFieldFrame(at: CGPoint(x: 120, y: 130), content: 80, height: 26, in: rect).width == 80
+          && snipTextFieldFrame(at: CGPoint(x: 120, y: 130), content: 900, height: 26, in: rect).maxX == 300
+          && snipTextFieldFrame(at: CGPoint(x: 298, y: 215), content: 0, height: 26, in: rect) == CGRect(x: 276, y: 194, width: 24, height: 26)
+          && snipTextFieldFrame(at: CGPoint(x: 90, y: 90), content: 0, height: 26, in: rect).origin == rect.origin)
 
     // Keys, nudge.
     func key(_ code: Int, _ letter: String = "", _ flags: NSEvent.ModifierFlags = []) -> SnipKey? {
@@ -439,6 +456,8 @@ func runSnipSelfTest(check: (String, Bool) -> Void) {
     view.perform(.cancel)
     check("snip overlay: copy, save, pin, close", results == [.copy, .save, .pin, .cancel])
 
+    runSnipEditingSelfTest(check: check)
+
     // Text.
     let lines = [SnipLine(text: "second", rect: CGRect(x: 0.1, y: 0.5, width: 0.3, height: 0.1)),
                  SnipLine(text: "right", rect: CGRect(x: 0.6, y: 0.11, width: 0.2, height: 0.1)),
@@ -472,6 +491,80 @@ func runSnipSelfTest(check: (String, Bool) -> Void) {
     check("snip text mode: Cmd+C copies the chosen lines", copied.last == reading.textView?.lines.first?.text)
     reading.perform(.cancel)
     check("snip text mode: Esc leaves it first", reading.textView == nil && !reading.toolbar.isHidden)
+}
+
+// MARK: - Several texts, moving the area
+
+private func runSnipEditingSelfTest(check: (String, Bool) -> Void) {
+    let area = CGRect(x: 100, y: 100, width: 300, height: 200)
+    let view = snipPreviewOverlay()
+    var results: [SnipFinish] = []
+    view.onFinish = { finish, _, _ in results.append(finish) }
+    view.select(area)
+    view.use(.text)
+    func click(_ point: CGPoint) {
+        view.press(at: point)
+        view.release(at: point)
+    }
+    func type(_ text: String) {
+        view.editor?.stringValue = text
+        view.fitEditor()
+    }
+
+    click(CGPoint(x: 130, y: 150))
+    let narrow = view.editor?.frame.width ?? 0
+    type("First note")
+    let grown = view.editor?.frame.width ?? 0
+    check("snip text tool: the field starts small and grows while typing", narrow == 24 && grown > 60 && grown < 200)
+    click(CGPoint(x: 300, y: 150))
+    check("snip text tool: one click on the same line keeps the text and starts the next",
+          view.document.shapes.map { $0.text } == ["First note"] && view.editor?.frame.minX == 300 && view.editor?.stringValue == "")
+    click(CGPoint(x: 200, y: 250))
+    check("snip text tool: an empty text adds nothing", view.document.shapes.count == 1 && view.editor?.frame.minX == 200)
+    type("Second")
+    click(CGPoint(x: 600, y: 500))
+    check("snip text tool: a click outside only keeps the text", view.editor == nil && view.document.shapes.count == 2 && view.selection == area)
+    click(CGPoint(x: 390, y: 150))
+    type(String(repeating: "long ", count: 40))
+    check("snip text tool: the field stays inside the selection", view.editor.map { area.contains($0.frame) && $0.frame.maxX == area.maxX } == true)
+    view.perform(.cancel)
+
+    // Moving and resizing with a tool chosen and drawings present.
+    let shapes = view.document.shapes
+    let start = CGPoint(x: 200, y: 100)
+    check("snip area: a hand on the border with a tool chosen", view.cursor(at: start) == .openHand)
+    view.press(at: start)
+    check("snip area: a closed hand while moving", view.cursor(at: start) == .closedHand)
+    view.move(to: CGPoint(x: 230, y: 120))
+    view.release(at: CGPoint(x: 230, y: 120))
+    let moved = area.offsetBy(dx: 30, dy: 20)
+    check("snip area: the border moves it, the drawings stay", view.selection == moved && view.document.shapes == shapes && view.editor == nil)
+    check("snip area: the picture is cut at the new place", view.output().map { result in
+        let cut = result.image.cg, scale = view.shot.image.scale
+        let expected = snipRender(base: view.shot.image, selection: moved, shapes: shapes)
+        let a = snipPixel(cut, x: 4, y: 4), b = snipPixel(view.shot.image.cg, x: Int(moved.minX * scale) + 4, y: Int(moved.minY * scale) + 4)
+        return cut.width == Int(moved.width * scale) && a != nil && b != nil && a! == b!
+            && NSBitmapImageRep(cgImage: cut).representation(using: .png, properties: [:])
+            == expected.flatMap { NSBitmapImageRep(cgImage: $0.cg).representation(using: .png, properties: [:]) }
+    } ?? false)
+
+    view.press(at: CGPoint(x: moved.maxX, y: moved.maxY))
+    view.move(to: CGPoint(x: moved.maxX + 40, y: moved.maxY + 10))
+    view.release(at: CGPoint(x: moved.maxX + 40, y: moved.maxY + 10))
+    check("snip area: a handle resizes it with drawings present",
+          view.selection == CGRect(x: moved.minX, y: moved.minY, width: moved.width + 40, height: moved.height + 10) && view.document.shapes == shapes)
+
+    view.use(nil)
+    let now = view.selection!
+    view.press(at: CGPoint(x: now.midX, y: now.midY))
+    view.move(to: CGPoint(x: now.midX - 30, y: now.midY - 20))
+    view.release(at: CGPoint(x: now.midX - 30, y: now.midY - 20))
+    check("snip area: without a tool a drag inside still moves it", view.selection == now.offsetBy(dx: -30, dy: -20))
+    view.press(at: CGPoint(x: 800, y: 550))
+    view.release(at: CGPoint(x: 800, y: 550))
+    check("snip area: with drawings a click outside keeps it", view.selection == now.offsetBy(dx: -30, dy: -20))
+    view.press(at: CGPoint(x: now.minX + 20, y: now.minY - 20 + 3), clickCount: 2)
+    check("snip area: a double click near the border still copies", results == [.copy])
 }
 
 // MARK: - Recorded shortcuts

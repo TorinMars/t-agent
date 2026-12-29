@@ -1,0 +1,24 @@
+# Fetched engine, dictionaries and build output: never committed
+/vendor/
+build/
+dist/
+.build/
+.gradle/
+.cxx/
+local.properties
+DerivedData/
+
+# Keys, tokens and pairing files: never committed
+*.keystore
+*.jks
+*.p12
+signing.properties
+*pairing*.json
+
+# A person's own words: never committed
+*.userdb/
+*.userdb.txt
+custom_phrase.txt
+
+*.log
+.DS_Store

@@ -22,3 +22,6 @@ custom_phrase.txt
 
 *.log
 .DS_Store
+
+# SwiftPM
+.swiftpm/

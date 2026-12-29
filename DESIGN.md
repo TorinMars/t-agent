@@ -211,7 +211,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.384.0 Restart all engines together (now or when all are idle); the chat's model menu stays open until Done and only the clicked words react; whole translation one Chinese line per sentence with two-way highlight
 > v2.385.0 Sessions can use the browser of a linked computer: a switch on that computer (off by default, T-Agent Browser only), its approvals also answerable on the session's computer and phone, no fallback to another browser
 > v2.385.1 Fix the VPN (TUN) mode that never started (a syntax error in the start script); a failed start or stop now records its step and macOS error number in the VPN log and shows it on the card
 > v2.385.2 VPN (TUN): the root core gets the geo and provider data files of the normal core, keeps its output in a log, and shows its last error line on the card
@@ -231,3 +230,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.396.0 Agents can edit and reorder a task's links with tcli task link edit and move
 > v2.396.1 A tap on the suggested message sends it, a stopped chat turn says Interrupted, and Mac screenshots take several texts and can be moved after annotating
 > v2.397.0 A new Mail inbox: clear unread marks, read on open, an unread count with Mark all as read and Undo, date headings and previews without style code
+> v2.397.1 Chat sessions on DeepSeek and GLM list the provider's own models and let you choose the effort levels they support

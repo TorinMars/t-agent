@@ -15,6 +15,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.switchmaterial.SwitchMaterial
+import local.tagent.android.core.ImeBridge
+import local.tagent.android.keyboard.voice.BridgeClient
 import local.tagent.android.keyboard.ime.color
 import local.tagent.android.keyboard.ime.dp
 import local.tagent.android.keyboard.ime.icon
@@ -44,7 +47,55 @@ class KeyboardSettingsActivity : AppCompatActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // The system's keyboard picker is a dialog, so this is when its result shows.
-        if (hasFocus) show()
+        if (hasFocus) {
+            show()
+            readSwitches()
+        }
+    }
+
+    // The switches live in the app's main process (ImeBridgeProvider): tcli phone reads and changes them there.
+    private var voiceOn = true
+    private var clipOn = true
+
+    private fun readSwitches() = Thread {
+        val (voice, clip) = BridgeClient.settings(applicationContext)
+        runOnUiThread {
+            voiceOn = voice
+            clipOn = clip
+            show()
+        }
+    }.start()
+
+    private fun switchRow(title: Int, hint: Int, name: String, on: Boolean): View {
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(label(getString(title), 15f, R.color.input_text))
+            addView(label(getString(hint), 12f, R.color.input_dim).apply { setPadding(0, dp(4), 0, 0) })
+        }
+        val toggle = SwitchMaterial(this).apply {
+            isChecked = on
+            contentDescription = getString(title)
+            minWidth = dp(48)
+            minHeight = dp(48)
+        }
+        toggle.setOnCheckedChangeListener { _, checked ->
+            if (name == ImeBridge.SETTING_VOICE) voiceOn = checked else clipOn = checked
+            Thread { BridgeClient.set(applicationContext, name, checked) }.start()
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(
+                LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    minimumHeight = dp(56)
+                    setPadding(dp(16), dp(8), dp(16), dp(8))
+                    addView(texts, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                    addView(toggle)
+                },
+                LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT),
+            )
+            addView(View(context).apply { setBackgroundColor(color(R.color.input_line)) }, LinearLayout.LayoutParams(MATCH_PARENT, dp(1)))
+        }
     }
 
     private fun show() {
@@ -72,8 +123,12 @@ class KeyboardSettingsActivity : AppCompatActivity() {
                 startActivity(Intent(this, NoticesActivity::class.java))
             },
         )
+        rows.addView(section(R.string.input_section_voice))
+        rows.addView(switchRow(R.string.input_voice_title, R.string.input_voice_hint, ImeBridge.SETTING_VOICE, voiceOn))
+        rows.addView(section(R.string.input_section_clipboard))
+        rows.addView(switchRow(R.string.input_clip_title, R.string.input_clip_hint, ImeBridge.SETTING_CLIP_SEND, clipOn))
         rows.addView(section(R.string.input_section_words))
-        rows.addView(row(R.string.input_later_title, R.string.input_later_hint))
+        rows.addView(row(R.string.input_words_title, R.string.input_words_hint))
         rows.addView(section(R.string.input_section_privacy))
         rows.addView(row(R.string.input_privacy_title, R.string.input_privacy_hint))
 

@@ -13,4 +13,5 @@
     <color name="input_primary">#90CAF9</color>
     <color name="input_on_primary">#0B1A26</color>
     <color name="input_warning">#FFCC80</color>
+    <color name="input_error">#CF6679</color>
 </resources>

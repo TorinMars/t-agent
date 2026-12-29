@@ -396,6 +396,12 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- The keyboard's door to the main process (ImeBridgeProvider.kt): only this app's own processes reach it. -->
+        <provider
+            android:name=".ImeBridgeProvider"
+            android:authorities="${applicationId}.imebridge"
+            android:exported="false" />
+
         <!-- The PackageInstaller's answers for the app's own updates (Updater.kt). -->
         <receiver
             android:name=".UpdateReceiver"

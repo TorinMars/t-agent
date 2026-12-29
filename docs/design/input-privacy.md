@@ -6,17 +6,17 @@ An input method sees everything a person types. These rules are fixed; a change 
 
 ## Stays on the device
 
-Keys, composing text, candidates, committed text, the text around the cursor, which app is in front, clipboard contents. None of it is sent, logged or
-kept beyond the user dictionary and the custom phrases. There is no telemetry, no crash upload and no analytics. The app does not read the text
+Keys, composing text, candidates, committed text, the text around the cursor, which app is in front. None of it is sent, logged or
+kept beyond the user dictionary and the custom phrases. Copied text is the one exception, listed below. There is no telemetry, no crash upload and no analytics. The app does not read the text
 around the cursor except what one editing action needs at that moment.
 
 ## May leave the device: the complete list
 
-Today, one thing:
-
 1. The dictionary download on the settings screen: a plain request to rime-ice's GitHub release page, carrying nothing about the person or what they type.
+2. Voice input, while the person holds the key: a request for a short-lived speech token to T-Agent (the main engine from the phone, this computer from the Mac), and the audio to the speech service chosen in T-Agent, straight from the device over TLS.
+3. On Android only, with "Send what I copy" and the shared clipboard on: copied text to the shared clipboard in T-Agent, with the skips of "Clipboard auto-send" in [input.md](input.md).
 
-Planned, each needing its own change to this document first: a speech token request to the main engine and, while voice input is used, the audio to the speech service chosen in T-Agent (straight from the device over TLS); word snapshots to the main engine when word sync is on. Nothing typed reaches a model.
+Planned, needing its own change to this document first: word snapshots to the main engine when word sync is on. Nothing typed reaches a model.
 
 ## Sensitive fields
 

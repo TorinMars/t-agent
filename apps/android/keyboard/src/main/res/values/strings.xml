@@ -9,7 +9,6 @@
     <string name="input_status_preparing">T-Input · Preparing the dictionary…</string>
     <string name="input_status_failed">T-Input · The dictionary could not be prepared</string>
     <string name="input_password_notice">Password field. Microphone is off and nothing you type is learned or synced.</string>
-    <string name="input_voice_later">Voice input comes in a later version.</string>
     <string name="input_all_candidates">All candidates</string>
 
     <string name="input_key_delete">Delete</string>
@@ -18,7 +17,6 @@
     <string name="input_key_break">Syllable break</string>
     <string name="input_key_space">Space</string>
     <string name="input_key_language">Chinese or English</string>
-    <string name="input_key_mic">Voice input, not available yet</string>
     <string name="input_key_symbols">Numbers and symbols</string>
     <string name="input_key_letters">Letters</string>
     <string name="input_key_more">More symbols</string>
@@ -39,9 +37,7 @@
     <string name="input_choose_hint">Choose it as the current keyboard</string>
     <string name="input_choose_done">T-Input is the current keyboard</string>
     <string name="input_choose_action">CHOOSE</string>
-    <string name="input_section_words">WORDS AND VOICE</string>
-    <string name="input_later_title">Voice input and word sync</string>
-    <string name="input_later_hint">Come in a later version</string>
+    <string name="input_section_words">WORDS</string>
     <string name="input_section_privacy">PRIVACY</string>
     <string name="input_privacy_title">Password fields</string>
     <string name="input_privacy_hint">Microphone and word learning are always off there</string>
@@ -61,4 +57,36 @@
     <string name="input_notices_hint">The libraries of the keyboard\u2019s engine</string>
     <string name="input_notices_action">SHOW</string>
     <string name="input_notices_missing">The notices are not in this build.</string>
+    <string name="input_voice_listening">Listening</string>
+    <string name="input_voice_cancel">Cancel</string>
+    <string name="input_voice_finishing">Finishing</string>
+    <string name="input_voice_release">Release to insert \u00b7 Slide up to cancel</string>
+    <string name="input_voice_release_cancel">Release to cancel. Nothing is inserted.</string>
+    <string name="input_voice_wait">Waiting for the last words\u2026</string>
+    <string name="input_voice_off_field">Voice input is off in this field.</string>
+    <string name="input_voice_off_setting">Voice input is off. Turn it on in T-Input settings.</string>
+    <string name="input_voice_permission">Voice input needs the microphone: allow it for T-Agent, then hold the key again.</string>
+    <string name="input_voice_microphone">The microphone cannot be used now. Another app may be using it.</string>
+    <string name="input_voice_signed_out">Voice input needs T-Agent: sign in to it in the T-Agent app.</string>
+    <string name="input_voice_offline">No connection to T-Agent. Check the network.</string>
+    <string name="input_voice_unavailable">T-Agent gives no voice access: sign in again in the app, or update T-Agent.</string>
+    <string name="input_voice_main_engine">Voice input works with the main engine only. Sign in to it in the T-Agent app.</string>
+    <string name="input_voice_not_set_up">Voice input is not set up in T-Agent (Settings, Voice input).</string>
+    <string name="input_voice_failed">Voice input failed: %1$s</string>
+    <string name="input_voice_no_provider">Cannot reach the speech service. Check the network.</string>
+    <string name="input_voice_timeout">Speech recognition did not finish in time.</string>
+    <string name="input_voice_key">Tencent Cloud refused the key: check it in T-Agent.</string>
+    <string name="input_voice_key_permission">The Tencent Cloud key has no permission for speech recognition.</string>
+    <string name="input_voice_not_enabled">Speech recognition is not enabled in the Tencent Cloud account.</string>
+    <string name="input_voice_quota">No speech recognition quota left, or the account is overdue.</string>
+    <string name="input_voice_busy">Too many speech connections. Try again later.</string>
+    <string name="input_section_voice">VOICE</string>
+    <string name="input_voice_title">Voice input</string>
+    <string name="input_voice_hint">Hold the mic key to speak. The sound goes from this phone to the speech service of your T-Agent. Off in password fields.</string>
+    <string name="input_section_clipboard">CLIPBOARD</string>
+    <string name="input_clip_title">Send what I copy</string>
+    <string name="input_clip_hint">While T-Input is your keyboard, new text you copy goes to the shared clipboard. Passwords and secrets are skipped. The shared clipboard must be on.</string>
+    <string name="input_words_title">Word sync</string>
+    <string name="input_words_hint">Comes in a later version</string>
+    <string name="input_key_mic">Voice input, hold to speak</string>
 </resources>

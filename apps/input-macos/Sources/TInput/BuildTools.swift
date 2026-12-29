@@ -26,6 +26,17 @@ enum BuildTools {
         finish(rep.representation(using: .png, properties: [:]), at: file)
     }
 
+    static func renderVoice(to file: URL) -> Never {
+        let view = VoiceCapsuleView()
+        view.content = .listening(words: "\u{4E0B}\u{5348}\u{4E09}\u{70B9}\u{5F00}\u{4F1A} release notes",
+                                  hint: NSLocalizedString("release to insert · Esc cancels", comment: "voice"))
+        view.level = 0.7
+        view.frame = NSRect(origin: .zero, size: view.fittingSize)
+        let rep = bitmap(size: view.bounds.size, scale: 2)
+        view.cacheDisplay(in: view.bounds, to: rep)
+        finish(rep.representation(using: .png, properties: [:]), at: file)
+    }
+
     /// librime from the bundle's Frameworks, its plugins and the bundled data.
     static func selfCheck(userData: URL) -> Never {
         // macOS creates the controller by the name in Info.plist.

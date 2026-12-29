@@ -27,6 +27,15 @@
             android:process=":ime"
             android:theme="@style/Theme.input_Keyboard" />
 
+        <!-- Asks for the microphone for the keyboard (a service cannot ask); the app's manifest declares it, this window has nothing of its own. -->
+        <activity
+            android:name=".voice.MicPermissionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:process=":ime"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <activity
             android:name=".NoticesActivity"
             android:exported="false"

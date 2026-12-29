@@ -18,10 +18,12 @@ const sources = ['keyboard/src/main', 'rime/src/main/java'].flatMap(dir => walk(
 const kotlin = sources.filter(file => file.endsWith('.kt'));
 const manifest = read('apps/android/keyboard/src/main/AndroidManifest.xml').replace(/<!--[\s\S]*?-->/g, '');
 
-test('the only network code of the keyboard is the dictionary download, and it has no web view or cookies', () => {
+test('the only network code of the keyboard is the dictionary download and voice input, and it has no web view or cookies', () => {
   assert.ok(kotlin.length > 10, `found ${kotlin.length} Kotlin files`);
   const network = /\b(?:java\.net\.(?!URLDecoder)|HttpURLConnection|HttpsURLConnection|OkHttp|Socket\(|WebSocket)/;
-  assert.deepEqual(kotlin.filter(file => network.test(fs.readFileSync(file, 'utf8'))).map(file => path.basename(file)), ['DictionaryDownload.kt']);
+  // Comments may name what they are about.
+  const code = file => fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
+  assert.deepEqual(kotlin.filter(file => network.test(code(file))).map(file => path.basename(file)).sort(), ['DictionaryDownload.kt', 'VoiceInput.kt']);
   assert.deepEqual(kotlin.filter(file => /\b(?:WebView|CookieManager)\b/.test(fs.readFileSync(file, 'utf8'))).map(file => path.basename(file)), []);
 });
 

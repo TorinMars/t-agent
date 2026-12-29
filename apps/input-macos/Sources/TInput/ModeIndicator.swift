@@ -59,13 +59,13 @@ final class ModeIndicator: NSObject, NSMenuDelegate {
         return image
     }
 
-    func makeMenu(target: AnyObject, pinyin: Selector, english: Selector) -> NSMenu {
+    func makeMenu(target: AnyObject, pinyin: Selector, english: Selector, voice: Selector) -> NSMenu {
         let menu = NSMenu()
-        fill(menu, target: target, pinyin: pinyin, english: english)
+        fill(menu, target: target, pinyin: pinyin, english: english, voice: voice)
         return menu
     }
 
-    private func fill(_ menu: NSMenu, target: AnyObject, pinyin: Selector, english: Selector) {
+    private func fill(_ menu: NSMenu, target: AnyObject, pinyin: Selector, english: Selector, voice: Selector) {
         menu.removeAllItems()
         let choices: [(String, Selector, InputMode)] = [
             (NSLocalizedString("Pinyin", comment: "input menu"), pinyin, .chinese),
@@ -78,10 +78,15 @@ final class ModeIndicator: NSObject, NSMenuDelegate {
             if #available(macOS 14.0, *) { item.badge = NSMenuItemBadge(string: "Shift") }
             menu.addItem(item)
         }
+        menu.addItem(.separator())
+        let speak = NSMenuItem(title: NSLocalizedString("Voice input (hold right Option)", comment: "input menu"), action: voice, keyEquivalent: "")
+        speak.target = target
+        speak.state = VoiceInput.isEnabled ? .on : .off
+        menu.addItem(speak)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        fill(menu, target: self, pinyin: #selector(choosePinyin), english: #selector(chooseEnglish))
+        fill(menu, target: self, pinyin: #selector(choosePinyin), english: #selector(chooseEnglish), voice: #selector(toggleVoice))
     }
 
     private func choose(_ mode: InputMode) {
@@ -94,4 +99,5 @@ final class ModeIndicator: NSObject, NSMenuDelegate {
 
     @objc private func choosePinyin() { choose(.chinese) }
     @objc private func chooseEnglish() { choose(.english) }
+    @objc private func toggleVoice() { VoiceInput.isEnabled.toggle() }
 }

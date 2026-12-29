@@ -255,6 +255,22 @@ object ClipboardSync {
         return result
     }
 
+    /**
+     * Sends a text the keyboard saw copied (ImeBridgeProvider); blocking. When the app or this phone's switch was last heard to be off, the engine is
+     * asked first, so the text does not leave the phone while sharing is off. Nothing is queued: what could not be sent is dropped here.
+     */
+    fun sendCopied(context: Context, text: String): ClipSend {
+        if (text.isEmpty()) return ClipSend.EMPTY
+        if (SharedClipboard.textTooLarge(text)) return ClipSend.TOO_LARGE
+        if (!active(context)) {
+            val base = baseOf(context) ?: return ClipSend.NOT_SIGNED_IN
+            val list = fetch(context, base) ?: return ClipSend.FAILED
+            if (!list.enabled) return ClipSend.OFF
+            if (!list.share) return ClipSend.PAUSED
+        }
+        return send(context) { SharedClipboard.textBody(text, it) }
+    }
+
     /** Sets this phone's switch on the engine; [done] on the main thread with whether the engine took it. */
     fun setShare(context: Context, base: String, share: Boolean, done: (Boolean) -> Unit) {
         val app = context.applicationContext

@@ -3,9 +3,9 @@ name: T-Input for Mac
 on:
   push:
     branches: [main]
-    paths: ['apps/input-macos/**', 'apps/input-shared/**', '.github/workflows/input-macos.yml']
+    paths: ['apps/input-macos/**', 'apps/input-shared/**', 'test-support/speech-protocol.json', '.github/workflows/input-macos.yml']
   pull_request:
-    paths: ['apps/input-macos/**', 'apps/input-shared/**', '.github/workflows/input-macos.yml']
+    paths: ['apps/input-macos/**', 'apps/input-shared/**', 'test-support/speech-protocol.json', '.github/workflows/input-macos.yml']
   workflow_dispatch:
 
 permissions:

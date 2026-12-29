@@ -32,8 +32,13 @@ import local.tagent.android.rime.RimeHost
 
 /** The keyboard as drawn: the composing pinyin, the candidate bar, and the keys or the candidate grid. */
 @SuppressLint("ViewConstructor")
-class KeyboardView(context: Context, private val controller: KeyboardController, private val onSettings: () -> Unit, private val onHide: () -> Unit) :
-    LinearLayout(context) {
+class KeyboardView(
+    context: Context,
+    private val controller: KeyboardController,
+    private val mic: KeyView.HoldKey,
+    private val onSettings: () -> Unit,
+    private val onHide: () -> Unit,
+) : LinearLayout(context) {
 
     private val rowHeight = context.dp(if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) 40 else 53)
     private val pre = context.label("", 12f, R.color.input_primary).apply {
@@ -47,7 +52,7 @@ class KeyboardView(context: Context, private val controller: KeyboardController,
     private val keys = FrameLayout(context)
     private var keysShown: Any? = null
     private var barShown: Any? = null
-    private var voiceAsked = false
+    private var notice: String? = null
 
     init {
         orientation = VERTICAL
@@ -74,9 +79,16 @@ class KeyboardView(context: Context, private val controller: KeyboardController,
         renderKeys()
     }
 
+    /** Why voice input cannot work, on the bar until the next key. */
+    fun say(text: String) {
+        notice = text
+        barShown = null
+        render()
+    }
+
     private fun renderBar() {
         val state = listOf(
-            controller.secure, controller.composing, controller.candidates, controller.grid, controller.language, RimeHost.state, voiceAsked,
+            controller.secure, controller.composing, controller.candidates, controller.grid, controller.language, RimeHost.state, notice,
         )
         if (state == barShown) return
         barShown = state
@@ -84,6 +96,7 @@ class KeyboardView(context: Context, private val controller: KeyboardController,
         bar.addView(
             when {
                 controller.secure -> notice()
+                notice != null && !controller.composing -> said()
                 controller.composing && controller.grid -> gridTitle()
                 controller.composing -> candidateRow()
                 else -> idle()
@@ -113,11 +126,20 @@ class KeyboardView(context: Context, private val controller: KeyboardController,
         )
     }
 
+    // The gear stays: several of these notices end with "turn it on in settings".
+    private fun said() = row().apply {
+        setPadding(0, 0, context.dp(12), 0)
+        addView(button(R.drawable.input_ic_gear, R.color.input_dim, R.string.input_open_settings, onSettings))
+        addView(
+            context.label(notice.orEmpty(), 12f, R.color.input_warning).apply { maxLines = 3 },
+            LayoutParams(0, WRAP_CONTENT, 1f),
+        )
+    }
+
     private fun idle() = row().apply {
         addView(button(R.drawable.input_ic_gear, R.color.input_dim, R.string.input_open_settings, onSettings))
         val mode = context.getString(if (controller.language == Language.CHINESE) R.string.input_mode_pinyin else R.string.input_mode_english)
         val status = when {
-            voiceAsked -> context.getString(R.string.input_voice_later)
             RimeHost.state == RimeHost.State.FAILED -> context.getString(R.string.input_status_failed)
             RimeHost.state == RimeHost.State.MISSING -> context.getString(R.string.input_status_missing)
             RimeHost.state != RimeHost.State.READY -> context.getString(R.string.input_status_preparing)
@@ -222,7 +244,11 @@ class KeyboardView(context: Context, private val controller: KeyboardController,
 
     private fun key(background: Int, label: String, repeats: Boolean = false, onPress: () -> Unit) =
         KeyView(context, context.color(background), context.color(R.color.input_key_pressed), repeats) {
-            if (voiceAsked) voiceAsked = false
+            if (notice != null) {
+                notice = null
+                barShown = null
+                render()
+            }
             onPress()
         }.apply { contentDescription = label }
 
@@ -257,13 +283,13 @@ class KeyboardView(context: Context, private val controller: KeyboardController,
         Key.Kind.LANGUAGE -> textKey(languageFace(), 13f, R.color.input_dim, R.color.input_key_fn, context.getString(R.string.input_key_language)) {
             controller.toggleLanguage()
         }.apply { if (controller.secure) alpha = DIMMED }
-        // Voice input is not built yet: the key says so when pressed.
         Key.Kind.MIC -> iconKey(R.drawable.input_ic_mic, R.color.input_text_fn, R.color.input_key_fn, R.string.input_key_mic) {
-            if (!controller.secure) post {
-                voiceAsked = true
-                render()
-            }
-        }.apply { alpha = DIMMED }
+            // Only a screen reader comes here (a finger holds the key): it starts and the next one ends.
+            mic.up(true)
+        }.apply {
+            hold = mic
+            if (controller.secure) alpha = DIMMED
+        }
     }
 
     /** "CN/EN" with the current one marked; only "EN" in a password field. */

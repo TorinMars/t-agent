@@ -8,6 +8,7 @@ import TInputKit
 final class TInputController: IMKInputController {
     private let handler = KeyHandler(engine: AppContext.shared.makeEngine(), modes: AppContext.shared.modes)
     private var shiftDownAt: TimeInterval = 0
+    private var composing = false
 
     override func recognizedEvents(_ sender: Any!) -> Int {
         Int(NSEvent.EventTypeMask([.keyDown, .flagsChanged]).rawValue)
@@ -17,7 +18,10 @@ final class TInputController: IMKInputController {
         guard let event, let client = sender as? IMKTextInput else { return false }
         AppContext.shared.active = self
         if event.type == .flagsChanged { noteMouse(event) }
-        let result = handler.handle(input(from: event), secure: IsSecureEventInputEnabled())
+        let key = input(from: event)
+        let used = AppContext.shared.voice.handle(key, client: client) { [weak self] in self?.commitForVoice() }
+        if used { return true }
+        let result = handler.handle(key, secure: IsSecureEventInputEnabled())
         apply(result, to: client)
         return result.handled
     }
@@ -56,6 +60,7 @@ final class TInputController: IMKInputController {
         if let commit = result.commit { client.insertText(commit, replacementRange: nowhere) }
         guard result.changed else { return }
         let composition = result.composition
+        composing = composition != nil
         let preedit = composition?.preedit ?? ""
         let marked = NSAttributedString(string: preedit, attributes: [.underlineStyle: NSUnderlineStyle.single.rawValue])
         client.setMarkedText(marked, selectionRange: NSRange(location: composition?.cursor ?? 0, length: 0),
@@ -67,6 +72,11 @@ final class TInputController: IMKInputController {
         var line = NSRect.zero
         client.attributes(forCharacterIndex: 0, lineHeightRectangle: &line)
         AppContext.shared.panel.show(composition, at: line, owner: self)
+    }
+
+    /// Speech starts after what is being composed: the first candidate is taken.
+    private func commitForVoice() {
+        if composing { selectCandidate(at: 0) }
     }
 
     private var currentClient: IMKTextInput? { client() }
@@ -93,6 +103,7 @@ final class TInputController: IMKInputController {
     }
 
     override func deactivateServer(_ sender: Any!) {
+        AppContext.shared.voice.cancel()
         commitComposition(sender)
         AppContext.shared.panel.hide()
         AppContext.shared.indicator.hideSoon()
@@ -106,9 +117,10 @@ final class TInputController: IMKInputController {
     // The system's input menu shows the same two items as the menu bar item.
     override func menu() -> NSMenu! {
         AppContext.shared.indicator.makeMenu(target: self, pinyin: #selector(choosePinyin(_:)),
-                                             english: #selector(chooseEnglish(_:)))
+                                             english: #selector(chooseEnglish(_:)), voice: #selector(toggleVoice(_:)))
     }
 
     @objc private func choosePinyin(_ sender: Any?) { switchMode(to: .chinese) }
     @objc private func chooseEnglish(_ sender: Any?) { switchMode(to: .english) }
+    @objc private func toggleVoice(_ sender: Any?) { VoiceInput.isEnabled.toggle() }
 }

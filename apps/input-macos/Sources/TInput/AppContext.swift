@@ -8,6 +8,7 @@ final class AppContext {
 
     let modes = ModeState()
     let panel = CandidatePanel()
+    let voice = VoiceInput()
     private(set) lazy var indicator = ModeIndicator(modes: modes)
     private var rime: RimeLibrary?
     /// The controller of the text field being typed in.

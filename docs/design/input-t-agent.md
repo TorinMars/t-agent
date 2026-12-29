@@ -2,7 +2,7 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-**Not built.** The design below was written before the merge. In one app the Android keyboard needs no pairing and no token of its own: it asks the app's main process, over a provider that is not exported, to use the login it has ("Voice input" in [app-merge.md](app-merge.md), which replaces the pairing and speech-token parts here for Android; the Mac gets the loopback route described there). The word sync part still holds.
+**Voice input is built, differently from what is below** ("Voice input" in [input.md](input.md)); word sync and pairing are not built. The design below was written before the merge. In one app the Android keyboard needs no pairing and no token of its own: it asks the app's main process, over a provider that is not exported, to use the login it has ("Voice input" in [app-merge.md](app-merge.md), which replaces the pairing and speech-token parts here for Android; the Mac gets the loopback route described there). The word sync part still holds.
 
 ## What T-Agent has today
 

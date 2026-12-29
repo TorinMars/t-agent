@@ -41,7 +41,7 @@ function walk(dir) {
 
 test('the sources: core files import no android or androidx, the screens are outside core', () => {
   const names = CORE_FILES.map(file => path.basename(file));
-  for (const expected of ['Pairing.kt', 'Urls.kt', 'UrlPolicy.kt', 'EngineStore.kt', 'Reachability.kt', 'LockPolicy.kt', 'VersionCompare.kt', 'Json.kt', 'Notices.kt', 'Calls.kt', 'FilePick.kt', 'SkipAd.kt', 'SkipRules.kt', 'SkipAdStats.kt', 'FloatBall.kt', 'BallShot.kt', 'VpnConfig.kt', 'VpnApps.kt', 'AppListTransfer.kt', 'VpnEngine.kt', 'MihomoApi.kt', 'LogTail.kt', 'Capture.kt', 'CaptureUid.kt', 'SpeechMessages.kt', 'SpeechController.kt']) {
+  for (const expected of ['Pairing.kt', 'Urls.kt', 'UrlPolicy.kt', 'EngineStore.kt', 'Reachability.kt', 'LockPolicy.kt', 'VersionCompare.kt', 'Notices.kt', 'Calls.kt', 'FilePick.kt', 'SkipAd.kt', 'SkipRules.kt', 'SkipAdStats.kt', 'FloatBall.kt', 'BallShot.kt', 'VpnConfig.kt', 'VpnApps.kt', 'AppListTransfer.kt', 'VpnEngine.kt', 'MihomoApi.kt', 'LogTail.kt', 'Capture.kt', 'CaptureUid.kt', 'SpeechMessages.kt', 'SpeechController.kt']) {
     assert.ok(names.includes(expected), `${expected} is missing from core/: ${names.join(' ')}`);
   }
   for (const file of CORE_FILES) {
@@ -733,7 +733,7 @@ test('Gradle runs the unit tests and builds the debug APK', { skip: skip || fals
   const env = { ...process.env, JAVA_HOME: javaHome, ANDROID_HOME: sdk, ANDROID_SDK_ROOT: sdk };
   const gradlew = path.join(FOLDER, 'gradlew');
   fs.chmodSync(gradlew, 0o755);
-  const run = spawnSync(gradlew, ['--no-daemon', ':app:testDebugUnitTest', ':app:assembleDebug'], { cwd: FOLDER, env, encoding: 'utf8', timeout: 540000, maxBuffer: 64 * 1024 * 1024 });
+  const run = spawnSync(gradlew, ['--no-daemon', ':app:testDebugUnitTest', ':keyboard:testDebugUnitTest', ':app:assembleDebug'], { cwd: FOLDER, env, encoding: 'utf8', timeout: 540000, maxBuffer: 64 * 1024 * 1024 });
   assert.equal(run.status, 0, `Gradle failed:\n${String(run.stdout).split('\n').slice(-40).join('\n')}\n${String(run.stderr).split('\n').slice(-40).join('\n')}`);
   const apk = path.join(FOLDER, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
   assert.ok(fs.existsSync(apk), 'the debug APK exists');

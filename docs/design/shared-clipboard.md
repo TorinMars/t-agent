@@ -127,6 +127,8 @@ The owner's decisions: the phone **receives automatically** and **sends with one
 
 Tests: `SharedClipboardTest.kt`, `test/shared-clipboard-api.test.js`, `test/android-app.test.js`.
 
+**Sending by itself from T-Input.** A selected keyboard may read the clipboard, so while T-Input is the keyboard new text copies are sent without a tap ("Clipboard auto-send" in [input.md](input.md)). It uses the same switches and the same request.
+
 ### The bubble at the floating line
 
 The owner's request: after a copy on the computer, a phone in use shows a small bubble beside the floating line with what was copied; a tap copies it, or writes it into the field being typed in; it goes by itself or by a swipe.

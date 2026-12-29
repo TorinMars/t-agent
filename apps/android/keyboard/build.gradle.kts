@@ -21,10 +21,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    // VoiceProtocolTest replays the recorded exchanges the page and the Mac replay too.
+    testOptions.unitTests.all { it.systemProperty("tagent.speechProtocol", rootProject.file("../../test-support/speech-protocol.json").absolutePath) }
 }
 
 dependencies {
     implementation(project(":rime"))
+    implementation(project(":wire"))
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")

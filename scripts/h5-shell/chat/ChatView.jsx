@@ -30,6 +30,7 @@ import { itemOfMatch, rowOfItem } from './history-model.mjs';
 import { RewindDialog, RewindPicker } from './ChatRewind.jsx';
 import { ChatExport } from './ChatExport.jsx';
 import { ChatFind } from './ChatFind.jsx';
+import { ChatSuggestionLine } from './ChatSuggestionLine.jsx';
 import { openSurfaces } from '../layer-subs.mjs';
 import { ofVisit, toggled, toggledGroup } from './background-turns.mjs';
 import { DIVIDER_KEY, markNew, newestTime, withDivider } from './new-since.mjs';
@@ -192,6 +193,11 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
   const running = isActive(chat.state);
   const empty = !view.loading && !view.failed && !view.unsupported && !view.switched && chat.loaded && !rows.length && !chat.pending.length && !queued.length && !running && !openDecisions(chat).length;
   const request = chat.pending.length > 0;
+  const finding = useSyncExternalStore(tools.subscribe, tools.get)?.name === 'find';
+  // The suggestion line over the input box; not while anything else waits for the person or holds the box.
+  const asking = useStore(ui, state => !embedded && asksOfSession(state.browserRequests, state.shownTarget).length > 0);
+  const boxBusy = useStore(ui, state => !embedded && Boolean(state.draftHeld || (state.chatImages && state.chatImages.length)));
+  const suggestion = !running && !request && !asking && !boxBusy && !view.switched && !(finding && phone) ? (info && info.suggestion) || '' : '';
   const waiting = useMemo(() => openDecisions(chat), [chat.decisions, chat.mine]); // eslint-disable-line react-hooks/exhaustive-deps
   // The Chinese sentences of an answer are fetched as soon as a Chinese question is there: the quote of "Other…" goes into the box at a tap.
   const chinese = waiting.some(decision => questionLang(decision.question) === 'zh');
@@ -332,6 +338,11 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
   const openRewind = useCallback(id => tools.open('rewind', { id }), [tools]);
   const ctx = useMemo(() => ({ rewind: canRewind ? openRewind : null, fork: canFork ? forkFrom : null, undoRewind, openSession: id => ui.actions.chatOpenSession(id), openTerminal: command => ui.actions.viewSwitch('terminal', command), stopShell: id => { void controller.stopShell(id); }, copy: text => ui.actions.chatCopy(text), open, more, toggle, toggleResult, toggleGroup, showMore, cwd, openFile, pictureUrl: controller.api.picture, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch, waitingCall, decide, words: ui.chatUserWords, openTranslationSettings: () => ui.actions.openSettings('translation'), openLearn: ui.actions.openLearn && ui.get().learnEnabled !== false ? () => openApp(ui, { id: 'learn', opens: 'page' }) : null, learn, lang: () => (window.I18n && window.I18n.get() === 'zh' ? 'zh' : 'en'), notify: message => controller.notify(message) }), [canRewind, canFork, openRewind, forkFrom, undoRewind, open, more, toggle, toggleResult, toggleGroup, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch, waitingCall, decide, ui, learn]);
   const files = useMemo(() => ({ source: fileSource, open: openFile, cwd }), [fileSource, openFile, cwd]);
+  const offered = info && info.suggestion ? info.suggestion : '';
+  const canDismiss = !embedded && can('suggestion');
+  const foot = useCallback(covered => (
+    <ChatSuggestionLine ui={ui} controller={controller} text={covered ? '' : suggestion} offered={offered} touch={touch} canDismiss={canDismiss} />
+  ), [ui, controller, suggestion, offered, touch, canDismiss]);
   const stopTask = useCallback(id => { void controller.stopTask(id); }, [controller]);
   const output = useCallback(id => controller.api.output(id), [controller]);
   const older = useCallback(() => { void controller.older(); }, [controller]);
@@ -356,7 +367,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
         {tool && tool.name === 'find' ? <ChatFind root={root} phone={phone || embedded} search={search} jump={jumpToMatch} onClose={tools.close} /> : null}
         {view.olderFailed ? <Line name="h5-chat-history-failed" text={view.olderFailed} retry={() => { void controller.retryOlder(); }} /> : null}
         {view.switched ? <Line name="h5-chat-switched" text="This session is a terminal session now" retry={() => controller.retry()} /> : null}
-        {first ? <Box sx={{ flex: '1 1 0', minHeight: 48 }}><Loading view={view} retry={() => controller.retry()} /></Box> : empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onSeen={onSeen} onReachTop={older} onFill={fill} memory={memory} jump={jump} drawn={view.drawn} fresh={mark} visit={view.visit} onNew={toNew}
+        {first ? <Box sx={{ flex: '1 1 0', minHeight: 48 }}><Loading view={view} retry={() => controller.retry()} /></Box> : empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onSeen={onSeen} onReachTop={older} onFill={fill} memory={memory} jump={jump} drawn={view.drawn} fresh={mark} visit={view.visit} onNew={toNew} foot={embedded ? null : foot}
           updating={view.updating} stale={view.stale && view.away && !view.loading && !view.failed && !view.unsupported && !view.switched} retry={() => controller.refresh()} />}
         <Queue items={queued} words={ui.chatUserWords} takeBack={id => controller.takeBack(id)} sendNowId={sendNowId} sendNow={id => controller.sendNow(id)} hint={queueHint(chat)} />
         {view.unsupported || view.failed ? null : footer ? createPortal(<ChatFooter ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} onScreen={screens.open} />, footer)

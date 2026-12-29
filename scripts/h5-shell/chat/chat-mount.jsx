@@ -109,8 +109,10 @@ export function createChatView(host, { ui, base, can = () => true, onStatus, ope
     controller,
     // English learning mode: what the person typed is checked after it went out, never before; English that came from "Translate and send" is not.
     send: async message => {
+      // Claude's own suggestion, sent from its line or taken into the box unchanged, is not the person's writing.
+      const suggested = message.text.trim() === String(controller.state.info?.suggestion || '').trim();
       const sent = await controller.send(message);
-      const typed = !embedded && !message.translated && learnModeOn(ui) ? checkText((ui.chatUserWords && ui.chatUserWords(message.text)?.text) || message.text) : '';
+      const typed = !embedded && !suggested && !message.translated && learnModeOn(ui) ? checkText((ui.chatUserWords && ui.chatUserWords(message.text)?.text) || message.text) : '';
       if (typed) void checks.check(typed, window.I18n && window.I18n.get() === 'zh' ? 'zh' : 'en');
       return sent;
     },

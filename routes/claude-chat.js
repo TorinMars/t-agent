@@ -79,6 +79,7 @@ function createClaudeChatRouter({ service = null, terminal = null, authenticate 
   router.post('/rewind', small, handle((taskId, id, req) => host().rewind(taskId, id, req.body || {})));
   router.delete('/rewind', handle((taskId, id) => host().undoRewind(taskId, id)));
   router.post('/fork', small, handle((taskId, id, req) => host().fork(taskId, id, req.body || {}), 201));
+  router.post('/suggestion/dismiss', small, handle((taskId, id, req) => host().dismissSuggestion(taskId, id, req.body || {})));
   router.post('/interrupt', handle((taskId, id) => host().interrupt(taskId, id)));
   router.post('/requests/:requestId', small, handle((taskId, id, req) => host().answer(taskId, id, req.params.requestId, req.body || {})));
   // A page's answer to the `open-link` event of the stream ("Links opened by programs" in docs/design/open-links.md): { id, shown } -> { taken }.

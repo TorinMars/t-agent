@@ -1,4 +1,4 @@
-// Images of a Claude chat message ("The composer" in docs/design/claude-chat-page.md) against the real server of this checkout (temporary data and agent
+// Images of a Claude chat message ("The composer" in docs/design/claude-chat-composer.md) against the real server of this checkout (temporary data and agent
 // homes, the scripted stand-in in the place of the Agent SDK) in headless Chromium: a phone (touch, the upload of the window "Keys and tools" that "+" opens) and a computer (a paste, a
 // drop), in English and Chinese. An image added to the message shows as a thumbnail over the box, Remove takes it off, two are sent with the text, and
 // the page throws nothing meanwhile. The thumbnail's text is the file's own name in Chinese too, and copying does not carry the marks of keep().

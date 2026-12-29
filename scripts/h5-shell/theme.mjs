@@ -230,7 +230,7 @@ const CHAT_TYPE = {
 const GUTTER_TOUCH = 12;
 // The bottom padding that leaves `px` free above a phone's home indicator.
 export const safeFoot = px => `calc(env(safe-area-inset-bottom) + ${px}px)`;
-// The chat's input box and the two rows under it ("The input box and the rows under it" in docs/design/claude-chat-page.md). The `Touch` values are for
+// The chat's input box and the two rows under it ("The input box and the rows under it" in docs/design/claude-chat-composer.md). The `Touch` values are for
 // touch input mode. `side`: the room beside the box on a session area narrower than the column (to touch the conversation's
 // own, `gutterTouch`, at every width; `textTouch`: the draft from the box's border there); `padY` / `padRight`: inside the box (its left side is
 // computed, so the draft stands on the conversation's text); `textLine` / `textLineTouch`: a line of the draft; `line`: the height of one line of the field; `control` /
@@ -246,6 +246,10 @@ const CHAT_BOX = {
 const CHAT = {
   box: CHAT_BOX,
   column: 760, side: 320, sideRoom: 640, progress: 4, gutter: 16, gutterTouch: GUTTER_TOUCH,
+  // The suggested next message, one line over the input box ("The composer" in docs/design/claude-chat-composer.md; prototype pr-wmax5f5lnm).
+  // `room`: what the conversation always keeps empty at its end for it, beyond its own padding; `bottom`: from the conversation's edge; `tap`: the
+  // height of its buttons to touch.
+  suggestion: { height: 32, heightTouch: 40, tap: 44, room: 24, roomTouch: 32, bottom: 2, bottomTouch: 4, radius: 8, radiusTouch: 10, text: 13, textTouch: 12, key: 11, button: 32, buttonTouch: 44, send: 40, sendTouch: 48, disc: 24, discTouch: 28, icon: 14 },
   // `!` commands ("Shell commands" in docs/design/claude-chat-commands.md; prototype pr-rhvaqqflp7): the shell mark and the box in shell mode, and the rule
   // left of the output.
   shell: { mark: pink[200], rule: 2 },
@@ -311,7 +315,7 @@ const SESSION_STATE = {
 // input mode a control's tap area is `tapTouch` high around the row and `widthTouch` wide: the controls are icon buttons side by side in one row, which may be
 // 32px wide, their 44px height kept, next to each other with no gap and no overlap (the owner's decision, 2026-12-27; `AGENTS.md`, "UI design"). `noteMs`: how long the caption "Terminal's input" stays after a fold on a touch screen.
 // `rule`: the rule a grown draft draws over the prompt. Also read by a chat's rows under its input box
-// ("The input box and the rows under it" in docs/design/claude-chat-page.md): `footer`: their text; `model` (and the plan's usage), `effort`, `tasks` and
+// ("The input box and the rows under it" in docs/design/claude-chat-composer.md): `footer`: their text; `model` (and the plan's usage), `effort`, `tasks` and
 // `mode`: the parts Claude Code colours there (a mode that is not named is in the colour of the row).
 // The layers of the page's own parts that lie over the terminal, in the stacking context of `#h5-app` ("Layers" in docs/design/page-terminal-mouse-ball.md; the
 // owner's decision, 2026-12-25): the input row over the prompt, the mouse handle one above it, and what covers the handle one above that (a saved commands

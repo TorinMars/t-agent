@@ -23,7 +23,7 @@ Phases 3 and 4 can run side by side. Each phase may be approved and released on 
 
 | Spike | Question |
 |---|---|
-| S1 | Does the official macOS librime 1.19.0 load from Swift, include librime-lua, run rime-ice and keep input out of its log? Which macOS versions? |
+| S1 | **Passed** (2026-12-29, `mac/scripts/check.sh`): the official macOS librime 1.19.0 loads from Swift, includes librime-lua, runs rime-ice and keeps input out of its log. arm64 needs macOS 11, Intel 10.15. |
 | S2 | Do librime, its dependencies and librime-lua build for Android arm64 with NDK 27.2? How large is the library? |
 | S3 | How long does deployment take on a phone; ship compiled dictionaries or compile on the device? Memory in use. |
 | S4 | How to type without learning (schema variant or option)? |

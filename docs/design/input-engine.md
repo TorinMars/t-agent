@@ -13,24 +13,34 @@ types plain Latin letters. Whether to ship the compiled files (rime-ice publishe
 measuring (S3).
 
 Logging: librime's log must never hold typed text. The log level is set to errors only, and the Android build turns logging off
-(`ENABLE_LOGGING=OFF`). Whether the prebuilt Mac library writes input at any level is checked in S1.
+(`ENABLE_LOGGING=OFF`). The prebuilt Mac library wrote none of the test input at any level (S1).
 
 ## Plugins
 
 rime-ice uses Lua scripts (date, calculator, correction hints, ordering of English words), so librime needs **librime-lua** (BSD-3-Clause). librime's
-release workflow builds the official macOS binaries with librime-lua, librime-octagram and librime-predict; that the downloaded archive really has
-them is checked in S1. For Android the plugin is built into the library (`BUILD_MERGED_PLUGINS`), which adds Lua itself (MIT).
+release workflow builds the official macOS binaries with librime-lua, librime-octagram and librime-predict (confirmed in the pinned archive, S1). For Android the plugin is built into the library (`BUILD_MERGED_PLUGINS`), which adds Lua itself (MIT).
 
 ## macOS
 
-- An app bundle installed in `~/Library/Input Methods/`, built with InputMethodKit: `IMKServer` and one `IMKInputController` per client. Keys arrive in
-  `handle(_:client:)`; composing text goes out with `setMarkedText`, committed text with `insertText`.
-- Swift, with librime's C headers imported directly. The library is the official universal release of librime (checksum pinned), placed inside the
-  bundle. Needs a spike (S1): load it, run the schema, and check the minimum macOS version of the binaries.
-- The candidate window is our own panel (`IMKCandidates` offers too little control for a design of our own).
-- Shift switches Chinese and English, as is usual for pinyin input methods (the final keys are part of the screen design).
-- **Signing.** This Mac has no code-signing identity. An ad-hoc signature changes with every build, and macOS then asks for permissions again. A
-  self-signed certificate made once, as t-browser does, is the proposal. Needs a spike (S5): whether macOS 27 accepts such an input method.
+Built (phase 3); how to build and check it is in [mac/README.md](../../mac/README.md). Not yet installed on any Mac.
+
+- An app bundle for `~/Library/Input Methods/`, built with InputMethodKit: `IMKServer` and one `TInputController` (`IMKInputController`) per client.
+  Composing text goes out with `setMarkedText`, committed text with `insertText`.
+- Swift, with librime's C headers imported directly. The bundle holds the official universal librime 1.19.0 (checksum pinned) and only the librime-lua
+  plugin. The app itself is built for the processor of the building Mac. Spike S1 passed: it loads from Swift, librime-lua runs, rime-ice types, and
+  no typed text appeared in librime's logs even at the most detailed level (the app logs errors only, to no file). The library needs macOS 11 (arm64)
+  or 10.15 (Intel); the app declares macOS 12.
+- The first deployment took about 4 seconds on the M-series build Mac; keys type plain letters until it is done.
+- Key handling is in `TInputKit`, apart from the engine and the windows, and unit tested.
+- **Shift** (either one) tapped alone, within half a second, switches Chinese and English; letters being composed are inserted as typed. Shift used
+  with a key or a mouse click does not switch. The mode is one for the whole input method. In English mode keys never reach the engine.
+- A Command shortcut while composing inserts the typed letters first. In a secure field the composing text is dropped and keys pass through.
+- The candidate window is our own dark panel (`IMKCandidates` offers too little control), below the line, above it where there is no room.
+- The menu bar shows "中 T-Input" or "A T-Input" while T-Input is in use, with Pinyin and English; the system's input menu has the same two items.
+  Voice, word sync and Preferences join them in their phases.
+- **Signing.** This Mac has no code-signing identity, so the build signs ad hoc. An ad-hoc signature changes with every build, and macOS may then ask
+  for permissions again. A self-signed certificate made once, as t-browser does, is the proposal (needs the owner's approval). Whether macOS 27
+  accepts such an input method is spike S5, not run.
 - **Microphone.** Whether an input method process can ask for and keep the microphone permission is not confirmed (S5). If it cannot, a small helper
   app inside the bundle records and hands the text back.
 - Installing copies the bundle to `~/Library/Input Methods/` and the person adds it in System Settings. No build or test does this without the

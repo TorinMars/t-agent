@@ -34,15 +34,15 @@ const zh = text => ({ 'Mind maps': '\u601d\u7ef4\u5bfc\u56fe', Learn: '\u5b66\u4
 test('the apps of the bar are the registry\'s apps with their on state, and an older engine leaves every app on', async () => {
   const { appRows } = await load('command-index.mjs');
   const rows = appRows(appData(['learn']));
-  assert.deepEqual(rows.map(app => app.id), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'engine-proxy', 'mesh', 'clipboard', 'editor'], 'the apps, not the core entries and not the Android-only ones, in the registry order');
+  assert.deepEqual(rows.map(app => app.id), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'engine-proxy', 'mesh', 'clipboard', 'input', 'editor'], 'the apps, not the core entries and not the Android-only ones, in the registry order');
   assert.equal(rows.find(app => app.id === 'learn').on, false);
   assert.equal(rows.find(app => app.id === 'maps').pinned, true);
-  assert.ok(appRows(null).every(app => app.on === !['engine-proxy', 'mesh', 'clipboard'].includes(app.id)), 'no answer: on, as by default (Engine proxy, Private network and Shared clipboard are off by default)');
+  assert.ok(appRows(null).every(app => app.on === !['engine-proxy', 'mesh', 'clipboard', 'input'].includes(app.id)), 'no answer: on, as by default (Engine proxy, Private network, Shared clipboard and Keyboard are off by default)');
   assert.ok(appRows({ apps: [{ id: 'future-app', on: true }] }).every(app => app.id !== 'future-app'), 'an app the registry does not know is not listed');
   // How an app opens: a page through its door, the others through their settings.
   const byId = Object.fromEntries(rows.map(app => [app.id, app]));
   assert.deepEqual([byId.maps.opens, byId.learn.opens, byId.protos.opens, byId.mail.opens, byId['usage-time'].opens, byId.memories.opens], ['page', 'page', 'page', 'page', 'page', 'page']);
-  assert.deepEqual([byId.browser].map(app => [app.opens, app.settingsId]), [['settings', 'app:browser']], 'Browser extension is the one app with no screen: its tap opens its settings page');
+  assert.deepEqual([byId.browser, byId.input].map(app => [app.opens, app.settingsId]), [['settings', 'app:browser'], ['settings', 'app:input']], 'Browser extension and Keyboard have no screen on the page: a tap opens their settings page');
   // Usage time and Memories open their own screen; their settings page is the App settings of their menu and of the header of the screen.
   assert.deepEqual([byId['usage-time'], byId.memories].map(app => [app.settingsId, app.settingsAt]), [[null, 'app:usage-time'], [null, 'app:memories']]);
 });

@@ -137,10 +137,10 @@ const overflow = page => page.evaluate(() => [...document.querySelectorAll('#h5-
 
 // The home's row "Apps and plugins": the installed number at the right; both counts in its title and accessible name.
 async function assertPluginsRow(page) {
-  const row = page.locator('#h5-settings-group-plugins[title="10 installed · 4 available"]');
+  const row = page.locator('#h5-settings-group-plugins[title="10 installed · 5 available"]');
   await row.waitFor();
   assert.equal(await row.locator('.h5-settings-row-count').textContent(), '10');
-  assert.equal(await row.getAttribute('aria-label'), 'Apps and plugins, 10 installed, 4 available');
+  assert.equal(await row.getAttribute('aria-label'), 'Apps and plugins, 10 installed, 5 available');
 }
 
 (async () => {
@@ -149,7 +149,7 @@ async function assertPluginsRow(page) {
     // ── Phone 390x844, touch ──
     {
       const { context, page, how, errors, calls, db } = await openPage(browser, { viewport: { width: 390, height: 844 } });
-      // The Settings home: one row with what is installed and what can be added (8 apps on and 2 plugins; 3 apps and 1 plugin to add).
+      // The Settings home: one row with what is installed and what can be added (8 apps on and 2 plugins; 4 apps and 1 plugin to add).
       await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
       await assertPluginsRow(page);
       assert.equal(await page.locator('#h5-settings-page-manage-apps').count(), 0);
@@ -160,7 +160,7 @@ async function assertPluginsRow(page) {
       // One list by name, apps and plugins together; the core entries are not there.
       assert.deepEqual(await rows(page), ['browser', 'claude', 'editor', 'learn', 'mail', 'memories', 'maps', 'protos', 'telegram', 'usage-time']);
       assert.equal(await tabText(page, 'installed'), 'Installed (10)');
-      assert.equal(await tabText(page, 'available'), 'Available (4)');
+      assert.equal(await tabText(page, 'available'), 'Available (5)');
       assert.equal((await appRow(page, 'learn').locator('.h5-plugin-chip').textContent()).trim(), 'Pinned app');
       assert.equal(await appRow(page, 'maps').locator('input.h5-app-switch').isChecked(), true);
       assert.ok((await appRow(page, 'maps').boundingBox()).height >= 48, '48px rows');
@@ -178,7 +178,7 @@ async function assertPluginsRow(page) {
       await appRow(page, 'protos').locator('input.h5-app-switch').click();
       await page.waitForFunction(() => document.querySelector('#h5-plugins-installed [data-id="protos"]').dataset.installed === 'false');
       await page.locator('#h5-plugins-tab-available').tap();
-      assert.deepEqual(await rows(page, '#h5-market-list'), ['engine-proxy', 'mesh', 'protos', 'clipboard', 'slack']);
+      assert.deepEqual(await rows(page, '#h5-market-list'), ['engine-proxy', 'input', 'mesh', 'protos', 'clipboard', 'slack']);
       await page.locator('#h5-plugins-tab-installed').tap();
       assert.equal(await appRow(page, 'protos').count(), 0);
       await page.locator('#h5-plugins-tab-available').tap();
@@ -242,7 +242,7 @@ async function assertPluginsRow(page) {
       await page.locator('#h5-apps-manage-all').scrollIntoViewIfNeeded();
       await page.locator('#h5-apps-manage-all').tap();
       await page.locator('#h5-all-apps-grid').waitFor({ state: 'visible' });
-      await page.locator('#h5-all-apps-add .h5-all-apps-count', { hasText: '4' }).waitFor();
+      await page.locator('#h5-all-apps-add .h5-all-apps-count', { hasText: '5' }).waitFor();
       assert.equal((await page.locator('#h5-all-apps-add').innerText()).includes('Add or manage'), true);
       await shot(page, 'catalogue-all-apps-390');
       await page.locator('#h5-all-apps-add').tap();
@@ -284,7 +284,7 @@ async function assertPluginsRow(page) {
       await page.evaluate(() => window.H5UI.actions.openSettings('plugins'));
       await page.evaluate(() => window.H5UI.actions.openAllApps());
       await page.locator('#h5-all-apps-grid').waitFor({ state: 'visible' });
-      await page.locator('#h5-all-apps-add .h5-all-apps-count', { hasText: '5' }).waitFor();
+      await page.locator('#h5-all-apps-add .h5-all-apps-count', { hasText: '6' }).waitFor();
       await shot(page, 'catalogue-all-apps-1440');
       assert.deepEqual(errors, [], 'no page errors');
       await context.close();

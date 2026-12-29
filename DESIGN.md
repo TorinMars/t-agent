@@ -211,7 +211,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.382.0 Claude chat: Reading help replaces Translate under a reply: the words above your Learn level are marked, a tap on a word shows its meaning and saves it to Learn, one more tap shows that sentence in Chinese, and the whole translation is the last step
 > v2.382.1 Claude chat: Reading help and Whole translation under a reply are icon buttons
 > v2.383.0 Update now, Restart now and Install now on a linked engine's row in the Update dialog: a waiting engine can be updated or restarted from another engine after a confirmation (POST /v1/update/restart, POST /api/remote-servers/:id/restart-update)
 > v2.383.1 Faster reading help: the model answers only the word and its meaning for numbered sentences, the page asks for pieces of about 1,500 characters three at a time and draws the marks piece by piece, a five-minute server cache, no reasoning step, at most 40 marks a reply
@@ -231,3 +230,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.392.0 Claude chat gets rewind (files, conversation or both), fork, find in chat (Cmd/Ctrl+F) and export; the Edit action is replaced by rewind.
 > v2.393.0 Background results in a row fold into one line and the newest reply shows in full.
 > v2.394.0 Tap a word in a Claude reply to translate it, again for the sentence and paragraph; on computers Option/Alt+click and a Translate button for a selection.
+> v2.395.0 Claude's suggested next message is a line above the input box: tap to edit, send it directly, or close it.

@@ -183,3 +183,24 @@ test('constants: markers, model names', () => {
   for (const m of ['', 'a b', '-x', 'x;rm', 'x$(y)', 'x'.repeat(81)]) assert.doesNotMatch(m, lib.MODEL_NAME);
   assert.ok(Object.isFrozen(lib.BACKENDS) && Object.isFrozen(lib.BACKENDS.glm.regions.cn));
 });
+
+test('a chat on a provider: its own models, main first, one entry per model, with the levels that make a difference', () => {
+  assert.deepEqual(lib.providerModels('deepseek', null).map(entry => [entry.id, entry.name, entry.efforts, entry.default_effort, entry.provider]), [
+    ['deepseek-flash[1m]', 'DeepSeek Flash', ['low', 'high', 'max'], 'max', true],
+    ['deepseek-v4-pro[1m]', 'DeepSeek V4 Pro', ['low', 'high', 'max'], 'max', true],
+  ]);
+  assert.deepEqual(lib.providerModels('glm', {}).map(entry => [entry.id, entry.name, entry.efforts, entry.default_effort]), [
+    ['glm-5.4[1m]', 'GLM-5.4', ['low', 'high', 'max'], 'high'],
+    ['glm-5.3-flash[1m]', 'GLM-5.3 Flash', ['low', 'high', 'max'], 'high'],
+  ]);
+  const own = lib.providerModels('glm', { claudeModel: 'glm-5.2', claudeSmallModel: 'glm-4.7' });
+  assert.deepEqual(own.map(entry => [entry.id, entry.efforts, entry.default_effort]), [['glm-5.2', ['high', 'max'], 'high'], ['glm-4.7', [], undefined]]);
+});
+
+test('a saved choice that the provider lacks falls back to its default', () => {
+  const list = lib.providerModels('deepseek', {});
+  assert.deepEqual(lib.providerChoice(list, { model: 'opus', effort: 'xhigh' }), { model: 'deepseek-flash[1m]', effort: 'max' });
+  assert.deepEqual(lib.providerChoice(list, { model: 'deepseek-v4-pro', effort: 'low' }), { model: 'deepseek-v4-pro[1m]', effort: 'low' });
+  assert.deepEqual(lib.providerChoice(list, {}), { model: 'deepseek-flash[1m]', effort: 'max' });
+  assert.deepEqual(lib.providerChoice(lib.providerModels('glm', { claudeModel: 'glm-4.7' }), { effort: 'max' }), { model: 'glm-4.7', effort: null });
+});

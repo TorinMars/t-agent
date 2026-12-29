@@ -787,3 +787,28 @@ test('rewind and fork routes: here, on the engine API and through a linked engin
     assert.deepEqual([fork.status, fork.body.ui, /\(fork\)$/.test(fork.body.title)], [201, 'chat', true], base);
   }
 });
+
+test('a chat on DeepSeek: the provider models, its default for a saved Claude name, and no effort variable that would override the choice', async () => {
+  terminal.agentBackendSettings().save('owner', { backend: 'deepseek', api_key: 'sk-test-CHAT-ROUTES-0001' });
+  const task = newTask('Provider chat');
+  const chat = await newChat(task.id, { backend: 'deepseek' });
+  const base = chatUrl(task.id, chat.terminal_id);
+  db.prepare('INSERT OR REPLACE INTO system_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)')
+    .run(`claude_chat_v1:${task.id}:${chat.terminal_id}`, JSON.stringify({ model: 'opus', effort: 'xhigh' }));
+  const snapshot = (await call('GET', base)).body;
+  assert.deepEqual(snapshot.info.models.map(entry => entry.id), ['deepseek-flash[1m]', 'deepseek-v4-pro[1m]']);
+  const count = sdk.queries.length;
+  await call('POST', `${base}/messages`, { id: 'p1', text: 'hi' });
+  const { options } = await started(count);
+  assert.deepEqual([options.model, options.effort], ['deepseek-flash[1m]', 'max']);
+  assert.equal(options.env.CLAUDE_CODE_EFFORT_LEVEL, undefined);
+  assert.equal(options.settings.env.CLAUDE_CODE_EFFORT_LEVEL, undefined);
+  assert.equal(options.env.ANTHROPIC_MODEL, 'deepseek-flash[1m]');
+  const changed = await call('POST', `${base}/settings`, { model: 'deepseek-v4-pro[1m]', effort: 'low' });
+  assert.deepEqual([changed.body.info.model, changed.body.info.effort], ['deepseek-v4-pro[1m]', 'low']);
+  const next = terminal.chatAdapter.prepare(task.id, chat.terminal_id);
+  assert.deepEqual([next.model, next.effort], ['deepseek-v4-pro[1m]', 'low']);
+  // A row that moved to Official takes no provider model along.
+  db.prepare('UPDATE task_terminals SET backend = NULL WHERE task_id = ? AND terminal_id = ?').run(task.id, chat.terminal_id);
+  assert.equal(terminal.chatAdapter.prepare(task.id, chat.terminal_id).model, null);
+});

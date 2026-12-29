@@ -852,6 +852,25 @@ function settingsFileMode(home, cwd) {
   return null;
 }
 
+// The models a chat on `backend` offers: the provider's own, with what the owner of the task configured.
+function providerList(taskId, backend) {
+  let config = null;
+  try {
+    const task = db.prepare('SELECT user_id FROM tasks WHERE id = ?').get(Number(taskId));
+    config = task ? agentBackendSettings().resolve(task.user_id, backend) : null;
+  } catch (error) {
+    console.warn(`[terminal] could not read the models of ${backend}: ${error.message}`);
+  }
+  return agentBackends.providerModels(backend, config);
+}
+// The saved choice of a chat as it applies on the row's backend (a row may have moved since): a provider's own model and level, else its default;
+// on Official no provider's model.
+function chatChoice(taskId, backend, saved) {
+  if (backend) return { ...saved, ...agentBackends.providerChoice(providerList(taskId, backend), saved) };
+  if (!agentBackends.backendOfModel(saved.model)) return saved;
+  const { model, ...rest } = saved;
+  return rest;
+}
 const chatRow = (taskId, id) => (id === 'default' ? null : prepared('SELECT t.ui, t.agent, t.agent_session_id, t.title, t.backend, COALESCE(t.work_dir, k.work_dir) AS work_dir, k.archived_at FROM task_terminals t JOIN tasks k ON k.id = t.task_id WHERE t.task_id = ? AND t.terminal_id = ?').get(Number(taskId), id) || null);
 
 // How long after its start a Claude terminal's shell is taken to be starting Claude.
@@ -864,7 +883,8 @@ const chatAdapter = {
     const row = chatRow(taskId, id);
     if (!row || row.ui !== 'chat' || row.agent !== 'claude') return null;
     const { resume, usage, seen, terminal_at: terminalAt, cut, fork, ...settings } = readChatState(taskId, id);
-    return { sessionId: row.agent_session_id, title: row.title, workDir: row.work_dir, backend: agentBackends.isBackend(row.backend) ? row.backend : null, archived: Boolean(row.archived_at), settings };
+    const backend = agentBackends.isBackend(row.backend) ? row.backend : null;
+    return { sessionId: row.agent_session_id, title: row.title, workDir: row.work_dir, backend, archived: Boolean(row.archived_at), settings: chatChoice(taskId, backend, settings) };
   },
   // The same environment, settings and tools as a terminal session of this row starts with (terminalLaunch), taken at every start of a process.
   prepare(taskId, id) {
@@ -882,7 +902,7 @@ const chatAdapter = {
     }
     const { env, cwd, runAs } = launch;
     const home = sessionHome('claude');
-    const saved = readChatState(taskId, id);
+    const saved = chatChoice(taskId, backend, readChatState(taskId, id));
     const exists = agentSessionExists('claude', cwd, home, row.agent_session_id);
     const resume = exists || Boolean(saved.resume);
     // A fork that has no file yet copies its source when its first process starts.
@@ -894,6 +914,11 @@ const chatAdapter = {
     let mcpServers = null;
     try { settings = env.TA_CLAUDE_SETTINGS ? JSON.parse(env.TA_CLAUDE_SETTINGS) : null; } catch { settings = null; }
     try { mcpServers = env.TA_MCP_CONFIG ? JSON.parse(env.TA_MCP_CONFIG).mcpServers : null; } catch { mcpServers = null; }
+    // The level of a provider's chat is the person's choice: this variable would override it (terminals keep it).
+    if (backend) {
+      delete env.CLAUDE_CODE_EFFORT_LEVEL;
+      if (settings?.env) delete settings.env.CLAUDE_CODE_EFFORT_LEVEL;
+    }
     return {
       sessionId: row.agent_session_id, resume, ...(fork ? { fork } : {}), cwd, env, runAs, settings, mcpServers, name, backend,
       executable: env.TA_CLAUDE_BIN || require('../lib/claude-sdk').executablePath(env),
@@ -964,13 +989,15 @@ const chatAdapter = {
   browserAnswers: (taskId, id) => require('../services/browser-approvals').getBrowserApprovals().sessionAnswers(taskId, id),
   saveQueue: (taskId, id, items) => chatStore().saveQueue(taskId, id, items),
   loadQueue: (taskId, id) => chatStore().loadQueue(taskId, id),
-  // The models Claude Code last listed here, per backend: what a chat offers before its process runs (they follow the login at its next start).
+  // The models Claude Code last listed here for Official: what a chat offers before its process runs (they follow the login at its next start). A
+  // provider session lists the provider's models instead (providerList).
   saveModels(backend, models) {
     prepared(`INSERT INTO system_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).run(`claude_chat_models_v1:${backend || 'official'}`, JSON.stringify(models));
   },
-  modelsFor(backend) {
-    const row = prepared('SELECT value FROM system_state WHERE key = ?').get(`claude_chat_models_v1:${backend || 'official'}`);
+  modelsFor(backend, taskId) {
+    if (backend) return providerList(taskId, backend);
+    const row = prepared('SELECT value FROM system_state WHERE key = ?').get('claude_chat_models_v1:official');
     try { const list = row && JSON.parse(row.value); return Array.isArray(list) && list.length ? list : null; } catch { return null; }
   },
   saveCommands: (workDir, commands) => chatStore().saveCommands(workDir, commands),
@@ -1359,7 +1386,12 @@ function backendSwitch() {
       return agentSessionExists(row.agent, dir, sessionHome(row.agent), row.agent_session_id);
     },
     startDir: taskId => ({ task: taskOf(taskId) }),
-    setBackend: (taskId, id, backend) => { db.prepare('UPDATE task_terminals SET backend = ? WHERE task_id = ? AND terminal_id = ?').run(backend, Number(taskId), id); },
+    setBackend: (taskId, id, backend) => {
+      db.prepare('UPDATE task_terminals SET backend = ? WHERE task_id = ? AND terminal_id = ?').run(backend, Number(taskId), id);
+      // What a chat chose belongs to the backend it ran on: it starts on the new one's defaults.
+      const { model, effort, ...state } = readChatState(taskId, id);
+      if (model || effort) writeChatState(taskId, id, state);
+    },
     dropPending: (taskId, id) => { pendingStartup.delete(sessionKey(taskId, id)); },
     detach: (taskId, id, reason) => detachSession(Number(taskId), id, reason),
     endShells,
@@ -1437,7 +1469,7 @@ function startTerminalFromChat(taskId, id, row, saved) {
   const backend = agentBackends.isBackend(row.backend) ? row.backend : null;
   const exists = agentSessionExists('claude', actualDir, sessionHome('claude'), sessionId);
   const flags = [
-    !backend && saved.model ? ` --model ${shellQuote(saved.model)}` : (exists ? resumeModelFlag('claude', sessionId, actualDir, backend) : ''),
+    !backend && saved.model && !agentBackends.backendOfModel(saved.model) ? ` --model ${shellQuote(saved.model)}` : (exists ? resumeModelFlag('claude', sessionId, actualDir, backend) : ''),
     saved.effort ? ` --effort ${shellQuote(saved.effort)}` : '',
     saved.permission_mode && saved.permission_mode !== 'default' ? ` --permission-mode ${shellQuote(saved.permission_mode)}` : '',
   ].join('');
@@ -1504,7 +1536,7 @@ function chatSwitch() {
         return settingsAtSwitch({
           file: sessionFile('claude', (s && s.startDir) || row.work_dir || os.homedir(), sessionHome('claude'), sessionId),
           screen: names.length && !isShellForeground(names, s.shellName) ? s.snapshot.screenLines().rows : null,
-          since: state.terminal_at || 0, saved: state, backend, defaults: chatDefaults(taskId, backend), models: chatAdapter.modelsFor(backend),
+          since: state.terminal_at || 0, saved: state, backend, defaults: chatDefaults(taskId, backend), models: chatAdapter.modelsFor(backend, taskId),
         });
       } catch (error) {
         console.warn(`[terminal] the settings of the terminal could not be carried to the chat: ${error.message}`);

@@ -90,6 +90,8 @@ const modelsOf = list => (Array.isArray(list) ? list : []).filter(model => model
     ...(typeof model.resolvedModel === 'string' && model.resolvedModel ? { resolved: model.resolvedModel } : {}),
   };
 });
+// What of `models`, the list of a provider session, a chat's choice stands for (lib/agent-backends.js).
+const { providerChoice } = require('../lib/agent-backends');
 const PRIORITIES = new Set(['next', 'later']);
 
 const SIGNED_OUT_MESSAGE = 'Claude is not signed in on this computer. Type /login to sign in, then send the message again.';
@@ -333,8 +335,9 @@ function createClaudeChatHost({
   const mayBypass = entry => Boolean(entry.query || entry.starting ? entry.allowBypass : adapter.bypassAllowed && adapter.bypassAllowed(entry.taskId, entry.terminalId));
   // What a page is told about the session (`info`): the host's own, plus `allow_bypass`, worked out when it is sent.
   // Without a list of this process: what the last process of this backend said here, else (Official only) the aliases.
-  const knownModels = backend => adapter.modelsFor?.(backend) || (backend ? [] : FALLBACK_MODELS);
-  const shownInfo = entry => ({ ...entry.info, models: entry.info.models.length ? entry.info.models : knownModels(entry.info.backend), allow_bypass: mayBypass(entry), ...historyInfo(entry) });
+  // A session on a provider always lists the provider's own models (the person's configured ones), never what Claude Code answers.
+  const knownModels = (backend, taskId) => adapter.modelsFor?.(backend, taskId) || (backend ? [] : FALLBACK_MODELS);
+  const shownInfo = entry => ({ ...entry.info, models: entry.info.models.length && !entry.info.backend ? entry.info.models : knownModels(entry.info.backend, entry.taskId), allow_bypass: mayBypass(entry), ...historyInfo(entry) });
   // The rewind that can still be undone and where a fork came from; sent as null when there is none, since a page merges `info` events.
   const historyInfo = entry => {
     if (!adapter.cutOf) return {};
@@ -739,7 +742,8 @@ function createClaudeChatHost({
     ask(entry, gen, 'supportedCommands', commands => { entry.commandList = commands; setInfo(entry, { commands: commandsOf(commands) }); keepCommands(entry); });
     ask(entry, gen, 'supportedModels', list => {
       const models = modelsOf(list);
-      if (!models.length) return;
+      // Claude Code lists its own aliases on a provider too.
+      if (!models.length || entry.info.backend) return;
       try { adapter.saveModels?.(entry.info.backend, models); } catch (error) { log.warn(`[claude-chat] the model list could not be kept: ${cleanMessage(error)}`); }
       setInfo(entry, { models });
     });
@@ -1771,11 +1775,20 @@ function createClaudeChatHost({
     }
     const patch = {};
     const query = entry.query;
+    // On a provider only its own models and levels count; `effort: null` is the provider's default, and a model that lacks the level gets its own.
+    let wanted = { model, effort };
+    if (entry.info.backend && (model || effort || effort === null)) {
+      const list = knownModels(entry.info.backend, entry.taskId);
+      if (list.length) {
+        const next = providerChoice(list, { model: model || entry.info.model, effort: effort === undefined ? entry.info.effort : effort });
+        wanted = { model: model ? next.model : undefined, effort: effort !== undefined || next.effort !== entry.info.effort ? next.effort : undefined };
+      }
+    }
     try {
-      if (model) { if (query) await query.setModel(model); patch.model = model; }
+      if (wanted.model) { if (query) await query.setModel(wanted.model); patch.model = wanted.model; }
       if (mode) { if (query) await query.setPermissionMode(mode); patch.permission_mode = mode; }
       // `effort: null` goes back to the model's own default.
-      if (effort || effort === null) { if (query && typeof query.applyFlagSettings === 'function') await query.applyFlagSettings({ effortLevel: effort }); patch.effort = effort; }
+      if (wanted.effort || wanted.effort === null) { if (query && typeof query.applyFlagSettings === 'function') await query.applyFlagSettings({ effortLevel: wanted.effort }); patch.effort = wanted.effort; }
     } catch (error) {
       log.warn(`[claude-chat] a setting could not be changed: ${cleanMessage(error)}`);
       throw fail('CHAT_SETTINGS_FAILED', 502);

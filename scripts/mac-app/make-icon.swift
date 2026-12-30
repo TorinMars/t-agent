@@ -3,7 +3,7 @@
 //
 //   make-icon <folder.iconset> <master picture>
 //
-// The art is the master (scripts/app-icons/t-agent.jpg, a full square), on a 1024 grid: clipped to a rounded square (824 x 824 at 100, the
+// The art is the given picture (a full square; scripts/app-icons/t-agent.png here, t-input.png for T-Input.app), on a 1024 grid: clipped to a rounded square (824 x 824 at 100, the
 // standard macOS margin, corner radius 185) with a soft drop shadow.
 import AppKit
 import ImageIO

@@ -106,7 +106,7 @@ module.exports = {
     { test: 'test/h5-undeclared-names.test.js', sources: ['scripts/h5-shell/**', 'scripts/mindmap/**', 'scripts/notebook/**', 'public/js/*.js', 'lib/*.{js,mjs}', 'services/attention-schedule.js'] },
     { test: 'test/apps-sources-tracked.test.js', sources: ['apps/**'] },
     { test: 'test/browser-android.test.js', sources: ['apps/android/browser/**', 'apps/android/app/src/main/java/local/tagent/android/{TAgentApp,WebPage}.kt', 'scripts/h5-shell/BrowserPhoneApp.jsx', 'lib/apps-registry.mjs'] },
-    { test: 'test/input-app.test.js', sources: ['scripts/app-icons/t-input.jpg', 'apps/android/{keyboard,rime}/**', 'apps/android/app/src/main/java/local/tagent/android/TAgentApp.kt', 'apps/input-shared/**', 'apps/input-macos/**', 'apps/macos/InputLink.swift', 'scripts/build-mac-app.js'] },
+    { test: 'test/input-app.test.js', sources: ['scripts/app-icons/t-input.png', 'apps/android/{keyboard,rime}/**', 'apps/android/app/src/main/java/local/tagent/android/TAgentApp.kt', 'apps/input-shared/**', 'apps/input-macos/**', 'apps/macos/InputLink.swift', 'scripts/build-mac-app.js'] },
   ],
 
   // Files that tests load without a path the selection can follow: a require() with a computed name (`i18n-zh-${name}.js`), a list of file

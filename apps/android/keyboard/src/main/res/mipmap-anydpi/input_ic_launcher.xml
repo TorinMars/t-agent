@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- T-Input's icon: the art on its own dark background (scripts/app-icons/make-icons.swift); the monochrome layer is for themed icons. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@drawable/input_ic_launcher_art" />
-    <foreground android:drawable="@android:color/transparent" />
+    <background android:drawable="@drawable/input_ic_launcher_background" />
+    <foreground android:drawable="@drawable/input_ic_launcher_foreground" />
     <monochrome android:drawable="@drawable/input_ic_launcher_monochrome" />
 </adaptive-icon>

@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <clipPath id="squircle-ime">
+      <rect x="0" y="0" width="1024" height="1024" rx="224" ry="224"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#squircle-ime)">
+    <!-- Background -->
+    <rect x="0" y="0" width="1024" height="1024" rx="224" ry="224" fill="#0F172A"/>
+
+    <!-- Mars red circle behind T -->
+    <circle cx="512" cy="306" r="118" fill="#EE5248"/>
+
+    <!-- Stylized T: left white half -->
+    <path d="M 366 150 L 550 150 C 514 150 494 172 494 208 L 494 452 L 444 452 L 444 214 L 366 214 Z" fill="#FFFFFF"/>
+    <!-- Stylized T: right orange half -->
+    <path d="M 550 150 L 658 150 L 658 214 L 554 214 L 554 452 L 494 452 L 494 208 C 494 172 514 150 550 150 Z" fill="#F59E0B"/>
+
+    <!-- Flat Keyboard -->
+    <!-- Row 1 -->
+    <rect x="128" y="518" width="110" height="96" rx="18" fill="#CBD5E1"/>
+    <rect x="260" y="518" width="110" height="96" rx="18" fill="#FFFFFF"/>
+    <rect x="392" y="518" width="110" height="96" rx="18" fill="#FFFFFF"/>
+    <rect x="524" y="518" width="110" height="96" rx="18" fill="#FFFFFF"/>
+    <rect x="656" y="518" width="110" height="96" rx="18" fill="#FFFFFF"/>
+    <rect x="788" y="518" width="108" height="96" rx="18" fill="#CBD5E1"/>
+
+    <!-- Row 2 -->
+    <rect x="128" y="640" width="176" height="96" rx="18" fill="#CBD5E1"/>
+    <rect x="326" y="640" width="110" height="96" rx="18" fill="#FFFFFF"/>
+    <rect x="458" y="640" width="110" height="96" rx="18" fill="#FFFFFF"/>
+    <rect x="590" y="640" width="110" height="96" rx="18" fill="#FFFFFF"/>
+
+    <!-- Row 3 -->
+    <rect x="128" y="762" width="176" height="96" rx="18" fill="#CBD5E1"/>
+    <rect x="326" y="762" width="374" height="96" rx="18" fill="#FFFFFF"/>
+
+    <!-- Highlighted Enter Key (Orange L-shape) -->
+    <path d="M 792 640 L 878 640 C 888 640 896 648 896 658 L 896 840 C 896 850 888 858 878 858 L 740 858 C 730 858 722 850 722 840 L 722 780 C 722 770 730 762 740 762 L 774 762 L 774 658 C 774 648 782 640 792 640 Z"
+          fill="#F59E0B"/>
+
+    <!-- Text Cursor (I-beam) -->
+    <g stroke="#0F172A" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <line x1="742" y1="435" x2="742" y2="718"/>
+      <path d="M 706 435 Q 742 435 778 435"/>
+      <path d="M 706 718 Q 742 718 778 718"/>
+    </g>
+    <g stroke="#FFFFFF" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <line x1="742" y1="435" x2="742" y2="718"/>
+      <path d="M 706 435 Q 742 435 778 435"/>
+      <path d="M 706 718 Q 742 718 778 718"/>
+    </g>
+  </g>
+</svg>

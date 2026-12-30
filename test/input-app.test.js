@@ -89,11 +89,11 @@ test('the word frequency list is pinned at a commit, is not committed and is cre
 
 test('T-Input has an app icon of its own: the Mac bundle and the Android keyboard', () => {
   assert.match(read('apps/input-macos/Resources/Info.plist'), /<key>CFBundleIconFile<\/key><string>AppIcon<\/string>/);
-  assert.match(read('apps/input-macos/scripts/build.sh'), /make-icon\.swift[\s\S]*app-icons\/t-input\.jpg[\s\S]*AppIcon\.icns/);
+  assert.match(read('apps/input-macos/scripts/build.sh'), /make-icon\.swift[\s\S]*app-icons\/t-input\.png[\s\S]*AppIcon\.icns/);
   for (const name of ['\\.ime\\.TInputService', '\\.KeyboardSettingsActivity']) {
     assert.match(manifest, new RegExp(`android:name="${name}"[^>]*android:icon="@mipmap/input_ic_launcher"`), name);
   }
-  assert.match(read('apps/android/keyboard/src/main/res/mipmap-anydpi/input_ic_launcher.xml'), /@drawable\/input_ic_launcher_art/);
+  assert.match(read('apps/android/keyboard/src/main/res/mipmap-anydpi/input_ic_launcher.xml'), /@drawable\/input_ic_launcher_foreground/);
 });
 
 test('the Mac input menu icon is a template, so macOS colours it for a dark and a light menu bar', () => {

@@ -27,7 +27,7 @@ function sourceRoot() {
   fs.writeFileSync(path.join(root, 'scripts', 'build-mac-app.js'), '// build\n');
   fs.writeFileSync(path.join(root, 'scripts', 'mac-app', 'make-icon.swift'), '// icon\n');
   fs.mkdirSync(path.join(root, 'scripts', 'app-icons'));
-  fs.writeFileSync(path.join(root, 'scripts', 'app-icons', 't-agent.jpg'), 'art\n');
+  fs.writeFileSync(path.join(root, 'scripts', 'app-icons', 't-agent.png'), 'art\n');
   fs.writeFileSync(path.join(root, 'VERSION.json'), JSON.stringify({ app_version: '3.2.1' }));
   return root;
 }
@@ -54,7 +54,7 @@ test('the source hash is stable and changes with any build input, but not with o
     () => fs.renameSync(path.join(root, 'apps', 'macos', 'B.swift'), path.join(root, 'apps', 'macos', 'E.swift')),
     () => fs.appendFileSync(path.join(root, 'scripts', 'build-mac-app.js'), 'x'),
     () => fs.appendFileSync(path.join(root, 'scripts', 'mac-app', 'make-icon.swift'), 'x'),
-    () => fs.appendFileSync(path.join(root, 'scripts', 'app-icons', 't-agent.jpg'), 'x'),
+    () => fs.appendFileSync(path.join(root, 'scripts', 'app-icons', 't-agent.png'), 'x'),
   ]) {
     change();
     const next = macAppSourceHash({ root });
@@ -68,8 +68,8 @@ test('the source hash is stable and changes with any build input, but not with o
   fs.writeFileSync(path.join(b, 'apps', 'macos', 'A.swift'), 'x'); fs.writeFileSync(path.join(b, 'apps', 'macos', 'B.swift'), 'yz');
   assert.notEqual(macAppSourceHash({ root: a }), macAppSourceHash({ root: b }));
   // The order: Swift files by name, then the build script, then the icon tool and its master picture.
-  assert.deepEqual(sourceInputs({ sources: ['/x/main.swift', '/x/A.swift'], buildScript: '/b.js', iconSource: '/i.swift', iconArt: '/a.jpg' }).map(entry => entry.label),
-    ['apps/macos/A.swift', 'apps/macos/main.swift', 'scripts/build-mac-app.js', 'scripts/mac-app/make-icon.swift', 'scripts/app-icons/t-agent.jpg']);
+  assert.deepEqual(sourceInputs({ sources: ['/x/main.swift', '/x/A.swift'], buildScript: '/b.js', iconSource: '/i.swift', iconArt: '/a.png' }).map(entry => entry.label),
+    ['apps/macos/A.swift', 'apps/macos/main.swift', 'scripts/build-mac-app.js', 'scripts/mac-app/make-icon.swift', 'scripts/app-icons/t-agent.png']);
   // No main.swift, or an input that cannot be read: no hash.
   fs.rmSync(path.join(a, 'apps', 'macos', 'main.swift'));
   assert.equal(macAppSourceHash({ root: a }), null);

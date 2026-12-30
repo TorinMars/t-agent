@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <clipPath id="squircle-agent">
+      <rect x="0" y="0" width="1024" height="1024" rx="224" ry="224"/>
+    </clipPath>
+    <linearGradient id="ring-grad-agent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#06B6D4"/>
+      <stop offset="55%" stop-color="#1E88E5"/>
+      <stop offset="100%" stop-color="#3B82F6"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#squircle-agent)">
+    <!-- Dark navy rounded square background -->
+    <rect x="0" y="0" width="1024" height="1024" rx="224" ry="224" fill="#0F172A"/>
+
+    <!-- Outer speech-bubble ring (Agent) -->
+    <path d="M 650 218
+             A 320 320 0 1 0 325 765
+             L 230 850
+             L 278 725
+             A 320 320 0 0 0 822 425"
+          fill="none" stroke="url(#ring-grad-agent)" stroke-width="62" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Four-point AI sparkle star at top-right -->
+    <path d="M 790 120
+             Q 790 230 900 230
+             Q 790 230 790 340
+             Q 790 230 680 230
+             Q 790 230 790 120 Z"
+          fill="#F59E0B"/>
+
+    <!-- Mars red circle -->
+    <circle cx="512" cy="532" r="142" fill="#EE5248"/>
+
+    <!-- Stylized T: left white half -->
+    <path d="M 352 340 L 555 340 C 512 340 492 365 492 405 L 492 678 L 434 678 L 434 416 L 352 416 Z" fill="#FFFFFF"/>
+    <!-- Stylized T: right orange half -->
+    <path d="M 555 340 L 672 340 L 672 416 L 560 416 L 560 678 L 492 678 L 492 405 C 492 365 512 340 555 340 Z" fill="#F59E0B"/>
+  </g>
+</svg>

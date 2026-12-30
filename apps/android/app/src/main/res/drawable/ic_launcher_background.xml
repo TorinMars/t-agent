@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The T-Agent icon on its own dark background, the whole 108dp canvas; the art is in the middle 68dp (scripts/app-icons/make-icons.swift). -->
-<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
-    android:gravity="fill"
-    android:src="@drawable/ic_launcher_art" />
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#0F172A" />
+</shape>

@@ -32,7 +32,7 @@ Pure files import only Foundation and are covered by the self-test; the UIKit fi
 | `Info.plist` | URL scheme `t-agent`, scene manifest, launch screen, usage texts for the camera, microphone and Face ID, dark style |
 | `Signing.xcconfig` | Bundle id and team id (empty by default); includes your `Signing.local.xcconfig` |
 | `T-Agent.xcodeproj` | The Xcode 16 project (a synchronized folder `TAgent`, one target `T-Agent`) and the shared scheme |
-| `../../scripts/ios-app/make-icon.swift` | Writes the icon PNG from `scripts/app-icons/t-agent.jpg` (run by hand; the result is committed) |
+| `../../scripts/ios-app/make-icon.swift` | Writes the icon PNG from `scripts/app-icons/t-agent.png` (run by hand; the result is committed) |
 
 ## Checks that run on a Mac without Xcode
 

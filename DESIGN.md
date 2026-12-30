@@ -222,7 +222,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.397.1 Chat sessions on DeepSeek and GLM list the provider's own models and let you choose the effort levels they support
 > v2.398.0 Agents can read and change the Android app's settings with tcli phone, with confirmation for sensitive ones and an off switch on the phone
 > v2.399.0 The Android app includes the T-Input keyboard for Chinese pinyin and English (dictionary downloaded on first use), and T-Input's code, Mac input method included, lives in this repository
 > v2.400.0 Voice input in T-Input (mic key on Android, right Option on the Mac) and automatic sending of phone copies to the shared clipboard; fixes the app list tests
@@ -242,3 +241,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.407.0 Agents in T-Agent terminals can create and run scheduled scripts and set their permissions
 > v2.407.1 Fix the desktop browser's bookmark sync, which failed with a server error on every request
 > v2.408.0 The update notice and dialog list what each newer version brings before you restart
+> v2.409.0 The phone browser syncs bookmarks with your T-Agent, both ways, with a switch on the phone and a list of phones on the Browser page

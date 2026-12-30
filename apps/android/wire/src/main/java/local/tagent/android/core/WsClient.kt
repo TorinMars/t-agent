@@ -5,7 +5,10 @@ import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -38,6 +41,8 @@ class WsClient(
     private val maxMessage: Int = 1024 * 1024,
     /** Where the bytes to the engine go; only a test passes another one. */
     private val outputOf: (Socket) -> OutputStream = { it.getOutputStream() },
+    /** The addresses of [host], in the system's order; only a test passes another one. */
+    private val resolve: (String) -> Array<InetAddress> = { InetAddress.getAllByName(it) },
 ) {
     @Volatile private var socket: Socket? = null
     @Volatile private var tcp: Socket? = null // the TCP socket, under TLS too
@@ -53,10 +58,7 @@ class WsClient(
 
     /** Opens the socket and does the handshake. Throws [WsException] with the HTTP status when the engine refuses the upgrade, else an IOException. */
     fun connect() {
-        val raw = Socket()
-        socket = raw
-        tcp = raw
-        raw.connect(java.net.InetSocketAddress(host, port), connectTimeoutMs)
+        val raw = open()
         raw.soTimeout = connectTimeoutMs
         raw.tcpNoDelay = true
         val live: Socket = if (scheme == "wss") {
@@ -94,6 +96,32 @@ class WsClient(
         val expected = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-1").digest((key + GUID).toByteArray(Charsets.ISO_8859_1)))
         if (answer["sec-websocket-accept"] != expected) throw WsException("The answer is not a WebSocket answer")
         raw.soTimeout = 0
+    }
+
+    /**
+     * The TCP connection to the first address of [host] that answers, as a browser does (one of them can be unreachable, for example IPv6 behind a VPN).
+     * All attempts share [connectTimeoutMs]: each gets an equal part of what is left, so one silent address does not use it up.
+     */
+    private fun open(): Socket {
+        val addresses = resolve(host)
+        val deadline = System.nanoTime() + connectTimeoutMs * 1_000_000L
+        var failure: IOException? = null
+        for ((index, address) in addresses.withIndex()) {
+            val left = (deadline - System.nanoTime()) / 1_000_000L
+            if (left <= 0) break
+            val next = Socket()
+            socket = next
+            tcp = next
+            try {
+                next.connect(InetSocketAddress(address, port), (left / (addresses.size - index)).toInt().coerceAtLeast(1))
+                return next
+            } catch (e: IOException) {
+                failure = e
+                try { next.close() } catch (ignored: IOException) { /* closed already */ }
+                if (closing) break
+            }
+        }
+        throw failure ?: SocketTimeoutException("no address answered")
     }
 
     private fun readLine(): String? {

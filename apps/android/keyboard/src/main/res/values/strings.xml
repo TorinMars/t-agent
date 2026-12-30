@@ -73,6 +73,7 @@
     <string name="input_voice_not_set_up">Voice input is not set up in T-Agent (Settings, Voice input).</string>
     <string name="input_voice_failed">Voice input failed: %1$s</string>
     <string name="input_voice_no_provider">Cannot reach the speech service. Check the network.</string>
+    <string name="input_voice_refused">The speech service refused the connection.</string>
     <string name="input_voice_timeout">Speech recognition did not finish in time.</string>
     <string name="input_voice_key">Tencent Cloud refused the key: check it in T-Agent.</string>
     <string name="input_voice_key_permission">The Tencent Cloud key has no permission for speech recognition.</string>

@@ -17,6 +17,7 @@ import local.tagent.android.keyboard.core.SpeechSocket
 import local.tagent.android.keyboard.core.TokenAnswer
 import local.tagent.android.keyboard.core.VoiceProblem
 import local.tagent.android.keyboard.core.VoiceSession
+import local.tagent.android.keyboard.core.connectFailure
 import java.net.URI
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLSocketFactory
@@ -114,7 +115,7 @@ class VoiceInput(private val context: Context, private val screen: VoiceScreen) 
             val config = token.config ?: return fail(token.problem ?: VoiceProblem.ENGINE, token.detail)
             if (dead) return
             val socket = try { open(config) } catch (e: Exception) {
-                return fail(null, "", SpeechFailure(SpeechFailure.Kind.CONNECT))
+                return fail(null, "", connectFailure(e, config.url))
             }
             voice.post {
                 if (dead) return@post socket.close()
@@ -149,7 +150,7 @@ class VoiceInput(private val context: Context, private val screen: VoiceScreen) 
             socket.run(object : WsListener {
                 override fun onText(text: String) { voice.post { recognizer?.onMessage(text) } }
                 override fun onBinary(bytes: ByteArray) {}
-                override fun onClosed(code: Int) { voice.post { recognizer?.onClosed() } }
+                override fun onClosed(code: Int) { voice.post { recognizer?.onClosed(code) } }
             })
         }
 

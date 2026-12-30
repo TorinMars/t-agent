@@ -2,6 +2,7 @@ package local.tagent.android.keyboard.core
 
 import local.tagent.android.core.Json
 import local.tagent.android.core.JsonException
+import local.tagent.android.core.WsException
 import java.util.UUID
 
 // The protocol of the two speech providers, as public/js/voice-input.js speaks it: the recorded exchanges of test-support/speech-protocol.json are
@@ -35,9 +36,31 @@ private fun encodeComponent(text: String): String {
     return out.toString()
 }
 
-/** Why recognition failed. [detail] is the provider's own code and reason ([serviceNote]), where it gave any. */
+/**
+ * Why recognition failed. [detail] is the provider's own code and reason ([serviceNote]), where it gave any; for a connection that did not work, a
+ * technical note ([connectFailure], [onClosed][SpeechRecognizer.onClosed]) with the host, and never the address, its query or the token.
+ */
 data class SpeechFailure(val kind: Kind, val detail: String = "") {
-    enum class Kind { SERVICE, CLOSED, CONNECT, TIMEOUT, KEY, PERMISSION, NOT_ENABLED, QUOTA, BUSY }
+    enum class Kind { SERVICE, CLOSED, CONNECT, REFUSED, TIMEOUT, KEY, PERMISSION, NOT_ENABLED, QUOTA, BUSY }
+}
+
+/** The host of a connection's address alone, for a note: an address holds the token or the signature. */
+fun speechHost(url: String): String {
+    val authority = url.substringAfter("://", "").takeWhile { it != '/' && it != '?' && it != '#' }.substringAfterLast('@')
+    return if (authority.startsWith("[")) authority.substringBefore(']') + "]" else authority.substringBefore(':')
+}
+
+private fun note(what: String, url: String) = speechHost(url).let { if (it.isEmpty()) what else "$what, $it" }
+
+/**
+ * The failure of opening the connection to [url]: the HTTP status of a refused upgrade, else the kind of error. An exception's message is not used
+ * (it can hold the address); only the client's own fixed sentences are.
+ */
+fun connectFailure(error: Throwable, url: String): SpeechFailure {
+    val status = (error as? WsException)?.status ?: 0
+    if (status != 0) return SpeechFailure(SpeechFailure.Kind.REFUSED, note("HTTP $status", url))
+    val what = if (error is WsException) error.message ?: "WsException" else error.javaClass.simpleName
+    return SpeechFailure(SpeechFailure.Kind.CONNECT, note(what, url))
 }
 
 interface SpeechSocket {
@@ -99,7 +122,8 @@ class SpeechRecognizer(
 
     fun onSocketError() = fail(SpeechFailure(SpeechFailure.Kind.CONNECT))
 
-    fun onClosed() = fail(SpeechFailure(SpeechFailure.Kind.CLOSED))
+    /** [code] is the close code of the connection, 1006 when it just went away. */
+    fun onClosed(code: Int = 1006) = fail(SpeechFailure(SpeechFailure.Kind.CLOSED, note("close $code", config.url)))
 
     fun sendAudio(chunk: ByteArray) {
         if (state == State.CLOSED) return

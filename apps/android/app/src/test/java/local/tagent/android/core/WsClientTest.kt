@@ -108,6 +108,34 @@ class WsClientTest {
     }
 
     @Test
+    fun theNextAddressIsTriedWhenOneDoesNotAnswer() {
+        val server = Server().also { it.start() }
+        try {
+            // The server listens on 127.0.0.1 only: 127.0.0.2 refuses (Linux) or stays silent for its part of the time (macOS). Loopback addresses, so a
+            // proxy of the machine is not asked.
+            val addresses = arrayOf("127.0.0.2", "127.0.0.1").map { java.net.InetAddress.getByName(it) }.toTypedArray()
+            val ws = WsClient("ws", "speech.example", server.port, "/", emptyMap(), connectTimeoutMs = 3000, resolve = { addresses })
+            val begin = System.currentTimeMillis()
+            ws.connect()
+            assertTrue("within the one time limit", System.currentTimeMillis() - begin < 3000)
+            assertTrue(server.requests.poll(2, TimeUnit.SECONDS)!!.contains("Host: speech.example:${server.port}\r\n"))
+            ws.close()
+        } finally { server.stop() }
+    }
+
+    @Test
+    fun whenNoAddressAnswersTheLastErrorIsThrown() {
+        val free = ServerSocket(0).let { val port = it.localPort; it.close(); port }
+        val addresses = arrayOf(java.net.InetAddress.getByName("127.0.0.1"), java.net.InetAddress.getByName("127.0.0.2"))
+        try {
+            WsClient("ws", "speech.example", free, "/", emptyMap(), connectTimeoutMs = 2000, resolve = { addresses }).connect()
+            fail("expected a failure")
+        } catch (e: java.io.IOException) {
+            assertTrue(e !is WsException)
+        }
+    }
+
+    @Test
     fun aRefusedUpgradeThrowsWithTheStatus() {
         val server = Server(refuseWith = 409).also { it.start() }
         try {

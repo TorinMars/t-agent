@@ -222,7 +222,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.387.1 The progress bar finds the task of a redirected command on Linux too.
 > v2.388.0 A background result in a Claude chat is one line that does not move the view; reading help and translation stay on your reply; no more stray rows for commands.
 > v2.389.0 Claude chat gets ! shell commands, an MCP screen, screens for /permissions, /hooks, /memory, /status, /config and /login, Open in terminal view, and copied text reaches your device.
 > v2.389.1 The shell hint keeps a folder's name untranslated.
@@ -242,3 +241,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.400.1 T-Input offers its dictionary right on the keyboard and gets it from your own T-Agent first, so Chinese typing no longer needs a hidden setup step
 > v2.400.2 A swipe up on the Recent row opens the recent sessions list on phones and tablets
 > v2.401.0 English suggestions, English start language and swipe-up symbols in T-Input, music pauses while voice input records, and Edit on sent chat messages
+> v2.401.1 The T-Attention steward no longer approves permission requests; they always go straight to you

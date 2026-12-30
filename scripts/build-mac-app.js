@@ -11,7 +11,7 @@
 //
 // Steps: find swiftc safely (lib/swift-toolchain.js: never the /usr/bin/swiftc stub, which opens the install dialog on a Mac without the tools);
 // compile the sorted sources once per architecture (`-O -swift-version 5 -target <arch>-apple-macos12.0` and the frameworks of FRAMEWORKS) and
-// draw the icon (scripts/mac-app/make-icon.swift, from scripts/app-icons/t-agent.jpg -> .iconset -> `iconutil -c icns`), all at the same time; `lipo -create` the universal executable;
+// draw the icon (scripts/mac-app/make-icon.swift, from scripts/app-icons/t-agent.png -> .iconset -> `iconutil -c icns`), all at the same time; `lipo -create` the universal executable;
 // lay out the bundle with Info.plist (written here, checked with `plutil -lint`) and PkgInfo; sign it (ad hoc, `codesign --force --deep --sign -
 // --timestamp=none`; with --install with this Mac's own certificate, see "The local signing identity" below); verify it (`codesign --verify --strict`, `lipo -archs`); run `T-Agent --self-test` when the host architecture was built and
 // the sources support that flag (the GUI is never launched); then replace dist/T-Agent.app in one step (the bundle is staged next to it).
@@ -29,7 +29,7 @@ const { INFO_KEY, appSources, hashInputs } = require('../lib/mac-app-source');
 
 const ROOT = path.resolve(__dirname, '..');
 const ICON_SOURCE = path.join(__dirname, 'mac-app', 'make-icon.swift');
-const ICON_ART = path.join(__dirname, 'app-icons', 't-agent.jpg');
+const ICON_ART = path.join(__dirname, 'app-icons', 't-agent.png');
 const APP_NAME = 'T-Agent';
 const BUNDLE_ID = 'local.t-agent.app';
 const LSREGISTER = '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';

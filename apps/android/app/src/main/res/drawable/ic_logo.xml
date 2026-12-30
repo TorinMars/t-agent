@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app icon as a rounded square, for the Connect, lock and call screens. Written by scripts/app-icons/make-icons.swift. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="72dp" android:height="72dp" android:viewportWidth="72" android:viewportHeight="72">
+    <group android:translateX="0" android:translateY="0" android:scaleX="0.0703125" android:scaleY="0.0703125">
+        <path android:pathData="M224,0h576a224,224 0 0 1 224,224v576a224,224 0 0 1 -224,224h-576a224,224 0 0 1 -224,-224v-576a224,224 0 0 1 224,-224z" android:fillColor="#0F172A" />
+        <path android:pathData="M 650 218 A 320 320 0 1 0 325 765 L 230 850 L 278 725 A 320 320 0 0 0 822 425" android:strokeWidth="62" android:strokeLineCap="round" android:strokeLineJoin="round">
+            <aapt:attr name="android:strokeColor">
+                <gradient android:type="linear" android:startX="138" android:startY="154" android:endX="833" android:endY="849">
+                    <item android:offset="0" android:color="#06B6D4" />
+                    <item android:offset="0.55" android:color="#1E88E5" />
+                    <item android:offset="1" android:color="#3B82F6" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path android:pathData="M 790 120 Q 790 230 900 230 Q 790 230 790 340 Q 790 230 680 230 Q 790 230 790 120 Z" android:fillColor="#F59E0B" />
+        <path android:pathData="M370,532a142,142 0 1 0 284,0a142,142 0 1 0 -284,0z" android:fillColor="#EE5248" />
+        <path android:pathData="M 352 340 L 555 340 C 512 340 492 365 492 405 L 492 678 L 434 678 L 434 416 L 352 416 Z" android:fillColor="#FFFFFF" />
+        <path android:pathData="M 555 340 L 672 340 L 672 416 L 560 416 L 560 678 L 492 678 L 492 405 C 492 365 512 340 555 340 Z" android:fillColor="#F59E0B" />
+    </group>
+</vector>

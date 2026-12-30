@@ -2,7 +2,7 @@
 // apps/ios/TAgent/Assets.xcassets/AppIcon.appiconset. A build tool run by hand and committed with its result; not part of the app.
 //
 //   swiftc -Onone scripts/ios-app/make-icon.swift -o "$TMPDIR/make-icon" &&
-//     "$TMPDIR/make-icon" scripts/app-icons/t-agent.jpg apps/ios/TAgent/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+//     "$TMPDIR/make-icon" scripts/app-icons/t-agent.png apps/ios/TAgent/Assets.xcassets/AppIcon.appiconset/AppIcon.png
 //
 // App Store icons must be square, full bleed and without transparency (the system rounds the corners): the PNG has no alpha channel.
 // The art is the master (a full square, scripts/app-icons/make-icons.swift).

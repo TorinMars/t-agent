@@ -1,201 +1,21 @@
-// Makes the committed app icons from one master picture per icon. A build tool run by hand, committed with its results; not part of the app.
+// Makes the committed app icons from the owner's SVG masters. A build tool run by hand, committed with its results; not part of the app.
 // See "The app icons" in docs/design/page-ui-icons.md.
 //
-//   swiftc -O scripts/app-icons/make-icons.swift -o "$TMPDIR/make-icons"
-//   "$TMPDIR/make-icons" import <art> <master.jpg> [left side]
-//       the owner's art (a dark rounded square on a plain backdrop) to a master; "left side": where the square starts and how wide it is,
-//       in the art's pixels (by default 200 1648 of 2048, as in the first two pictures; T-Input's was 197 1606 of 2000)
-//   "$TMPDIR/make-icons" write <repository folder>       every derived file from the masters t-agent.jpg, t-browser.jpg and t-input.jpg
+//   swiftc -O scripts/app-icons/make-icons.swift -o "$TMPDIR/make-icons" && "$TMPDIR/make-icons" <repository folder>
 //
-// A master is a full square of 1024 x 1024 without transparency: the art on its own dark background, which fills the corners too. A platform
-// that rounds or masks icons itself takes it as it is (padded when its mask is a circle); the others get it clipped to a rounded square here.
-// The Mac app's icon is drawn from the master at build time (scripts/mac-app/make-icon.swift), the iPhone's by scripts/ios-app/make-icon.swift.
-import CoreGraphics
-import Foundation
+// The masters are scripts/app-icons/t-agent.svg, t-browser.svg and t-input.svg: 1024 x 1024, a rounded square (rx 224) of one flat colour
+// with the art on it. Pictures are drawn by AppKit; Android gets vector drawables with the same shapes (only the elements these files use:
+// anything else stops the tool). The Mac apps and the iPhone app draw their icons from t-agent.png and t-input.png, written here as full
+// squares, so that building them does not depend on the SVG support of the macOS that builds.
+import AppKit
 import ImageIO
 
 let space = CGColorSpace(name: CGColorSpace.sRGB)!
+let backgroundColor = "#0F172A"
 
 func fail(_ text: String) -> Never {
     FileHandle.standardError.write("make-icons: \(text)\n".data(using: .utf8)!)
     exit(1)
-}
-
-// Pixels in rows from the top, RGBA.
-struct Bitmap {
-    let size: Int
-    var data: [UInt8]
-    init(size: Int) { self.size = size; data = [UInt8](repeating: 0, count: size * size * 4) }
-
-    func image(alpha: Bool = true) -> CGImage {
-        let info = alpha ? CGImageAlphaInfo.premultipliedLast : CGImageAlphaInfo.noneSkipLast
-        let provider = CGDataProvider(data: Data(data) as CFData)!
-        return CGImage(width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: size * 4, space: space,
-                       bitmapInfo: CGBitmapInfo(rawValue: info.rawValue), provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)!
-    }
-}
-
-func load(_ path: String) -> CGImage {
-    guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
-          let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { fail("cannot read \(path)") }
-    return image
-}
-
-// `draw` works on a square of `size` pixels (y up).
-func render(_ size: Int, alpha: Bool = true, _ draw: (CGContext) -> Void) -> Bitmap {
-    var bitmap = Bitmap(size: size)
-    bitmap.data.withUnsafeMutableBytes { bytes in
-        let info = alpha ? CGImageAlphaInfo.premultipliedLast : CGImageAlphaInfo.noneSkipLast
-        guard let cg = CGContext(data: bytes.baseAddress, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4, space: space,
-                                 bitmapInfo: info.rawValue) else { fail("cannot make a bitmap") }
-        cg.interpolationQuality = .high
-        cg.setShouldAntialias(true)
-        draw(cg)
-    }
-    return bitmap
-}
-
-// Scales in halving steps, so that the thin lines of the art average out instead of breaking up at small sizes.
-func scaled(_ image: CGImage, to size: Int) -> CGImage {
-    var current = image
-    while current.width / 2 > size {
-        let half = current.width / 2
-        current = render(half) { $0.draw(current, in: CGRect(x: 0, y: 0, width: half, height: half)) }.image()
-    }
-    return render(size) { $0.draw(current, in: CGRect(x: 0, y: 0, width: size, height: size)) }.image()
-}
-
-// The art's background as a gradient: per channel a + b x + c y + d x y (x and y from 0 to 1), fitted to a ring just inside the edge.
-struct Background {
-    var k = [[Double]]()
-    func value(_ channel: Int, _ x: Double, _ y: Double) -> Double {
-        let u = min(max(x, 0), 1), v = min(max(y, 0), 1)
-        return k[channel][0] + k[channel][1] * u + k[channel][2] * v + k[channel][3] * u * v
-    }
-
-    init(of bitmap: Bitmap) {
-        let n = bitmap.size
-        for channel in 0..<3 {
-            // Twice: the second fit leaves out what is not background (the thin frame of the browser's art).
-            var fit: [Double]? = nil
-            for _ in 0..<2 {
-            var m = [[Double]](repeating: [Double](repeating: 0, count: 5), count: 4)
-            for y in stride(from: 0, to: n, by: 4) {
-                for x in stride(from: 0, to: n, by: 4) {
-                    let dx = Double(min(x, n - 1 - x)) / Double(n), dy = Double(min(y, n - 1 - y)) / Double(n)
-                    // Near an edge, away from the corners.
-                    let ring = (dx > 0.02 && dx < 0.08 && dy > 0.2) || (dy > 0.02 && dy < 0.08 && dx > 0.2)
-                    if !ring { continue }
-                    let u = Double(x) / Double(n - 1), v = Double(y) / Double(n - 1)
-                    let row = [1, u, v, u * v]
-                    let value = Double(bitmap.data[(y * n + x) * 4 + channel])
-                    if let f = fit, abs(value - (f[0] + f[1] * u + f[2] * v + f[3] * u * v)) > 8 { continue }
-                    for i in 0..<4 {
-                        for j in 0..<4 { m[i][j] += row[i] * row[j] }
-                        m[i][4] += row[i] * value
-                    }
-                }
-            }
-            for i in 0..<4 {
-                for r in 0..<4 where r != i {
-                    let f = m[r][i] / m[i][i]
-                    for j in i..<5 { m[r][j] -= f * m[i][j] }
-                }
-            }
-            fit = (0..<4).map { m[$0][4] / m[$0][$0] }
-            }
-            k.append(fit!)
-        }
-    }
-}
-
-func smooth(_ t: Double) -> Double { let c = min(max(t, 0), 1); return c * c * (3 - 2 * c) }
-
-// How far (x, y) is inside a rounded square from `inset` to `n - inset`; negative outside.
-func depth(_ x: Double, _ y: Double, _ n: Double, inset: Double, radius: Double) -> Double {
-    let half = n / 2 - inset
-    let qx = abs(x - n / 2) - (half - radius), qy = abs(y - n / 2) - (half - radius)
-    let outside = (max(qx, 0) * max(qx, 0) + max(qy, 0) * max(qy, 0)).squareRoot()
-    return radius - outside - min(max(qx, qy), 0)
-}
-
-// The art's rounded square, given as its left (and top) and its side. Its edge (the backdrop's soft shadow, a dark rim) is left out.
-func importArt(_ from: String, _ to: String, square area: (Double, Double)?) {
-    let art = load(from)
-    let factor = Double(art.width) / 2048
-    let (left, side) = area ?? (200 * factor, 1648 * factor)
-    let crop = CGRect(x: left, y: left, width: side, height: side).integral
-    guard let square = art.cropping(to: crop) else { fail("cannot crop \(from)") }
-    let n = 1024
-    var bitmap = render(n, alpha: false) { $0.draw(square, in: CGRect(x: 0, y: 0, width: n, height: n)) }
-    let background = Background(of: bitmap)
-    for y in 0..<n {
-        for x in 0..<n {
-            // Inside the edge the art; towards and past it the fitted gradient. 260 px of 1024 covers both pictures' corner curves.
-            let keep = smooth(depth(Double(x), Double(y), Double(n), inset: 8, radius: 260) / 20)
-            let at = (y * n + x) * 4
-            var wanted = [Double](), far = 0.0
-            for c in 0..<3 {
-                wanted.append(background.value(c, Double(x) / Double(n - 1), Double(y) / Double(n - 1)))
-                far = max(far, abs(Double(bitmap.data[at + c]) - wanted[c]))
-            }
-            // The art's background has a fine grain that only costs bytes: pixels close to the gradient become the gradient.
-            let weight = keep * smooth((far - 4) / 5)
-            for c in 0..<3 { bitmap.data[at + c] = UInt8(min(max((wanted[c] + (Double(bitmap.data[at + c]) - wanted[c]) * weight).rounded(), 0), 255)) }
-            bitmap.data[at + 3] = 255
-        }
-    }
-    write(bitmap.image(alpha: false), to, type: "public.jpeg", quality: 0.92)
-}
-
-// The master drawn over `part` of a canvas of the same background (for masks that are circles): the edges of the two are blended.
-func padded(_ master: CGImage, size: Int, part: Double) -> CGImage {
-    let n = 1024
-    let source = render(n, alpha: false) { $0.draw(master, in: CGRect(x: 0, y: 0, width: n, height: n)) }
-    let background = Background(of: source)
-    let canvas = Int((Double(n) / part).rounded())
-    let margin = Double(canvas - n) / 2
-    var out = Bitmap(size: canvas)
-    for y in 0..<canvas {
-        for x in 0..<canvas {
-            let mx = Double(x) - margin, my = Double(y) - margin
-            let inX = min(max(Int(mx), 0), n - 1), inY = min(max(Int(my), 0), n - 1)
-            let keep = smooth(min(mx, my, Double(n - 1) - mx, Double(n - 1) - my) / 48)
-            let at = (y * canvas + x) * 4
-            for c in 0..<3 {
-                let below = background.value(c, mx / Double(n - 1), my / Double(n - 1))
-                out.data[at + c] = UInt8(min(max((below + (Double(source.data[(inY * n + inX) * 4 + c]) - below) * keep).rounded(), 0), 255))
-            }
-            out.data[at + 3] = 255
-        }
-    }
-    return scaled(out.image(alpha: false), to: size)
-}
-
-// Transparent outside a rounded square that fills the picture. `part` below 1 takes only the middle of the master, so small icons show
-// the art larger.
-func rounded(_ master: CGImage, size: Int, part: Double = 1) -> CGImage {
-    let large = 1024
-    let inner = render(large) { cg in
-        cg.addPath(CGPath(roundedRect: CGRect(x: 0, y: 0, width: large, height: large), cornerWidth: 228, cornerHeight: 228, transform: nil))
-        cg.clip()
-        let drawn = Double(large) / part, offset = (Double(large) - drawn) / 2
-        cg.draw(master, in: CGRect(x: offset, y: offset, width: drawn, height: drawn))
-    }.image()
-    return scaled(inner, to: size)
-}
-
-func opaque(_ image: CGImage) -> CGImage {
-    render(image.width, alpha: false) { $0.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height)) }.image(alpha: false)
-}
-
-func encoded(_ image: CGImage, type: String = "public.png", quality: Double? = nil) -> Data {
-    let data = NSMutableData()
-    guard let destination = CGImageDestinationCreateWithData(data, type as CFString, 1, nil) else { fail("cannot encode") }
-    let options = quality.map { [kCGImageDestinationLossyCompressionQuality: $0] as CFDictionary }
-    CGImageDestinationAddImage(destination, image, options)
-    if !CGImageDestinationFinalize(destination) { fail("cannot encode") }
-    return data as Data
 }
 
 func save(_ data: Data, _ path: String) {
@@ -206,8 +26,30 @@ func save(_ data: Data, _ path: String) {
     } catch { fail("cannot write \(path): \(error.localizedDescription)") }
 }
 
-func write(_ image: CGImage, _ path: String, type: String = "public.png", quality: Double? = nil) {
-    save(encoded(image, type: type, quality: quality), path)
+// A square of `size` pixels; the SVG is drawn over its middle `part`. `fill` colours the rest (and makes the picture opaque).
+func render(_ svg: String, size: Int, part: Double = 1, fill: Bool = false) -> CGImage {
+    guard let picture = NSImage(data: Data(svg.utf8)) else { fail("AppKit cannot read an SVG") }
+    let info = fill ? CGImageAlphaInfo.noneSkipLast : CGImageAlphaInfo.premultipliedLast
+    guard let cg = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: info.rawValue) else {
+        fail("cannot make a bitmap")
+    }
+    if fill {
+        cg.setFillColor(CGColor(srgbRed: 15 / 255, green: 23 / 255, blue: 42 / 255, alpha: 1))
+        cg.fill(CGRect(x: 0, y: 0, width: size, height: size))
+    }
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: cg, flipped: false)
+    let side = Double(size) * part, at = (Double(size) - side) / 2
+    picture.draw(in: NSRect(x: at, y: at, width: side, height: side))
+    NSGraphicsContext.current = nil
+    return cg.makeImage()!
+}
+
+func png(_ image: CGImage) -> Data {
+    let data = NSMutableData()
+    guard let destination = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) else { fail("cannot encode") }
+    CGImageDestinationAddImage(destination, image, nil)
+    if !CGImageDestinationFinalize(destination) { fail("cannot encode") }
+    return data as Data
 }
 
 // An .ico file whose pictures are PNG data.
@@ -224,48 +66,175 @@ func ico(_ pictures: [(Int, Data)]) -> Data {
     return out
 }
 
-func writeAll(_ root: String) {
-    let agent = load("\(root)/scripts/app-icons/t-agent.jpg")
-    let browser = load("\(root)/scripts/app-icons/t-browser.jpg")
-    let small = 0.84
+// MARK: Android vector drawables
 
-    // The web page: favicons, the installed web app ("any" and "maskable") and the iPhone's Home Screen (opaque, the system rounds it).
-    let favicon = encoded(rounded(agent, size: 96, part: small)).base64EncodedString()
-    save(Data("""
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
-      <image width="96" height="96" href="data:image/png;base64,\(favicon)"/>
-    </svg>
-
-    """.utf8), "\(root)/public/favicon.svg")
-    let favicon32 = encoded(rounded(agent, size: 32, part: small))
-    save(favicon32, "\(root)/public/favicon.png")
-    save(favicon32, "\(root)/public/favicon32.png")
-    save(ico([16, 32, 48].map { ($0, encoded(rounded(agent, size: $0, part: small))) }), "\(root)/public/favicon.ico")
-    for size in [192, 512] { write(rounded(agent, size: size), "\(root)/public/icons/icon-\(size).png") }
-    write(padded(agent, size: 512, part: 0.84), "\(root)/public/icons/icon-maskable-512.png")
-    write(opaque(scaled(agent, to: 180)), "\(root)/public/icons/apple-touch-icon.png")
-
-    for size in [16, 32, 48, 128] { write(rounded(agent, size: size, part: size < 128 ? small : 1), "\(root)/extensions/chrome/icons/\(size).png") }
-
-    // Android: the adaptive icon's background layer is the whole 108 dp canvas (432 px), the art in its middle 68 dp so that any launcher mask
-    // keeps it; the logo of the app's own screens is 72 dp at xxxhdpi.
-    let res = "\(root)/apps/android/app/src/main/res"
-    write(padded(agent, size: 432, part: 68.0 / 108), "\(res)/drawable-nodpi/ic_launcher_art.jpg", type: "public.jpeg", quality: 0.9)
-    write(rounded(agent, size: 288), "\(res)/drawable-xxxhdpi/ic_logo.png")
-    // Less of the canvas than for T-Agent: the art has a thin frame whose corners a circle mask would cut.
-    write(padded(browser, size: 432, part: 63.0 / 108), "\(root)/apps/android/browser/src/main/res/drawable-nodpi/browser_ic_launcher_art.jpg",
-          type: "public.jpeg", quality: 0.9)
-
-    // T-Input's keyboard (the Mac input method draws its icon from the master at build time, apps/input-macos/scripts/build.sh).
-    let input = load("\(root)/scripts/app-icons/t-input.jpg")
-    write(padded(input, size: 432, part: 68.0 / 108), "\(root)/apps/android/keyboard/src/main/res/drawable-nodpi/input_ic_launcher_art.jpg",
-          type: "public.jpeg", quality: 0.9)
+// The box of a path's shape (x, y, width, height) in the 1024 grid, for a gradient given in fractions of it.
+func box(of path: String) -> CGRect {
+    let n = 1024
+    let image = render("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1024 1024\" width=\"1024\" height=\"1024\"><path d=\"\(path)\"/></svg>", size: n)
+    var pixels = [UInt8](repeating: 0, count: n * n * 4)
+    pixels.withUnsafeMutableBytes { bytes in
+        let cg = CGContext(data: bytes.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: space,
+                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        cg.draw(image, in: CGRect(x: 0, y: 0, width: n, height: n))
+    }
+    var left = n, right = -1, top = n, bottom = -1
+    for y in 0..<n {
+        for x in 0..<n where pixels[(y * n + x) * 4 + 3] > 127 {
+            left = min(left, x); right = max(right, x); top = min(top, y); bottom = max(bottom, y)
+        }
+    }
+    return CGRect(x: left, y: top, width: right - left + 1, height: bottom - top + 1)
 }
 
-let arguments = Array(CommandLine.arguments.dropFirst())
-if arguments.count == 3 && arguments[0] == "import" { importArt(arguments[1], arguments[2], square: nil) }
-else if arguments.count == 5 && arguments[0] == "import", let left = Double(arguments[3]), let side = Double(arguments[4]) {
-    importArt(arguments[1], arguments[2], square: (left, side))
+func number(_ value: Double) -> String {
+    let rounded = (value * 1000).rounded() / 1000
+    return rounded == rounded.rounded() ? String(Int(rounded)) : String(rounded)
 }
-else if arguments.count == 2 && arguments[0] == "write" { writeAll(arguments[1]) }
-else { fail("usage: make-icons import <art> <master.jpg> [left side] | write <repository folder>") }
+
+func roundedRect(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ r: Double) -> String {
+    if r == 0 { return "M\(number(x)),\(number(y))h\(number(w))v\(number(h))h\(number(-w))z" }
+    let a = "a\(number(r)),\(number(r)) 0 0 1 "
+    return "M\(number(x + r)),\(number(y))h\(number(w - 2 * r))\(a)\(number(r)),\(number(r))v\(number(h - 2 * r))\(a)\(number(-r)),\(number(r))"
+        + "h\(number(2 * r - w))\(a)\(number(-r)),\(number(-r))v\(number(2 * r - h))\(a)\(number(r)),\(number(-r))z"
+}
+
+struct Converter {
+    var gradients = [String: [(String, Double)]]()
+    let inherited = ["fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin"]
+
+    // The elements of `node` as <path> and <group> lines. The full-size background rectangle is left out: it is its own layer.
+    func shapes(_ node: XMLElement, _ style: [String: String], indent: String) -> [String] {
+        var lines = [String]()
+        for case let element as XMLElement in node.children ?? [] {
+            var attributes = [String: String]()
+            for attribute in element.attributes ?? [] { attributes[attribute.name!] = attribute.stringValue! }
+            var mine = style
+            for name in inherited { if let value = attributes[name] { mine[name] = value } }
+            func value(_ name: String) -> Double { Double(attributes[name] ?? "0") ?? 0 }
+            let data: String
+            switch element.name! {
+            case "defs": continue
+            case "g":
+                if let transform = attributes["transform"] {
+                    let numbers = transform.split { !"0123456789.-".contains($0) }.compactMap { Double($0) }
+                    if numbers.count != 3 || !transform.hasPrefix("translate(") || !transform.contains("rotate(") { fail("unknown transform \(transform)") }
+                    lines.append("\(indent)<group android:translateX=\"\(number(numbers[0]))\" android:translateY=\"\(number(numbers[1]))\" android:rotation=\"\(number(numbers[2]))\">")
+                    lines += shapes(element, mine, indent: indent + "    ")
+                    lines.append("\(indent)</group>")
+                } else { lines += shapes(element, mine, indent: indent) }
+                continue
+            case "rect":
+                if value("width") == 1024 && value("height") == 1024 { continue }
+                data = roundedRect(value("x"), value("y"), value("width"), value("height"), value("rx"))
+            case "circle", "ellipse":
+                let rx = element.name == "circle" ? value("r") : value("rx"), ry = element.name == "circle" ? value("r") : value("ry")
+                let arc = "a\(number(rx)),\(number(ry)) 0 1 0 "
+                data = "M\(number(value("cx") - rx)),\(number(value("cy")))\(arc)\(number(2 * rx)),0\(arc)\(number(-2 * rx)),0z"
+            case "line": data = "M\(number(value("x1"))),\(number(value("y1")))L\(number(value("x2"))),\(number(value("y2")))"
+            case "path": data = attributes["d"]!.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+            case "polygon": data = "M" + attributes["points"]!.split(separator: " ").joined(separator: " L") + "z"
+            default: fail("unknown element <\(element.name!)>")
+            }
+
+            var path = ["android:pathData=\"\(data)\""]
+            var gradient = [String]()
+            let filled = mine["fill"] ?? "#000000"
+            if element.name != "line" && filled != "none" { path.append("android:fillColor=\"\(filled)\"") }
+            if let stroke = mine["stroke"], stroke != "none" {
+                path.append("android:strokeWidth=\"\(mine["stroke-width"] ?? "1")\"")
+                if let cap = mine["stroke-linecap"] { path.append("android:strokeLineCap=\"\(cap)\"") }
+                if let join = mine["stroke-linejoin"] { path.append("android:strokeLineJoin=\"\(join)\"") }
+                if stroke.hasPrefix("url(#") {
+                    let id = String(stroke.dropFirst(5).dropLast())
+                    guard let stops = gradients[id] else { fail("unknown gradient \(id)") }
+                    // SVG's 0,0 to 100%,100% of the box: lines of one colour run parallel to the box's other diagonal.
+                    let area = box(of: data)
+                    let a = 1 / Double(area.width), b = 1 / Double(area.height), k = 2 / (a * a + b * b)
+                    gradient.append("\(indent)    <aapt:attr name=\"android:strokeColor\">")
+                    gradient.append("\(indent)        <gradient android:type=\"linear\" android:startX=\"\(number(area.minX))\" android:startY=\"\(number(area.minY))\""
+                        + " android:endX=\"\(number(area.minX + a * k))\" android:endY=\"\(number(area.minY + b * k))\">")
+                    for (color, offset) in stops { gradient.append("\(indent)            <item android:offset=\"\(number(offset))\" android:color=\"\(color)\" />") }
+                    gradient.append("\(indent)        </gradient>")
+                    gradient.append("\(indent)    </aapt:attr>")
+                } else { path.append("android:strokeColor=\"\(stroke)\"") }
+            }
+            let open = "\(indent)<path " + path.joined(separator: " ")
+            lines += gradient.isEmpty ? [open + " />"] : [open + ">"] + gradient + ["\(indent)</path>"]
+        }
+        return lines
+    }
+
+    // A vector drawable of `dp` x `dp` whose viewport is the same; the art's 1024 grid covers the middle `side` of it. `rounded` adds the
+    // background's rounded square (the logo); without it the drawable is transparent around the art (an adaptive icon's foreground).
+    mutating func vector(_ svg: String, comment: String, dp: Double, side: Double, rounded: Bool) -> Data {
+        guard let document = try? XMLDocument(xmlString: svg), let root = document.rootElement() else { fail("cannot read an SVG") }
+        gradients = [:]
+        for case let gradient as XMLElement in (try? root.nodes(forXPath: "//*[local-name()='linearGradient']")) ?? [] {
+            let ends = ["x1", "y1", "x2", "y2"].map { gradient.attribute(forName: $0)?.stringValue ?? "" }
+            if ends != ["0%", "0%", "100%", "100%"] { fail("only a gradient from corner to corner is known") }
+            gradients[gradient.attribute(forName: "id")!.stringValue!] = gradient.elements(forName: "stop").map { stop in
+                (stop.attribute(forName: "stop-color")!.stringValue!, Double(stop.attribute(forName: "offset")!.stringValue!.dropLast())! / 100)
+            }
+        }
+        let at = (dp - side) / 2
+        var lines = ["<?xml version=\"1.0\" encoding=\"utf-8\"?>", "<!-- \(comment) Written by scripts/app-icons/make-icons.swift. -->",
+                     "<vector xmlns:android=\"http://schemas.android.com/apk/res/android\"" + (gradients.isEmpty ? "" : " xmlns:aapt=\"http://schemas.android.com/aapt\""),
+                     "    android:width=\"\(number(dp))dp\" android:height=\"\(number(dp))dp\" android:viewportWidth=\"\(number(dp))\" android:viewportHeight=\"\(number(dp))\">",
+                     "    <group android:translateX=\"\(number(at))\" android:translateY=\"\(number(at))\" android:scaleX=\"\(side / 1024)\" android:scaleY=\"\(side / 1024)\">"]
+        if rounded { lines.append("        <path android:pathData=\"\(roundedRect(0, 0, 1024, 1024, 224))\" android:fillColor=\"\(backgroundColor)\" />") }
+        lines += shapes(root, [:], indent: "        ")
+        lines += ["    </group>", "</vector>", ""]
+        return Data(lines.joined(separator: "\n").utf8)
+    }
+}
+
+// MARK: Everything
+
+let arguments = CommandLine.arguments
+guard arguments.count == 2 else { fail("usage: make-icons <repository folder>") }
+let root = arguments[1]
+
+func master(_ name: String) -> String {
+    guard let text = try? String(contentsOfFile: "\(root)/scripts/app-icons/\(name).svg", encoding: .utf8) else { fail("cannot read \(name).svg") }
+    if !text.contains("fill=\"\(backgroundColor)\"") { fail("\(name).svg has another background colour") }
+    return text
+}
+// The same picture without rounded corners.
+func square(_ svg: String) -> String { svg.replacingOccurrences(of: " rx=\"224\" ry=\"224\"", with: "") }
+
+let agent = master("t-agent"), browser = master("t-browser"), input = master("t-input")
+
+// The full squares the Mac and iPhone icon tools read.
+for (name, svg) in [("t-agent", agent), ("t-input", input)] { save(png(render(square(svg), size: 1024, fill: true)), "\(root)/scripts/app-icons/\(name).png") }
+
+// The web page: favicons, the installed web app ("any" and "maskable") and the iPhone's Home Screen (opaque, the system rounds it).
+save(Data(agent.utf8), "\(root)/public/favicon.svg")
+let favicon32 = png(render(agent, size: 32))
+save(favicon32, "\(root)/public/favicon.png")
+save(favicon32, "\(root)/public/favicon32.png")
+save(ico([16, 32, 48].map { ($0, png(render(agent, size: $0))) }), "\(root)/public/favicon.ico")
+for size in [192, 512] { save(png(render(agent, size: size)), "\(root)/public/icons/icon-\(size).png") }
+// The art reaches 0.47 of the side from the middle; a maskable icon keeps 0.4.
+save(png(render(square(agent), size: 512, part: 0.84, fill: true)), "\(root)/public/icons/icon-maskable-512.png")
+save(png(render(square(agent), size: 180, fill: true)), "\(root)/public/icons/apple-touch-icon.png")
+for size in [16, 32, 48, 128] { save(png(render(agent, size: size)), "\(root)/extensions/chrome/icons/\(size).png") }
+
+// Android: adaptive icons of a flat background and a vector foreground. `side`: how many of the 108 dp the art's 1024 grid covers, so that
+// its farthest point stays within 33 dp of the middle (the safe zone of every launcher mask).
+var converter = Converter()
+let shape = """
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="\(backgroundColor)" />
+</shape>
+
+"""
+for (folder, prefix, svg, side, what) in [("app", "", agent, 68.0, "T-Agent"), ("browser", "browser_", browser, 72.0, "The browser"),
+                                          ("keyboard", "input_", input, 65.0, "T-Input")] {
+    let res = "\(root)/apps/android/\(folder)/src/main/res/drawable"
+    save(Data(shape.utf8), "\(res)/\(prefix)ic_launcher_background.xml")
+    save(converter.vector(svg, comment: "\(what)'s icon, the adaptive icon's foreground.", dp: 108, side: side, rounded: false), "\(res)/\(prefix)ic_launcher_foreground.xml")
+}
+save(converter.vector(agent, comment: "The app icon as a rounded square, for the Connect, lock and call screens.", dp: 72, side: 72, rounded: true),
+     "\(root)/apps/android/app/src/main/res/drawable/ic_logo.xml")

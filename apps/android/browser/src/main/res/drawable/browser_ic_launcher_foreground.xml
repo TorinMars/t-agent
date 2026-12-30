@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The browser's icon, the adaptive icon's foreground. Written by scripts/app-icons/make-icons.swift. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="18" android:translateY="18" android:scaleX="0.0703125" android:scaleY="0.0703125">
+        <path android:pathData="M142,512a370,370 0 1 0 740,0a370,370 0 1 0 -740,0z" android:strokeWidth="38" android:strokeLineCap="round" android:strokeColor="#06B6D4" />
+        <path android:pathData="M327,512a185,370 0 1 0 370,0a185,370 0 1 0 -370,0z" android:strokeWidth="38" android:strokeLineCap="round" android:strokeColor="#06B6D4" />
+        <path android:pathData="M512,142L512,882" android:strokeWidth="38" android:strokeLineCap="round" android:strokeColor="#06B6D4" />
+        <path android:pathData="M142,512L882,512" android:strokeWidth="38" android:strokeLineCap="round" android:strokeColor="#06B6D4" />
+        <path android:pathData="M 192 326 Q 512 405 832 326" android:strokeWidth="38" android:strokeLineCap="round" android:strokeColor="#06B6D4" />
+        <path android:pathData="M 192 698 Q 512 619 832 698" android:strokeWidth="38" android:strokeLineCap="round" android:strokeColor="#06B6D4" />
+        <path android:pathData="M354,512a158,158 0 1 0 316,0a158,158 0 1 0 -316,0z" android:fillColor="#EE5248" />
+        <path android:pathData="M 332 308 L 555 308 C 510 308 486 336 486 382 L 486 694 L 424 694 L 424 392 L 332 392 Z" android:fillColor="#FFFFFF" />
+        <path android:pathData="M 555 308 L 692 308 L 692 392 L 560 392 L 560 694 L 486 694 L 486 382 C 486 336 510 308 555 308 Z" android:fillColor="#F59E0B" />
+        <group android:translateX="512" android:translateY="512" android:rotation="45">
+            <path android:pathData="M0,-415 L-68,0 L0,0z" android:fillColor="#F59E0B" />
+            <path android:pathData="M0,-415 L68,0 L0,415 L0,0z" android:fillColor="#3B82F6" />
+            <path android:pathData="M0,415 L-68,0 L0,0z" android:fillColor="#F59E0B" />
+        </group>
+    </group>
+</vector>

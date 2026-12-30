@@ -192,7 +192,7 @@ test('a universal build runs the exact commands and lays out a signed bundle wit
       NSPrincipalClass: 'NSApplication',
       NSAppTransportSecurity: { NSAllowsLocalNetworking: true },
       // The hash of exactly what was compiled: the sorted Swift files, this build script and the icon tool.
-      TAgentSourceHash: hashInputs({ sources, buildScript: path.join(ROOT, 'scripts', 'build-mac-app.js'), iconSource: path.join(ROOT, 'scripts', 'mac-app', 'make-icon.swift'), iconArt: path.join(ROOT, 'scripts', 'app-icons', 't-agent.jpg') }),
+      TAgentSourceHash: hashInputs({ sources, buildScript: path.join(ROOT, 'scripts', 'build-mac-app.js'), iconSource: path.join(ROOT, 'scripts', 'mac-app', 'make-icon.swift'), iconArt: path.join(ROOT, 'scripts', 'app-icons', 't-agent.png') }),
     });
     assert.equal(result.sourceHash, parsePlist(fs.readFileSync(path.join(fx.app, 'Contents', 'Info.plist'), 'utf8')).TAgentSourceHash);
     assert.match(result.sourceHash, /^[0-9a-f]{64}$/);
@@ -226,8 +226,8 @@ test('every build writes TAgentSourceHash of its own inputs: a changed Swift fil
     const icon = path.join(fx.dir, 'make-icon.swift');
     fs.copyFileSync(path.join(ROOT, 'scripts', 'build-mac-app.js'), script);
     fs.copyFileSync(path.join(ROOT, 'scripts', 'mac-app', 'make-icon.swift'), icon);
-    const art = path.join(fx.dir, 't-agent.jpg');
-    fs.copyFileSync(path.join(ROOT, 'scripts', 'app-icons', 't-agent.jpg'), art);
+    const art = path.join(fx.dir, 't-agent.png');
+    fs.copyFileSync(path.join(ROOT, 'scripts', 'app-icons', 't-agent.png'), art);
     const plistHash = () => parsePlist(fs.readFileSync(path.join(fx.app, 'Contents', 'Info.plist'), 'utf8')).TAgentSourceHash;
     const seen = new Set();
     const build = async () => { const result = await buildApp(fx.options({ buildScript: script, iconSource: icon, iconArt: art })); assert.equal(plistHash(), result.sourceHash); return result.sourceHash; };

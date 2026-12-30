@@ -284,6 +284,19 @@ test('a check someone asked for (the page, a nudge) prepares; Apply then uses th
   assert.equal(updates.publicState().prepared, null);
 });
 
+test('the notes of the prepared version are read from its commit, not from the install folder', async () => {
+  const w = harness();
+  const { updates } = manager(w);
+  release(w.remote, '1.0.1');
+  fs.writeFileSync(path.join(w.remote, 'DESIGN.md'), '> v1.0.0 Now\n> v1.0.1 A fix\n> v1.1.0 A feature\n');
+  release(w.remote, '1.1.0');
+  await updates.check({ force: true });
+  await until(() => updates.publicState().prepared, 'prepared');
+  assert.equal(fs.existsSync(path.join(w.install, 'DESIGN.md')), false);
+  const answer = await updates.releaseNotes('1.1.0');
+  assert.deepEqual([answer.previous_version, ...answer.notes.map(row => `${row.version} ${row.note}`)], ['1.0.0', '1.1.0 A feature', '1.0.1 A fix']);
+});
+
 test('the packages of a new version are fetched in a temporary folder of their own, never in the install', async () => {
   const w = harness();
   const { updates } = manager(w);

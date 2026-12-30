@@ -12,6 +12,7 @@ import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 import { keyframes } from '@mui/material/styles';
 import { t } from './common.jsx';
+import { ReleaseNotes } from './ReleaseNotes.jsx';
 import { Icon } from './Icons.jsx';
 import { TOUCH } from './theme.mjs';
 import { LONG_TEXT, createTimers, durationFor, layout, newest, splitError, timeText } from './notices-model.mjs';
@@ -77,7 +78,7 @@ function Tile({ notice }) {
 // Title, time and text of an event (the same in a banner and in a card). `clamp`: the lines of the text before it is cut; 0 shows it all.
 function EventText({ notice, now, clamp = 2, scroll = false }) {
   return (
-    <Box sx={{ flex: notice.rows ? '1 1 0' : '1 1 auto', minWidth: 0 }}>
+    <Box sx={{ flex: notice.rows || notice.notes ? '1 1 0' : '1 1 auto', minWidth: 0 }}>
       <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
         <Typography className="h5-notice-title" variant="subtitle2" component="div" sx={{ flex: '1 1 auto', minWidth: 0, fontWeight: 600, lineHeight: 1.4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{notice.title}</Typography>
         <Typography className="h5-notice-time" variant="caption" component="div" color="text.secondary" sx={{ flex: '0 0 auto' }}>{timeText(notice.time, now, { now: words.now(), ago: words.ago })}</Typography>
@@ -89,6 +90,17 @@ function EventText({ notice, now, clamp = 2, scroll = false }) {
         }}>{notice.message}</Typography>
       ) : null}
     </Box>
+  );
+}
+
+// What the newer versions bring, under the text of the notice. The list scrolls inside it: a finger or a click on it starts no gesture of the notice.
+const own = event => event.stopPropagation();
+function Notes({ notice }) {
+  return (
+    <ReleaseNotes
+      rows={notice.notes} maxHeight={theme => theme.notices.notesHeight} headingSx={{ mt: 1 }}
+      listProps={{ onPointerDown: own, onClick: own, sx: { touchAction: 'pan-y', overscrollBehavior: 'contain' } }}
+    />
   );
 }
 
@@ -205,13 +217,14 @@ function Banner({ notice, now, expanded, leaving, role, axis, onOpen, onDismiss,
       onTouchEnd={event => { if (event.cancelable) event.preventDefault(); }}
       sx={theme => ({
         ...material(theme), pointerEvents: 'auto', position: 'relative', display: 'flex', gap: 1.5, alignItems: 'flex-start', p: 1.25, borderRadius: `${theme.notices.radius.banner}px`,
-        userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', cursor: 'default', overflow: 'hidden', flexWrap: notice.rows ? 'wrap' : 'nowrap', rowGap: 0,
+        userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', cursor: 'default', overflow: 'hidden', flexWrap: notice.rows || notice.notes ? 'wrap' : 'nowrap', rowGap: 0,
         animation: `${slideDown} 0.32s cubic-bezier(0.2, 0.9, 0.3, 1)`, [REDUCED]: { animation: `${fade} 0.18s` },
         '&[data-leaving="true"]': { animation: `${fadeOut} ${LEAVE_MS}ms forwards`, pointerEvents: 'none' },
       })}
     >
       <Tile notice={notice} />
       <EventText notice={notice} now={now} clamp={expanded || notice.sticky ? 0 : 2} scroll={expanded} />
+      {notice.notes ? <Box sx={{ flex: '0 0 100%', minWidth: 0 }}><Notes notice={notice} /></Box> : null}
       {notice.rows ? <Box sx={{ flex: '0 0 100%', minWidth: 0 }}><EngineRows notice={notice} /></Box> : null}
     </Box>
   );
@@ -263,6 +276,7 @@ function Card({ notice, now, leaving, role, onOpen, onDismiss, onRun }) {
         <Tile notice={notice} />
         <EventText notice={notice} now={now} clamp={notice.rows ? 0 : 3} />
       </Box>
+      {notice.notes ? <Notes notice={notice} /> : null}
       {/* A notice about several engines lists them, and its choices are rows with a line under each, as on a phone. */}
       {notice.rows ? <><EngineRows notice={notice} /><ActionRows notice={notice} onRun={onRun} inside /></> : null}
       {actions.length && !notice.rows ? (

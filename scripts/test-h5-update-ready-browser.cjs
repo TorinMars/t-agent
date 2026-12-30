@@ -61,6 +61,7 @@ async function open(browser, w, { phone = false, zh = false } = {}) {
     }
     if (pathname === '/api/system/update-status' || pathname === '/api/system/check-update') return json(w.status);
     if (pathname === '/api/system/version') return json({ boot_id: w.status.boot_id });
+    if (pathname === '/api/system/update-notes') return json({ notes: w.notes || [] });
     if (pathname === '/api/system/update-notified') return json({});
     if (pathname === '/api/system/apply-update') { w.applied += 1; w.status = { ...w.status, status: 'updating', stage: 'installing', message: 'Updating…', prepared: null }; return json({ accepted: true }, 202); }
     if (pathname === '/api/system/update-when-idle') {
@@ -96,7 +97,46 @@ const button = (page, label) => page.locator(`.h5-notice-action-button[data-acti
 const shot = async (page, name) => { if (SHOTS) { await sleep(500); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); } };
 const openDialog = async page => { await page.evaluate(() => window.H5UI.actions.openUpdate()); await page.locator('#h5-update-dialog [role="dialog"]').waitFor(); };
 
+const NOTES = Array.from({ length: 12 }, (_, index) => ({ version: `1.${12 - index}.0`, note: `Change number ${12 - index}: a note long enough to wrap onto a second and a third line on a phone screen, as release notes do.` }));
+
 const SCENARIOS = {
+  async 'the notice and the dialog list what the newer versions bring, scrolling inside, with the buttons in reach'(browser) {
+    for (const phone of [false, true]) {
+      const w = world({ notes: NOTES, servers: [] });
+      const { context, page } = await open(browser, w, { phone });
+      await page.locator(`${NOTICE} .h5-release-notes`).waitFor();
+      assert.equal(await page.locator(`${NOTICE} .h5-release-note`).count(), 12);
+      assert.match(await page.locator(`${NOTICE} .h5-release-note`).first().textContent(), /^v1\.12\.0Change number 12/);
+      const box = await page.locator(`${NOTICE} .h5-release-notes`).evaluate(node => ({ height: node.clientHeight, full: node.scrollHeight, translate: node.getAttribute('translate') }));
+      assert.ok(box.height <= 200 && box.full > box.height && box.translate === 'no', JSON.stringify(box));
+      const later = await button(page, 'Later').boundingBox();
+      assert.ok(later.y + later.height <= (phone ? 844 : 900), `the last button is on screen: ${JSON.stringify(later)}`);
+      await shot(page, `notice-notes-${phone ? 390 : 1440}`);
+      const rect = await page.locator(`${NOTICE} .h5-release-notes`).boundingBox();
+      const x = rect.x + rect.width / 2;
+      if (phone) {
+        const touch = await context.newCDPSession(page);
+        const send = (type, y) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+        await send('touchStart', rect.y + rect.height - 10);
+        for (let step = 1; step <= 8; step += 1) await send('touchMove', rect.y + rect.height - 10 - step * 15);
+        await send('touchEnd');
+      } else {
+        await page.mouse.move(x, rect.y + rect.height / 2);
+        await page.mouse.wheel(0, 150);
+      }
+      await page.waitForFunction(() => document.querySelector('.h5-notice-event .h5-release-notes').scrollTop > 0);
+      await sleep(400);
+      assert.equal(await page.locator(NOTICE).count(), 1, 'scrolling does not dismiss it');
+      assert.equal(await page.locator('.h5-notice-dim').count(), 0, 'nor open it');
+      assert.ok(!(await page.locator(NOTICE).getAttribute('style'))?.includes('translate'), 'nor drag it');
+      await openDialog(page);
+      await page.locator('#h5-update-whats-new .h5-release-note').first().waitFor();
+      assert.equal(await page.locator('#h5-update-whats-new .h5-release-note').count(), 12);
+      await page.locator('#h5-update-whats-new').scrollIntoViewIfNeeded();
+      await shot(page, `dialog-notes-${phone ? 390 : 1440}`);
+      await context.close();
+    }
+  },
   async 'the notice appears for a prepared version, once, with its three choices'(browser) {
     const w = world();
     const { context, page } = await open(browser, w);

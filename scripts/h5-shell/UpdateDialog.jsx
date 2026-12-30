@@ -21,6 +21,7 @@ import { Icon } from './Icons.jsx';
 import { api, t, tfill, keep } from './common.jsx';
 import { SwitchRow } from './Form.jsx';
 import { LinkedList, useLinkedUpdates } from './LinkedUpdates.jsx';
+import { ReleaseNotes } from './ReleaseNotes.jsx';
 import { RESTART_GRACE_MS, SLOW_RESTART_MS } from './restart-wait.mjs';
 import { checkFailureKind, checkFailureText, lastCheckedText, withinLimit } from './update-check-failure.mjs';
 import { HIT_44, TOUCH } from './theme.mjs';
@@ -268,6 +269,17 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
   const noRestart = shown && shown.restart_required === false;
   const updateHere = view.phase === 'available' && admin;
   const prepared = shown && shown.prepared && shown.prepared.version === shown.remote_version ? shown.prepared : null;
+  // What the newer versions bring: of the version that is available, or of the code on disk that waits for a restart. Asked again once it is downloaded.
+  const target = view.phase === 'available' ? shown && shown.remote_version : view.phase === 'restart' ? shown && shown.local_version : null;
+  const [brings, setBrings] = useState({ target: null, rows: [] });
+  useEffect(() => {
+    if (!open || !target) return undefined;
+    let current = true;
+    api('GET', `/api/system/update-notes?version=${encodeURIComponent(target)}`)
+      .then(answer => { if (current) setBrings({ target, rows: Array.isArray(answer.notes) ? answer.notes : [] }); }, () => {});
+    return () => { current = false; };
+  }, [open, target, prepared && prepared.commit]);
+  const newNotes = target && brings.target === target ? <ReleaseNotes id="h5-update-whats-new" rows={brings.rows} maxHeight={theme => theme.notices.notesHeight} headingSx={{ mt: 1 }} listProps={{ sx: { flex: '0 0 auto' } }} /> : null;
   // With a version downloaded ahead, or on its way, the status row says that instead of only that there is one.
   const readyText = shown && shown.status === 'available' && (prepared ? (noRestart ? 'Downloaded, ready to install' : 'Downloaded, ready to restart') : shown.preparing ? 'Downloading in the background' : null);
   const together = !forcing && linked.selected > 0; // the ticked engines restart with this machine
@@ -337,6 +349,7 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
               <Typography key={kind} variant="body2" component="div" className="h5-update-restart-command">{t(kind)}: <Box component="code" sx={{ ...MONO, userSelect: 'all' }}>{command}</Box></Typography>
             ))}
             <Typography variant="body2" color="text.secondary">{t('Restarting interrupts programs running in terminals.')}</Typography>
+            {newNotes ? <Box>{newNotes}</Box> : null}
           </Box>
         ) : null}
         {view.phase === 'available' ? (
@@ -356,6 +369,7 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
                     : archive ? 'The update downloads the official install package, then installs dependencies and restarts the service. Existing shell connections will be interrupted.'
                       : 'The update checks the Git workspace and fast-forwards the code, then installs dependencies and restarts the service. Existing shell connections will be interrupted.')}
                 </Typography>}
+                {newNotes ? <Box>{newNotes}</Box> : null}
                 <Typography variant="body2" color="text.secondary">{t('The SQLite database is backed up before updating; accounts, tokens, tasks and working directories are not overwritten.')}</Typography>
                 {/* The force option is offered only after an update was blocked by local changes ("Choose force update…"): shown
                     every time, it read like a warning that the install has uncommitted changes. */}
@@ -367,7 +381,7 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
                   />
                 )}
               </>
-            ) : null}
+            ) : newNotes ? <Box>{newNotes}</Box> : null}
           </Box>
         ) : null}
         {view.phase === 'updating' ? <Typography id="h5-update-state" role="status">{t(view.message || 'Updating…')}</Typography> : null}

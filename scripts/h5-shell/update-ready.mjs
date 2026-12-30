@@ -6,6 +6,10 @@ import { KEEPS_RUNNING, LATER_KEY, NOTICE_KEY, RESTART_COST, isLater, readyToTel
 import { listsEngines, restartNotice } from './restart-all-model.mjs';
 
 const VIEW_MS = 4000; // the engines are read again this often while there is something to say about them
+const NOTES_RETRY_MS = 30_000; // no notes yet (the version is not fetched here): asked again after this
+
+const notes = new Map(); // version -> { rows, at }
+const asking = new Set();
 
 let last = null; // the status read last
 let view = null; // GET /api/system/restart-all, the other engines and the request this engine keeps
@@ -60,6 +64,18 @@ async function press(ui, id) {
   else await call('POST', '/api/system/restart-all', { confirm: true, mode: id === 'idle' ? 'idle' : 'now' });
 }
 
+// What the versions up to `version` bring; null until the first answer, so the notice is not drawn and then grown.
+function notesOf(ui, version) {
+  const known = notes.get(version);
+  if (!asking.has(version) && !(known && (known.rows.length || Date.now() - known.at < NOTES_RETRY_MS))) {
+    asking.add(version);
+    api('GET', `/api/system/update-notes?version=${encodeURIComponent(version)}`)
+      .then(answer => (Array.isArray(answer.notes) ? answer.notes : []), () => [])
+      .then(rows => { notes.set(version, { rows, at: Date.now() }); asking.delete(version); sync(ui); });
+  }
+  return known ? known.rows : null;
+}
+
 // The notice that lists the engines; false when the plain one is the right one.
 function syncEngines(ui) {
   const page = store();
@@ -71,11 +87,13 @@ function syncEngines(ui) {
   const shown = live(ui);
   if (!view || !(view.request || view.multi)) return false;
   if (!listsEngines(view, where)) { if (shown) ui.dismissNotices(NOTICE_KEY); return true; }
+  const rows = view.target ? notesOf(ui, view.target) : [];
+  if (rows === null) return true;
   const notice = restartNotice(view, { t, tfill });
-  const sign = JSON.stringify(notice);
+  const sign = JSON.stringify([notice, rows.map(row => row.version)]);
   if (shown && shown.sign === sign) return true;
   ui.notifyEvent({
-    title: notice.title, message: notice.message, kind: 'update', key: NOTICE_KEY, sticky: true, rows: notice.rows, status: notice.status, sign,
+    title: notice.title, message: notice.message, kind: 'update', key: NOTICE_KEY, sticky: true, rows: notice.rows, status: notice.status, notes: rows, sign,
     actions: notice.actions.map(action => ({ ...action, raw: true, run: () => { void press(ui, action.id); } })),
   });
   return true;
@@ -91,13 +109,16 @@ function sync(ui) {
   const shown = live(ui);
   if (!prepared) { if (shown) ui.dismissNotices(NOTICE_KEY); return; }
   const title = tfill('T-Agent {1} is ready', prepared.version);
-  if (shown && shown.title === title && !shown.rows) return;
+  const brings = notesOf(ui, prepared.version);
+  if (brings === null) return;
+  const sign = JSON.stringify([title, brings.map(row => row.version)]);
+  if (shown && shown.sign === sign && !shown.rows) return;
   const restart = prepared.restart_required !== false;
   const actions = [{ label: restart ? 'Restart now' : 'Install now', tone: 'primary', run: () => ui.actions.openUpdate && ui.actions.openUpdate(null, { apply: true }) }];
   if (restart && last.update_when_idle && last.update_when_idle.supported) actions.push({ label: 'When idle', run: () => { void whenIdle(ui); } });
   actions.push({ label: 'Later', run: () => later(prepared.version) });
   const message = tfill(restart ? 'Restart to use it. {1}' : 'Install it to use it. {1}', t(restart ? RESTART_COST : KEEPS_RUNNING));
-  ui.notifyEvent({ title, message, kind: 'update', key: NOTICE_KEY, sticky: true, actions });
+  ui.notifyEvent({ title, message, kind: 'update', key: NOTICE_KEY, sticky: true, actions, notes: brings, sign });
 }
 
 // The engines are read while something is prepared, or a request runs, and then again every few seconds as long as the notice has something to follow.

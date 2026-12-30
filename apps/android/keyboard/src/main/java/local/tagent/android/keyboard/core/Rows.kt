@@ -11,6 +11,28 @@ sealed class Key(val weight: Float) {
     enum class Kind { SHIFT, DELETE, ENTER, SYMBOLS, MORE, LANGUAGE, MIC }
 }
 
+// What a swipe up on a letter types ("Swipe up for symbols" in docs/design/input.md).
+private val SWIPE = ("qwertyuiop".zip("1234567890") + "asdfghjkl".zip("@#\$_&-+()") + "zxcvbnm".zip("*\"':;!?")).toMap()
+
+// The full-width forms of Chinese mode, as on its symbols pages; quotes open and close in turn.
+private val FULL_WIDTH = mapOf('(' to "\uff08", ')' to "\uff09", ':' to "\uff1a", ';' to "\uff1b", '!' to "\uff01", '?' to "\uff1f")
+
+/** The text a swipe up on [letter] types. [closeDouble] and [closeSingle]: the next Chinese quote of that kind is the closing one. */
+fun swipeSymbol(letter: Char, pinyin: Boolean, closeDouble: Boolean = false, closeSingle: Boolean = false): String {
+    val symbol = SWIPE.getValue(letter)
+    if (!pinyin) return symbol.toString()
+    return when (symbol) {
+        '"' -> if (closeDouble) "\u201d" else "\u201c"
+        '\'' -> if (closeSingle) "\u2019" else "\u2018"
+        else -> FULL_WIDTH[symbol] ?: symbol.toString()
+    }
+}
+
+/** A finger that has moved [upDp] up and [sideDp] sideways since it went down is swiping up, not tapping. */
+fun swipedUp(sideDp: Float, upDp: Float): Boolean = upDp >= SWIPE_UP_DP && upDp > kotlin.math.abs(sideDp)
+
+private const val SWIPE_UP_DP = 18f
+
 /** The rows of each page, as on the approved screens. */
 fun rows(page: Page, pinyin: Boolean): List<List<Key>> {
     val bottom = listOf(

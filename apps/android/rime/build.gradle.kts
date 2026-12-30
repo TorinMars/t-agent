@@ -46,6 +46,8 @@ android {
         buildConfigField("String", "DICTIONARY_VERSION", "\"${pins.getValue("rime-ice").getValue("version")}\"")
         buildConfigField("String", "DICTIONARY_URL", "\"${pins.getValue("rime-ice").getValue("url")}\"")
         buildConfigField("String", "DICTIONARY_SHA256", "\"${pins.getValue("rime-ice").getValue("sha256")}\"")
+        buildConfigField("String", "WORDS_URL", "\"${pins.getValue("frequency-words").getValue("url")}\"")
+        buildConfigField("String", "WORDS_SHA256", "\"${pins.getValue("frequency-words").getValue("sha256")}\"")
         buildConfigField("String", "LIBRIME_VERSION", "\"${pins.getValue("librime-source").getValue("version")}\"")
         consumerProguardFiles("consumer-rules.pro")
     }

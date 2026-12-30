@@ -6,13 +6,16 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * The download of the pinned rime-ice release from its own GitHub page, over HTTPS, sending nothing about the person: the keyboard's fallback when the
+ * The download of the pinned rime-ice release and word frequency list from their own GitHub addresses, over HTTPS, sending nothing about the person: the keyboard's fallback when the
  * person's T-Agent cannot deliver it (test/input-app.test.js). What arrives is checked against the pinned SHA-256 by [Dictionary.install] before anything reads it.
  */
 object DictionaryDownload {
     val VERSION: String = BuildConfig.DICTIONARY_VERSION
     val SHA256: String = BuildConfig.DICTIONARY_SHA256
     private val ADDRESS: String = BuildConfig.DICTIONARY_URL
+    /** The English word frequency list (FrequencyWords, CC BY-SA 4.0): the same way, from its own pinned address. */
+    val WORDS_SHA256: String = BuildConfig.WORDS_SHA256
+    private val WORDS_ADDRESS: String = BuildConfig.WORDS_URL
 
     /** Writes [input] into [target], reporting the bytes read of [total]; more than the release can be is refused. */
     fun copy(input: InputStream, target: File, total: Long, progress: (Long, Long) -> Unit) {
@@ -34,9 +37,13 @@ object DictionaryDownload {
     private const val MOST_BYTES = 64L * 1024 * 1024
 
     /** Downloads from GitHub into [target]; [progress] gets the bytes read and the whole size (-1 when the server does not say). */
-    fun fetch(target: File, progress: (Long, Long) -> Unit) {
-        require(ADDRESS.startsWith("https://")) { "the download must use HTTPS" }
-        val connection = URL(ADDRESS).openConnection() as HttpURLConnection
+    fun fetch(target: File, progress: (Long, Long) -> Unit) = fetch(ADDRESS, target, progress)
+
+    fun fetchWords(target: File, progress: (Long, Long) -> Unit) = fetch(WORDS_ADDRESS, target, progress)
+
+    private fun fetch(address: String, target: File, progress: (Long, Long) -> Unit) {
+        require(address.startsWith("https://")) { "the download must use HTTPS" }
+        val connection = URL(address).openConnection() as HttpURLConnection
         connection.connectTimeout = 30_000
         connection.readTimeout = 60_000
         connection.instanceFollowRedirects = true

@@ -66,3 +66,21 @@ test('the server mounts the dictionary behind the login and the main-engine gate
   assert.ok(mount > server.indexOf('app.use(createLoginGate('));
   assert.ok(mount > server.indexOf("createPhoneAppsMainOnly()"));
 });
+
+test('the word frequency list is served the same way, beside the dictionary', async t => {
+  const words = Buffer.from('some 2\nwords 1\n');
+  const wordsPin = { version: 'abc', url: 'https://raw.githubusercontent.com/o/r/abc/en_50k.txt', sha256: crypto.createHash('sha256').update(words).digest('hex') };
+  const { dictionary } = setup(t, async () => answer(200));
+  const list = setup(t, async () => answer(200, {}, words), { pin: wordsPin, name: 'frequency-words' }).dictionary;
+  list.status();
+  await list.idle();
+  assert.equal(path.basename(list.file()), 'frequency-words-abc.txt');
+  const app = express();
+  app.use('/api/android-app/dictionary', createInputDictionaryRouter({ dictionary: () => dictionary, words: () => list }));
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => server.close());
+  await new Promise(resolve => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/api/android-app/dictionary/words`;
+  assert.equal((await (await fetch(base)).json()).sha256, wordsPin.sha256);
+  assert.deepEqual(Buffer.from(await (await fetch(`${base}/file`)).arrayBuffer()), words);
+});

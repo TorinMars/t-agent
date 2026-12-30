@@ -74,3 +74,15 @@ test('the dictionary is pinned, stays out of the APK and leaves out the same fil
   // .t-input-pin is the mark the Mac's vendor folder keeps; it is not part of the release.
   assert.deepEqual(phone, mac.filter(name => name !== '.t-input-pin'));
 });
+
+test('the word frequency list is pinned at a commit, is not committed and is credited', () => {
+  const pin = JSON.parse(read('apps/input-shared/pins.json'))['frequency-words'];
+  assert.match(pin.url, /^https:\/\/raw\.githubusercontent\.com\/hermitdave\/FrequencyWords\/[0-9a-f]{40}\//);
+  assert.match(pin.sha256, /^[0-9a-f]{64}$/);
+  assert.equal(pin.licence, 'CC-BY-SA-4.0');
+  for (const folder of ['values', 'values-zh']) {
+    const notice = read(`apps/android/keyboard/src/main/res/${folder}/strings.xml`).match(/name="input_notices_frequency">([^<]*)</)[1];
+    for (const needed of ['Hermit Dave', 'github.com/hermitdave/FrequencyWords', 'CC BY-SA 4.0', 'creativecommons.org/licenses/by-sa/4.0']) assert.ok(notice.includes(needed), needed);
+  }
+  assert.equal(sources.filter(file => /en_50k/.test(path.basename(file)) && file.endsWith('.txt')).length, 0);
+});

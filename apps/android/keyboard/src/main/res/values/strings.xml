@@ -91,4 +91,14 @@
     <string name="input_bar_dictionary_offer">Chinese needs a dictionary (about 16 MB, GPL-3.0)</string>
     <string name="input_bar_dictionary_failed">The download did not finish.</string>
     <string name="input_bar_dictionary_retry">TRY AGAIN</string>
+    <string name="input_bar_words_offer">English suggestions need a small download (about 0.6 MB, CC BY-SA 4.0)</string>
+    <string name="input_start_title">Start in</string>
+    <string name="input_start_chinese">Chinese</string>
+    <string name="input_start_last">Last used</string>
+    <string name="input_start_action">CHOOSE</string>
+    <string name="input_frequency_title">English suggestions: FrequencyWords (CC BY-SA 4.0)</string>
+    <string name="input_frequency_installed">Installed. Word order from FrequencyWords by Hermit Dave.</string>
+    <string name="input_frequency_missing">About 0.6 MB, from your T-Agent, else from github.com/hermitdave/FrequencyWords.</string>
+    <string name="input_frequency_with_dictionary">Comes with the dictionary (about 0.6 MB).</string>
+    <string name="input_notices_frequency">English suggestions: word order from FrequencyWords by Hermit Dave (https://github.com/hermitdave/FrequencyWords), made from OpenSubtitles 2018. The content is licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). The file is used unchanged, only to order the words of the dictionary. It is not part of the app: it is downloaded on this phone.</string>
 </resources>

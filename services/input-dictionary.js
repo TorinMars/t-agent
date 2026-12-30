@@ -1,5 +1,5 @@
 'use strict';
-// The keyboard's copy of rime-ice ("The dictionary" in docs/design/input.md): this engine fetches the pinned release of apps/input-shared/pins.json once,
+// The keyboard's copy of rime-ice and of the English word frequency list ("The dictionary" in docs/design/input.md): this engine fetches the pinned files of apps/input-shared/pins.json once,
 // keeps it in <data home>/input-dictionary/ (outside git) and serves it to the signed-in app. Only a file with the pinned SHA-256 is ever served.
 // The request to GitHub uses the engine's local proxy when it has one (lib/local-proxy.js).
 const fs = require('node:fs');
@@ -10,13 +10,13 @@ const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { githubRequestOptions } = require('../lib/local-proxy');
 
-const ASSET_HOSTS = new Set(['github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com']);
+const ASSET_HOSTS = new Set(['github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com', 'raw.githubusercontent.com']);
 const MAX_BYTES = 64 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
 const TIMEOUT_MS = 60_000;
 const RETRY_MS = 60_000;
 
-const pinned = () => require('../apps/input-shared/pins.json')['rime-ice'];
+const pinned = name => require('../apps/input-shared/pins.json')[name || 'rime-ice'];
 
 function httpsGet(url) {
   return new Promise((resolve, reject) => {
@@ -26,8 +26,8 @@ function httpsGet(url) {
   });
 }
 
-function createInputDictionary({ dir, pin = pinned(), get = httpsGet, now = Date.now, log = message => console.warn(message) }) {
-  const file = path.join(dir, `rime-ice-${pin.version}.zip`);
+function createInputDictionary({ dir, name = 'rime-ice', pin = pinned(name), get = httpsGet, now = Date.now, log = message => console.warn(message) }) {
+  const file = path.join(dir, `${name}-${pin.version}${path.extname(new URL(pin.url).pathname)}`);
   let verified = false;
   let running = null;
   let received = 0;
@@ -99,10 +99,10 @@ function createInputDictionary({ dir, pin = pinned(), get = httpsGet, now = Date
   return { status, file: () => (verified && fs.existsSync(file) ? file : null), idle: () => running || Promise.resolve() };
 }
 
-let shared = null;
-const sharedInputDictionary = () => {
-  if (!shared) shared = createInputDictionary({ dir: path.join(require('../lib/data-home').paths().root, 'input-dictionary') });
-  return shared;
+const shared = new Map();
+const sharedInputDictionary = (name = 'rime-ice') => {
+  if (!shared.has(name)) shared.set(name, createInputDictionary({ name, dir: path.join(require('../lib/data-home').paths().root, 'input-dictionary') }));
+  return shared.get(name);
 };
 
 module.exports = { createInputDictionary, sharedInputDictionary };

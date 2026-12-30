@@ -28,6 +28,8 @@ import { blockEnabled, footerSlot, subscribe as subscribeBlock } from '../input-
 import { isActive, queuedMessages, toRows } from './chat-state.mjs';
 import { itemOfMatch, rowOfItem } from './history-model.mjs';
 import { RewindDialog, RewindPicker } from './ChatRewind.jsx';
+import { picturesOf, withMessage } from './chat-edit.mjs';
+import { countsFrom } from './history-model.mjs';
 import { ChatExport } from './ChatExport.jsx';
 import { ChatFind } from './ChatFind.jsx';
 import { ChatSuggestionLine } from './ChatSuggestionLine.jsx';
@@ -93,7 +95,7 @@ const Hello = () => (
 );
 
 // What waits in the server's queue: a chip per message, above the composer.
-function Queue({ items, takeBack, sendNowId, sendNow, hint, words = null }) {
+function Queue({ items, takeBack, edit, sendNowId, sendNow, hint, words = null }) {
   const [sending, setSending] = useState(false);
   const now = async id => {
     setSending(true);
@@ -110,6 +112,7 @@ function Queue({ items, takeBack, sendNowId, sendNow, hint, words = null }) {
             <Button size="small" variant="text" className="h5-chat-send-now" disabled={sending} {...named(t('Send now: the step that runs goes to the background'))} onClick={() => { void now(item.id); }}
               sx={{ flex: '0 0 auto', minWidth: 0, px: 1, fontSize: 12, mr: -0.5, [TOUCH]: { minHeight: 44 } }}>{t('Send now')}</Button>
           ) : null}
+          {edit ? <IconButton size="small" className="h5-chat-edit-queued" {...named(t('Edit'))} onClick={() => edit(item)} sx={{ flex: '0 0 auto', color: 'text.secondary' }}><Icon name="edit" size={15} /></IconButton> : null}
           <IconButton size="small" className="h5-chat-take-back" {...named(t('Take back'))} onClick={() => takeBack(item.id)} sx={{ flex: '0 0 auto', color: 'text.secondary' }}><Icon name="close" size={15} /></IconButton>
         </Box>
       ))}
@@ -119,9 +122,11 @@ function Queue({ items, takeBack, sendNowId, sendNow, hint, words = null }) {
   );
 }
 
+// The messages this page edited after which Claude had changed files: their "Rewound" line says that the files stay.
+const keptFiles = new Set();
 // `memory`: kept by chat-mount.jsx while the session is not shown (`open`, `more`, `place`). `embedded`: in another page's pane, without the page's input box
 // and its footer slot (the status line is the view's own) and with the activity panel as a phone has it, which stands over that page.
-export function ChatView({ ui, controller, openFile, fileSource, openChange, openLink, onStatus, edit, quote, panel, screens, tools, can, memory = {}, since = null, embedded = false }) {
+export function ChatView({ ui, controller, openFile, fileSource, openChange, openLink, onStatus, edit, quote, attach, panel, screens, tools, can, memory = {}, since = null, embedded = false }) {
   const touch = useStore(ui, state => state.input === 'touch');
   const view = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const panelOpen = useSyncExternalStore(panel.subscribe, panel.get);
@@ -170,7 +175,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
     const list = withDivider(toRows(chat, open, kept), mark);
     // Over the whole conversation where this chat was forked from, under it what a rewind took away (until the next send).
     if (forkedFrom && !chat.historyNext) list.unshift({ type: 'forked', key: 'forked', from: forkedFrom.terminal_id, title: forkedFrom.title, depth: 0 });
-    if (rewound) list.push({ type: 'rewound', key: 'rewound', count: rewound.count, files: rewound.files, depth: 0 });
+    if (rewound) list.push({ type: 'rewound', key: 'rewound', count: rewound.count, files: rewound.files, kept: !rewound.files && keptFiles.has(rewound.message_id), depth: 0 });
     return list;
   }, [chat, open, mark, forkedFrom, rewound]);
   const queued = useMemo(() => queuedMessages(chat), [chat.queue]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -285,9 +290,62 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
     void controller.undoRewind().then(() => {
       const text = returned.current;
       returned.current = '';
+      // The pictures that "Edit" put beside the box leave it with the text.
+      removeReturned.current?.();
+      removeReturned.current = null;
       if (text) quote(draft => (draft === text ? '' : draft.startsWith(`${text}\n\n`) ? draft.slice(text.length + 2) : draft));
     }, error => controller.notify(error.message));
   }, [controller, quote]);
+  // ── Edit ("Edit" in docs/design/claude-chat-history.md) ──
+  const removeReturned = useRef(null); // takes out the pictures "Edit" put beside the box
+  const editing = useRef(false);
+  const putBack = useCallback(async (text, files) => {
+    quote(draft => withMessage(draft, text)); // also focuses the box
+    return files.length && attach ? attach(files) : null;
+  }, [quote, attach]);
+  const editMessage = useCallback(async (item, words) => {
+    if (editing.current) return;
+    editing.current = true;
+    // In the tap itself, so that a phone opens its keyboard.
+    quote(draft => draft);
+    // Nothing is removed: why, and a copy of the text to send as a correction.
+    const refuse = why => {
+      void putBack(words, []);
+      // An error stays until it is closed and shows its whole text: why matters here.
+      ui.notify(`${t(why)} ${t('A copy is in the input box to send as a correction.')}`, 'error');
+    };
+    try {
+      if (!canRewind) { refuse('This engine needs an update to edit a sent message.'); return; }
+      const changed = countsFrom(latest.current, item.id).size > 0;
+      // Before the cut: the pictures of a message the conversation no longer holds are harder to get.
+      const files = item.images ? await picturesOf(item.id, item.images, controller.api.picture) : [];
+      try {
+        if (can('edit')) await controller.editMessage(item.id);
+        else if (runningNow.current) { refuse('Stop Claude first, then edit the message.'); return; }
+        else await controller.rewind(item.id, 'conversation');
+      } catch (error) { refuse(error.message); return; }
+      if (changed) keptFiles.add(item.id);
+      returned.current = words;
+      removeReturned.current = await putBack(words, files || []);
+      if (!files) ui.notify('The pictures could not be put back. Add them again.', 'info', { wrap: true });
+      else if (item.documents) ui.notify('Attached files are not put back. Add them again.', 'info', { wrap: true });
+    } finally { editing.current = false; }
+  }, [controller, can, canRewind, quote, putBack, ui]);
+  // A waiting message is taken back and put into the box. One that cannot be put back whole stays queued.
+  const editQueued = useCallback(async item => {
+    if (editing.current) return;
+    editing.current = true;
+    quote(draft => draft);
+    try {
+      if (item.documents) { ui.notify('This message has attached files, which cannot be put back. It stays queued.', 'info', { wrap: true }); return; }
+      const files = item.images ? await picturesOf(item.id, item.images, controller.api.picture) : [];
+      if (!files) { ui.notify('The pictures of this message cannot be put back. It stays queued.', 'info', { wrap: true }); return; }
+      const done = await controller.takeBack(item.id);
+      if (done === 'late') ui.notify('Claude already has this message.', 'info', { wrap: true });
+      if (done !== 'taken') return;
+      await putBack((ui.chatUserWords && ui.chatUserWords(item.text)?.text) || item.text, files);
+    } finally { editing.current = false; }
+  }, [controller, quote, putBack, ui]);
   // A new session with the conversation up to before the message (`draft`: its text, for the new box), or with all of it.
   const forkFrom = useCallback((id, draft = '') => {
     void controller.fork(id).then(row => ui.actions.chatForked(row, draft), error => controller.notify(error.message));
@@ -336,7 +394,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
   const rewindId = tool && tool.name === 'rewind' ? tool.id : null;
   const rewindItem = rewindId ? chat.items.find(item => item.kind === 'user' && item.id === rewindId) : null;
   const openRewind = useCallback(id => tools.open('rewind', { id }), [tools]);
-  const ctx = useMemo(() => ({ rewind: canRewind ? openRewind : null, fork: canFork ? forkFrom : null, undoRewind, openSession: id => ui.actions.chatOpenSession(id), openTerminal: command => ui.actions.viewSwitch('terminal', command), stopShell: id => { void controller.stopShell(id); }, copy: text => ui.actions.chatCopy(text), open, more, toggle, toggleResult, toggleGroup, showMore, cwd, openFile, pictureUrl: controller.api.picture, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch, waitingCall, decide, words: ui.chatUserWords, openTranslationSettings: () => ui.actions.openSettings('translation'), openLearn: ui.actions.openLearn && ui.get().learnEnabled !== false ? () => openApp(ui, { id: 'learn', opens: 'page' }) : null, learn, lang: () => (window.I18n && window.I18n.get() === 'zh' ? 'zh' : 'en'), notify: message => controller.notify(message) }), [canRewind, canFork, openRewind, forkFrom, undoRewind, open, more, toggle, toggleResult, toggleGroup, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch, waitingCall, decide, ui, learn]);
+  const ctx = useMemo(() => ({ editMessage: embedded ? null : editMessage, rewind: canRewind ? openRewind : null, fork: canFork ? forkFrom : null, undoRewind, openSession: id => ui.actions.chatOpenSession(id), openTerminal: command => ui.actions.viewSwitch('terminal', command), stopShell: id => { void controller.stopShell(id); }, copy: text => ui.actions.chatCopy(text), open, more, toggle, toggleResult, toggleGroup, showMore, cwd, openFile, pictureUrl: controller.api.picture, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch, waitingCall, decide, words: ui.chatUserWords, openTranslationSettings: () => ui.actions.openSettings('translation'), openLearn: ui.actions.openLearn && ui.get().learnEnabled !== false ? () => openApp(ui, { id: 'learn', opens: 'page' }) : null, learn, lang: () => (window.I18n && window.I18n.get() === 'zh' ? 'zh' : 'en'), notify: message => controller.notify(message) }), [canRewind, canFork, openRewind, forkFrom, undoRewind, open, more, toggle, toggleResult, toggleGroup, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch, waitingCall, decide, ui, learn, embedded, editMessage]);
   const files = useMemo(() => ({ source: fileSource, open: openFile, cwd }), [fileSource, openFile, cwd]);
   const offered = info && info.suggestion ? info.suggestion : '';
   const canDismiss = !embedded && can('suggestion');
@@ -369,7 +427,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
         {view.switched ? <Line name="h5-chat-switched" text="This session is a terminal session now" retry={() => controller.retry()} /> : null}
         {first ? <Box sx={{ flex: '1 1 0', minHeight: 48 }}><Loading view={view} retry={() => controller.retry()} /></Box> : empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onSeen={onSeen} onReachTop={older} onFill={fill} memory={memory} jump={jump} drawn={view.drawn} fresh={mark} visit={view.visit} onNew={toNew} foot={embedded ? null : foot}
           updating={view.updating} stale={view.stale && view.away && !view.loading && !view.failed && !view.unsupported && !view.switched} retry={() => controller.refresh()} />}
-        <Queue items={queued} words={ui.chatUserWords} takeBack={id => controller.takeBack(id)} sendNowId={sendNowId} sendNow={id => controller.sendNow(id)} hint={queueHint(chat)} />
+        <Queue items={queued} words={ui.chatUserWords} takeBack={id => controller.takeBack(id)} edit={embedded ? null : item => { void editQueued(item); }} sendNowId={sendNowId} sendNow={id => controller.sendNow(id)} hint={queueHint(chat)} />
         {view.unsupported || view.failed ? null : footer ? createPortal(<ChatFooter ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} onScreen={screens.open} />, footer)
           : inRow ? null : <ChatStatusRow ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />}
         {view.unsupported || view.failed ? null : <DecisionStrip open={waiting} request={request} sheet={phone || embedded} viewHeight={height} actions={decide} canJump={canJump} />}

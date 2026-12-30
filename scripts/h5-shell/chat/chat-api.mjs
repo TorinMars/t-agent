@@ -77,6 +77,7 @@ export function createChatApi(base, fetcher = (...args) => fetch(...args)) {
     rewindPreview: id => call('POST', '/rewind/preview', { message_id: id }),
     rewind: (id, mode) => call('POST', '/rewind', { message_id: id, mode }),
     undoRewind: () => call('DELETE', '/rewind'),
+    editMessage: id => call('POST', '/rewind/edit', { message_id: id }),
     fork: id => call('POST', '/fork', id ? { message_id: id } : {}),
     search: (q, kind) => call('GET', `/search?limit=100&q=${encodeURIComponent(q)}${kind ? `&kind=${kind}` : ''}`),
     async exportFile(format, thinking) {
@@ -616,12 +617,14 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
     },
     dropDecision: id => change(id, 'dropped', api.dropDecision),
     reopenDecision: id => change(id, 'open', api.reopenDecision),
+    // -> 'taken', 'late' (Claude has it already) or 'failed' (said here).
     async takeBack(id) {
-      try { await api.takeBack(id); dispatch({ type: 'takenBack', id }); dropSent(id); }
+      try { await api.takeBack(id); dispatch({ type: 'takenBack', id }); dropSent(id); return 'taken'; }
       catch (error) {
-        if (error.code !== 'MESSAGE_NOT_QUEUED') { notify(errorSentence(error)); return; }
+        if (error.code !== 'MESSAGE_NOT_QUEUED') { notify(errorSentence(error)); return 'failed'; }
         // Too late: Claude has it.
         await readQueue();
+        return 'late';
       }
     },
     // The step that runs goes to the background and the waiting messages go to Claude; the stream says what came of it.
@@ -646,6 +649,7 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
     rewindPreview: id => said(api.rewindPreview(id)),
     rewind: (id, mode) => said(api.rewind(id, mode)),
     undoRewind: () => said(api.undoRewind()),
+    editMessage: id => said(api.editMessage(id)),
     fork: id => said(api.fork(id)),
     search: (q, kind) => said(api.search(q, kind)),
     exportFile: (format, thinking) => said(api.exportFile(format, thinking)),

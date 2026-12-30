@@ -1802,6 +1802,9 @@ I18n.add({
 });
 // Rewind, fork, find and export of a chat (docs/design/claude-chat-history.md)
 I18n.add({
+  'Background tasks are running. Stop them or wait before you edit.': '后台任务正在运行。请先停止或等待后再编辑。',
+  'Messages are waiting in the queue. Take them back first, then edit.': '队列里还有等待的消息。请先收回它们，再编辑。',
+  'Claude did not stop in time. Try again.': 'Claude 没有及时停下。请再试一次。',
   'Claude is working. Stop it or wait before you rewind.': 'Claude 正在工作。请先停止或等待后再回退。',
   'Claude is working. Stop it or wait before you fork.': 'Claude 正在工作。请先停止或等待后再分叉。',
   'This session is being rewound.': '本会话正在回退。',

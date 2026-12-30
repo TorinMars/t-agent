@@ -24,6 +24,8 @@ const textOf = content => {
   return content.map(block => (block && block.type === 'text' ? String(block.text || '') : '')).filter(Boolean).join('\n');
 };
 const imagesOf = content => (Array.isArray(content) ? content.filter(block => block && block.type === 'image').length : 0);
+// The attached files of a message that are no pictures: the page cannot put them back into its box ("Edit").
+const documentsOf = content => (Array.isArray(content) ? content.filter(block => block && block.type === 'document').length : 0);
 // The sizes of the pictures of a user message of history, or null from an engine that sends none (the page then says "N images").
 const picturesOf = content => {
   const images = Array.isArray(content) ? content.filter(block => block && block.type === 'image') : [];
@@ -216,7 +218,7 @@ function userMessage(state, message, ctx, extra, fromHistory, origin = null) {
   if (read.skip && !images) return state;
   if (read.note) return addNote(state, read.note, 'dim', 'interrupted'); // one note with the turn's own result
   if (read.divider) return append(state, { kind: 'divider', key: `d:${ctx.uuid}`, text: read.divider });
-  return append(state, { kind: 'user', key: `u:${ctx.uuid}`, id: ctx.uuid, text: read.text || '', images, ...(picturesOf(content) ? { pictures: picturesOf(content) } : {}), at: ctx.at, fromHistory: true });
+  return append(state, { kind: 'user', key: `u:${ctx.uuid}`, id: ctx.uuid, text: read.text || '', images, ...(documentsOf(content) ? { documents: documentsOf(content) } : {}), ...(picturesOf(content) ? { pictures: picturesOf(content) } : {}), at: ctx.at, fromHistory: true });
 }
 
 function delta(state, event) {
@@ -313,6 +315,7 @@ function userEvent(state, event) {
   const at = event.at || null;
   const item = { kind: 'user', key: `u:${event.id}`, id: event.id, text: String(event.text || ''), images: Number(event.images) || 0, source: event.source || 'page', at, pending: false };
   if (Array.isArray(event.pictures)) item.pictures = event.pictures;
+  if (event.files?.length) item.documents = event.files.length;
   const next = { ...state, held: state.held.filter(entry => entry.id !== event.id), queue: state.queue.filter(entry => entry.id !== event.id) };
   const index = indexOfKey(next.items, item.key);
   if (index >= 0) return replaceAt(next, index, { pending: false });
@@ -727,7 +730,7 @@ export function toRows(state, open = new Set(), kept = new Map()) {
 }
 
 // What waits in the queue, for the chips above the composer.
-export const queuedMessages = state => state.queue.map(entry => ({ id: entry.id, text: String(entry.text || ''), images: Number(entry.images) || 0 }));
+export const queuedMessages = state => state.queue.map(entry => ({ id: entry.id, text: String(entry.text || ''), images: Number(entry.images) || 0, documents: entry.files?.length || 0 }));
 
 // The call that runs now, for the running line.
 export function currentTool(state) {

@@ -25,7 +25,7 @@ const ahead = createAhead();
 export const prefetch = base => { void preloadMarkdown(); ahead.ask(base); };
 
 // `embedded`: the view stands inside another page's pane (T-Attention's steward, AttentionSteward.jsx), which has its own input box (ChatView.jsx).
-export function createChatView(host, { ui, base, can = () => true, onStatus, openFile, fileSource, openChange, openLink, offerLink, offerCopy, onGone, onSwitched, notify, edit, quote, embedded = false }) {
+export function createChatView(host, { ui, base, can = () => true, onStatus, openFile, fileSource, openChange, openLink, offerLink, offerCopy, onGone, onSwitched, notify, edit, quote, attach, embedded = false }) {
   const kept = cache.get(base);
   // What the view keeps for itself: the lines that are open and the place in the conversation (ChatView.jsx, ChatList.jsx).
   const memory = { ...(kept && kept.view) };
@@ -81,7 +81,7 @@ export function createChatView(host, { ui, base, can = () => true, onStatus, ope
   const tools = { get: () => tool, subscribe: listener => { toolListeners.add(listener); return () => toolListeners.delete(listener); }, open: (name, arg) => setTool({ ...arg, name }), close: () => setTool(null) };
   const root = createRoot(host);
   // Drawn now, not in a later turn of the event loop: a kept conversation is there in the frame of the click.
-  flushSync(() => root.render(<PageTheme><PartBoundary ui={ui} inline><ChatView ui={ui} controller={controller} openFile={openFile} fileSource={fileSource} openChange={openChange} openLink={openLink} onStatus={onStatus} edit={edit} quote={quote} panel={panel} screens={screens} tools={tools} can={can} memory={memory} since={since} embedded={embedded} /></PartBoundary></PageTheme>));
+  flushSync(() => root.render(<PageTheme><PartBoundary ui={ui} inline><ChatView ui={ui} controller={controller} openFile={openFile} fileSource={fileSource} openChange={openChange} openLink={openLink} onStatus={onStatus} edit={edit} quote={quote} attach={attach} panel={panel} screens={screens} tools={tools} can={can} memory={memory} since={since} embedded={embedded} /></PartBoundary></PageTheme>));
   // Presence: the notifiers send nothing for a session a page shows. Told when the value changes and again while visible (the server forgets it
   // after 50 s); `keepalive` when the page is left.
   let shown = null;

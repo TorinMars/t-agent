@@ -77,6 +77,7 @@ function createClaudeChatRouter({ service = null, terminal = null, authenticate 
   // Rewind and fork ("Rewind" in docs/design/claude-chat-history.md).
   router.post('/rewind/preview', small, handle((taskId, id, req) => host().rewindPreview(taskId, id, req.body || {})));
   router.post('/rewind', small, handle((taskId, id, req) => host().rewind(taskId, id, req.body || {})));
+  router.post('/rewind/edit', small, handle((taskId, id, req) => host().editMessage(taskId, id, req.body || {})));
   router.delete('/rewind', handle((taskId, id) => host().undoRewind(taskId, id)));
   router.post('/fork', small, handle((taskId, id, req) => host().fork(taskId, id, req.body || {}), 201));
   router.post('/suggestion/dismiss', small, handle((taskId, id, req) => host().dismissSuggestion(taskId, id, req.body || {})));

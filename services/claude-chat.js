@@ -103,6 +103,11 @@ const STDERR_CHARS = 4000;
 const STOPPED_MESSAGE = 'Claude stopped. The next message continues the session.';
 const NOTHING_TO_MOVE_MESSAGE = 'No running step can go to the background. The message stays queued.';
 const BUSY_REWIND_MESSAGE = 'Claude is working. Stop it or wait before you rewind.';
+const EDIT_BACKGROUND_MESSAGE = 'Background tasks are running. Stop them or wait before you edit.';
+const EDIT_QUEUED_MESSAGE = 'Messages are waiting in the queue. Take them back first, then edit.';
+const EDIT_SLOW_MESSAGE = 'Claude did not stop in time. Try again.';
+// How long an edit waits for the stopped turn to end.
+const EDIT_STOP_MS = 15000;
 const BUSY_FORK_MESSAGE = 'Claude is working. Stop it or wait before you fork.';
 const REWINDING_MESSAGE = 'This session is being rewound.';
 const NOT_THERE_MESSAGE = 'This message is not in the conversation any more.';
@@ -1931,13 +1936,59 @@ function createClaudeChatHost({
       }
       adapter.input(entry.taskId, entry.terminalId);
       if (mode === 'files') return { ok: true, mode, files: changed };
-      const before = adapter.cutOf(entry.taskId, entry.terminalId);
-      const earlier = before && !before.sent ? before : null;
-      closeProcess(entry, 'idle');
-      entry.resumable = false;
-      adapter.saveCut(entry.taskId, entry.terminalId, { at: point.at, removed: id, count: point.count + (earlier ? earlier.count : 0), files: mode === 'both' || Boolean(earlier?.files) });
-      conversationChanged(entry, 'rewind');
+      cutBefore(entry, id, point, mode === 'both');
       return { ok: true, mode, files: changed, count: point.count };
+    } finally { entry.rewinding = false; }
+  }
+  // Cuts the conversation before the message: the process ends and the next message goes back. `files`: the files went back too.
+  function cutBefore(entry, id, point, files) {
+    const before = adapter.cutOf(entry.taskId, entry.terminalId);
+    const earlier = before && !before.sent ? before : null;
+    closeProcess(entry, 'idle');
+    entry.resumable = false;
+    adapter.saveCut(entry.taskId, entry.terminalId, { at: point.at, removed: id, count: point.count + (earlier ? earlier.count : 0), files: files || Boolean(earlier?.files) });
+    conversationChanged(entry, 'rewind');
+  }
+  // "Edit" of a sent message ("Edit" in docs/design/claude-chat-history.md): stops a running turn, then cuts the conversation before the message
+  // (files stay). Whatever would refuse the cut is asked before the stop, so that Claude is not stopped for nothing.
+  async function editMessage(taskId, terminalId, body) {
+    const row = rowOf(taskId, terminalId);
+    if (disposed) throw fail('CHAT_START_FAILED', 503);
+    if (row.archived) throw fail('TASK_ARCHIVED', 409);
+    if (adapter.switching?.(Number(taskId), String(terminalId))) throw fail('CHAT_SWITCHING', 409, 'This session is being switched.');
+    const entry = entryFor(taskId, terminalId);
+    ensureInfo(entry, row);
+    if (entry.rewinding) throw fail('CHAT_SWITCHING', 409, REWINDING_MESSAGE);
+    const id = body && body.message_id;
+    if (!adapter.saveCut) throw fail('CHAT_REWIND_INVALID', 400);
+    const refuseIfOther = () => {
+      if (entry.background.size > 0 || runningShells(entry) > 0 || entry.moving) throw fail('CHAT_SESSION_BUSY', 409, EDIT_BACKGROUND_MESSAGE);
+      if (entry.queue.length) throw fail('CHAT_SESSION_BUSY', 409, EDIT_QUEUED_MESSAGE);
+    };
+    const pointToCut = async () => {
+      const point = await pointOf(entry, id);
+      if (point.reason) throw fail(REWIND_REASONS[point.reason][0], 409, REWIND_REASONS[point.reason][1]);
+      return point;
+    };
+    const running = () => entry.turnActive || entry.starting || entry.pending.size > 0;
+    entry.rewinding = true;
+    try {
+      refuseIfOther();
+      let point = await pointToCut();
+      const stopped = Boolean(running());
+      if (stopped) {
+        await interrupt(taskId, terminalId);
+        for (const until = Date.now() + EDIT_STOP_MS; running();) {
+          if (Date.now() > until) throw fail('CHAT_SESSION_BUSY', 409, EDIT_SLOW_MESSAGE);
+          await new Promise(resolve => setTimeout(resolve, 25));
+        }
+        // What came while it stopped (a message of another device, a task that went on) still counts, and the file has grown.
+        refuseIfOther();
+        point = await pointToCut();
+      }
+      adapter.input(entry.taskId, entry.terminalId);
+      cutBefore(entry, id, point, false);
+      return { ok: true, count: point.count, stopped };
     } finally { entry.rewinding = false; }
   }
   // Brings the messages of the pending rewind back. Files that went back stay as they are.
@@ -2091,7 +2142,7 @@ function createClaudeChatHost({
   }
 
   return {
-    dismissSuggestion, rewindPreview, rewind, undoRewind, fork, answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, offerCopy, linkResult, runCommand, stopCommand, mcpList, mcpDo, screenOf, permissionRule, configChange, loginStart, loginCode, commands, search, picture, exportAs, taskOutput, taskProgress, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, choosePermission, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename, browserCall, browserAnswersChanged,
+    dismissSuggestion, rewindPreview, rewind, editMessage, undoRewind, fork, answerDecision, dropDecision, reopenDecision, snapshot, subscribe, offerLink, offerCopy, linkResult, runCommand, stopCommand, mcpList, mcpDo, screenOf, permissionRule, configChange, loginStart, loginCode, commands, search, picture, exportAs, taskOutput, taskProgress, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, choosePermission, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename, browserCall, browserAnswersChanged,
     get: (taskId, terminalId) => {
       const entry = known(taskId, terminalId);
       const background = entry ? [...entry.background.values()] : [];

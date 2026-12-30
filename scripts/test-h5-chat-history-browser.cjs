@@ -1,7 +1,8 @@
 // Rewind, fork, find in chat and export (docs/design/claude-chat-history.md) in real headless Chromium against a
 // stand-in engine (express on a free port) with the `/chat` routes of test-support/claude-chat-fixtures.js; Claude is never started.
 // A computer with a mouse (1440x900) and a phone with touch (390x844):
-// - the actions of the person's message: hover buttons and a bottom sheet, no "Edit";
+// - the actions of the person's message: hover buttons and a bottom sheet, "Edit" first;
+// - "Edit": the message and its pictures back in the box in one step, Undo, the refusal with a copy, while Claude answers, an image-only message;
 // - the rewind dialog with its file list and warning, the message back in the box, the "Rewound" line and Undo; the list from the More menu, from
 //   "/rewind" and from Esc Esc;
 // - a fork from a message: the new session with its "Forked from" line and the message in its box;
@@ -92,14 +93,14 @@ async function messageAction(t, text, name) {
   const { page, wide } = t;
   if (wide) {
     await userRow(page, text).locator('.h5-chat-bubble').hover();
-    await userRow(page, text).locator(name === 'rewind' ? '.h5-chat-rewind-to' : '.h5-chat-fork-from').click();
+    await userRow(page, text).locator({ edit: '.h5-chat-edit-message', rewind: '.h5-chat-rewind-to', fork: '.h5-chat-fork-from' }[name]).click();
     return;
   }
   await userRow(page, text).locator('.h5-chat-bubble').tap();
   const sheet = page.locator('.h5-chat-pop');
   await sheet.waitFor(WAIT);
   await settled(page);
-  assert.equal(await sheet.locator('.h5-chat-pop-edit').count(), 0, 'no Edit');
+  assert.match(await sheet.locator('button').first().getAttribute('class'), /h5-chat-pop-edit/, 'Edit is the first action');
   for (const button of await sheet.locator('button').all()) assert.ok((await button.boundingBox()).height >= 44, 'a finger reaches the action');
   await shot(page, 'history-phone-actions.png');
   await sheet.locator(`.h5-chat-pop-${name}`).tap();
@@ -109,7 +110,6 @@ async function rewind(t, engine) {
   const { page, wide } = t;
   const kind = wide ? 'computer' : 'phone';
   const press = locator => (wide ? locator.click() : locator.tap());
-  assert.equal(await page.locator('.h5-chat-edit, .h5-chat-pop-edit').count(), 0, 'no Edit');
   await messageAction(t, SECOND, 'rewind');
   const dialog = page.locator('.h5-chat-rewind');
   await dialog.waitFor(WAIT);
@@ -161,6 +161,90 @@ async function rewind(t, engine) {
     await picker.waitFor(WAIT);
     await closed();
   }
+}
+
+async function editMessage(t, engine) {
+  const { page, wide } = t;
+  const kind = wide ? 'computer' : 'phone';
+  const press = locator => (wide ? locator.click() : locator.tap());
+  const input = page.locator('#h5-translate-input');
+  const line = page.locator('.h5-chat-rewound');
+  const edits = () => calls(engine, '/rewind/edit');
+  const previews = calls(engine, '/rewind/preview').length;
+
+  // One step: no dialog; the text before the draft; the files stay, and the line says so.
+  await input.fill('and the tests');
+  await messageAction(t, SECOND, 'edit');
+  await line.waitFor(WAIT);
+  assert.equal(await page.locator('.h5-chat-rewind').count(), 0, 'no dialog');
+  assert.equal(edits().length, 1);
+  assert.equal(calls(engine, '/rewind/preview').length, previews);
+  assert.equal(await userRow(page, SECOND).count(), 0);
+  await boxValue(page, `${SECOND}\n\nand the tests`);
+  await until(() => input.evaluate(node => node === document.activeElement), 'the box has the focus');
+  assert.match(await line.textContent(), /Files Claude changed stay as they are/);
+  await shot(page, `history-${kind}-edited.png`);
+  await press(line.locator('.h5-chat-undo-rewind'));
+  await userRow(page, SECOND).waitFor(WAIT);
+  await boxValue(page, 'and the tests');
+  await input.fill('');
+
+  // Refused: nothing is removed, a copy goes into the box.
+  engine.chat.refuseEdit = { error: 'CHAT_REWIND_MID_TURN', message: 'This message was added while Claude was working. Rewind to the message that started that turn.' };
+  await messageAction(t, SECOND, 'edit');
+  await page.getByText('A copy is in the input box to send as a correction.').first().waitFor(WAIT);
+  await boxValue(page, SECOND);
+  assert.equal(await userRow(page, SECOND).count(), 1, 'nothing was removed');
+  assert.equal(await line.count(), 0);
+  await shot(page, `history-${kind}-edit-refused.png`);
+  // The reason stays until it is closed.
+  await press(page.locator('#h5-notices-host [aria-label="Close"]').first());
+  await page.getByText('A copy is in the input box to send as a correction.').first().waitFor({ state: 'detached', ...WAIT });
+  engine.chat.refuseEdit = null;
+  await input.fill('');
+
+  // While Claude answers the server stops the turn itself: the page sends no Stop of its own.
+  engine.chat.setState('running');
+  await page.locator('#h5-chat-stop').waitFor(WAIT);
+  await messageAction(t, SECOND, 'edit');
+  await line.waitFor(WAIT);
+  await boxValue(page, SECOND);
+  assert.equal(calls(engine, '/interrupt').length, 0);
+  await press(line.locator('.h5-chat-undo-rewind'));
+  await userRow(page, SECOND).waitFor(WAIT);
+  await boxValue(page, '');
+
+  // A message of pictures: they go back beside the box, and Undo takes them out.
+  engine.chat.push({ type: 'user', id: 'pictured', text: 'Look at this screen', images: 2, source: 'page' });
+  await userRow(page, 'Look at this screen').waitFor(WAIT);
+  await messageAction(t, 'Look at this screen', 'edit');
+  await line.waitFor(WAIT);
+  await boxValue(page, 'Look at this screen');
+  await until(async () => (await page.locator('.h5-chat-image').count()) === 2, 'the pictures are beside the box');
+  await shot(page, `history-${kind}-edit-pictures.png`);
+  await press(line.locator('.h5-chat-undo-rewind'));
+  await until(async () => (await page.locator('.h5-chat-image').count()) === 0, 'Undo takes the pictures out');
+  await boxValue(page, '');
+}
+
+// A waiting message: "Edit" and "Take back" side by side, a finger reaches each and they do not overlap.
+async function editQueued(t, engine) {
+  const { page, wide } = t;
+  engine.chat.setState('running');
+  engine.chat.setQueue([{ id: 'waits', text: 'Then run the tests and write down what failed.', images: 0, priority: 'next' }]);
+  const chip = page.locator('.h5-chat-queued');
+  await chip.waitFor(WAIT);
+  await settled(page);
+  const edit = await chip.locator('.h5-chat-edit-queued').boundingBox();
+  const back = await chip.locator('.h5-chat-take-back').boundingBox();
+  assert.ok(edit.x + edit.width <= back.x + 0.5, 'no overlap');
+  if (!wide) assert.ok(edit.height >= 44 && back.height >= 44, 'a finger reaches both');
+  await shot(page, `history-${wide ? 'computer' : 'phone'}-queued.png`);
+  await (wide ? chip.locator('.h5-chat-edit-queued').click() : chip.locator('.h5-chat-edit-queued').tap());
+  await chip.waitFor({ state: 'detached', ...WAIT });
+  await boxValue(page, 'Then run the tests and write down what failed.');
+  await page.locator('#h5-translate-input').fill('');
+  engine.chat.setState('idle');
 }
 
 async function find(t, engine) {
@@ -252,6 +336,8 @@ async function main() {
       const t = await openPage(browser, `http://127.0.0.1:${server.address().port}`, wide);
       assert.ok(fx.historyMessages(CWD).some(entry => entry.message.content === FIRST));
       await rewind(t, engine);
+      await editMessage(t, engine);
+      await editQueued(t, engine);
       await find(t, engine);
       await exportChat(t, engine);
       await fork(t, engine);

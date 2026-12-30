@@ -128,7 +128,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MainMenuActions, NSMen
                                      input: inputMenuEntries(self.inputLink?.state))
         }, perform: { [weak self] command in self?.perform(command) })
         let inputLink = InputLink(transport: liveInputTransport())
-        inputLink.onChange = { [weak self, weak inputLink] in self?.statusMenu?.setInputMode(inputModeMark(inputLink?.state)) }
         self.inputLink = inputLink
         inputLink.start()
         monitor.onChange = { [weak self] in self?.stateChanged() }

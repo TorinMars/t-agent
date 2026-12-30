@@ -64,18 +64,28 @@ On the letters page a swipe up on a letter types its symbol; a tap types the let
 
 The input menu icon (`icon.tiff`, 16px at 1x and 2x) is black with alpha only, and `TISIconIsTemplate` in `Info.plist` makes macOS colour it for dark and light menu bars.
 
+### The mode under the cursor
+
+> Code: `Sources/TInputKit/ModeBubbleRules.swift` (when it shows; unit tested), `Sources/TInput/ModeBubble.swift` (the window).
+
+The menu bar says nothing about Chinese or English (the owner's request, 2026-12-30: a mark that is sometimes there and sometimes not is worse than none). The mode is shown where the person types: a small dark bubble under the text cursor, in the look of the candidate window, with U+4E2D for Chinese and U+82F1 for English in the Chinese UI (U+4E2D and "A" in the English one; the `mode mark` strings).
+
+- It shows for about 1.2 s with a short fade when the mode switches (a Shift tap or a menu) while a text field is active, and when T-Input becomes active in a field.
+- An app that leaves and enters a field again and again gets no new one: none for an app whose field was left, or that showed one, less than 2 s ago, and the end of the mark waits 0.15 s after a leave, so it does not blink.
+- It goes at once when composing starts (so also when the candidate window shows) or voice input starts, and after the field is left. It is never shown in a secure field. It takes no focus and no click.
+- The place is the line rectangle the app gives for the cursor, below the line, above it where there is no room. An app that gives no usable rectangle (zeros, or a point on no screen) gets no bubble. Only that rectangle is read, never the app's text.
+
 ### One menu bar item with T-Agent.app
 
-> Code: `Sources/TInputKit/AgentLink.swift` (names, command ids, the entries, when T-Input's own item shows), `Sources/TInput/AgentBridge.swift`, `ModeIndicator.swift`, `apps/macos/InputLink.swift`.
+> Code: `Sources/TInputKit/AgentLink.swift` (names, command ids, the entries), `Sources/TInput/AgentBridge.swift`, `InputMenu.swift`, `apps/macos/InputLink.swift`.
 
-While T-Input is in use and T-Agent.app runs, there is one item: the app's icon followed by the mode's mark, which T-Input sends. The app's menu has a "T-Input" section: Pinyin and English (the current one checked), Voice input, and a "Words" submenu with the word entries. The titles are T-Input's, in its language; the app draws what it gets and sends the chosen command id back, and T-Input runs it with its usual dialogs. The system input menu is unchanged.
+T-Input has no menu bar item of its own, and T-Agent.app's item is its icon alone. While T-Input is in use and T-Agent.app runs, the app's menu has a "T-Input" section: Pinyin and English (the current one checked), Voice input, and a "Words" submenu with the word entries. The titles are T-Input's, in its language; the app draws what it gets and sends the chosen command id back, and T-Input runs it with its usual dialogs. The system input menu has the same entries, so without the app nothing is out of reach.
 
 The two processes talk on this Mac only, with distributed notifications delivered at once (neither app is sandboxed). Only the mode, the menu entries and command ids cross, never typed text, candidates or words. T-Input takes only the ids of `AgentCommand`.
 
-- T-Input says its state (in use, mark, entries, process id) when it starts and at every change; "not in use" comes after the same 0.3 s as before, so the item does not blink between text fields.
-- The app answers each state with its process id. Only then does T-Input hide its own item, and only for a running app with the identifier `local.t-agent.app`. With an older app or none, T-Input's item stays as before.
-- Each side watches the other's process. When the app ends, T-Input's item comes back if T-Input is in use; when T-Input ends, the mark and the section go.
-- The app asks for the state when it starts, so a running T-Input is merged without switching input sources.
+- T-Input says its state (in use, mode, entries, process id) when it starts and at every change; "not in use" comes after 0.3 s, so the section does not come and go between text fields.
+- The app watches T-Input's process; when it ends, the section goes. The app asks for the state when it starts, so a running T-Input is merged without switching input sources.
+- Older copies of one side: a new T-Input sends an empty mode mark, so an older app shows none; a new app reads past the mark of an older T-Input and still answers each state, which is what makes that T-Input hide its own item.
 
 ## Learned words
 
@@ -83,7 +93,7 @@ Rime learns the Chinese words the person commits (the user dictionary `rime_ice.
 read such a file, and, off until turned on for each device, sync them between their devices ([input-privacy.md](input-privacy.md) first).
 
 - **Where.** Android: keyboard settings, "Learned words" (export, import, word sync, "Sync now" with the time of the last sync, the devices on T-Agent, clear).
-  Mac: the input menu (and the menu bar item).
+  Mac: the input menu (and T-Agent.app's menu).
 - **One file format** on both, also the sync snapshot: UTF-8 text, a first line `# T-Input learned words`, `#@format\tt-input-words`, `#@version\t1`, then one
   word a line, tab separated: `code` (pinyin syllables with spaces), `text`, `count`, `used`, `removed` (times in seconds). An exported file holds only the words
   that are not deleted (`removed` 0). The default name is `t-input-words.tsv`; at most 8 MB.

@@ -1,5 +1,5 @@
 // T-Agent.app: one menu bar item with the T-Input input method. T-Input says its mode and its menu entries; the app shows
-// them in its own item and sends a chosen command id back ("One menu bar item with T-Agent.app" in docs/design/input.md).
+// the entries in its own item's menu (the icon stays as it is: the mode is shown under the text cursor) and sends a chosen command id back ("One menu bar item with T-Agent.app" in docs/design/input.md).
 // The names are those of apps/input-macos/Sources/TInputKit/AgentLink.swift (test/input-app.test.js). See main.swift.
 import AppKit
 
@@ -27,27 +27,15 @@ struct InputNode: Decodable, Equatable {
 struct InputState: Decodable, Equatable {
     var pid: Int32
     var inUse: Bool
-    var label: String
     var mode: String
     var menu: [InputNode]
-}
-
-/// The mode beside the icon: the mark T-Input sent and the mode in words.
-struct InputModeMark: Equatable {
-    var label: String
-    var name: String
 }
 
 /// The state in `text`, nil when it is not one the menu bar can show.
 func parseInputState(_ text: String) -> InputState? {
     guard text.utf8.count <= 65536, let state = try? JSONDecoder().decode(InputState.self, from: Data(text.utf8)),
-          state.pid > 0, state.label.count <= 4, state.menu.count <= 40 else { return nil }
+          state.pid > 0, state.menu.count <= 40 else { return nil }
     return state
-}
-
-func inputModeMark(_ state: InputState?) -> InputModeMark? {
-    guard let state = state, state.inUse else { return nil }
-    return InputModeMark(label: state.label, name: state.mode)
 }
 
 /// The "T-Input" group of the menu, empty while T-Input is not in use.
@@ -96,7 +84,7 @@ final class InputLink {
             watched = (next.pid, transport.watch(next.pid) { [weak self] in self?.ended(next.pid) })
         }
         if changed { onChange() }
-        // Every state is answered, so a T-Input that missed an answer hides its item at the next one.
+        // Every state is answered: an older T-Input has a menu bar item of its own and hides it for this answer.
         transport.post(Self.shownName, [Self.pidKey: Int(transport.ownPid)])
     }
 

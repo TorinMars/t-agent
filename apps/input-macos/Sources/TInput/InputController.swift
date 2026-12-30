@@ -65,6 +65,7 @@ final class TInputController: IMKInputController {
         guard result.changed else { return }
         let composition = result.composition
         composing = composition != nil
+        if composing { AppContext.shared.bubble.hide() }
         let preedit = composition?.preedit ?? ""
         let marked = NSAttributedString(string: preedit, attributes: [.underlineStyle: NSUnderlineStyle.single.rawValue])
         client.setMarkedText(marked, selectionRange: NSRange(location: composition?.cursor ?? 0, length: 0),
@@ -103,14 +104,16 @@ final class TInputController: IMKInputController {
         AppContext.shared.active = self
         // Keys arrive as on a US keyboard, whatever the person's Latin layout is.
         (sender as? IMKTextInput)?.overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.ABC")
-        AppContext.shared.indicator.show()
+        AppContext.shared.inputMenu.show()
+        AppContext.shared.bubble.activated(self)
     }
 
     override func deactivateServer(_ sender: Any!) {
         AppContext.shared.voice.cancel()
         commitComposition(sender)
         AppContext.shared.panel.hide()
-        AppContext.shared.indicator.hideSoon()
+        AppContext.shared.inputMenu.hideSoon()
+        AppContext.shared.bubble.deactivated(self)
         super.deactivateServer(sender)
         // Word sync, when one is due: the text field is left, so nothing is being typed.
         composing = false
@@ -121,9 +124,9 @@ final class TInputController: IMKInputController {
         if let client = sender as? IMKTextInput { apply(handler.commitRaw(), to: client) }
     }
 
-    // The system's input menu shows the same two items as the menu bar item.
+    // The system's input menu; T-Agent.app's menu shows the same entries.
     override func menu() -> NSMenu! {
-        let menu = AppContext.shared.indicator.makeMenu(target: self, pinyin: #selector(choosePinyin(_:)),
+        let menu = AppContext.shared.inputMenu.makeMenu(target: self, pinyin: #selector(choosePinyin(_:)),
                                                         english: #selector(chooseEnglish(_:)), voice: #selector(toggleVoice(_:)))
         AppContext.shared.words.addItems(to: menu, target: self, actions: Words.Actions(
             sync: #selector(toggleWordSync(_:)), now: #selector(syncWords(_:)), export: #selector(exportWords(_:)), load: #selector(importWords(_:)),
@@ -135,7 +138,7 @@ final class TInputController: IMKInputController {
     @objc private func chooseEnglish(_ sender: Any?) { switchMode(to: .english) }
     @objc private func toggleVoice(_ sender: Any?) {
         VoiceInput.isEnabled.toggle()
-        AppContext.shared.indicator.changed()
+        AppContext.shared.inputMenu.changed()
     }
     @objc private func toggleWordSync(_ sender: Any?) { AppContext.shared.words.toggleSync() }
     @objc private func syncWords(_ sender: Any?) { AppContext.shared.words.syncNow() }

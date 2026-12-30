@@ -623,7 +623,7 @@ func runSelfTest() -> Never {
         }
         func say(_ text: String) { listen[InputLink.stateName]?([InputLink.jsonKey: text]) }
     }
-    func inputJSON(pid: Int, inUse: Bool, label: String = "A") -> String {
+    func inputJSON(pid: Int, inUse: Bool, label: String = "") -> String {
         """
         {"pid":\(pid),"inUse":\(inUse),"label":"\(label)","mode":"English","menu":[
          {"title":"Pinyin","command":"mode.pinyin","enabled":true,"checked":false,"badge":"Shift"},
@@ -638,11 +638,11 @@ func runSelfTest() -> Never {
     link.onChange = { linkChanges += 1 }
     link.start()
     check("input: the app asks for the state when it starts", fakeLink.posts.count == 1 && fakeLink.posts[0].0 == InputLink.queryName
-          && inputMenuEntries(link.state).isEmpty && inputModeMark(link.state) == nil)
+          && inputMenuEntries(link.state).isEmpty)
     fakeLink.say(inputJSON(pid: 501, inUse: true, label: "\u{4E2D}"))
     check("input: the state is answered with the app's process id", fakeLink.posts.last?.0 == InputLink.shownName
           && fakeLink.posts.last?.1[InputLink.pidKey] as? Int == 77)
-    check("input: the mark is the label T-Input sent", inputModeMark(link.state) == InputModeMark(label: "\u{4E2D}", name: "English") && linkChanges == 1)
+    check("input: the mark an older T-Input sends is read past", link.state?.mode == "English" && linkChanges == 1)
     let inputEntries = inputMenuEntries(link.state)
     check("input: a T-Input section with checked mode and command ids", inputEntries.map { $0.title } == ["T-Input", "Pinyin", "English", "Words"]
           && inputEntries[0].enabled == false && inputEntries[2].checked && !inputEntries[1].checked
@@ -656,20 +656,20 @@ func runSelfTest() -> Never {
     check("input: a chosen entry goes back by its id", fakeLink.posts.last?.0 == InputLink.commandName
           && fakeLink.posts.last?.1[InputLink.commandKey] as? String == "mode.pinyin" && fakeLink.yields == 1)
     fakeLink.say(inputJSON(pid: 501, inUse: false))
-    check("input: not in use leaves the icon alone and no section", inputModeMark(link.state) == nil && inputMenuEntries(link.state).isEmpty
+    check("input: not in use leaves no section", inputMenuEntries(link.state).isEmpty
           && fakeLink.posts.last?.0 == InputLink.shownName)
     fakeLink.say(inputJSON(pid: 501, inUse: true))
     let postsBefore = fakeLink.posts.count
     fakeLink.say("not json")
     fakeLink.say(inputJSON(pid: 999, inUse: true))
-    fakeLink.say(inputJSON(pid: 501, inUse: true, label: "far too long"))
+    fakeLink.say(inputJSON(pid: 0, inUse: true))
     fakeLink.say(String(repeating: " ", count: 70000) + inputJSON(pid: 501, inUse: true))
     check("input: a broken, oversized or ownerless state is ignored", fakeLink.posts.count == postsBefore && link.state?.pid == 501)
     fakeLink.say(inputJSON(pid: 502, inUse: true))
     fakeLink.watched[501]?()
     check("input: the late end of an earlier T-Input changes nothing", link.state?.pid == 502)
     fakeLink.watched[502]?()
-    check("input: T-Input ending removes the mark and the section", link.state == nil && inputModeMark(link.state) == nil)
+    check("input: T-Input ending removes the section", link.state == nil && inputMenuEntries(link.state).isEmpty)
 
     // Main menu.
     final class MenuTarget: NSObject, MainMenuActions {

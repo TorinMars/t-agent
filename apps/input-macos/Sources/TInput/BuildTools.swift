@@ -9,7 +9,7 @@ enum BuildTools {
         let reps = [1, 2].map { scale -> NSBitmapImageRep in
             let size = NSSize(width: 16, height: 16)
             let rep = bitmap(size: size, scale: CGFloat(scale))
-            draw(into: rep) { ModeIndicator.icon("\u{4E2D}", size: size).draw(in: NSRect(origin: .zero, size: size)) }
+            draw(into: rep) { InputMenu.icon("\u{4E2D}", size: size).draw(in: NSRect(origin: .zero, size: size)) }
             return rep
         }
         finish(NSBitmapImageRep.representationOfImageReps(in: reps, using: .tiff, properties: [:]), at: file)
@@ -34,6 +34,22 @@ enum BuildTools {
         view.frame = NSRect(origin: .zero, size: view.fittingSize)
         let rep = bitmap(size: view.bounds.size, scale: 2)
         view.cacheDisplay(in: view.bounds, to: rep)
+        finish(rep.representation(using: .png, properties: [:]), at: file)
+    }
+
+    /// Both marks of the mode bubble, side by side.
+    static func renderBubble(to file: URL) -> Never {
+        let views = [InputMode.chinese, .english].map { mode -> ModeBubbleView in
+            let view = ModeBubbleView()
+            view.label = ModeBubble.label(mode)
+            view.frame = NSRect(origin: .zero, size: view.fittingSize)
+            return view
+        }
+        let all = NSView(frame: NSRect(x: 0, y: 0, width: views[0].frame.width + views[1].frame.width + 8, height: views[0].frame.height))
+        views[1].frame.origin.x = views[0].frame.width + 8
+        views.forEach(all.addSubview)
+        let rep = bitmap(size: all.bounds.size, scale: 3)
+        all.cacheDisplay(in: all.bounds, to: rep)
         finish(rep.representation(using: .png, properties: [:]), at: file)
     }
 

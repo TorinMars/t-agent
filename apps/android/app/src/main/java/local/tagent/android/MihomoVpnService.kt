@@ -197,6 +197,10 @@ class MihomoVpnService : VpnService() {
     private var meshRequest: String? = null
     private var meshRestoring = false
     private val random = SecureRandom()
+    /** The phone's DNS servers for the profile's `system` ([local.tagent.android.core.SystemDns]); what the running core has, and its profile. Commands thread. */
+    private val underlying by lazy { UnderlyingDns(this) }
+    private var coreDns: List<String> = emptyList()
+    private var coreProfile: String? = null
     private var tun: ParcelFileDescriptor? = null
     @Volatile private var pid = 0
     @Volatile private var epoch = 0
@@ -385,12 +389,13 @@ class MihomoVpnService : VpnService() {
         MihomoApi.hidden = null
         if (carries && !startBeside()) meshFailed()
         if (epoch != mine) return
+        coreDns = underlying.servers() ?: emptyList()
         val text = try {
             VpnConfig.build(
                 profile,
                 VpnConfig.Options(
                     controllerPort = port, secret = secret, tunFd = device.fd, mode = store.mode, detailedLog = store.detailedLog, testLessOften = store.testLessOften,
-                    mesh = beside.carry, onMeshName = { MihomoApi.hidden = it },
+                    mesh = beside.carry, onMeshName = { MihomoApi.hidden = it }, systemDns = coreDns,
                 ),
             )
         } catch (e: VpnConfigException) {
@@ -462,6 +467,8 @@ class MihomoVpnService : VpnService() {
             VpnRuntime.captureProblem = Words.captureError(this, answer)
         }
         VpnRuntime.set(VpnRuntime.Status.ON, null, port, secret)
+        coreProfile = profile
+        underlying.watch { queue { refreshDns() } }
         if (beside.running) meshUp()
         VpnLog.upload(this, force = true)
         stoppedNotice(null)
@@ -570,16 +577,15 @@ class MihomoVpnService : VpnService() {
         val profile = store.profile ?: return "no profile"
         val running = try { store.config.readText() } catch (e: Exception) { null }
         // The options of the core that runs: its controller and its descriptor, and the person's settings as they are now.
-        fun options(reload: Boolean) = VpnConfig.Options(
-            controllerPort = VpnRuntime.port, secret = VpnRuntime.secret, tunFd = device.fd, mode = store.mode, detailedLog = store.detailedLog, testLessOften = store.testLessOften, reload = reload,
-            mesh = beside.carry, onMeshName = { MihomoApi.hidden = it },
-        )
+        // With the DNS servers the core has: a change of those is [refreshDns]'s, not the profile's.
+        fun options(reload: Boolean) = runningOptions(store, device, coreDns, reload)
         val text = try { VpnConfig.build(profile, options(false)) } catch (e: VpnConfigException) { return "the profile cannot be used" }
         if (beside.carry == null) MihomoApi.hidden = null
         val plan = VpnReload.plan(running, text)
         val switching = store.profileSubscription != store.coreSubscription
         when (plan.kind) {
             VpnReload.Kind.NOTHING -> {
+                coreProfile = profile
                 store.coreSubscription = store.profileSubscription
                 return null
             }
@@ -591,13 +597,8 @@ class MihomoVpnService : VpnService() {
         // Another subscription: the old one's choices are kept for when it comes back.
         if (switching && before != null) store.subscriptionPicks = store.subscriptionPicks + (store.coreSubscription to Subscriptions.picksOf(before))
         followSubscription(store)
-        val answer = VpnController.call("PUT", MihomoApi.reloadPath(), MihomoApi.reloadBody(payload), timeoutMs = RELOAD_TIMEOUT_MS) ?: return "the core did not answer"
-        if (answer.status !in 200..299) return "the core refused it (status ${answer.status})"
-        // The core runs the new config: the file says so.
-        store.config.writeText("")
-        store.config.setReadable(false, false)
-        store.config.setReadable(true, true)
-        store.config.writeText(text)
+        putConfig(store, payload, text)?.let { return it }
+        coreProfile = profile
         PowerCounters.count(PowerCounts.VPN_PROFILE_RELOADS)
         // mihomo restored the choices of its cache; the proxy a group was on stays the one in use when it is still a member.
         val after = groups()
@@ -606,14 +607,68 @@ class MihomoVpnService : VpnService() {
             restorePicks(store)
             store.coreSubscription = store.profileSubscription
         } else if (before != null && after != null) {
-            for ((group, proxy) in VpnReload.selectionsToKeep(before, after)) {
-                val put = VpnController.call("PUT", MihomoApi.selectPath(group), MihomoApi.selectBody(proxy))
-                if (put != null && put.status in 200..299) kept++
-            }
+            kept = keepSelections(before, after)
         }
         appLog(store, "info", "The profile was applied to the running core without a restart (changed: ${plan.changed?.sorted()?.joinToString(", ")}; $kept choices of groups put back)")
         VpnRuntime.notifyChanged()
         return null
+    }
+
+    private fun runningOptions(store: VpnStore, device: ParcelFileDescriptor, dns: List<String>, reload: Boolean) = VpnConfig.Options(
+        controllerPort = VpnRuntime.port, secret = VpnRuntime.secret, tunFd = device.fd, mode = store.mode, detailedLog = store.detailedLog, testLessOften = store.testLessOften, reload = reload,
+        mesh = beside.carry, onMeshName = { MihomoApi.hidden = it }, systemDns = dns,
+    )
+
+    /** `PUT /configs` with [payload]; then [text] is the config that runs. Null, or why the core did not take it. */
+    private fun putConfig(store: VpnStore, payload: String, text: String): String? {
+        val answer = VpnController.call("PUT", MihomoApi.reloadPath(), MihomoApi.reloadBody(payload), timeoutMs = RELOAD_TIMEOUT_MS) ?: return "the core did not answer"
+        if (answer.status !in 200..299) return "the core refused it (status ${answer.status})"
+        // The core runs the new config: the file says so.
+        store.config.writeText("")
+        store.config.setReadable(false, false)
+        store.config.setReadable(true, true)
+        store.config.writeText(text)
+        return null
+    }
+
+    /** Puts back the choices a reload moved ([VpnReload.selectionsToKeep]); how many. */
+    private fun keepSelections(before: List<MihomoApi.Group>, after: List<MihomoApi.Group>): Int =
+        VpnReload.selectionsToKeep(before, after).count { (group, proxy) ->
+            VpnController.call("PUT", MihomoApi.selectPath(group), MihomoApi.selectBody(proxy))?.status in 200..299
+        }
+
+    /**
+     * The phone's network changed: the running core gets the new DNS servers in place, when its profile asks for `system` and they differ. It takes the profile
+     * the core runs, so a change of the profile that still waits stays waiting. A core that does not take it is left as it is until the next change: no restart.
+     */
+    private fun refreshDns() {
+        val device = tun
+        val profile = coreProfile ?: return
+        if (VpnRuntime.status != VpnRuntime.Status.ON || pid <= 0 || device == null) return
+        val servers = underlying.servers() ?: return
+        if (servers == coreDns) return
+        if (!VpnConfig.usesSystemDns(profile)) {
+            coreDns = servers
+            return
+        }
+        val store = VpnStore(this)
+        val problem = try {
+            val text = VpnConfig.build(profile, runningOptions(store, device, servers, reload = false))
+            val before = groups()
+            putConfig(store, VpnConfig.build(profile, runningOptions(store, device, servers, reload = true)), text).also { problem ->
+                val after = if (problem == null) groups() else null
+                if (before != null && after != null) keepSelections(before, after)
+            }
+        } catch (e: Exception) {
+            "an error (${e.javaClass.simpleName})"
+        }
+        if (problem == null) {
+            coreDns = servers
+            appLog(store, "info", "The phone's DNS servers changed: given to the running core without a restart")
+            VpnRuntime.notifyChanged()
+        } else {
+            appLog(store, "warning", "The phone's new DNS servers were not applied: $problem")
+        }
     }
 
     private fun groups(): List<MihomoApi.Group>? =
@@ -837,6 +892,8 @@ class MihomoVpnService : VpnService() {
 
     private fun stopCore() {
         main.removeCallbacks(keepaliveCheck)
+        underlying.stop()
+        coreProfile = null
         beside.stop()
         val running = pid
         pid = 0

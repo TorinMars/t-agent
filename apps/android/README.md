@@ -89,6 +89,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/BluetoothDevices.kt` | Pure. The lists of the Bluetooth battery screen: connected, paired but not connected, and which devices a fresh look takes out |
 | `app/src/main/java/local/tagent/android/core/MihomoApi.kt` | Pure. The core's controller: paths and bodies, the proxy groups with their last delays, the delay and traffic answers, speed and byte texts |
 | `app/src/main/java/local/tagent/android/core/VpnReload.kt` | Pure. Taking a changed profile into the running core without a restart: the plan (reload, nothing to do or restart, by which top-level keys of the config differ) and the choices of the select groups to put back |
+| `app/src/main/java/local/tagent/android/core/SystemDns.kt` | Pure. A profile's `system` DNS servers: which network of the phone is asked, which of its servers are usable (else two public ones) and their place in the config |
 | `app/src/main/java/local/tagent/android/core/YamlRead.kt` | Pure. The one way the app reads YAML: the reader's buffer is longer than the text, because snakeyaml-engine 2.8 throws when a character outside the BMP lies across a buffer's end |
 | `app/src/main/java/local/tagent/android/core/LogTail.kt` | Pure. The last lines of the core's log (colour codes dropped, long lines cut) |
 | `app/src/main/java/local/tagent/android/core/SpeechMessages.kt` | Pure. The page's reading aloud with the phone's engine: the messages of `tagentSpeech` (read and written), the language to use (en-US, en-GB, the other one as a fallback; zh-CN, another Mandarin one as a fallback), the speech rate, the status decision (`no-engine`, `no-english`, `no-voice`, `init-failed`) |
@@ -193,6 +194,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/CaptureStore.kt` | The capture settings of this phone (never synced) |
 | `app/src/main/java/local/tagent/android/UidServer.kt` | Answers the core which app owns a connection (getConnectionOwnerUid) over a unix socket |
 | `app/src/main/java/local/tagent/android/ProtectServer.kt` | Takes the core's own sockets out of the tunnel: receives each descriptor over a unix socket (SCM_RIGHTS) and calls `VpnService.protect`; logs its side into the core's log |
+| `app/src/main/java/local/tagent/android/UnderlyingDns.kt` | The DNS servers of the phone's networks under the VPN, and a network callback that says when they changed |
 | `app/src/main/java/local/tagent/android/VpnStore.kt` | What the VPN keeps on the phone: the engine's profile copy and ETag, the core's folder, the mode, the apps |
 | `app/src/main/java/local/tagent/android/VpnRuntime.kt` | What the VPN is doing now (in this process): the status, a problem, the controller's port and secret (memory only) |
 | `app/src/main/java/local/tagent/android/VpnSync.kt` | The VPN's calls to the engine with the login cookie: the profile (ETag), the apps (get, put) and the subscription (read, save, the profile address); and the engine's address and cookie for calls made without a screen |
@@ -289,6 +291,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/VpnEngineTest.kt` | What the profile route's answers mean, the refresh rule, the failure texts |
 | `app/src/test/java/local/tagent/android/core/MihomoApiTest.kt` | Groups and delays, totals, rates, byte texts, encoded paths |
 | `app/src/test/java/local/tagent/android/core/VpnReloadTest.kt` | The reload rule on real configs (nothing, reload, restart, an unreadable config), the reload config as the start config with the tun off, the choices of the groups that stay |
+| `app/src/test/java/local/tagent/android/core/SystemDnsTest.kt` | Every DNS key that may say `system`, the fallback, parameters and `respect-rules`, the choice of the network |
 | `app/src/test/java/local/tagent/android/core/LogTailTest.kt` | The log's last lines |
 | `app/src/test/java/local/tagent/android/core/CaptureTest.kt` | Capture rules and the configure payload, records, body previews (text, gzip, base64), the export, the UID questions |
 | `app/src/test/java/local/tagent/android/core/MusicLibraryTest.kt` | The short-audio filter, albums and artists, the sorts, the search (Chinese titles included) |

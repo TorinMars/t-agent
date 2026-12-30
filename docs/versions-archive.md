@@ -537,3 +537,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.400.0 Voice input in T-Input (mic key on Android, right Option on the Mac) and automatic sending of phone copies to the shared clipboard; fixes the app list tests
 > v2.400.1 T-Input offers its dictionary right on the keyboard and gets it from your own T-Agent first, so Chinese typing no longer needs a hidden setup step
 > v2.400.2 A swipe up on the Recent row opens the recent sessions list on phones and tablets
+> v2.401.0 English suggestions, English start language and swipe-up symbols in T-Input, music pauses while voice input records, and Edit on sent chat messages

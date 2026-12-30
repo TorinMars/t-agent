@@ -5,6 +5,7 @@ import TInputKit
 /// The one librime instance of the process.
 public final class RimeLibrary {
     let api: RimeApi
+    let userData: URL
     private var strings: [UnsafeMutablePointer<CChar>] = []
 
     /// `sharedData` is read only; `userData` holds the compiled dictionaries and learned words.
@@ -13,6 +14,7 @@ public final class RimeLibrary {
         try FileManager.default.createDirectory(at: userData, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         api = rime_get_api().pointee
+        self.userData = userData
         var traits = RimeTraits()
         traits.data_size = Int32(MemoryLayout<RimeTraits>.size - MemoryLayout<Int32>.size)
         traits.shared_data_dir = keep(sharedData.path)

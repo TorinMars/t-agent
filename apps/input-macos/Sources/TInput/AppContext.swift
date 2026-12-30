@@ -9,6 +9,7 @@ final class AppContext {
     let modes = ModeState()
     let panel = CandidatePanel()
     let voice = VoiceInput()
+    private(set) lazy var words = Words()
     private(set) lazy var indicator = ModeIndicator(modes: modes)
     private var rime: RimeLibrary?
     /// The controller of the text field being typed in.
@@ -29,6 +30,7 @@ final class AppContext {
             try RimeLibrary.installPatches(from: Self.patches, into: Self.userData)
             rime = try RimeLibrary(sharedData: Self.sharedData, userData: Self.userData)
             rime?.startDeployment()
+            words.start()
         } catch {
             // No engine: the input method still passes every key through.
             NSLog("T-Input: the engine could not start")
@@ -36,6 +38,11 @@ final class AppContext {
     }
 
     func makeEngine() -> InputEngine { rime?.makeSession() ?? NoEngine() }
+
+    var library: RimeLibrary? { rime }
+
+    /// Something is being composed in the field typed in.
+    var composing: Bool { active?.composing ?? false }
 
     func shutdown() { rime?.shutdown() }
 }

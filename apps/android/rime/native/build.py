@@ -48,6 +48,7 @@ def run(*args, **options):
 PRODUCTS = {
     "librime.so": os.path.join(RIME, "src", "main", "jniLibs", "arm64-v8a", "librime.so"),
     "rime_api.h": os.path.join(RIME, "src", "main", "cpp", "include", "rime_api.h"),
+    "rime_levers_api.h": os.path.join(RIME, "src", "main", "cpp", "include", "rime_levers_api.h"),
     "input-notices.txt": os.path.join(RIME, "src", "main", "assets", "licenses", "input-notices.txt"),
 }
 
@@ -213,7 +214,8 @@ def main(argv):
     shutil.rmtree(staging, ignore_errors=True)
     os.makedirs(staging)
     run(strip, "--strip-unneeded", "-o", os.path.join(staging, "librime.so"), built)
-    shutil.copyfile(os.path.join(rime, "src", "rime_api.h"), os.path.join(staging, "rime_api.h"))
+    for header in ("rime_api.h", "rime_levers_api.h"):
+        shutil.copyfile(os.path.join(rime, "src", header), os.path.join(staging, header))
     write_notices(pins, os.path.join(staging, "input-notices.txt"))
     shutil.rmtree(kept, ignore_errors=True)
     os.rename(staging, kept)

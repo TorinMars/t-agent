@@ -2,7 +2,7 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-**Voice input is built, differently from what is below** ("Voice input" in [input.md](input.md)); word sync and pairing are not built. The design below was written before the merge. In one app the Android keyboard needs no pairing and no token of its own: it asks the app's main process, over a provider that is not exported, to use the login it has ("Voice input" in [app-merge.md](app-merge.md), which replaces the pairing and speech-token parts here for Android; the Mac gets the loopback route described there). The word sync part still holds.
+**Voice input and word sync are built, differently from what was first designed** ("Voice input" and "Learned words" in [input.md](input.md)); pairing is not built. The design below was written before the merge. In one app the Android keyboard needs no pairing and no token of its own: it asks the app's main process, over a provider that is not exported, to use the login it has ("Voice input" in [app-merge.md](app-merge.md), which replaces the pairing and speech-token parts here for Android; the Mac gets the loopback route described there). The word sync part below is the built one.
 
 ## What T-Agent has today
 
@@ -45,34 +45,25 @@ Without T-Agent reachable, voice input says so and typing goes on. No on-device 
 
 ## Word sync
 
-librime already writes a user dictionary as a text snapshot (`rime_ice.userdb.txt`) and merges the snapshots of other installations
-(`sync_user_data`). Proposal:
+Built as "Learned words" in [input.md](input.md), which holds the behaviour, file format and merge rule. librime's own `sync_user_data` is not used: it merges by
+count only and has no time, so a deletion could not travel.
 
-- T-Agent is a plain store: the newest snapshot of each paired device, and nothing to merge on the server.
-- A round: the app writes its snapshot, uploads it if it changed, downloads the other devices' changed snapshots into its own sync folder, and calls
-  `sync_user_data`. Runs after some typing, at a fixed interval, and on demand; never while composing.
-- Merging keeps the **larger** count and weight for a word, so a repeated round changes nothing (read in `user_db.cc`, 1.19.0).
+**The store** (`services/input-words.js`, `routes/input-words.js`): the newest snapshot of each device, nothing merged on the server, in
+`<data home>/input-words/` of the main engine (0700, files 0600, each AES-256-GCM with the session secret). Limits: 8 MB a snapshot, 16 devices. It only reads a
+snapshot's header and counts its lines. `epoch` grows on delete-all; a removed device id is remembered (the last 64).
 
-**Deletions do not travel by themselves.** librime marks a deleted word with a negative count of the same size, and the merge only replaces a count
-that is strictly smaller. Another device therefore keeps the word. So T-Input keeps its own list of deletions (word, code, time): it uploads it, and
-after every merge applies the deletions newer than the word's last use on this device. To confirm with a test on two folders (S7).
+| Route (below the mount) | What it does |
+|---|---|
+| `GET /` | `{ epoch, devices: [{ id, name, platform, updated_at, hash, words }], removed: [id] }` |
+| `PUT /devices/:id` `{ name, platform }` | registers the device (clears its removed mark) and answers `{ epoch }` |
+| `PUT /devices/:id/snapshot` `{ epoch, words }` | stores it; 409 `INPUT_WORDS_DELETED` after a delete-all, 410 `INPUT_WORDS_DEVICE_REMOVED` for a device not registered |
+| `GET /devices/:id/snapshot` | `{ words }` |
+| `DELETE /devices/:id`, `DELETE /` | removes one device and its snapshot; everything |
 
-Custom phrases are a separate small list, merged entry by entry with times and tombstones.
-
-The alternative, our own per-word records and merge as bookmarks do, is more work and duplicates what librime does; it is the fallback if S7 fails.
+Mounts: `/api/android-app/words` (the phone's login, the main-engine gate, HTTPS / private network / loopback only) and `/api/input/words` (the Mac: loopback and
+the token of this run, as the speech token). An engine that is not the main one hands a Mac's request to the main engine through the sealed personal-home call
+(feature `input-words`); with the main engine away the answer is 503 `INPUT_WORDS_MAIN_OFFLINE`.
 
 ## Changes T-Agent needs
 
-None are made now. Each goes through t-agent's own rules (gate for new features, both languages, server state registry).
-
-1. Device pairing and tokens for input devices: routes `/api/input/pair` (before the login, like the browser's) and `/api/input/*` (token only),
-   reachable from a phone through the access gate. Unlike the bookmark route they cannot be limited to this computer.
-2. `POST /api/input/speech-token`.
-3. The word store: `GET /api/input/words` (devices, hashes), `PUT /api/input/words/snapshot`, `GET /api/input/words/snapshot/:device`, deletions and
-   custom phrases; size limits (proposal: 8 MB a snapshot, 16 devices); files in the data home on the main engine, outside settings sync and database
-   backups.
-4. A T-Input app page in T-Agent (`lib/apps-registry.mjs`): pair, list, revoke, delete the stored words.
-5. Design documents, Chinese texts, tests; a capability such as `input:devices` so an older engine is told apart.
-
-t-browser is the model for a separate repository talking to T-Agent: a written contract and, only if T-Agent must load code of ours, copies with a
-sync check. T-Input needs no copies at first.
+Not built: pairing and tokens for input devices and a T-Input app page in T-Agent (devices are listed and removed on the phone and in the Mac's menu).

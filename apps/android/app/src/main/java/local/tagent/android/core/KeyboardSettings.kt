@@ -13,6 +13,11 @@ class KeyboardSettings(private val store: KeyValueStore) {
         get() = store.getBoolean(CLIP_SEND_KEY, true)
         set(value) = store.putBoolean(CLIP_SEND_KEY, value)
 
+    /** Word sync of the learned words: off until the person turns it on here ("Learned words" in docs/design/input.md). */
+    var wordSync: Boolean
+        get() = store.getBoolean(WORD_SYNC_KEY, false)
+        set(value) = store.putBoolean(WORD_SYNC_KEY, value)
+
     /** The language the keyboard starts in: one of [STARTS]. */
     var start: String
         get() = store.getString(START_KEY)?.takeIf { it in STARTS } ?: STARTS.first()
@@ -25,6 +30,7 @@ class KeyboardSettings(private val store: KeyValueStore) {
         when (name) {
             ImeBridge.SETTING_VOICE -> voice = on
             ImeBridge.SETTING_CLIP_SEND -> clipSend = on
+            ImeBridge.SETTING_WORD_SYNC -> wordSync = on
             else -> return false
         }
         return true
@@ -35,6 +41,7 @@ class KeyboardSettings(private val store: KeyValueStore) {
         const val VOICE_KEY = "voice"
         const val CLIP_SEND_KEY = "clip_send"
         const val START_KEY = "start_in"
+        const val WORD_SYNC_KEY = "word_sync"
 
         /** The first is the default. */
         val STARTS = listOf("english", "chinese", "last")

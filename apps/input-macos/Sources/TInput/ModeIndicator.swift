@@ -87,6 +87,9 @@ final class ModeIndicator: NSObject, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         fill(menu, target: self, pinyin: #selector(choosePinyin), english: #selector(chooseEnglish), voice: #selector(toggleVoice))
+        AppContext.shared.words.addItems(to: menu, target: self, actions: Words.Actions(
+            sync: #selector(toggleWordSync), now: #selector(syncWords), export: #selector(exportWords), load: #selector(importWords),
+            devices: #selector(wordDevices), clear: #selector(clearWords), wipe: #selector(wipeWords)))
     }
 
     private func choose(_ mode: InputMode) {
@@ -100,4 +103,11 @@ final class ModeIndicator: NSObject, NSMenuDelegate {
     @objc private func choosePinyin() { choose(.chinese) }
     @objc private func chooseEnglish() { choose(.english) }
     @objc private func toggleVoice() { VoiceInput.isEnabled.toggle() }
+    @objc private func toggleWordSync() { AppContext.shared.words.toggleSync() }
+    @objc private func syncWords() { AppContext.shared.words.syncNow() }
+    @objc private func exportWords() { AppContext.shared.words.exportFile() }
+    @objc private func importWords() { AppContext.shared.words.importFile() }
+    @objc private func wordDevices() { AppContext.shared.words.removeDevice() }
+    @objc private func clearWords() { AppContext.shared.words.clear() }
+    @objc private func wipeWords() { AppContext.shared.words.deleteOnAgent() }
 }

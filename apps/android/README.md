@@ -79,7 +79,8 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/MeshRestore.kt` | Pure. The private network coming back after an update, a restart and the end of the process: what is kept, when it starts and when it asks |
 | `app/src/main/java/local/tagent/android/core/MeshBeside.kt` | Pure. The private network beside the T-Agent VPN: the proxy and rules the VPN core gets, the home network overlap, the keepalive after a wake and the changes between the two ways |
 | `app/src/main/java/local/tagent/android/core/VpnSlot.kt` | Pure. Android's one VPN slot: for each path that may start one of the two VPNs, whether `prepare()` may be called, the person is asked, or the other VPN is left alone |
-| `app/src/main/java/local/tagent/android/core/KeyboardSettings.kt` | Pure. The two switches of the keyboard that send something off the phone |
+| `app/src/main/java/local/tagent/android/core/KeyboardSettings.kt` | Pure. The switches of the keyboard that send something off the phone |
+| `app/src/main/java/local/tagent/android/core/WordsTransport.kt` | Pure. Which addresses the learned words may be sent to: HTTPS, loopback or the private network |
 | `wire/src/main/java/local/tagent/android/core/ImeBridge.kt` | Pure. The names of the calls between the keyboard's process and the main process, and the mark of the app's own clips |
 | `app/src/main/java/local/tagent/android/core/SharedClipboard.kt` | Pure. The shared clipboard on the phone: the requests to the engine, its answers, which entry goes onto the phone's clipboard, the size limits and how a send ended |
 | `app/src/main/java/local/tagent/android/core/ClipBubble.kt` | Pure. The bubble at the floating line: when it shows, its preview, its timings and swipe, its place, what a tap ends as |
@@ -170,7 +171,8 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/ClipboardSync.kt` | The shared clipboard: the fetch on the engine's event, writing the clipboard (text and pictures), the send, this install's id and the phone's switch |
 | `app/src/main/java/local/tagent/android/ClipboardSendActivity.kt` | The one-tap send (a windowless activity) and the share target "Shared clipboard" |
 | `app/src/main/java/local/tagent/android/ClipboardTile.kt` | The Quick Settings tile "Send clipboard" |
-| `app/src/main/java/local/tagent/android/ImeBridgeProvider.kt` | The keyboard's door to the main process (not exported): a speech token, copied text for the shared clipboard, the two switches |
+| `app/src/main/java/local/tagent/android/ImeBridgeProvider.kt` | The keyboard's door to the main process (not exported): a speech token, copied text for the shared clipboard, the switches, the sync of the learned words |
+| `app/src/main/java/local/tagent/android/UserWordsBridge.kt` | The requests of the word sync to the main engine, with the app's login; the words pass through a file of the app |
 | `app/src/main/java/local/tagent/android/BrowserSettingsActivity.kt` | The Browser screen of App settings: turn T-Agent Browser on, open it, make it the default browser |
 | `app/src/main/java/local/tagent/android/ClipboardActivity.kt` | The Shared clipboard screen of App settings |
 | `app/src/main/java/local/tagent/android/ClipBubbleWindow.kt` | The window of the bubble beside the floating line: what another device copied, the tap that pastes or copies, the swipe |
@@ -296,7 +298,8 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/MeshRestoreTest.kt` | The private network coming back: the state, the decision, the limit, the notification and the order with the VPN |
 | `app/src/test/java/local/tagent/android/core/MeshBesideTest.kt` | The private network beside the VPN: the config, the names, the modes, the home network, the helper's config, the keepalive, the changes between the ways and the report |
 | `app/src/test/java/local/tagent/android/core/VpnSlotTest.kt` | The VPN slot: every path, with and without another VPN, allowed or not, and that the consent is not asked about before |
-| `app/src/test/java/local/tagent/android/core/KeyboardSettingsTest.kt` | The keyboard's two switches |
+| `app/src/test/java/local/tagent/android/core/KeyboardSettingsTest.kt` | The keyboard's switches |
+| `app/src/test/java/local/tagent/android/core/WordsTransportTest.kt` | The addresses the learned words may be sent to |
 | `app/src/test/java/local/tagent/android/core/SharedClipboardTest.kt` | The shared clipboard: the receive rule and the phone's own entries, the size limits, the requests, the answers, the send results, the event and the row's button |
 | `app/src/test/java/local/tagent/android/core/ClipBubbleTest.kt` | The bubble: when it shows, the preview cut, the timer, the swipe, the tap outcome, the place |
 | `app/src/test/java/local/tagent/android/core/ClipPanelTest.kt` | The panel "Recent clipboard": the listed entries, a row's text and age, its size and place |

@@ -21,6 +21,8 @@ import local.tagent.android.keyboard.voice.BridgeClient
 import local.tagent.android.keyboard.voice.MicPermissionActivity
 import local.tagent.android.keyboard.voice.VoiceInput
 import local.tagent.android.keyboard.voice.VoiceScreen
+import local.tagent.android.keyboard.words.LearnedWords
+import local.tagent.android.keyboard.words.WordSyncRunner
 import local.tagent.android.keyboard.core.FetchState
 import local.tagent.android.keyboard.core.Field
 import local.tagent.android.keyboard.core.Host
@@ -134,6 +136,7 @@ class TInputService : InputMethodService(), Host, VoiceScreen {
             if (!controller.secure) preferences.edit().putBoolean("english", controller.language == Language.ENGLISH).apply()
             view?.render()
         }
+        LearnedWords.composing = { controller.composing }
         prepare()
     }
 
@@ -190,6 +193,8 @@ class TInputService : InputMethodService(), Host, VoiceScreen {
         super.onWindowHidden()
         shownOn = null
         voice?.cancel()
+        // Word sync, when one is due: the keyboard is put away, so nothing is being typed.
+        if (!controller.composing) WordSyncRunner.maybeRun(this)
     }
 
     // The whole screen is never taken over in landscape: the field stays in view.
@@ -223,6 +228,7 @@ class TInputService : InputMethodService(), Host, VoiceScreen {
     }
 
     override fun onDestroy() {
+        LearnedWords.composing = { false }
         DictionaryFetch.listeners.remove(dictionaryChanged)
         voice?.destroy()
         clips?.stop()
@@ -233,6 +239,8 @@ class TInputService : InputMethodService(), Host, VoiceScreen {
 
     override fun commit(text: String) {
         currentInputConnection?.commitText(text, 1)
+        // Only counted, to know when word sync is due.
+        if (!controller.secure && !controller.field.noLearning) WordSyncRunner.typed(this)
     }
 
     // A key event also removes a selection and works in fields that are not ordinary text.

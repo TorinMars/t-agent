@@ -20,11 +20,11 @@ object BridgeClient {
     }
 
     /** The settings of the app; [start] is null when it cannot be asked. */
-    data class Settings(val voice: Boolean = true, val clipSend: Boolean = true, val start: String? = null)
+    data class Settings(val voice: Boolean = true, val clipSend: Boolean = true, val start: String? = null, val wordSync: Boolean = false)
 
     fun settings(context: Context): Settings {
         val answer = call(context, ImeBridge.METHOD_SETTINGS) ?: return Settings()
-        return Settings(answer.getBoolean(ImeBridge.SETTING_VOICE, true), answer.getBoolean(ImeBridge.SETTING_CLIP_SEND, true), answer.getString(ImeBridge.SETTING_START))
+        return Settings(answer.getBoolean(ImeBridge.SETTING_VOICE, true), answer.getBoolean(ImeBridge.SETTING_CLIP_SEND, true), answer.getString(ImeBridge.SETTING_START), answer.getBoolean(ImeBridge.SETTING_WORD_SYNC, false))
     }
 
     fun setStart(context: Context, start: String): Boolean =

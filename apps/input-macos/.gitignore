@@ -2,3 +2,4 @@
 .swiftpm/
 dist/
 Sources/CRime/include/rime_api.h
+Sources/CRime/include/rime_levers_api.h

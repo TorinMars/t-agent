@@ -9,6 +9,7 @@ rime="${T_INPUT_VENDOR:-$HOME/.local/share/t-agent/input-vendor}/librime-macos/1
 
 python3 -I ../input-shared/fetch.py librime-macos rime-ice
 cp "${T_INPUT_VENDOR:-$HOME/.local/share/t-agent/input-vendor}/librime-macos/1.19.0/dist/include/rime_api.h" Sources/CRime/include/
+cp "${T_INPUT_VENDOR:-$HOME/.local/share/t-agent/input-vendor}/librime-macos/1.19.0/dist/include/rime_levers_api.h" Sources/CRime/include/
 swift build -c release --product TInput
 binary="$(swift build -c release --show-bin-path)/TInput"
 

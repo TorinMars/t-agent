@@ -7,7 +7,7 @@ An input method sees everything a person types. These rules are fixed; a change 
 ## Stays on the device
 
 Keys, composing text, candidates, committed text, the text around the cursor, which app is in front. None of it is sent, logged or
-kept beyond the user dictionary and the custom phrases. Copied text is the one exception, listed below. There is no telemetry, no crash upload and no analytics. The app does not read the text
+kept beyond the user dictionary and the custom phrases. Copied text and, with word sync on, the learned words are the exceptions, listed below. There is no telemetry, no crash upload and no analytics. The app does not read the text
 around the cursor except what one editing action needs at that moment.
 
 ## May leave the device: the complete list
@@ -15,8 +15,12 @@ around the cursor except what one editing action needs at that moment.
 1. The dictionary download, started by the person on the candidate bar or the settings screen: from their own T-Agent (the request carries the login, as every request of the app, and asks only for the file), else a plain request to rime-ice's GitHub release page. Neither carries anything about the person or what they type. The engine's own fetch from GitHub carries nothing about them either. The English word frequency list (FrequencyWords) goes the same way: from their T-Agent, else a plain request to its pinned GitHub address. The word being typed for English suggestions stays in memory: it is matched on the phone and neither stored nor learned.
 2. Voice input, while the person holds the key: a request for a short-lived speech token to T-Agent (the main engine from the phone, this computer from the Mac), and the audio to the speech service chosen in T-Agent, straight from the device over TLS.
 3. On Android only, with "Send what I copy" and the shared clipboard on: copied text to the shared clipboard in T-Agent, with the skips of "Clipboard auto-send" in [input.md](input.md).
+4. With word sync on for that device (off until the person turns it on): the learned words (pinyin code, word, how often, when), as a snapshot to the person's
+   own T-Agent (the main engine from the phone, this computer from the Mac, which hands it to the main engine inside the sealed service link), and the other
+   devices' snapshots back. Deleted words go as a deletion mark, so that they are deleted on the other devices too. Nothing else of what was typed goes.
+5. A word file the person saves themselves ("Export"): it goes only where the person saves it.
 
-Planned, needing its own change to this document first: word snapshots to the main engine when word sync is on. Nothing typed reaches a model.
+Nothing typed reaches a model.
 
 ## Sensitive fields
 
@@ -27,15 +31,20 @@ and nothing is added to the dictionary; voice is off.
 
 The user dictionary can hold names, places and work terms. So:
 
-- Word sync is off until the person turns it on for that device.
-- On the device it lives in the app's private storage and is left out of Android backup. On T-Agent it is in the data home, readable by its owner only
-  (0700 folder, 0600 files), proposed encrypted with the session secret as other T-Agent secrets are.
-- The person can delete one word, clear the learned words of a device, and delete everything T-Agent holds; removing a device deletes its snapshot.
-- A word list is never written to a log, a test fixture or this repository.
+- Word sync is off until the person turns it on for that device, and only the person turns it on or off (on the phone, in the Mac's input menu).
+- On the device it lives in private storage (the app's on Android, left out of Android backup; `~/Library/Application Support/T-Input`, 0700, on the Mac). On
+  T-Agent it is in the data home of the main engine, `input-words/`, readable by its owner only (0700 folder, 0600 files), encrypted with the session secret,
+  outside settings sync and database backups.
+- Nothing is learned from password fields or fields that ask for no learning, so nothing of them can be synced or exported.
+- The person can clear the learned words of a device, delete everything T-Agent holds, and remove a device, which deletes its snapshot. Deleting one word is
+  "Learned words" in [input.md](input.md).
+- A word list is never written to a log, a test fixture or this repository. Test fixtures use made-up words.
 
 ## Transport
 
-Words and tokens travel only over HTTPS, the private network or loopback. Plain HTTP on a local network is refused (the owner's decision, 2026-12-29).
+Words and tokens travel only over HTTPS, the private network or loopback. Plain HTTP on a local network is refused (the owner's decision, 2026-12-29): for
+words the phone does not send to such an address and T-Agent's route answers it `INPUT_WORDS_INSECURE`. Between engines the words travel only inside the sealed
+envelopes of the service link.
 
 ## Audio
 

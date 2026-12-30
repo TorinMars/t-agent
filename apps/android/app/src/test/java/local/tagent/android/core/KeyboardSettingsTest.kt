@@ -18,6 +18,14 @@ class KeyboardSettingsTest {
     }
 
     @Test
+    fun wordSyncIsOffUntilItIsTurnedOn() {
+        val settings = KeyboardSettings(MemoryStore())
+        assertFalse(settings.wordSync)
+        assertTrue(settings.set(ImeBridge.SETTING_WORD_SYNC, true))
+        assertTrue(settings.wordSync)
+    }
+
+    @Test
     fun itStartsInEnglishUntilAnotherChoiceIsMade() {
         val settings = KeyboardSettings(MemoryStore())
         assertEquals("english", settings.start)

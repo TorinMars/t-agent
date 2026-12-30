@@ -23,6 +23,8 @@ android {
     kotlinOptions { jvmTarget = "17" }
     // VoiceProtocolTest replays the recorded exchanges the page and the Mac replay too.
     testOptions.unitTests.all { it.systemProperty("tagent.speechProtocol", rootProject.file("../../test-support/speech-protocol.json").absolutePath) }
+    // WordBookTest replays the merge cases the Mac replays too.
+    testOptions.unitTests.all { it.systemProperty("tagent.inputWords", rootProject.file("../../test-support/input-words.json").absolutePath) }
 }
 
 dependencies {

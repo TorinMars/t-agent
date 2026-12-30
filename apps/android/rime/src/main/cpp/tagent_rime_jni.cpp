@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "rime_api.h"
+#include "rime_levers_api.h"
 
 namespace {
 
@@ -28,6 +29,12 @@ jbyteArray bytes(JNIEnv* env, const char* value) {
   jbyteArray out = env->NewByteArray(size);
   if (out && size > 0) env->SetByteArrayRegion(out, 0, size, reinterpret_cast<const jbyte*>(value));
   return out;
+}
+
+// librime's user dictionary tools (the learned words). Null when the module is missing.
+RimeLeversApi* levers() {
+  RimeModule* module = api()->find_module("levers");
+  return module ? reinterpret_cast<RimeLeversApi*>(module->get_api()) : nullptr;
 }
 
 }  // namespace
@@ -120,4 +127,27 @@ JNI(void, clear)(JNIEnv*, jobject, jlong session) { api()->clear_composition(sta
 
 JNI(void, setOption)(JNIEnv* env, jobject, jlong session, jbyteArray name, jboolean value) {
   api()->set_option(static_cast<RimeSessionId>(session), text(env, name).c_str(), value ? True : False);
+}
+
+// The learned words. librime opens the dictionary itself, so every session must be closed first (closeSessions).
+JNI(void, closeSessions)(JNIEnv*, jobject) { api()->cleanup_all_sessions(); }
+
+JNI(jboolean, findSession)(JNIEnv*, jobject, jlong session) { return api()->find_session(static_cast<RimeSessionId>(session)) ? JNI_TRUE : JNI_FALSE; }
+
+// Writes the snapshot of a dictionary into the sync folder of this installation.
+JNI(jboolean, backupUserDict)(JNIEnv* env, jobject, jbyteArray name) {
+  RimeLeversApi* tools = levers();
+  return tools && tools->backup_user_dict(text(env, name).c_str()) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNI(jbyteArray, userDataSyncDir)(JNIEnv* env, jobject) {
+  char dir[4096] = {0};
+  api()->get_user_data_sync_dir(dir, sizeof(dir) - 1);
+  return bytes(env, dir);
+}
+
+// Merges a "text <Tab> code <Tab> count" file into a dictionary; a negative count marks the word deleted. The number of lines read, -1 on failure.
+JNI(jint, importUserDict)(JNIEnv* env, jobject, jbyteArray name, jbyteArray file) {
+  RimeLeversApi* tools = levers();
+  return tools ? tools->import_user_dict(text(env, name).c_str(), text(env, file).c_str()) : -1;
 }

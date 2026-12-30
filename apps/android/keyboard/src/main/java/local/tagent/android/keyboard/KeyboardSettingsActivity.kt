@@ -19,6 +19,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.switchmaterial.SwitchMaterial
 import local.tagent.android.core.ImeBridge
 import local.tagent.android.keyboard.core.FetchState
+import local.tagent.android.keyboard.words.WordsSection
 import local.tagent.android.keyboard.voice.BridgeClient
 import local.tagent.android.keyboard.ime.color
 import local.tagent.android.keyboard.ime.dp
@@ -33,9 +34,17 @@ import local.tagent.android.rime.WordFrequency
 class KeyboardSettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        words = WordsSection(
+            this,
+            row = { title, hint, action, available, onClick -> row(title, hint, action, available, onClick) },
+            switch = { title, hint, on, change -> switchRow(title, hint, on, change) },
+            redraw = { show() },
+        )
         // Preparing here means the dictionary is compiled before the keyboard is first opened.
         RimeHost.prepare(this) { show() }
     }
+
+    private lateinit var words: WordsSection
 
     private val dictionaryChanged: () -> Unit = { show() }
 
@@ -69,11 +78,17 @@ class KeyboardSettingsActivity : AppCompatActivity() {
             voiceOn = settings.voice
             clipOn = settings.clipSend
             startIn = settings.start ?: startIn
+            words.syncOn = settings.wordSync
             show()
         }
     }.start()
 
-    private fun switchRow(title: Int, hint: Int, name: String, on: Boolean): View {
+    private fun switchRow(title: Int, hint: Int, name: String, on: Boolean): View = switchRow(title, hint, on) { checked ->
+        if (name == ImeBridge.SETTING_VOICE) voiceOn = checked else clipOn = checked
+        Thread { BridgeClient.set(applicationContext, name, checked) }.start()
+    }
+
+    private fun switchRow(title: Int, hint: Int, on: Boolean, change: (Boolean) -> Unit): View {
         val texts = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(label(getString(title), 15f, R.color.input_text))
@@ -85,10 +100,7 @@ class KeyboardSettingsActivity : AppCompatActivity() {
             minWidth = dp(48)
             minHeight = dp(48)
         }
-        toggle.setOnCheckedChangeListener { _, checked ->
-            if (name == ImeBridge.SETTING_VOICE) voiceOn = checked else clipOn = checked
-            Thread { BridgeClient.set(applicationContext, name, checked) }.start()
-        }
+        toggle.setOnCheckedChangeListener { _, checked -> change(checked) }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(
@@ -139,7 +151,7 @@ class KeyboardSettingsActivity : AppCompatActivity() {
         rows.addView(section(R.string.input_section_clipboard))
         rows.addView(switchRow(R.string.input_clip_title, R.string.input_clip_hint, ImeBridge.SETTING_CLIP_SEND, clipOn))
         rows.addView(section(R.string.input_section_words))
-        rows.addView(row(R.string.input_words_title, R.string.input_words_hint))
+        words.addTo(rows)
         rows.addView(section(R.string.input_section_privacy))
         rows.addView(row(R.string.input_privacy_title, R.string.input_privacy_hint))
 

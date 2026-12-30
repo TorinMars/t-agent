@@ -22,7 +22,7 @@ import Popover from '@mui/material/Popover';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useTheme } from '@mui/material/styles';
-import { DialogError, api, errorText, keep, named, t, tfill } from './common.jsx';
+import { DialogError, api, confirmAsk, errorText, keep, named, t, tfill } from './common.jsx';
 import { coreFetch } from './core-fetch.mjs';
 import { Icon } from './Icons.jsx';
 import { BottomSheet } from './BottomSheet.jsx';
@@ -33,6 +33,7 @@ import { itemWords } from './keep.mjs';
 import { defaultShort, instanceLookup, openTasks, tileState } from './attention-assignees-model.mjs';
 import { createAssigneeStore } from './attention-assignees-feed.mjs';
 import { useHoldToSpeak } from './hold-to-speak.jsx';
+import { spokenForSending } from './send-first.mjs';
 import { StewardTile } from './AttentionSteward.jsx';
 
 const stores = new WeakMap();
@@ -99,7 +100,11 @@ export function AssigneeColumn({ ui, state: page, items, open, dense, steward })
   const column = useRef(null);
   const hold = useHoldToSpeak({
     ui, open, id: 'h5-assignee-voice', name: 'h5-assignee',
-    onText: (assignee, text) => { void store.send(assignee, { text: text.slice(0, state.limits.text), to: 'auto', via: 'voice' }, { voice: true }); },
+    onText: (assignee, text) => {
+      void spokenForSending({ api, ui, say: { t, tfill, keep, errorText }, name: assignee.name, text, confirm: confirmAsk }).then(words => {
+        if (words !== null) void store.send(assignee, { text: words.slice(0, state.limits.text), to: 'auto', via: 'voice' }, { voice: true });
+      });
+    },
     onClick: (assignee, event) => setBox({ id: assignee.id, anchor: event.currentTarget }),
   });
   useEffect(() => { if (!open) { setBox(null); setEditing(null); store.closePicker(); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps

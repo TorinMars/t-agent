@@ -171,7 +171,9 @@ export function isVoiceShortcut(event) {
 // the box ("Review before sending"). null while the answer is not known (still asked, or the read failed): then there are no bubbles.
 export function voiceTranslation(config) {
   if (!config || typeof config !== 'object') return null;
-  return { translate: Boolean(config.shared_from) || Boolean(config.enabled && config.hasApiKey), review: config.review_before_send === true };
+  const translate = Boolean(config.shared_from) || Boolean(config.enabled && config.hasApiKey);
+  const release = { send_translated: 'translate-send', box_translated: 'translate-box', box_spoken: 'spoken-box' }[config.voice_release] || 'spoken-send';
+  return { translate, review: config.review_before_send === true, release: translate ? release : release.replace('translate-', 'spoken-') };
 }
 
 // ── Claude's prompt is gone from the screen ──

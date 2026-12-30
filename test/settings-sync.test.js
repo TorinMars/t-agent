@@ -824,7 +824,7 @@ test('two real services over a real link: translation, OSS and notify rules go b
   const SECRETS = ['sk-real-translate-SECRET-9f3', 'oss-real-SECRET-71c', 'sk-real-b-SECRET-55e'];
 
   // Made on A before the link exists.
-  assert.equal((await a('PUT', '/api/translate/config', { provider: 'deepseek', apiKey: SECRETS[0], model: 'deepseek-flash', instructions: 'floating window = glossary-entry', review_before_send: true })).status, 200);
+  assert.equal((await a('PUT', '/api/translate/config', { provider: 'deepseek', apiKey: SECRETS[0], model: 'deepseek-flash', instructions: 'floating window = glossary-entry', review_before_send: true, typed_send: 'box', voice_release: 'box_translated' })).status, 200);
   assert.equal((await b('GET', '/api/translate/config')).body.hasApiKey, false);
 
   const made = await a('POST', '/api/service-links/code', {});
@@ -838,6 +838,7 @@ test('two real services over a real link: translation, OSS and notify rules go b
   assert.equal(onB.shared_from, null, 'B has its own copy now, not the linked fallback');
   assert.equal(onB.instructions, 'floating window = glossary-entry', 'the glossary travels with the translate group');
   assert.equal(onB.review_before_send, true, 'and so does the review switch');
+  assert.deepEqual([onB.typed_send, onB.voice_release], ['box', 'box_translated'], 'and the two send settings');
 
   // OSS and the notify rules on A reach B (A to B through the tunnel).
   assert.equal((await a('PUT', '/api/oss/config', { enabled: true, region: 'oss-cn-hangzhou', bucket: 'real-bucket', accessKeyId: 'LTAI-real', accessKeySecret: SECRETS[1] })).status, 200);

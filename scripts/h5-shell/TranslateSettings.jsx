@@ -6,7 +6,7 @@ import { Feedback, Field, SharedFrom, SwitchRow, failure, removedText, useFeedba
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 import { SharedLock, useSettingsTab } from './DeviceTarget.jsx';
 import { KeyFrom } from './KeyFrom.jsx';
-import { FieldGrid, FormActions, FormColumn, HowItWorks, RowState, SettingRow, SettingsPart } from './SettingRows.jsx';
+import { ChoiceRow, FieldGrid, FormActions, FormColumn, HowItWorks, RowState, SettingRow, SettingsPart } from './SettingRows.jsx';
 import { translationRow } from './translation-rows.mjs';
 
 // Where the key of each provider is typed (once): its own group ("One key per provider" in docs/design/settings-sync.md). Texts are whole sentences.
@@ -20,6 +20,15 @@ const hasKey = item => (item && item.has_key !== undefined ? item.has_key === tr
 // The longest glossary the server takes (MAX_INSTRUCTIONS_CHARS in services/translator.js).
 const INSTRUCTIONS_MAX = 2000;
 const NO_EXTRA = { instructions: '', review: false };
+// "When you press Send" and "When you release the mic": [value, words].
+const TYPED_CHOICES = [['typed', 'Send as typed'], ['translated', 'Send translated'], ['box', 'Translate into the box, not sent']];
+const VOICE_CHOICES = [['send_translated', 'Send, translated'], ['send_spoken', 'Send, as spoken'], ['box_translated', 'Into the box, translated'], ['box_spoken', 'Into the box, as spoken']];
+// The send settings of GET /api/translate/config, null from an engine without them; `why`: why the translating choices have no effect.
+const sendSettings = config => {
+  if (typeof config.typed_send !== 'string') return null;
+  const there = Boolean(config.shared_from || (config.enabled && config.hasApiKey));
+  return { typed: config.typed_send, release: config.voice_release || 'send_spoken', why: there ? '' : 'No effect yet: translation is not set up, so everything goes as typed or as spoken.' };
+};
 
 // "Translation" (`#h5-sec-translate`), the first part of the Translation group: one row that says what is set up and opens its form (the service that
 // translates what you type, with one key per provider, the person's glossary and preferences and the "Review before sending" switch; both belong to the
@@ -33,6 +42,7 @@ export function TranslateSection({ opened }) {
   const [loadedExtra, setLoadedExtra] = useState(NO_EXTRA); // as stored
   const [busy, setBusy] = useState(false);
   const [chosen, setChosen] = useState(null); // the stored provider, null before the answer is read
+  const [sends, setSends] = useState(null); // the two send settings; null before the answer and on an engine that has none
   const [feedback, say, clearSaved] = useFeedback();
   const [synced, track] = useSyncAfterSave('translate');
   const saved = providers[current] || {};
@@ -58,8 +68,16 @@ export function TranslateSection({ opened }) {
       setDrafts({});
       setShared(config.shared_from || null);
       setChosen(config.provider || '');
+      setSends(sendSettings(config));
       say('');
     } catch (error) { say(failure(error), true); }
+  };
+  // "When you press Send" and "When you release the mic": each is saved by itself when it is chosen.
+  const saveSend = async patch => {
+    const config = await api('PUT', '/api/translate/config', patch);
+    setSends(all => ({ ...sendSettings(config), why: all && all.why }));
+    if (window.H5UI && window.H5UI.actions.refreshSendFirst) void window.H5UI.actions.refreshSendFirst();
+    void track();
   };
   const save = async remove => {
     if (remove && !await confirmAsk({ title: t('Delete the translation settings?'), body: [removedText('The keys and endpoints of every translation service', syncs)], confirmLabel: t('Delete'), destructive: true })) return;
@@ -120,6 +138,18 @@ export function TranslateSection({ opened }) {
         desc={row.desc ? words(row.desc) : null} state={row.state ? <RowState tone={row.state.tone}>{words(row.state)}</RowState> : null}
         unsaved={guard.unsaved()} more={body} moreId="h5-tr-form"
       />
+      {sends ? (
+        <SharedLock part="translate">
+          <ChoiceRow
+            id="h5-tr-typed-send" title={t('When you press Send')} desc={t(sends.why || 'EN and Option/Alt+Enter do the other send.')}
+            value={sends.typed} options={TYPED_CHOICES} save={value => saveSend({ typed_send: value })}
+          />
+          <ChoiceRow
+            id="h5-tr-voice-release" title={t('When you release the mic')} desc={t(sends.why || 'The other three are the targets you slide to.')}
+            value={sends.release} options={VOICE_CHOICES} save={value => saveSend({ voice_release: value })}
+          />
+        </SharedLock>
+      ) : null}
     </SettingsPart>
   );
 }

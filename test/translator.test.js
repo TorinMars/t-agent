@@ -776,6 +776,21 @@ test('review_before_send defaults to off, is saved and echoed, kept by a save wi
   assert.deepEqual([service.getConfig('o').review_before_send, service.getConfig('o').instructions], [false, ''], 'deleting the settings resets both');
 });
 
+test('The send settings default to today\'s behaviour, are saved alone without a key and are kept by a full save', () => {
+  const { service } = setup(() => answerOf('x'));
+  const read = () => [service.getConfig('o').typed_send, service.getConfig('o').voice_release];
+  assert.deepEqual(read(), ['typed', 'send_spoken']);
+  for (const choice of ['translated', 'typed', 'box']) assert.equal(service.saveConfig('o', { typed_send: choice }).typed_send, choice);
+  assert.deepEqual(read(), ['box', 'send_spoken']);
+  assert.equal(service.getConfig('o').enabled, false, 'a setting alone enables nothing');
+  for (const release of ['send_translated', 'send_spoken', 'box_translated', 'box_spoken']) assert.equal(service.saveConfig('o', { voice_release: release }).voice_release, release);
+  service.saveConfig('o', { apiKey: 'k' });
+  assert.deepEqual(read(), ['box', 'box_spoken'], 'kept');
+  assert.throws(() => service.saveConfig('o', { voice_release: 'later' }), /Invalid send setting/);
+  assert.throws(() => service.saveConfig('o', { typed_send: true }), /Invalid send setting/);
+  assert.deepEqual(read(), ['box', 'box_spoken']);
+});
+
 test('An older stored row without the new fields reads with the defaults', () => {
   const { db, service } = setup(() => answerOf('x'));
   service.saveConfig('o', { apiKey: 'k' });

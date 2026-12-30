@@ -20,7 +20,7 @@ const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://localhost:4611'; // localhost: the microphone needs a secure page
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
 const SHOTS = process.env.H5_SHOT_DIR || '';
-const OUTCOMES = ['spoken-send', 'spoken-box', 'translate-send', 'translate-box']; // from the microphone outward
+const PILLS = ['spoken-box', 'translate-send', 'translate-box']; // from the microphone outward; "Send, as spoken" is the microphone itself
 const pageErrors = [];
 
 // The page's WebSocket: terminals are recorded in `window.sockets`, the speech service answers a finished recording with `window.lastWords`.
@@ -140,7 +140,7 @@ async function reset(page, server) {
 }
 
 // The pills against the screen and the microphone: all inside, none under the finger, none over another, the text readable (not cut).
-async function checkPlace(page, mic, label, count = 4) {
+async function checkPlace(page, mic, label, count = 3) {
   await still(page);
   const seen = await drawn(page);
   assert.equal(seen.pills.length, count, `${label}: ${count} pills`);
@@ -208,10 +208,10 @@ async function phone(browser, { width, height, lang, classic = false }) {
   let at = await kit.hold('in place words');
   const seen = await checkPlace(page, mic, label);
   assert.equal(seen.phase, 'hold');
-  assert.deepEqual(seen.pills.map(pill => pill.id), OUTCOMES);
+  assert.deepEqual(seen.pills.map(pill => pill.id), PILLS);
   assert.deepEqual(seen.pills.map(pill => pill.text), zh
-    ? ['\u539f\u6587 \u00b7 \u53d1\u9001', '\u539f\u6587 \u00b7 \u5230\u8f93\u5165\u6846', '\u7ffb\u8bd1 \u00b7 \u53d1\u9001', '\u7ffb\u8bd1 \u00b7 \u5230\u8f93\u5165\u6846']
-    : ['As spoken \u00b7 Send', 'As spoken \u00b7 To input box', 'Translate \u00b7 Send', 'Translate \u00b7 To input box']);
+    ? ['\u539f\u6587 \u00b7 \u5230\u8f93\u5165\u6846', '\u7ffb\u8bd1 \u00b7 \u53d1\u9001', '\u7ffb\u8bd1 \u00b7 \u5230\u8f93\u5165\u6846']
+    : ['As spoken \u00b7 To input box', 'Translate \u00b7 Send', 'Translate \u00b7 To input box']);
   assert.ok(seen.pills.every(pill => Math.abs(pill.height - 36) < 0.6), `${label}: 36px pills for a finger`);
   assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('[data-voice-bubble]')).borderRadius), '18px');
   assert.equal(Boolean(seen.status), classic, 'the row says it in its own caption');
@@ -221,7 +221,6 @@ async function phone(browser, { width, height, lang, classic = false }) {
   }
   assert.match(seen.words, zh ? /^\u6b63\u5728\u542c \d:\d\d \u00b7 \u677e\u624b\u53d1\u9001$/ : /^Listening \d:\d\d \u00b7 release to send$/);
   assert.ok(seen.pills.every(pill => pill.bottom <= (seen.pills[0].bottom + 0.5)), `${label}: the first pill is the nearest to the microphone`);
-  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('[data-voice-bubble]')].map(node => `${node.hasAttribute('data-default') ? 'd' : ''}${node.hasAttribute('data-lit') ? 'l' : ''}`)), ['dl', '', '', ''], 'the plain pill is outlined and lit');
   assert.equal(await page.locator('.vi-wave:not([hidden])').count(), 0, 'no floating wave with the bubbles');
   await shot(page, `${name}-held`);
   // Letting go in place: the spoken text goes out unchanged, with no translation request.
@@ -252,14 +251,6 @@ async function phone(browser, { width, height, lang, classic = false }) {
   assert.deepEqual(server.translations, ['box these']);
   assert.equal(await focusInBox(page), true, 'the focus is in the box');
 
-  at = await kit.hold('as spoken');
-  await kit.onto(at, 'spoken-send');
-  assert.equal((await drawn(page)).words, zh ? '\u677e\u624b\uff1a\u539f\u6587\u76f4\u63a5\u53d1\u9001' : 'Release: as spoken, send');
-  await kit.up();
-  await sentToTerminal(page);
-  assert.deepEqual(server.translations, [], 'nothing is translated');
-  assert.match(await terminalSent(page), /as spoken/);
-
   at = await kit.hold('keep it here');
   // Through the pills one after another: the nearest one wins, one at a time.
   await kit.onto(at, 'translate-send');
@@ -271,7 +262,7 @@ async function phone(browser, { width, height, lang, classic = false }) {
   assert.deepEqual(server.translations, []);
   assert.equal(await focusInBox(page), true, 'the focus is in the box');
 
-  // The first pill is what letting go in place does: outlined, lit while the finger rests on the microphone. "Slide away" is beside it when there is room.
+  // "Slide away" is beside the first pill when there is room.
   // Away from the microphone and every pill: the listening line says so, the label and the microphone change their look, nothing is sent, the text stays.
   at = await kit.hold('never mind');
   const pills = (await drawn(page)).pills;
@@ -281,7 +272,6 @@ async function phone(browser, { width, height, lang, classic = false }) {
   await page.locator(`${mic}[data-voice-cancel]`).waitFor({ timeout: 3000 });
   assert.equal((await drawn(page)).words, zh ? '\u677e\u624b\uff1a\u4e0d\u53d1\u9001\uff0c\u6587\u5b57\u4fdd\u7559' : 'Release: nothing is sent, the text stays');
   assert.equal(await page.locator('[data-voice-bubble][data-chosen]').count(), 0);
-  assert.equal(await page.locator('[data-voice-bubble][data-lit]').count(), 0, 'the plain pill is not lit away from the microphone');
   const awayLabel = await page.evaluate(() => { const node = document.querySelector('[data-voice-away]'); const r = node.getBoundingClientRect(); return { text: node.textContent, shown: getComputedStyle(node).visibility === 'visible', lit: node.hasAttribute('data-lit'), left: r.left, top: r.top, right: r.right, bottom: r.bottom }; });
   assert.equal(awayLabel.text, zh ? '\u6ed1\u5f00\uff1a\u4e0d\u53d1\u9001' : 'Slide away: not sent');
   if (awayLabel.shown) {
@@ -365,13 +355,13 @@ async function phone(browser, { width, height, lang, classic = false }) {
   await quiet(page, 'started and stopped by a tool');
   assert.deepEqual(server.translations, []);
 
-  // Without a translator: two pills, and letting go in place sends what was said.
+  // Without a translator: one pill, and letting go in place sends what was said.
   server.config = { enabled: false, hasApiKey: false };
   at = await kit.hold('no translator', { pills: false });
-  await page.waitForFunction(() => document.querySelectorAll('[data-voice-bubble]').length === 2, null, { timeout: 5000 });
-  const two = await checkPlace(page, mic, `${label}, no translator`, 2);
-  assert.deepEqual(two.pills.map(pill => pill.id), ['spoken-send', 'spoken-box']);
-  assert.deepEqual(two.pills.map(pill => pill.text), zh ? ['\u53d1\u9001', '\u5230\u8f93\u5165\u6846'] : ['Send', 'To input box']);
+  await page.waitForFunction(() => document.querySelectorAll('[data-voice-bubble]').length === 1, null, { timeout: 5000 });
+  const two = await checkPlace(page, mic, `${label}, no translator`, 1);
+  assert.deepEqual(two.pills.map(pill => pill.id), ['spoken-box']);
+  assert.deepEqual(two.pills.map(pill => pill.text), zh ? ['\u5230\u8f93\u5165\u6846'] : ['To input box']);
   assert.match(two.words, zh ? /\u677e\u624b\u53d1\u9001$/ : /release to send$/);
   await shot(page, `${name}-two`);
   await kit.up();
@@ -441,7 +431,7 @@ async function computer(browser) {
   assert.ok(seen.pills.every(pill => Math.abs(pill.height - 28) < 0.6), '28px pills with a pointer');
   const line = await rect(page, '#h5-bottom');
   assert.ok(seen.pills.every(pill => pill.bottom <= line.top - 8), 'the pills are above the line');
-  assert.deepEqual(seen.pills.map(pill => pill.id), OUTCOMES);
+  assert.deepEqual(seen.pills.map(pill => pill.id), PILLS);
   await shot(page, 'computer-line-held');
   await page.mouse.up();
   await sentToTerminal(page);
@@ -457,13 +447,6 @@ async function computer(browser) {
   await boxIs(page, 'Translated text');
   await quiet(page, 'the line: translate, to the input box');
   assert.equal(await focusInBox(page), true);
-
-  at = await hold('line as spoken');
-  await onto('spoken-send');
-  await page.mouse.up();
-  await sentToTerminal(page);
-  assert.deepEqual(server.translations, []);
-  assert.match(await terminalSent(page), /line as spoken/);
 
   at = await hold('line keeps it');
   await onto('spoken-box');
@@ -519,10 +502,10 @@ async function computer(browser) {
   const free = await checkPlace(page, mic, 'hands-free');
   assert.equal(free.phase, 'tap');
   assert.match(await caption(), /Esc to stop$/);
-  assert.equal(await page.locator('[data-voice-bubble="spoken-send"]').getAttribute('role'), 'button');
+  assert.equal(await page.locator('[data-voice-bubble="spoken-box"]').getAttribute('role'), 'button');
   assert.equal(await page.locator(mic).getAttribute('title'), 'Voice input: click to send');
   await shot(page, 'computer-line-hands-free');
-  await page.locator('[data-voice-bubble="spoken-send"]').click();
+  await page.locator(mic).click();
   await sentToTerminal(page);
   assert.deepEqual(server.translations, []);
   assert.match(await terminalSent(page), /hands free/);
@@ -534,7 +517,7 @@ async function computer(browser) {
   await boxIs(page, 'Translated text');
   await quiet(page, 'hands-free: translate, to the input box');
 
-  // A click on the microphone itself: send as spoken.
+  // A click on the microphone itself: the chosen release (here "Send, as spoken").
   await click('mic again');
   await page.locator(mic).click();
   await sentToTerminal(page);
@@ -599,6 +582,41 @@ async function computer(browser) {
   await bar.context.close();
 }
 
+// ── "When you release the mic": each of its four choices is on the microphone, the other three are the pills, whatever "When you press Send" says ──
+async function choices(browser) {
+  const releases = { send_translated: 'translate-send', send_spoken: 'spoken-send', box_translated: 'translate-box', box_spoken: 'spoken-box' };
+  const words = {
+    'translate-send': 'release to translate and send', 'spoken-send': 'release to send', 'translate-box': 'release to translate into the box', 'spoken-box': 'release for the input box',
+  };
+  const chinese = '\u4f60\u597d';
+  for (const typed of ['typed', 'translated', 'box']) {
+    const server = { translations: [], config: { enabled: true, hasApiKey: true, typed_send: typed } };
+    const session = await openPage(browser, server, { viewport: { width: 390, height: 844 }, touch: true });
+    const { page } = session;
+    const kit = phoneKit(session, server, '#h5-line-mic');
+    for (const [stored, outcome] of Object.entries(releases)) {
+      const label = `${stored}, typed send ${typed}`;
+      server.config.voice_release = stored;
+      await page.evaluate(() => window.H5UI.actions.refreshSendFirst());
+      const at = await kit.hold(chinese, { pills: false });
+      await page.waitForFunction(id => { const pills = [...document.querySelectorAll('[data-voice-bubble]')]; return pills.length === 3 && !pills.some(node => node.dataset.voiceBubble === id); }, outcome, { timeout: 5000 });
+      assert.match((await drawn(page)).words, new RegExp(words[outcome] + '$'), label);
+      assert.ok(at);
+      await kit.up();
+      const translated = outcome.startsWith('translate');
+      if (outcome.endsWith('-send')) {
+        await sentToTerminal(page);
+        assert.match(await terminalSent(page), translated ? /Translated text/ : new RegExp(chinese), label);
+      } else {
+        await boxIs(page, translated ? 'Translated text' : chinese);
+        await quiet(page, label);
+      }
+      assert.deepEqual(server.translations, translated ? [chinese] : [], label);
+    }
+    await session.context.close();
+  }
+}
+
 // ── A chat's composer on a phone: the same microphone; what is sent is a chat message ──
 // `classic`: the switch "Input line over the prompt" is off, the chat has the composer with the page's own button; else the chat's input row.
 async function chatComposer(browser, classic = false) {
@@ -647,7 +665,7 @@ async function chatComposer(browser, classic = false) {
 
     let at = await kit.hold('chat words');
     const seen = await checkPlace(page, mic, classic ? 'the chat composer' : 'the chat row');
-    assert.deepEqual(seen.pills.map(pill => pill.id), OUTCOMES);
+    assert.deepEqual(seen.pills.map(pill => pill.id), PILLS);
     assert.equal(Boolean(seen.status), classic, 'the row says it in its own caption');
     assert.match(seen.words, /release to send$/);
     await shot(page, classic ? 'chat-classic-held' : 'chat-held');
@@ -666,7 +684,6 @@ async function chatComposer(browser, classic = false) {
     assert.equal(await focusInBox(page), true, 'the focus is in the composer');
 
     at = await kit.hold('chat as spoken');
-    await kit.onto(at, 'spoken-send');
     await kit.up();
     await page.waitForFunction(() => document.getElementById('h5-translate-input').value === '', null, { timeout: 8000 });
     await page.waitForTimeout(300);
@@ -695,6 +712,7 @@ async function chatComposer(browser, classic = false) {
     await phone(browser, { width: 390, height: 844, lang: 'en', classic: true });
     await phone(browser, { width: 320, height: 568, lang: 'zh', classic: true });
     await reducedMotion(browser);
+    await choices(browser);
     await computer(browser);
     await chatComposer(browser);
     await chatComposer(browser, true);

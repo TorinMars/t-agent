@@ -113,11 +113,16 @@ class ToolsUnsupportedError extends TranslatorError {
   constructor(message) { super(message, 502); this.code = 'TOOLS_UNSUPPORTED'; }
 }
 const TOOLS_REFUSED = /\btools?\b|tool_choice|tool_calls|function[ _-]?call/i;
+// "When you press Send" and "When you release the mic" ("Send rules" in docs/design/page-terminal-and-bottom-bar.md): settings that are saved alone.
+const TYPED_SENDS = ['typed', 'translated', 'box'];
+const VOICE_RELEASES = ['send_translated', 'send_spoken', 'box_translated', 'box_spoken'];
+const SEND_SETTINGS = { typed_send: value => TYPED_SENDS.includes(value), voice_release: value => VOICE_RELEASES.includes(value) };
 const controls = /[\x00-\x20\x7f]/;
 const text = value => (typeof value === 'string' ? value.trim() : '');
 const providerDefaults = id => ({ apiKey: '', baseUrl: PROVIDERS[id].baseUrl, model: PROVIDERS[id].model });
 const defaults = () => ({
   enabled: false, provider: DEFAULT_PROVIDER, instructions: '', review_before_send: false,
+  typed_send: 'typed', voice_release: 'send_spoken',
   providers: Object.fromEntries(Object.keys(PROVIDERS).map(id => [id, providerDefaults(id)])),
 });
 const providerId = value => {
@@ -168,6 +173,8 @@ function createTranslator({ db, sessionSecret, fetchImpl = (...args) => fetch(..
     base.enabled = stored.enabled === true;
     base.instructions = typeof stored.instructions === 'string' ? stored.instructions : '';
     base.review_before_send = stored.review_before_send === true;
+    base.typed_send = TYPED_SENDS.includes(stored.typed_send) ? stored.typed_send : 'typed';
+    base.voice_release = VOICE_RELEASES.includes(stored.voice_release) ? stored.voice_release : 'send_spoken';
     base.provider = Object.hasOwn(PROVIDERS, stored.provider) ? stored.provider : DEFAULT_PROVIDER;
     for (const id of Object.keys(PROVIDERS)) base.providers[id] = { ...base.providers[id], ...(stored.providers[id] || {}) };
     return base;
@@ -176,6 +183,7 @@ function createTranslator({ db, sessionSecret, fetchImpl = (...args) => fetch(..
     const active = config.providers[config.provider];
     return {
       enabled: config.enabled, provider: config.provider, instructions: config.instructions, review_before_send: config.review_before_send,
+      typed_send: config.typed_send, voice_release: config.voice_release,
       // `has_key` / `key_from`: the key is the provider's own (key_from names the provider whose group holds it, '' + null when the key is not there).
       providers: Object.fromEntries(Object.entries(config.providers).map(([id, item]) => [id, { label: PROVIDERS[id].label, hasApiKey: Boolean(item.apiKey), has_key: Boolean(item.apiKey), key_from: item.keyFrom || null, baseUrl: item.baseUrl, model: item.model }])),
       // The currently used provider, kept compatible with the old response shape.
@@ -406,6 +414,22 @@ function createTranslator({ db, sessionSecret, fetchImpl = (...args) => fetch(..
     saveConfig(owner, body) {
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new TranslatorError('Invalid translation configuration');
       const next = readRaw(owner);
+      for (const [name, valid] of Object.entries(SEND_SETTINGS)) {
+        if (body[name] === undefined) continue;
+        if (!valid(body[name])) throw new TranslatorError('Invalid send setting');
+        next[name] = body[name];
+      }
+      const store = () => {
+        db.prepare(`INSERT INTO system_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).run(key(owner), encryptToken(JSON.stringify(next), sessionSecret));
+        syncStore.settingChanged(SYNC_GROUP);
+      };
+      // A send setting is saved by itself: it needs no key and changes nothing else.
+      const names = Object.keys(body);
+      if (names.length && names.every(name => Object.hasOwn(SEND_SETTINGS, name))) {
+        store();
+        return safe(read(owner));
+      }
       const id = providerId(body.provider);
       const entry = next.providers[id];
       // Only change this provider: an empty key keeps the key already saved for it, and the other provider's configuration is kept as-is. The key of the
@@ -432,9 +456,7 @@ function createTranslator({ db, sessionSecret, fetchImpl = (...args) => fetch(..
       next.providers[id] = updated;
       next.provider = id;
       next.enabled = body.enabled !== false;
-      db.prepare(`INSERT INTO system_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
-        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).run(key(owner), encryptToken(JSON.stringify(next), sessionSecret));
-      syncStore.settingChanged(SYNC_GROUP);
+      store();
       // A key typed here becomes the provider's key too (one key; a form of an older page or an older engine's call still types it here).
       if (enteredKey) providerKeys.put(owner, id, enteredKey);
       return safe(read(owner));

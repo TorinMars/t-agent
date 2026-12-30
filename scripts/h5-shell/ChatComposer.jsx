@@ -82,7 +82,7 @@ function Tools({ ui, state, info, onMenu, line = null }) {
           {item('h5-chat-add-recent', 'cycleSessions', 'Recent sessions', { onClick: run(() => ui.actions.pressSwitcher()) })}
           {item('h5-attention', 'attention', 'Attention', { 'data-action': 'attention', onClick: run(() => ui.actions.toggleAttention()) })}
           <Divider />
-          {item('h5-translate-button', 'send', 'Translate and send', { disabled: state.translating, onClick: run(() => ui.actions.translateDraft()) })}
+          {item('h5-translate-button', 'send', state.typedSend === 'typed' ? 'Translate and send' : 'Send as typed', { disabled: state.translating, onClick: run(() => ui.actions.translateDraft()) })}
           <Divider />
           <ContextLine info={info} />
         </Menu>
@@ -105,7 +105,7 @@ function ContextLine({ info }) {
 
 // The chat's rows of the header's More menu (Header.jsx): what the plus no longer offers and the page shows nowhere else on that device or layout.
 // The classic composer (the input row switched off) is told by its status line, which also leaves out what its width has no room for.
-const MORE_PICK = state => ({ chat: state.chat, wide: state.wide, viewSwitch: state.viewSwitch, viewBusy: state.viewBusy, translating: state.translating });
+const MORE_PICK = state => ({ chat: state.chat, wide: state.wide, viewSwitch: state.viewSwitch, viewBusy: state.viewBusy, translating: state.translating, typedSend: state.typedSend || 'typed' });
 export function ChatMoreItems({ ui, onClose }) {
   const state = useStore(ui, MORE_PICK, shallowEqual);
   const learn = useLearnMode(ui);
@@ -138,7 +138,7 @@ export function ChatMoreItems({ ui, onClose }) {
     // A phone's status line says the mode only when it is not the default one.
     statusRow && !state.wide && (info.permission_mode || 'default') === 'default' ? item('h5-more-chat-mode', 'shield', 'Permission mode', () => ui.actions.openChatMode?.(document.getElementById('h5-header-more')), { 'aria-haspopup': 'menu' }) : null,
     // The classic composer has no button for it (the input box has one on a touch screen); a keyboard also has Option/Alt+Enter.
-    statusRow ? item('h5-more-chat-translate', 'send', 'Translate and send', () => ui.actions.translateDraft(), { disabled: state.translating }) : null,
+    statusRow ? item('h5-more-chat-translate', 'send', state.typedSend === 'typed' ? 'Translate and send' : 'Send as typed', () => ui.actions.translateDraft(), { disabled: state.translating }) : null,
     // "English learning mode" (docs/design/claude-chat-page.md): a switch that takes effect at once; the menu stays open.
     learn.available ? (
       <MenuItem key="h5-more-learn-mode" id="h5-more-learn-mode" role="menuitemcheckbox" aria-checked={learn.on} sx={MORE_ITEM} onClick={() => setLearnMode(!learn.on)}>

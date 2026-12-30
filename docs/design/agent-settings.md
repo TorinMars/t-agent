@@ -74,6 +74,8 @@ The person may work on engine K01 with a session that runs on engine TM1 (the ow
 | `translation.model` | normal | shared | Translation model |
 | `translation.instructions` | normal | shared | Glossary and preferences |
 | `translation.review-before-send` | normal | shared | Review before sending |
+| `translation.typed-send` | normal | shared | When you press Send |
+| `translation.voice-release` | normal | shared | When you release the mic |
 | `translation.api-key` | page | shared | Translation API key (Settings, Translation and voice input) |
 | `translation.endpoint` | page | shared | Translation endpoint (Settings, Translation and voice input) |
 | `voice.enabled` | normal | shared | Voice input |

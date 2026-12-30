@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // The steward of T-Attention against the real server (its own data folder and port, temporary agent homes) and the real page, headless: set-up makes
 // the folder, the task, the chat session and the daily brief; a message of the pane, a text for "Auto" (and its undo while the session is busy) and a
-// question about a task reach the session; its note is drawn; with approving on, a permission request of another session is offered to the steward,
-// allowed through its wrapper and recorded on that session's task without the person being told; a changed setting and "Stop waking it" are stored. The only stand-in is the Claude Agent
+// question about a task reach the session; its note is drawn; a permission request of another session goes straight to the person, not to the
+// steward; a changed setting and "Stop waking it" are stored. The only stand-in is the Claude Agent
 // SDK under the chat (scripts/claude-chat-real-check-server.js). See docs/design/attention-steward.md. Set SCREENSHOTS=<folder> to save pictures.
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
@@ -250,33 +250,17 @@ const items = async () => (await api('GET', '/api/attention')).items;
     await shot('real-note.png');
     console.log('  the steward\'s note: ok');
 
-    // Approving for the person: a request of another session is offered to the steward, which allows it through its wrapper.
-    await api('PATCH', '/api/attention/steward', { approvals: { level: 'most' } });
+    // A permission request of another session goes straight to the person: its task waits at once and the steward hears nothing.
     const worker = (await api('POST', `/api/tasks/${folder}/terminals`, { agent: 'claude', ui: 'chat', title: 'Worker' })).terminal_id;
-    await api('POST', `/api/tasks/${folder}/terminals/${worker}/chat/messages`, { id: 'approve-1', text: 'Please create a file named approved.txt' });
-    const offered = await received('the request is offered to the steward', 'a session asks for permission', 'approved.txt');
-    const ref = /^ref: (\w+)$/m.exec(offered)[1];
-    const its = await until(async () => (await items()).find(item => item.context?.tagent?.terminal_id === worker && String(item.external_ref || '').startsWith('claude:')), 'the task of the asking session');
-    // Past the listener's own report of the prompt.
-    await sleep(1500);
-    assert.notEqual((await api('GET', `/api/attention/${its.id}`)).item.status, 'waiting_user', 'held while the steward is asked');
-    const steps = (await record()).reverse().find(query => query.cwd && fs.realpathSync(query.cwd) === fs.realpathSync(dir) && query.attentionToken);
-    execFileSync(path.join(dir, 't-attention'), ['allow', ref], {
-      cwd: dir, timeout: 20_000, stdio: 'pipe',
-      env: { PATH: process.env.PATH, HOME: path.join(temp, 'home'), TA_ATTENTION_URL: steps.attentionUrl, TA_ATTENTION_TOKEN: steps.attentionToken },
-    });
+    const chatOfWorker = `/api/tasks/${folder}/terminals/${worker}/chat`;
+    await api('POST', `${chatOfWorker}/messages`, { id: 'approve-1', text: 'Please create a file named approved.txt' });
+    const request = await until(async () => (await api('GET', chatOfWorker)).pending?.[0], 'the request waits');
+    const its = await until(async () => (await items()).find(item => item.context?.tagent?.terminal_id === worker && item.status === 'waiting_user'), 'the person is told');
+    assert.ok(!(await sentToClaude()).some(text => text.includes('approved.txt') && text.startsWith('[T-Attention:')), 'the steward is not asked');
+    await api('POST', `${chatOfWorker}/requests/${request.id}`, { decision: 'allow' });
     await until(() => fs.existsSync(path.join(work, 'approved.txt')), 'the session goes on');
-    const after = await until(async () => {
-      const found = await api('GET', `/api/attention/${its.id}`);
-      return found.item.status === 'review' ? found : null;
-    }, 'its turn ends');
-    assert.ok(!after.events.some(event => event.to_status === 'waiting_user'), 'the person was never asked');
-    assert.deepEqual(after.events.filter(event => event.data?.kind === 'approval').map(event => [event.data.decision, event.data.tool]), [['allow', 'Write']]);
-    await page.locator(`.h5-desk-row[data-id="${its.id}"] .h5-desk-open`).click();
-    await page.locator('#h5-desk-pane [data-line="approval"][data-decision="allow"]', { hasText: 'approved.txt' }).waitFor();
-    await shot('real-approval.png');
-    await api('PATCH', '/api/attention/steward', { approvals: { level: 'off' } });
-    console.log('  approving for the person: ok');
+    await until(async () => (await api('GET', `/api/attention/${its.id}`)).item.status === 'review', 'its turn ends');
+    console.log('  a permission request goes to the person: ok');
 
     // A setting, then "Stop waking it": Auto is offered no longer.
     await page.locator('#h5-steward').click();

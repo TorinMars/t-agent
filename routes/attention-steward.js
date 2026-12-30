@@ -3,6 +3,7 @@
 // steward's token may not do is checked before every route. The messages and the steward's commands are this engine's own (its message runs), so they
 // come before the forwarding to the main engine; the state and a note are where the tasks are, so they come after it.
 const { AttentionError } = require('../services/attention');
+const { approvalsRemoved } = require('../services/attention-steward');
 
 function sendError(res, error) {
   const known = error && typeof error.code === 'string' && /^[A-Z0-9_]+$/.test(error.code) && Number.isInteger(error.statusCode);
@@ -29,9 +30,8 @@ function addStewardRoutes(router, { steward, sessionOnly }) {
   router.post('/steward/auto', sessionOnly, route(202, req => steward().auto(req.body)));
   router.post('/steward/send', route(202, req => steward().send(req.attentionAuth, req.body)));
   router.post('/steward/handout', route(202, req => steward().handout(req.attentionAuth, req.body)));
-  // A permission request of another session on this engine, by the ref of its offer.
-  router.post('/steward/approvals/:ref/allow', route(200, req => steward().allow(req.attentionAuth, req.params.ref)));
-  router.post('/steward/approvals/:ref/leave', route(200, req => steward().leave(req.attentionAuth, req.params.ref, req.body)));
+  // Approving was removed; a steward session from before may still call these ("Permission requests of other sessions").
+  router.post(['/steward/approvals/:ref/allow', '/steward/approvals/:ref/leave'], route(200, () => { throw approvalsRemoved(); }));
 }
 
 // service: the attention service of this engine.

@@ -6112,7 +6112,7 @@ I18n.add({
   'Do not answer': '不回答',
   "Too many messages are waiting": "排队的消息太多了",
   "A message takes at most 10 images": "一条消息最多 10 张图片",
-  "An image of a message can be at most 5 MiB": "消息里的单张图片最大 5 MiB",
+  "An image of a message can be at most 20 MB": "消息里的单张图片最大 20 MB",
   "This image cannot be sent to Claude": "这张图片无法发给 Claude",
   "Could not read the image": "无法读取图片",
   "Read": "读取",

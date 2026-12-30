@@ -3453,8 +3453,6 @@
   // Images of a chat message wait beside the box until it is sent, per session (not in the draft that follows the session: they stay on this page).
   const chatImages = new Map();
   const CHAT_IMAGES = 10;
-  const CHAT_IMAGE_BYTES = 5 * 1024 * 1024;
-  const CHAT_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
   let chatImageId = 0;
   const heldImages = () => (chat && chatImages.get(chat.key)) || [];
   function publishChatImages() { ui.set({ chatImages: heldImages().map(image => ({ id: image.id, url: image.url, name: image.name })) }); }
@@ -3464,16 +3462,6 @@
     reader.onerror = () => reject(new Error('Could not read the image'));
     reader.readAsDataURL(blob);
   });
-  // A picture the API does not take (HEIC, BMP) is drawn again as JPEG; one this browser cannot draw is refused.
-  async function chatImageBlob(file) {
-    if (CHAT_IMAGE_TYPES.has(file.type)) return file;
-    const bitmap = await createImageBitmap(file);
-    const canvas = document.createElement('canvas');
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
-    canvas.getContext('2d').drawImage(bitmap, 0, 0);
-    return new Promise((resolve, reject) => canvas.toBlob(blob => (blob ? resolve(blob) : reject(new Error('Could not read the image'))), 'image/jpeg', 0.92));
-  }
   // `first`: they go before the ones that wait (a message put back by "Edit"). Resolves to the ids of those that were added.
   async function addChatImages(files, { first = false } = {}) {
     const mine = chat;
@@ -3489,14 +3477,17 @@
       const list = chatImages.get(mine.key) || [];
       if (list.length >= CHAT_IMAGES) { tell('A message takes at most 10 images', 'error'); break; }
       try {
-        const blob = await chatImageBlob(file);
-        if (blob.size > CHAT_IMAGE_BYTES) { tell('An image of a message can be at most 5 MiB', 'error'); continue; }
+        // Up to 20 MB; drawn again, smaller, when the model would not take it (chat/chat-image.mjs).
+        const blob = await ui.fitChatImage(file);
         const url = await readDataUrl(blob);
         const next = chatImages.get(mine.key) || [];
         if (next.length >= CHAT_IMAGES) { tell('A message takes at most 10 images', 'error'); break; }
         chatImages.set(mine.key, [...next, { id: (chatImageId += 1), url, name: file.name || 'image', media_type: blob.type, data: url.slice(url.indexOf(',') + 1) }]);
         added.push(chatImageId);
-      } catch { tell('This image cannot be sent to Claude', 'error'); continue; }
+      } catch (error) {
+        tell(error && error.code === 'IMAGE_TOO_LARGE' ? 'An image of a message can be at most 20 MB' : 'This image cannot be sent to Claude', 'error');
+        continue;
+      }
       if (chat === mine) publishChatImages();
     }
     arrange();

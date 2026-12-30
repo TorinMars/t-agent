@@ -27,6 +27,7 @@ import './task-order.mjs';
 import './device-order.mjs';
 import './recent-sessions.mjs';
 import './upload-model.mjs';
+import './chat/chat-image.mjs';
 import './waiting.mjs';
 import './NavRail.jsx';
 import './apps-recent.mjs';

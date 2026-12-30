@@ -196,6 +196,10 @@ areas in fast scrolling 779px / 606px (computer / phone) to 0; position writes d
 (1.1.6, MIT) was tried for the following of the end and not taken: it follows a frame late (61px behind while streaming), adds 5.5 KB, and does
 nothing for the rows above. Not measured: a real phone and WebKit.
 
+## Selecting text
+
+Only the selected text is painted. A triple-click ends its range at the start of the next block, and WebKit (Safari, the Mac app) paints the gaps on the way as full-width bars; Chromium does not. WebKit paints none in a flex container, so the list's rows box, the answer box and its two wrappers are flex columns (`NO_GAP_PAINT` in `ChatList.jsx`). The markdown block stays a block, for its margins. `scripts/test-h5-chat-select-browser.cjs` checks it (the pixels of the gaps need WebKit installed).
+
 ## Pictures of the person's messages
 
 The owner's request (2026-12-28): the message shows its pictures small, and a tap opens one. They stand in the block above the text

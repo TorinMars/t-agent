@@ -34,6 +34,8 @@ Built (phase 3); how to build and check it is in [mac/README.md](../../apps/inpu
 - Key handling is in `TInputKit`, apart from the engine and the windows, and unit tested.
 - **Shift** (either one) tapped alone, within half a second, switches Chinese and English; letters being composed are inserted as typed. Shift used
   with a key or a mouse click does not switch. The mode is one for the whole input method. In English mode keys never reach the engine.
+- A newly started T-Input types **English**, as the Android keyboard does by default (the owner's decision, 2026-12-31). The chosen mode holds while
+  the process runs, across fields and apps, and is not stored. There is no setting for it on the Mac.
 - A Command shortcut while composing inserts the typed letters first. In a secure field the composing text is dropped and keys pass through.
 - The candidate window is our own dark panel (`IMKCandidates` offers too little control), below the line, above it where there is no room.
 - A menu bar icon that shows the mode while T-Input is the selected source, its own only while T-Agent.app does not run ("The mode in the menu bar" in [input.md](input.md)). The system's input menu has

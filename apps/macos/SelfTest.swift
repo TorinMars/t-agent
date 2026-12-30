@@ -635,11 +635,11 @@ func runSelfTest() -> Never {
         }
         func say(_ text: String) { listen[InputLink.stateName]?([InputLink.jsonKey: text]) }
     }
-    func inputJSON(pid: Int, inUse: Bool, label: String = "") -> String {
+    func inputJSON(pid: Int, inUse: Bool, label: String = "", english: Bool = true) -> String {
         """
         {"pid":\(pid),"inUse":\(inUse),"label":"\(label)","mode":"English","menu":[
-         {"title":"Pinyin","command":"mode.pinyin","enabled":true,"checked":false,"badge":"Shift"},
-         {"title":"English","command":"mode.english","enabled":true,"checked":true},
+         {"title":"Pinyin","command":"mode.pinyin","enabled":true,"checked":\(!english),"badge":"Shift"},
+         {"title":"English","command":"mode.english","enabled":true,"checked":\(english)},
          {"title":"Words","enabled":true,"checked":false,"children":[
           {"title":"Never synced","enabled":false,"checked":false}]}]}
         """
@@ -654,7 +654,7 @@ func runSelfTest() -> Never {
     check("input: another input source shows the app's icon", link.mark == .app)
     fakeLink.selected = true
     fakeLink.selectionChanged()
-    check("input: T-Input selected before it said anything shows Chinese, and the change is told", link.mark == .chinese && linkChanges == 1)
+    check("input: T-Input selected before it said anything shows English, and the change is told", link.mark == .english && linkChanges == 1)
     fakeLink.selected = false
     linkChanges = 0
     fakeLink.say(inputJSON(pid: 501, inUse: true, label: "\u{4E2D}"))
@@ -687,12 +687,13 @@ func runSelfTest() -> Never {
     fakeLink.say(inputJSON(pid: 0, inUse: true))
     fakeLink.say(String(repeating: " ", count: 70000) + inputJSON(pid: 501, inUse: true))
     check("input: a broken, oversized or ownerless state is ignored", fakeLink.posts.count == postsBefore && link.state?.pid == 501)
-    fakeLink.say(inputJSON(pid: 502, inUse: true))
+    fakeLink.say(inputJSON(pid: 502, inUse: true, english: false))
+    check("input: Chinese shows once T-Input says it", link.mark == .chinese)
     fakeLink.watched[501]?()
     check("input: the late end of an earlier T-Input changes nothing", link.state?.pid == 502)
     fakeLink.watched[502]?()
     check("input: T-Input ending removes the section", link.state == nil && inputMenuEntries(link.state).isEmpty)
-    check("input: a T-Input that ended is shown in Chinese, as a new one starts", link.mark == .chinese)
+    check("input: a T-Input that ended is shown in English, as a new one starts", link.mark == .english)
 
     // Main menu.
     final class MenuTarget: NSObject, MainMenuActions {

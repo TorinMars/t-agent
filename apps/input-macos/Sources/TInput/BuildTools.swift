@@ -50,7 +50,10 @@ enum BuildTools {
             let rime = try RimeLibrary(sharedData: AppContext.sharedData, userData: userData)
             rime.startDeployment()
             rime.waitForDeployment()
-            let handler = KeyHandler(engine: rime.makeSession(), modes: ModeState())
+            // The fixed test string is Chinese; a new T-Input starts in English.
+            let modes = ModeState()
+            modes.set(.chinese)
+            let handler = KeyHandler(engine: rime.makeSession(), modes: modes)
             func type(_ text: String) -> KeyResult {
                 var result = KeyResult()
                 for character in text {

@@ -23,7 +23,7 @@ apps/input-macos/scripts/build.sh   # apps/input-macos/dist/T-Input.app (also: n
 
 ## The mode
 
-A Shift tap switches Chinese and English. While T-Input is the selected input source, the menu bar icon says which: T-Agent.app's one icon while it runs, else T-Input's own icon of the same size. "The mode in the menu bar" in [../../docs/design/input.md](../../docs/design/input.md).
+A newly started T-Input types English. A Shift tap (or the menu) switches Chinese and English, and the chosen mode holds while it runs. While T-Input is the selected input source, the menu bar icon says which: T-Agent.app's one icon while it runs, else T-Input's own icon of the same size. "The mode in the menu bar" in [../../docs/design/input.md](../../docs/design/input.md).
 
 ## Voice input
 

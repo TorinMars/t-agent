@@ -85,7 +85,7 @@ One menu bar icon of one size (a square item, an 18 x 18 template image), never 
 | T-Input, English | the same square with "A" |
 
 - "Selected" is the system's selected keyboard input source (`TISCopyCurrentKeyboardInputSource` and its change notification), not whether a text field is active, so the icon does not change between fields or apps. When macOS switches the source by itself (a password field), the icon follows.
-- The mode is what T-Input last said. It says it when it starts and at every change, with or without an active field. Before it has said one, and after it ends, the icon shows Chinese, the mode a new T-Input starts in.
+- The mode is what T-Input last said. It says it when it starts and at every change, with or without an active field. Before it has said one, and after it ends, the icon shows English, the mode a new T-Input starts in.
 - The tooltip and the accessibility label say the mode in words.
 - While no T-Agent.app runs, T-Input has its own item with the same two marks and the input menu, only while it is the selected source; it hides when the app answers. It waits 1 s after its own start for that answer.
 

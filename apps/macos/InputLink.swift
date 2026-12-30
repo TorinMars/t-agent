@@ -75,8 +75,8 @@ final class InputLink {
     private let transport: InputTransport
     private var watched: (pid: Int32, watch: Cancellable)?
     private(set) var state: InputState?
-    /// The last mode T-Input said. Chinese until it says one, and again when it ends: a new T-Input starts in Chinese.
-    private(set) var english = false
+    /// The last mode T-Input said. English until it says one, and again when it ends: a new T-Input starts in English.
+    private(set) var english = true
     var onChange: () -> Void = {}
 
     init(transport: InputTransport) {
@@ -113,7 +113,7 @@ final class InputLink {
     private func ended(_ pid: Int32) {
         guard state?.pid == pid else { return }
         state = nil
-        english = false
+        english = true
         watched = nil
         onChange()
     }

@@ -5,7 +5,8 @@
 // The handle's fan without its Recent button is checked in test/recent-row.test.js.
 // - 390x844 (touch, English and Chinese): the row is the last row at the bottom edge, in a chat and a terminal; tile size, pitch, text, rings and the
 //   current mark; a tap switches and focuses the input, the current tile only focuses; a hold speaks to that session without switching (the capsule, a busy
-//   one, sliding away, a plain shell); a sideways drag scrolls and records nothing; no sheet on a swipe up; the title opens the task list; the terminal keyboard stands below the row; one recent session: no row.
+//   one, sliding away, a plain shell); a sideways drag scrolls and records nothing; a swipe up on the row (a tile, beside the tiles, a flick, over a keyboard) opens
+//   the sheet and switches and records nothing, a short one does nothing; no sheet on a swipe up from the composer; the title opens the task list; the terminal keyboard stands below the row; one recent session: no row.
 // - 1440x900 (a pointer): no row; the Recent button, the sheet and Cmd/Ctrl+J as before.
 // SCREENSHOTS=<dir> saves the pictures.
 const assert = require('node:assert/strict');
@@ -302,14 +303,64 @@ async function phone(browser, base, { zh, viewport }) {
   await page.waitForTimeout(1000);
   await lastRow(t, 'shell');
 
-  // No sheet on a swipe up from the bottom; the title opens the task list.
+  // ── A swipe up on the row opens the sheet with the names ──
+  await show(t, 't1');
+  await blur(page);
+  await page.waitForTimeout(500);
+  const sheet = page.locator('.h5-switcher-sheet');
+  const state = () => page.evaluate(() => [window.H5UI.get().shownTarget.terminalId, window.__voice.length, Boolean(window.H5UI.get().switcher)]);
+  const quiet = await state();
+  // `steps` moves of `dy` px each, `wait` ms apart, then the finger is lifted.
+  const drag = async (from, { steps, dy, dx = 0, wait = 16 }) => {
+    await touch(t.cdp, 'touchStart', from);
+    for (let i = 1; i <= steps; i += 1) { await page.waitForTimeout(wait); await touch(t.cdp, 'touchMove', { x: from.x + dx * i, y: from.y + dy * i }); }
+    await touch(t.cdp, 'touchEnd');
+  };
+  const opens = async what => {
+    await sheet.waitFor(WAIT);
+    assert.deepEqual(await state(), [quiet[0], quiet[1], true], `${what}: the sheet, no switch, no recording`);
+    await page.waitForTimeout(500);
+    assert.equal(await page.locator('#h5-recent-listening').count(), 0);
+  };
+  const shut = async () => { await page.evaluate(() => window.H5UI.actions.closeSwitcher()); await sheet.waitFor({ state: 'detached' }); };
+  const nothing = async what => { await page.waitForTimeout(600); assert.deepEqual(await state(), quiet, what); };
+  // A short slow drag, a drag down and a short sideways one do nothing.
+  await drag(await centre(page, tile('t2')), { steps: 4, dy: -5, wait: 80 });
+  await nothing('a short drag');
+  await drag(await centre(page, tile('t2')), { steps: 6, dy: 3 });
+  await nothing('a drag down');
+  // From a tile, from the room beside the tiles, and by a short quick flick.
+  await drag(await centre(page, tile('t2')), { steps: 8, dy: -10 });
+  await opens('from a tile');
+  await shot(page, `swipe-sheet-${zh ? 'zh-' : ''}${viewport.width}.png`);
+  await page.goBack(); // Android's Back
+  await sheet.waitFor({ state: 'detached' });
+  const beside = await centre(page, '#h5-recent-row');
+  await drag({ x: t.width - 30, y: beside.y }, { steps: 8, dy: -10 });
+  await opens('beside the tiles');
+  await shut();
+  await drag(await centre(page, tile('a1')), { steps: 1, dy: -26, wait: 0 }); // under the threshold, but quick
+  await opens('a flick');
+  await shut();
+  // With the keyboard up: the input lets go of the focus.
+  await page.locator('#h5-translate-input').focus();
+  await page.setViewportSize({ width: t.width, height: 500 });
+  await page.waitForFunction(() => window.H5UI.get().softKeyboard, null, WAIT);
+  await settled(page);
+  await drag(await centre(page, tile('t2')), { steps: 8, dy: -10 });
+  await opens('over the keyboard');
+  assert.notEqual(await focused(page), 'h5-translate-input', 'the input let go');
+  await page.setViewportSize(viewport);
+  await shut();
+
+  // No sheet on a swipe up from the composer; the title opens the task list.
   await show(t, 't1');
   const composer = await centre(page, '#h5-translate-input');
   await touch(t.cdp, 'touchStart', composer);
   for (let i = 1; i <= 10; i += 1) { await touch(t.cdp, 'touchMove', { x: composer.x, y: composer.y - i * 30 }); await page.waitForTimeout(16); }
   await touch(t.cdp, 'touchEnd');
   await page.waitForTimeout(500);
-  assert.equal(await page.evaluate(() => Boolean(window.H5UI.get().switcher)), false, 'no sheet on a swipe up');
+  assert.equal(await page.evaluate(() => Boolean(window.H5UI.get().switcher)), false, 'no sheet on a swipe up from the composer');
   await page.locator('#h5-title-switch').tap();
   await page.locator('#h5-tasks').waitFor(WAIT);
   assert.equal(await page.evaluate(() => Boolean(window.H5UI.get().switcher)), false);

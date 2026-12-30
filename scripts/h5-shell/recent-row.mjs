@@ -1,8 +1,20 @@
 // The pure rules of the Recent row, the last row of the session page in touch input mode ("Recent row" in docs/design/session-switcher.md): the two
-// characters of a tile and when there is a row (the order is that of the Recent list, recent-rows.mjs). RecentStrip.jsx draws it.
+// characters of a tile, when there is a row (the order is that of the Recent list, recent-rows.mjs) and when a swipe up opens the sheet. RecentStrip.jsx
+// draws it.
+import { SHEET_DRAG, claimGesture } from './sheet-drag.mjs';
 
 // Fewer than two recent sessions: there is nothing to switch to, so there is no row.
 export const rowShown = ({ input, count }) => input !== 'pointer' && count >= 2;
+
+// A drag that came down on the row, as far as it has gone: `dx` sideways, `up` upward (px from where the finger came down), `velocity` upward (px/ms),
+// `lifted` when the finger has left. -> 'open' (the sheet of the Recent sessions), 'drop' (another gesture: the row's scroll, a move downward, or a
+// short drag that ended), or null (not decided yet). `sizes`: theme.recentRow ("Swipe up" in "Recent row").
+export function swipeUp({ dx = 0, up = 0, velocity = 0, lifted = false, sizes }) {
+  const claim = claimGesture({ dx, toward: up, grip: true, slop: sizes.slop });
+  if (claim === 'native') return 'drop';
+  if (claim && (up >= sizes.swipe || (lifted && up >= sizes.flick && velocity >= SHEET_DRAG.flick))) return 'open';
+  return lifted ? 'drop' : null;
+}
 
 const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
 const graphemes = text => (segmenter ? [...segmenter.segment(text)].map(part => part.segment) : Array.from(text));

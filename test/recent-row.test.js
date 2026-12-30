@@ -22,6 +22,22 @@ test('a tile reads the first two characters of the name, in any language', async
   assert.deepEqual(await labelsOf([row('a', '***', 'Docs'), row('b', '', '')]), ['Do', '?'], 'a name with nothing to read takes the task\'s');
 });
 
+test('a swipe up on the row opens the sheet past its threshold or by a quick flick; other drags do not', async () => {
+  const { swipeUp } = await rulesModule;
+  const sizes = { slop: 8, swipe: 32, flick: 16 };
+  const at = move => swipeUp({ ...move, sizes });
+  assert.equal(at({ up: 5 }), null, 'not decided yet');
+  assert.equal(at({ up: 31 }), null, 'the finger may still go on');
+  assert.equal(at({ up: 32 }), 'open');
+  assert.equal(at({ up: 40, dx: 30 }), 'open', 'mostly upward');
+  assert.equal(at({ up: 20, dx: 30 }), 'drop', 'the row\'s scroll');
+  assert.equal(at({ up: -12 }), 'drop', 'downward');
+  assert.equal(at({ up: 20, lifted: true }), 'drop', 'a short drag');
+  assert.equal(at({ up: 20, velocity: 0.8, lifted: true }), 'open', 'a flick');
+  assert.equal(at({ up: 12, velocity: 2, lifted: true }), 'drop', 'too little to be a flick');
+  assert.equal(at({ up: 2, lifted: true }), 'drop', 'a tap');
+});
+
 test('tiles that would read the same are told apart', async () => {
   assert.deepEqual(await labelsOf([row('a', 'Claude', 'Payments'), row('b', 'Claude', '\u7f51\u7ad9\u6539\u7248'), row('c', 'Build')]), ['Pa', '\u7f51\u7ad9', 'Bu'], 'a shared name: the task\'s two');
   assert.deepEqual(await labelsOf([row('a', 'Deploy web'), row('b', 'Debug API')]), ['Db', 'DI'], 'the first and the last of the name');

@@ -10,6 +10,7 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -21,6 +22,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
+import androidx.core.widget.TextViewCompat
 import local.tagent.android.keyboard.DictionaryFetch
 import local.tagent.android.keyboard.EnglishHost
 import local.tagent.android.keyboard.R
@@ -40,7 +43,7 @@ import local.tagent.android.rime.RimeHost
 class KeyboardView(
     context: Context,
     private val controller: KeyboardController,
-    private val mic: KeyView.HoldKey,
+    private val voice: KeyView.HoldKey,
     private val onSettings: () -> Unit,
     private val onHide: () -> Unit,
     private val onDownload: () -> Unit,
@@ -61,6 +64,8 @@ class KeyboardView(
     // The letter keys as drawn: a change of shift or of the next quote relabels them without rebuilding the keys under a finger.
     private val letters = mutableListOf<LetterFace>()
     private var shiftIcon: android.widget.ImageView? = null
+    // The space bar and its mic mark.
+    private var space: Pair<KeyView, View>? = null
 
     private class LetterFace(val letter: Char, val key: KeyView, val face: TextView, val hint: TextView)
     private var notice: String? = null
@@ -145,8 +150,13 @@ class KeyboardView(
         setPadding(0, 0, context.dp(12), 0)
         addView(button(R.drawable.input_ic_gear, R.color.input_dim, R.string.input_open_settings, onSettings))
         addView(
-            context.label(notice.orEmpty(), 12f, R.color.input_warning).apply { maxLines = 3 },
-            LayoutParams(0, WRAP_CONTENT, 1f),
+            context.label(notice.orEmpty(), 12f, R.color.input_warning).apply {
+                maxLines = 3
+                gravity = Gravity.CENTER_VERTICAL
+                // A refusal that quotes the service is long: it gets smaller instead of being cut on a narrow phone.
+                TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this, 9, 12, 1, TypedValue.COMPLEX_UNIT_SP)
+            },
+            LayoutParams(0, MATCH_PARENT, 1f),
         )
     }
 
@@ -243,6 +253,7 @@ class KeyboardView(
         keys.removeAllViews()
         letters.clear()
         shiftIcon = null
+        space = null
         keys.addView(if (controller.grid) grid() else board())
         relabel()
     }
@@ -255,6 +266,7 @@ class KeyboardView(
             it.hint.text = controller.swipeText(it.letter)
         }
         shiftIcon?.setColorFilter(context.color(if (controller.shift) R.color.input_primary else R.color.input_text_fn))
+        space?.let { (key, mark) -> offerVoice(key, mark) }
     }
 
     private fun letterKey(letter: Char): KeyView {
@@ -315,12 +327,42 @@ class KeyboardView(
         is Key.Symbol -> textKey(key.text, 20f, R.color.input_text, if (key.text == "\u3002" || key.text == ".") R.color.input_key_fn else R.color.input_key, key.text) {
             controller.symbol(key.text)
         }
-        is Key.Space -> textKey(
+        is Key.Space -> spaceKey()
+        is Key.Action -> actionKey(key.kind)
+        is Key.Gap -> error("a gap is not a key")
+    }
+
+    private fun spaceKey(): KeyView {
+        val key = textKey(
             context.getString(if (controller.pinyin) R.string.input_mode_pinyin else R.string.input_mode_english), 13f, R.color.input_text_fn, R.color.input_key_fn,
             context.getString(R.string.input_key_space),
         ) { controller.space() }
-        is Key.Action -> actionKey(key.kind)
-        is Key.Gap -> error("a gap is not a key")
+        // Says that the key can be held.
+        val mark = context.icon(R.drawable.input_ic_mic, R.color.input_dim).apply {
+            adjustViewBounds = true
+            maxWidth = context.dp(16)
+            maxHeight = context.dp(16)
+            setPadding(0, context.dp(3), context.dp(4), 0)
+        }
+        key.corner(mark)
+        key.hold = voice
+        space = key to mark
+        return key
+    }
+
+    // The mark and the screen reader's action are there only where holding speaks.
+    private fun offerVoice(key: KeyView, mark: View) {
+        val offered = voice.offered
+        mark.visibility = if (offered) View.VISIBLE else View.GONE
+        if (offered) {
+            ViewCompat.replaceAccessibilityAction(key, AccessibilityActionCompat.ACTION_LONG_CLICK, context.getString(R.string.input_voice_title)) { _, _ ->
+                clearNotice()
+                voice.toggle()
+                true
+            }
+        } else {
+            ViewCompat.removeAccessibilityAction(key, AccessibilityActionCompat.ACTION_LONG_CLICK.id)
+        }
     }
 
     private fun key(background: Int, label: String, repeats: Boolean = false, onPress: () -> Unit) =
@@ -369,13 +411,6 @@ class KeyboardView(
         Key.Kind.LANGUAGE -> textKey(languageFace(), 13f, R.color.input_dim, R.color.input_key_fn, context.getString(R.string.input_key_language)) {
             controller.toggleLanguage()
         }.apply { if (controller.secure) alpha = DIMMED }
-        Key.Kind.MIC -> iconKey(R.drawable.input_ic_mic, R.color.input_text_fn, R.color.input_key_fn, R.string.input_key_mic) {
-            // Only a screen reader comes here (a finger holds the key): it starts and the next one ends.
-            mic.up(true)
-        }.apply {
-            hold = mic
-            if (controller.secure) alpha = DIMMED
-        }
     }
 
     /** "CN/EN" with the current one marked; only "EN" in a password field. */

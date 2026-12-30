@@ -35,7 +35,7 @@ private fun encodeComponent(text: String): String {
     return out.toString()
 }
 
-/** Why recognition failed. [detail] is the provider's own words, for [Kind.SERVICE]. */
+/** Why recognition failed. [detail] is the provider's own code and reason ([serviceNote]), where it gave any. */
 data class SpeechFailure(val kind: Kind, val detail: String = "") {
     enum class Kind { SERVICE, CLOSED, CONNECT, TIMEOUT, KEY, PERMISSION, NOT_ENABLED, QUOTA, BUSY }
 }
@@ -207,7 +207,7 @@ class SpeechRecognizer(
                 close()
                 listener.onDone()
             }
-            "task-failed" -> fail(SpeechFailure(SpeechFailure.Kind.SERVICE, (header["error_message"] ?: header["error_code"] ?: "unknown error").toString().take(200)))
+            "task-failed" -> fail(SpeechFailure(SpeechFailure.Kind.SERVICE, serviceNote(config, (header["error_code"] ?: "").toString(), (header["error_message"] ?: "").toString())))
         }
     }
 
@@ -224,7 +224,7 @@ class SpeechRecognizer(
                 code == 4006 -> SpeechFailure.Kind.BUSY
                 else -> SpeechFailure.Kind.SERVICE
             },
-            if (code in 4002..4006) "" else reason.take(200).ifEmpty { "error $code" },
+            serviceNote(config, code.toString(), reason),
         )
     }
 

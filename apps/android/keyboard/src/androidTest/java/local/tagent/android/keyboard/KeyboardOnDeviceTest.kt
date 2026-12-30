@@ -9,6 +9,7 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -74,11 +75,41 @@ class KeyboardOnDeviceTest {
     }
 
     @Test
+    fun theSpaceBarTypesOnATapAndInOrder() = withField { read ->
+        tap("Chinese or English")
+        type("a")
+        // The space is still down when the next letter goes down.
+        rollOver("Space", "b")
+        await { read() == "a b" }
+        tap("Chinese or English")
+    }
+
+    @Test
+    fun aHeldSpaceBarSpeaksAndTypesNothing() {
+        automation.grantRuntimePermission(context.packageName, android.Manifest.permission.RECORD_AUDIO)
+        withField { read ->
+            val space = awaitNode("Space")
+            assertTrue(space.actionList.any { it.id == AccessibilityNodeInfo.ACTION_LONG_CLICK && it.label?.toString() == "Voice input" })
+            tap("Space", heldMillis = ViewConfiguration.getLongPressTimeout() + 400L)
+            // No app serves a token to this test package, so the recording ends at once; no space was typed.
+            SystemClock.sleep(1500)
+            screenshot("voice")
+            assertEquals("", read())
+            // The refusal stays on the bar until the next key, also for the next field.
+            tap("Numbers and symbols")
+            tap("Letters")
+        }
+    }
+
+    @Test
     fun aPasswordFieldTypesPlainLetters() = withField(password = true) { read ->
         awaitNode("Password field. Microphone is off and nothing you type is learned or synced.")
         type("ni")
         await { read() == "ni" }
         screenshot("password")
+        // No voice here: a held space bar is a space.
+        tap("Space", heldMillis = ViewConfiguration.getLongPressTimeout() + 400L)
+        await { read() == "ni " }
     }
 
     @Test
@@ -109,16 +140,39 @@ class KeyboardOnDeviceTest {
 
     private fun type(letters: String) = letters.forEach { tap(it.toString()) }
 
-    private fun tap(label: String) {
-        val bounds = Rect().also { awaitNode(label).getBoundsInScreen(it) }
+    private fun tap(label: String, heldMillis: Long = 0) {
+        val bounds = bounds(label)
         val down = SystemClock.uptimeMillis()
         for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, bounds.exactCenterX(), bounds.exactCenterY(), 0)
-            event.source = InputDevice.SOURCE_TOUCHSCREEN
-            assertTrue(automation.injectInputEvent(event, true))
-            event.recycle()
+            if (action == MotionEvent.ACTION_UP) SystemClock.sleep(heldMillis)
+            inject(MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, bounds.exactCenterX(), bounds.exactCenterY(), 0))
         }
         instrumentation.waitForIdleSync()
+    }
+
+    /** One finger goes down on [first], a second taps [second] before the first lifts. */
+    private fun rollOver(first: String, second: String) {
+        val at = listOf(bounds(first), bounds(second)).map { bounds ->
+            MotionEvent.PointerCoords().apply { x = bounds.exactCenterX(); y = bounds.exactCenterY(); pressure = 1f; size = 1f }
+        }
+        val ids = (0..1).map { MotionEvent.PointerProperties().apply { id = it; toolType = MotionEvent.TOOL_TYPE_FINGER } }
+        val down = SystemClock.uptimeMillis()
+        val pointer = 1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
+        for ((action, count) in listOf(
+            MotionEvent.ACTION_DOWN to 1, (MotionEvent.ACTION_POINTER_DOWN or pointer) to 2,
+            (MotionEvent.ACTION_POINTER_UP or pointer) to 2, MotionEvent.ACTION_UP to 1,
+        )) {
+            inject(MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, count, ids.take(count).toTypedArray(), at.take(count).toTypedArray(), 0, 0, 1f, 1f, 0, 0, 0, 0))
+        }
+        instrumentation.waitForIdleSync()
+    }
+
+    private fun bounds(label: String) = Rect().also { awaitNode(label).getBoundsInScreen(it) }
+
+    private fun inject(event: MotionEvent) {
+        event.source = InputDevice.SOURCE_TOUCHSCREEN
+        assertTrue(automation.injectInputEvent(event, true))
+        event.recycle()
     }
 
     private fun find(node: AccessibilityNodeInfo?, label: String): AccessibilityNodeInfo? {

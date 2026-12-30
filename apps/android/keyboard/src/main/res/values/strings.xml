@@ -64,7 +64,7 @@
     <string name="input_voice_wait">Waiting for the last words\u2026</string>
     <string name="input_voice_off_field">Voice input is off in this field.</string>
     <string name="input_voice_off_setting">Voice input is off. Turn it on in T-Input settings.</string>
-    <string name="input_voice_permission">Voice input needs the microphone: allow it for T-Agent, then hold the key again.</string>
+    <string name="input_voice_permission">Voice input needs the microphone: allow it for T-Agent, then hold the space bar again.</string>
     <string name="input_voice_microphone">The microphone cannot be used now. Another app may be using it.</string>
     <string name="input_voice_signed_out">Voice input needs T-Agent: sign in to it in the T-Agent app.</string>
     <string name="input_voice_offline">No connection to T-Agent. Check the network.</string>
@@ -81,11 +81,10 @@
     <string name="input_voice_busy">Too many speech connections. Try again later.</string>
     <string name="input_section_voice">VOICE</string>
     <string name="input_voice_title">Voice input</string>
-    <string name="input_voice_hint">Hold the mic key to speak. The sound goes from this phone to the speech service of your T-Agent. Off in password fields.</string>
+    <string name="input_voice_hint">Hold the space bar to speak. The sound goes from this phone to the speech service of your T-Agent. Off in password fields.</string>
     <string name="input_section_clipboard">CLIPBOARD</string>
     <string name="input_clip_title">Send what I copy</string>
     <string name="input_clip_hint">While T-Input is your keyboard, new text you copy goes to the shared clipboard. Passwords and secrets are skipped. The shared clipboard must be on.</string>
-    <string name="input_key_mic">Voice input, hold to speak</string>
     <string name="input_bar_dictionary_offer">Chinese needs a dictionary (about 16 MB, GPL-3.0)</string>
     <string name="input_bar_dictionary_failed">The download did not finish.</string>
     <string name="input_bar_dictionary_retry">TRY AGAIN</string>

@@ -8,7 +8,7 @@ sealed class Key(val weight: Float) {
     class Action(val kind: Kind, weight: Float) : Key(weight)
     class Gap(weight: Float) : Key(weight)
 
-    enum class Kind { SHIFT, DELETE, ENTER, SYMBOLS, MORE, LANGUAGE, MIC }
+    enum class Kind { SHIFT, DELETE, ENTER, SYMBOLS, MORE, LANGUAGE }
 }
 
 // What a swipe up on a letter types ("Swipe up for symbols" in docs/design/input.md).
@@ -38,8 +38,8 @@ fun rows(page: Page, pinyin: Boolean): List<List<Key>> {
     val bottom = listOf(
         Key.Action(Key.Kind.SYMBOLS, 1.4f),
         Key.Action(Key.Kind.LANGUAGE, 1.3f),
-        Key.Action(Key.Kind.MIC, 1.2f),
-        Key.Space(3.6f),
+        // Held, it speaks ([SpacePress]).
+        Key.Space(4.8f),
         Key.Symbol(if (pinyin) "\u3002" else "."),
         Key.Action(Key.Kind.ENTER, 1.5f),
     )

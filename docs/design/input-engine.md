@@ -62,8 +62,7 @@ Built (phase 4); how to build and test it is in [android/README.md](../../apps/a
 - The shipped data is copied to the app's private storage after an install or update and compiled there on a background thread (S3). Until it is done
   the keyboard types plain letters.
 - Behaviour is in `KeyboardController`, apart from the views and the engine, and unit tested. The composing pinyin is shown above the candidate bar,
-  not in the text field. The candidate grid gives a long phrase more than one cell. The microphone key is drawn dimmed and says that voice input
-  comes later. A field for numbers or phone numbers opens on the numbers page. The choice of Chinese or English is kept on the device.
+  not in the text field. The candidate grid gives a long phrase more than one cell. Voice input is held on the space bar ([input.md](input.md)). A field for numbers or phone numbers opens on the numbers page. The choice of Chinese or English is kept on the device.
 - The microphone permission is asked for by the settings activity when voice input is built; a keyboard service cannot ask for it itself.
 
 ## Chinese, English, and learning

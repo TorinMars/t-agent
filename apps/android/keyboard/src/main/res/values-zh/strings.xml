@@ -64,7 +64,7 @@
     <string name="input_voice_wait">正在等待最后的文字\u2026</string>
     <string name="input_voice_off_field">此输入框不使用语音输入。</string>
     <string name="input_voice_off_setting">语音输入已关闭。请在 T-Input 设置中打开。</string>
-    <string name="input_voice_permission">语音输入需要麦克风：请允许 T-Agent 使用，然后再次按住按键。</string>
+    <string name="input_voice_permission">语音输入需要麦克风：请允许 T-Agent 使用，然后再次按住空格键。</string>
     <string name="input_voice_microphone">现在无法使用麦克风，可能有其他应用正在使用。</string>
     <string name="input_voice_signed_out">语音输入需要 T-Agent：请在 T-Agent 应用中登录。</string>
     <string name="input_voice_offline">无法连接 T-Agent，请检查网络。</string>
@@ -81,11 +81,10 @@
     <string name="input_voice_busy">语音连接过多，请稍后再试。</string>
     <string name="input_section_voice">语音</string>
     <string name="input_voice_title">语音输入</string>
-    <string name="input_voice_hint">按住麦克风键说话。声音从本机发送到 T-Agent 设置的语音服务。密码框中不可用。</string>
+    <string name="input_voice_hint">按住空格键说话。声音从本机发送到 T-Agent 设置的语音服务。密码框中不可用。</string>
     <string name="input_section_clipboard">剪贴板</string>
     <string name="input_clip_title">发送我复制的内容</string>
     <string name="input_clip_hint">T-Input 作为键盘时，新复制的文字会发送到共享剪贴板。密码等敏感内容会跳过。需要先开启共享剪贴板。</string>
-    <string name="input_key_mic">语音输入，按住说话</string>
     <string name="input_bar_dictionary_offer">中文输入需要词库（约 16 MB，GPL-3.0）</string>
     <string name="input_bar_dictionary_failed">下载未完成。</string>
     <string name="input_bar_dictionary_retry">重试</string>

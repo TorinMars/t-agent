@@ -4,7 +4,7 @@ import local.tagent.android.core.ImeBridge
 import local.tagent.android.core.Json
 import local.tagent.android.core.JsonException
 
-// The rules of holding the mic key: the words so far, sliding up to cancel, and what the answer to a token request means. No android.* import.
+// The rules of holding to speak: the words so far, sliding up to cancel, and what the answer to a token request means. No android.* import.
 
 /** Why voice input cannot work. */
 enum class VoiceProblem {
@@ -56,7 +56,7 @@ data class TokenAnswer(val config: SpeechConfig? = null, val problem: VoiceProbl
     }
 }
 
-/** One press of the mic key. [now] is in milliseconds. */
+/** One hold of the space bar. [now] is in milliseconds. */
 class VoiceSession(private val startedAt: Long) {
     enum class Release { COMMIT, CANCEL, TOO_SHORT }
 

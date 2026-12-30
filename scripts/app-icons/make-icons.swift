@@ -74,6 +74,9 @@ struct Background {
     init(of bitmap: Bitmap) {
         let n = bitmap.size
         for channel in 0..<3 {
+            // Twice: the second fit leaves out what is not background (the thin frame of the browser's art).
+            var fit: [Double]? = nil
+            for _ in 0..<2 {
             var m = [[Double]](repeating: [Double](repeating: 0, count: 5), count: 4)
             for y in stride(from: 0, to: n, by: 4) {
                 for x in stride(from: 0, to: n, by: 4) {
@@ -84,6 +87,7 @@ struct Background {
                     let u = Double(x) / Double(n - 1), v = Double(y) / Double(n - 1)
                     let row = [1, u, v, u * v]
                     let value = Double(bitmap.data[(y * n + x) * 4 + channel])
+                    if let f = fit, abs(value - (f[0] + f[1] * u + f[2] * v + f[3] * u * v)) > 8 { continue }
                     for i in 0..<4 {
                         for j in 0..<4 { m[i][j] += row[i] * row[j] }
                         m[i][4] += row[i] * value
@@ -96,7 +100,9 @@ struct Background {
                     for j in i..<5 { m[r][j] -= f * m[i][j] }
                 }
             }
-            k.append((0..<4).map { m[$0][4] / m[$0][$0] })
+            fit = (0..<4).map { m[$0][4] / m[$0][$0] }
+            }
+            k.append(fit!)
         }
     }
 }
@@ -243,7 +249,8 @@ func writeAll(_ root: String) {
     let res = "\(root)/apps/android/app/src/main/res"
     write(padded(agent, size: 432, part: 68.0 / 108), "\(res)/drawable-nodpi/ic_launcher_art.jpg", type: "public.jpeg", quality: 0.9)
     write(rounded(agent, size: 288), "\(res)/drawable-xxxhdpi/ic_logo.png")
-    write(padded(browser, size: 432, part: 68.0 / 108), "\(root)/apps/android/browser/src/main/res/drawable-nodpi/browser_ic_launcher_art.jpg",
+    // Less of the canvas than for T-Agent: the art has a thin frame whose corners a circle mask would cut.
+    write(padded(browser, size: 432, part: 63.0 / 108), "\(root)/apps/android/browser/src/main/res/drawable-nodpi/browser_ic_launcher_art.jpg",
           type: "public.jpeg", quality: 0.9)
 }
 

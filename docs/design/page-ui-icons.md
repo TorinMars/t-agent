@@ -195,12 +195,12 @@ Every icon-only button has an English `aria-label` and the same `title` (functio
 
 ## The app icons
 
-The owner's art (2026-12-30): a "T" with a network and orbits for T-Agent, a "T" with a globe for the phone browser. T-Input's icon follows later; until then it has none of its own.
+The owner's art (2026-12-30): a "T" with a network and orbits for T-Agent, a "T" with a globe grid and a paper plane for the phone browser. T-Input's icon follows later; until then it has none of its own.
 
 - **Masters:** `scripts/app-icons/t-agent.jpg` and `t-browser.jpg`, a full square of 1024 x 1024 without transparency: the art on its own dark gradient, corners filled, no grey backdrop. They are the only sources; the owner's pictures are not committed.
 - **Generator:** `scripts/app-icons/make-icons.swift` (`import <art.png> <master.jpg>` once per new art, `write <repository folder>` for every derived file; the command is in its header). Run it by hand and commit the results.
 - **Web:** `public/favicon.svg` (a 96px picture inside), `favicon.png`, `favicon32.png`, `favicon.ico` (16, 32, 48); `public/icons/icon-192.png` and `icon-512.png` (rounded, transparent corners), `icon-maskable-512.png` (full square, padded for a circle mask) and `apple-touch-icon.png` (180px, opaque). The last two are in both manifests or the pages, and in the open list of `lib/login-gate.js`.
 - **Chrome extension:** `extensions/chrome/icons/`; the side panel's header draws `icons/48.png`.
-- **Android:** the launcher icons of the app and of the browser are adaptive: the background layer is the art (432px, in the middle 68dp of 108dp), the foreground is empty, and the monochrome layer (themed icons) is a vector: the white "T", and the browser's globe. The Connect, lock and call screens show `drawable-xxxhdpi/ic_logo.png`. T-Music keeps its own icon; notification small icons stay monochrome.
+- **Android:** the launcher icons of the app and of the browser are adaptive: the background layer is the art (432px, in the middle 68dp of 108dp; the browser's 63dp, so that a circle mask keeps its frame), the foreground is empty, and the monochrome layer (themed icons) is a vector: the white "T", and the browser's globe. The Connect, lock and call screens show `drawable-xxxhdpi/ic_logo.png`. T-Music keeps its own icon; notification small icons stay monochrome.
 - **Mac app:** `scripts/mac-app/make-icon.swift` draws the master on macOS's rounded square at build time; the master is part of the app's source hash, so an installed app is rebuilt. The menu bar and input menu icons are templates and have their own drawing.
 - **iPhone app:** `scripts/ios-app/make-icon.swift` writes `AppIcon.png` from the master.

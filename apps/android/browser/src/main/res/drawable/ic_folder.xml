@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by android/icons.js -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="1024" android:viewportHeight="1024">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M 880 298.4 H 521 L 403.7 186.2 c -1.5 -1.4 -3.5 -2.2 -5.5 -2.2 H 144 c -17.7 0 -32 14.3 -32 32 v 592 c 0 17.7 14.3 32 32 32 h 736 c 17.7 0 32 -14.3 32 -32 V 330.4 c 0 -17.7 -14.3 -32 -32 -32 z M 840 768 H 184 V 256 h 188.5 l 119.6 114.4 H 840 V 768 z" />
+</vector>

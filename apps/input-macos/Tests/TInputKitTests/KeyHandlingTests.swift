@@ -50,6 +50,12 @@ final class KeyHandlerTests: XCTestCase {
     private var modes = ModeState()
     private lazy var handler = KeyHandler(engine: engine, modes: modes)
 
+    /// The tests type Chinese; the start in English has a test of its own.
+    override func setUp() {
+        super.setUp()
+        modes.set(.chinese)
+    }
+
     private func send(_ input: KeyInput, secure: Bool = false) -> KeyResult {
         handler.handle(input, secure: secure)
     }
@@ -61,6 +67,18 @@ final class KeyHandlerTests: XCTestCase {
     private func tapShift(_ keyCode: Int = 56) -> KeyResult {
         _ = send(flags(.shift, keyCode, at: 1))
         return send(flags([], keyCode, at: 1.1))
+    }
+
+    func testStartsInEnglishAndKeepsTheChosenMode() {
+        modes = ModeState()
+        XCTAssertEqual(modes.mode, .english)
+        XCTAssertFalse(send(key("a")).handled)
+        XCTAssertTrue(engine.keys.isEmpty)
+        _ = tapShift()
+        XCTAssertEqual(modes.mode, .chinese)
+        // Another text field shares the mode.
+        let other = KeyHandler(engine: FakeEngine(), modes: modes)
+        XCTAssertTrue(other.handle(key("n"), secure: false).handled)
     }
 
     func testLettersCompose() {

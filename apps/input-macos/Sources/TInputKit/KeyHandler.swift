@@ -3,9 +3,10 @@ public enum InputMode: Equatable {
     case english
 }
 
-/// The Chinese or English mode, one for the whole input method.
+/// The Chinese or English mode, one for the whole input method. A newly started T-Input types English, as the Android
+/// keyboard does; a chosen mode holds while it runs and is not stored.
 public final class ModeState {
-    public private(set) var mode: InputMode = .chinese
+    public private(set) var mode: InputMode = .english
     public var onChange: ((InputMode) -> Void)?
 
     public init() {}

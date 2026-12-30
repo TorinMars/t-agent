@@ -124,6 +124,12 @@ test('T-Input and the Mac app use the same notification names, keys and identifi
   assert.equal(new Set(ids).size, 10);
 });
 
+test('a newly started T-Input types English, and the Mac app shows English until it says otherwise', () => {
+  assert.match(read('apps/input-macos/Sources/TInputKit/KeyHandler.swift'), /var mode: InputMode = \.english/);
+  const link = read('apps/macos/InputLink.swift');
+  assert.deepEqual([...link.matchAll(/\benglish = (true|false)\b/g)].map(m => m[1]), ['true', 'true'], 'at the start and after T-Input ends');
+});
+
 test('one menu bar icon of one size shows the mode while T-Input is the selected input source', () => {
   const mark = read('apps/macos/StatusMark.swift');
   assert.equal(read('apps/input-macos/Sources/TInput/StatusMark.swift'), mark, 'both apps draw the same marks');

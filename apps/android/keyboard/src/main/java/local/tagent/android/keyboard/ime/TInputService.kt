@@ -9,6 +9,7 @@ import android.inputmethodservice.InputMethodService
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import local.tagent.android.keyboard.DictionaryFetch
 import local.tagent.android.keyboard.KeyboardSettingsActivity
 import local.tagent.android.keyboard.clip.ClipSender
 import local.tagent.android.keyboard.core.SpeechFailure
@@ -18,6 +19,7 @@ import local.tagent.android.keyboard.voice.BridgeClient
 import local.tagent.android.keyboard.voice.MicPermissionActivity
 import local.tagent.android.keyboard.voice.VoiceInput
 import local.tagent.android.keyboard.voice.VoiceScreen
+import local.tagent.android.keyboard.core.FetchState
 import local.tagent.android.keyboard.core.Field
 import local.tagent.android.keyboard.core.Host
 import local.tagent.android.keyboard.core.KeyboardController
@@ -112,6 +114,7 @@ class TInputService : InputMethodService(), Host, VoiceScreen {
         voice = VoiceInput(this, this)
         clips = ClipSender(this, preferences) { controller.field.secure }.also { it.start() }
         controller.restore(if (preferences.getBoolean("english", false)) Language.ENGLISH else Language.CHINESE)
+        DictionaryFetch.listeners.add(dictionaryChanged)
         controller.onChange = {
             if (!controller.secure) preferences.edit().putBoolean("english", controller.language == Language.ENGLISH).apply()
             view?.render()
@@ -119,7 +122,13 @@ class TInputService : InputMethodService(), Host, VoiceScreen {
         prepare()
     }
 
-    // Also asked at every new field: the dictionary may have been downloaded since (the settings screen runs in this process).
+    // A download on the bar or the settings screen moved on: draw it, and once the engine is ready open the session, without leaving the field.
+    private val dictionaryChanged: () -> Unit = {
+        if (session == null && DictionaryFetch.state == FetchState.Idle) prepare()
+        view?.render()
+    }
+
+    // Also asked at every new field without a session: the dictionary may have been downloaded since (the settings screen runs in this process).
     private fun prepare() = RimeHost.prepare(this) {
         if (session == null) session = RimeHost.newSession()
         session?.setLearning(!controller.field.noLearning)
@@ -131,6 +140,7 @@ class TInputService : InputMethodService(), Host, VoiceScreen {
             this, controller, mic,
             onSettings = { startActivity(Intent(this, KeyboardSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
             onHide = { requestHideSelf(0) },
+            onDownload = { DictionaryFetch.start(this) },
         )
         view = keyboard
         val cover = VoiceOverlay(this)
@@ -161,7 +171,7 @@ class TInputService : InputMethodService(), Host, VoiceScreen {
 
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
-        if (RimeHost.state == RimeHost.State.MISSING) prepare()
+        if (session == null) prepare()
         controller.start(Field.of(attribute.inputType, attribute.imeOptions))
         // Another field: what is being said is not for it.
         if (!restarting || controller.field.secure) voice?.cancel()
@@ -174,6 +184,7 @@ class TInputService : InputMethodService(), Host, VoiceScreen {
     }
 
     override fun onDestroy() {
+        DictionaryFetch.listeners.remove(dictionaryChanged)
         voice?.destroy()
         clips?.stop()
         session?.close()

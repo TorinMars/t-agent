@@ -41,10 +41,9 @@
     <string name="input_section_privacy">隐私</string>
     <string name="input_privacy_title">密码框</string>
     <string name="input_privacy_hint">那里的麦克风和词语学习始终关闭</string>
-    <string name="input_status_missing">T-Input · 尚未下载词库</string>
     <string name="input_section_dictionary">词库</string>
     <string name="input_dictionary_title">rime-ice %1$s（GPL-3.0）</string>
-    <string name="input_dictionary_missing">从 github.com/iDvel/rime-ice 下载约 19 MB，适用其自身的许可证。没有它，键盘只能输入英文字母。</string>
+    <string name="input_dictionary_missing">约 16 MB，先从你的 T-Agent 下载，不行则从 github.com/iDvel/rime-ice 下载，按其自己的许可证。没有它，键盘只能输入英文字母。</string>
     <string name="input_dictionary_downloading">正在下载…</string>
     <string name="input_dictionary_downloading_percent">正在下载 %1$d%%</string>
     <string name="input_dictionary_installing">正在校验并解压…</string>
@@ -89,4 +88,7 @@
     <string name="input_words_title">词库同步</string>
     <string name="input_words_hint">将在后续版本提供</string>
     <string name="input_key_mic">语音输入，按住说话</string>
+    <string name="input_bar_dictionary_offer">中文输入需要词库（约 16 MB，GPL-3.0）</string>
+    <string name="input_bar_dictionary_failed">下载未完成。</string>
+    <string name="input_bar_dictionary_retry">重试</string>
 </resources>

@@ -17,6 +17,7 @@ import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.switchmaterial.SwitchMaterial
 import local.tagent.android.core.ImeBridge
+import local.tagent.android.keyboard.core.FetchState
 import local.tagent.android.keyboard.voice.BridgeClient
 import local.tagent.android.keyboard.ime.color
 import local.tagent.android.keyboard.ime.dp
@@ -34,14 +35,16 @@ class KeyboardSettingsActivity : AppCompatActivity() {
         RimeHost.prepare(this) { show() }
     }
 
+    private val dictionaryChanged: () -> Unit = { show() }
+
     override fun onStart() {
         super.onStart()
-        DictionaryFetch.onChange = { show() }
+        DictionaryFetch.listeners.add(dictionaryChanged)
     }
 
     override fun onStop() {
         super.onStop()
-        DictionaryFetch.onChange = null
+        DictionaryFetch.listeners.remove(dictionaryChanged)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -148,16 +151,16 @@ class KeyboardSettingsActivity : AppCompatActivity() {
         val installed = Dictionary.installed(RimeHost.root(this), DictionaryDownload.SHA256)
         val fetch = DictionaryFetch.state
         val hint = when {
-            fetch is DictionaryFetch.State.Downloading && fetch.percent != null -> getString(R.string.input_dictionary_downloading_percent, fetch.percent)
-            fetch is DictionaryFetch.State.Downloading -> getString(R.string.input_dictionary_downloading)
-            fetch is DictionaryFetch.State.Installing -> getString(R.string.input_dictionary_installing)
+            fetch is FetchState.Downloading && fetch.percent != null -> getString(R.string.input_dictionary_downloading_percent, fetch.percent)
+            fetch is FetchState.Downloading -> getString(R.string.input_dictionary_downloading)
+            fetch is FetchState.Installing -> getString(R.string.input_dictionary_installing)
             installed && RimeHost.state == RimeHost.State.PREPARING -> getString(R.string.input_dictionary_compiling)
             installed && RimeHost.state == RimeHost.State.FAILED -> getString(R.string.input_dictionary_broken)
             installed -> getString(R.string.input_dictionary_installed, version)
-            fetch is DictionaryFetch.State.Failed -> getString(R.string.input_dictionary_failed)
+            fetch is FetchState.Failed -> getString(R.string.input_dictionary_failed)
             else -> getString(R.string.input_dictionary_missing)
         }
-        val busy = fetch is DictionaryFetch.State.Downloading || fetch is DictionaryFetch.State.Installing
+        val busy = fetch is FetchState.Downloading || fetch is FetchState.Installing
         val action = if (installed) null else R.string.input_dictionary_action
         return row(getString(R.string.input_dictionary_title, version), hint, action, !busy) { DictionaryFetch.start(this) }
     }

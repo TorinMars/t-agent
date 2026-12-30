@@ -19,6 +19,16 @@ object ImeBridge {
     /** Sends a copied text ([EXTRA_TEXT]) to the shared clipboard; answers [RESULT] with a ClipSend name. */
     const val METHOD_CLIP = "clip"
 
+    /**
+     * The engine's copy of the keyboard's dictionary: answers [DICTIONARY_STATE] ("ready", "fetching" or "failed"), [DICTIONARY_SHA256] and
+     * [DICTIONARY_SIZE]; null when the engine cannot be asked. The file itself is read from the provider's path [DICTIONARY_PATH].
+     */
+    const val METHOD_DICTIONARY = "dictionary"
+    const val DICTIONARY_PATH = "dictionary"
+    const val DICTIONARY_STATE = "state"
+    const val DICTIONARY_SHA256 = "sha256"
+    const val DICTIONARY_SIZE = "size"
+
     const val EXTRA_NAME = "name"
     const val EXTRA_ON = "on"
     const val EXTRA_TEXT = "text"

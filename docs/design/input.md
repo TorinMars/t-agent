@@ -18,11 +18,19 @@ T-Input types Chinese pinyin and English on Android phones and on Macs, with [Ri
 
 - One app: the keyboard appears as "T-Input" in Android's list of keyboards, from the T-Agent app. App settings > Keyboard turns it on, chooses it and downloads the dictionary. The page's Keyboard app (`app:input`, off until turned on) leads there.
 - No permission of its own, and no DevTools socket or WebView in its process. `TAgentApp` starts only the language there ("Processes" in [app-merge.md](app-merge.md)).
-- The keyboard's own network use is the dictionary download and voice input ([input-privacy.md](input-privacy.md)); `test/input-app.test.js` keeps it that way. Everything else goes through the app's main process ("Voice input" and "Clipboard auto-send" below).
-- The dictionary (rime-ice) is not in the APK: it is downloaded on first use and checked against its SHA-256. Without it the keyboard types plain letters.
+- The keyboard's own network use is the dictionary download from GitHub and voice input ([input-privacy.md](input-privacy.md)); `test/input-app.test.js` keeps it that way. Everything else goes through the app's main process ("Voice input" and "Clipboard auto-send" below).
+- The dictionary (rime-ice) is not in the APK: it is downloaded on first use ("The dictionary" below). Without it the keyboard types plain letters.
 - The dictionaries are compiled again only when the dictionary, our patches or librime change, not after an app update.
 - arm64 only (on another processor the keyboard cannot load librime and types plain letters).
 - Building the APK needs, besides what the app needed: Python 3, CMake 3.31.6 and about 1 GB of sources, fetched once into `~/.local/share/t-agent/input-vendor` (`T_INPUT_VENDOR` overrides it). librime is kept in `apps/android/.cache/rime/` by the hash of its pins. A release without these tools does not attach the app.
+
+## The dictionary
+
+No hidden setup step: while Chinese is selected and the dictionary is missing, the candidate bar says so and offers it (prototype `pr-nvzti3g81w`).
+
+- **Bar.** In the primary colour, "Chinese needs a dictionary (about 16 MB, GPL-3.0)" and DOWNLOAD; a tap starts the download from the keyboard. It stays while letters are typed. Then "Downloading the dictionary" with the percentage and a 2dp line, then "Preparing the dictionary...", then normal typing in the same field. A failure says so, in the warning colour, with TRY AGAIN. Not shown in English mode or in password fields. The settings screen keeps its button and shows the same download (`core/DictionaryPlan.kt`, `DictionaryFetch.kt`).
+- **From T-Agent first.** The keyboard asks through the app's main process (`ImeBridgeProvider`), which has the login: `GET /api/android-app/dictionary` for the state and `/file` for the bytes (`routes/input-dictionary.js`). The engine fetches the pinned release once from GitHub, through its local proxy when it has one, checks the SHA-256 and keeps it in `<data home>/input-dictionary/` (`services/input-dictionary.js`). While it fetches, the phone waits up to 90 seconds.
+- **Else from GitHub.** An older engine, another main engine, signed out, a failed fetch, another pinned release or a broken transfer: the phone downloads from the pinned GitHub address itself. Either way the phone checks the SHA-256 before it installs.
 
 ## On the Mac
 

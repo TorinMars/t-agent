@@ -18,7 +18,7 @@ const sources = ['keyboard/src/main', 'rime/src/main/java'].flatMap(dir => walk(
 const kotlin = sources.filter(file => file.endsWith('.kt'));
 const manifest = read('apps/android/keyboard/src/main/AndroidManifest.xml').replace(/<!--[\s\S]*?-->/g, '');
 
-test('the only network code of the keyboard is the dictionary download and voice input, and it has no web view or cookies', () => {
+test('the only network code of the keyboard is the dictionary download from GitHub and voice input, and it has no web view or cookies', () => {
   assert.ok(kotlin.length > 10, `found ${kotlin.length} Kotlin files`);
   const network = /\b(?:java\.net\.(?!URLDecoder)|HttpURLConnection|HttpsURLConnection|OkHttp|Socket\(|WebSocket)/;
   // Comments may name what they are about.

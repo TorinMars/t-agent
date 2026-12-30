@@ -41,10 +41,9 @@
     <string name="input_section_privacy">PRIVACY</string>
     <string name="input_privacy_title">Password fields</string>
     <string name="input_privacy_hint">Microphone and word learning are always off there</string>
-    <string name="input_status_missing">T-Input \u00b7 Dictionary not downloaded</string>
     <string name="input_section_dictionary">DICTIONARY</string>
     <string name="input_dictionary_title">rime-ice %1$s (GPL-3.0)</string>
-    <string name="input_dictionary_missing">About 19 MB from github.com/iDvel/rime-ice, under its own licence. Without it the keyboard types plain letters.</string>
+    <string name="input_dictionary_missing">About 16 MB, from your T-Agent, else from github.com/iDvel/rime-ice, under its own licence. Without it the keyboard types plain letters.</string>
     <string name="input_dictionary_downloading">Downloading\u2026</string>
     <string name="input_dictionary_downloading_percent">Downloading %1$d%%</string>
     <string name="input_dictionary_installing">Checking and unpacking\u2026</string>
@@ -89,4 +88,7 @@
     <string name="input_words_title">Word sync</string>
     <string name="input_words_hint">Comes in a later version</string>
     <string name="input_key_mic">Voice input, hold to speak</string>
+    <string name="input_bar_dictionary_offer">Chinese needs a dictionary (about 16 MB, GPL-3.0)</string>
+    <string name="input_bar_dictionary_failed">The download did not finish.</string>
+    <string name="input_bar_dictionary_retry">TRY AGAIN</string>
 </resources>

@@ -420,6 +420,8 @@ app.use('/api/android-app/vpn-apps', require('./routes/vpn').createVpnAppsRouter
 app.use('/api/android-app/vpn-config', require('./routes/vpn').createVpnAppConfigRouter());
 // The phone's events for the VPN log (docs/design/vpn-log.md), behind the login and the main-engine gate of /api/android-app above.
 // The settings of the Android app, reported and taken by the app (docs/design/phone-settings.md), behind the same gates.
+// The keyboard's dictionary, fetched by this engine for the app ("The dictionary" in docs/design/input.md); nothing about the person is sent.
+app.use('/api/android-app/dictionary', require('./routes/input-dictionary').createInputDictionaryRouter());
 app.use('/api/android-app/config', require('./routes/phone-config').createPhoneConfigRouter());
 app.use('/api/android-app/vpn-log', require('./routes/vpn-log').createVpnLogUploadRouter());
 app.use('/api/browser-workflows', require('./routes/browser-workflows').createBrowserWorkflowsRouter({ bridge: () => browserBridge, recordings: () => browserRecordings }));

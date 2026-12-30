@@ -1,42 +1,48 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <defs>
-    <clipPath id="squircle-browser">
+    <clipPath id="squircle-earth">
       <rect x="0" y="0" width="1024" height="1024" rx="224" ry="224"/>
     </clipPath>
-    <clipPath id="globe-clip">
-      <circle cx="512" cy="512" r="370"/>
+    <radialGradient id="ocean-grad" cx="38%" cy="32%" r="72%">
+      <stop offset="0%" stop-color="#1E6FD9"/>
+      <stop offset="58%" stop-color="#1247A8"/>
+      <stop offset="100%" stop-color="#0A2766"/>
+    </radialGradient>
+    <clipPath id="earth-clip">
+      <circle cx="512" cy="512" r="278"/>
     </clipPath>
   </defs>
-  <g clip-path="url(#squircle-browser)">
-    <!-- Background -->
-    <rect x="0" y="0" width="1024" height="1024" rx="224" ry="224" fill="#0F172A"/>
+  <g clip-path="url(#squircle-earth)">
+    <!-- Dark navy macOS squircle background -->
+    <rect x="0" y="0" width="1024" height="1024" rx="224" ry="224" fill="#0B1324"/>
 
-    <!-- Globe wireframe (cyan) -->
-    <g stroke="#06B6D4" stroke-width="38" fill="none" stroke-linecap="round">
-      <circle cx="512" cy="512" r="370"/>
-      <ellipse cx="512" cy="512" rx="185" ry="370"/>
-      <line x1="512" y1="142" x2="512" y2="882"/>
-      <line x1="142" y1="512" x2="882" y2="512"/>
-      <path d="M 192 326 Q 512 405 832 326"/>
-      <path d="M 192 698 Q 512 619 832 698"/>
+    <!-- Back half of orbital ring -->
+    <g transform="translate(512, 512) rotate(-22)">
+      <path d="M -390 0 A 390 112 0 0 1 390 0" fill="none" stroke="#1E60E8" stroke-width="26" stroke-linecap="round"/>
     </g>
 
-    <!-- Mars red circle -->
-    <circle cx="512" cy="512" r="158" fill="#EE5248"/>
+    <!-- Earth ocean sphere -->
+    <circle cx="512" cy="512" r="278" fill="url(#ocean-grad)"/>
 
-    <!-- Stylized T: left white half -->
-    <path d="M 332 308 L 555 308 C 510 308 486 336 486 382 L 486 694 L 424 694 L 424 392 L 332 392 Z" fill="#FFFFFF"/>
-    <!-- Stylized T: right orange half -->
-    <path d="M 555 308 L 692 308 L 692 392 L 560 392 L 560 694 L 486 694 L 486 382 C 486 336 510 308 555 308 Z" fill="#F59E0B"/>
+    <!-- Simplified flat continents (cyan-teal) -->
+    <g clip-path="url(#earth-clip)" fill="#18C2DC">
+      <!-- Left / Americas-inspired landmass -->
+      <path d="M 270 315 C 325 275, 425 290, 445 345 C 460 390, 415 435, 385 455
+               C 365 468, 395 500, 425 520 C 460 542, 480 595, 450 655
+               C 420 715, 365 735, 345 695 C 330 665, 355 615, 335 565
+               C 315 515, 250 470, 245 415 C 240 365, 245 335, 270 315 Z"/>
+      <!-- Right / Eurasia-Africa-inspired landmass -->
+      <path d="M 555 295 C 625 265, 735 305, 760 375 C 780 435, 735 495, 690 515
+               C 655 530, 685 595, 665 660 C 645 720, 585 745, 555 705
+               C 525 665, 545 595, 525 545 C 505 495, 535 445, 575 415
+               C 605 390, 520 340, 555 295 Z"/>
+      <!-- Small top island -->
+      <ellipse cx="485" cy="272" rx="42" ry="20"/>
+    </g>
 
-    <!-- Diagonal compass needle -->
-    <g transform="translate(512,512) rotate(45)">
-      <!-- Top half (orange) -->
-      <polygon points="0,-415 -68,0 0,0" fill="#F59E0B"/>
-      <!-- Bottom/right half (blue) -->
-      <polygon points="0,-415 68,0 0,415 0,0" fill="#3B82F6"/>
-      <!-- Left bottom tip -->
-      <polygon points="0,415 -68,0 0,0" fill="#F59E0B"/>
+    <!-- Front half of orbital ring -->
+    <g transform="translate(512, 512) rotate(-22)">
+      <path d="M 390 0 A 390 112 0 0 1 -390 0" fill="none" stroke="#2D7DFF" stroke-width="26" stroke-linecap="round"/>
     </g>
   </g>
 </svg>

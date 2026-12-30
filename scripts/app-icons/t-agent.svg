@@ -1,40 +1,44 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <defs>
-    <clipPath id="squircle-agent">
+    <clipPath id="squircle-mars">
       <rect x="0" y="0" width="1024" height="1024" rx="224" ry="224"/>
     </clipPath>
-    <linearGradient id="ring-grad-agent" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#06B6D4"/>
-      <stop offset="55%" stop-color="#1E88E5"/>
-      <stop offset="100%" stop-color="#3B82F6"/>
-    </linearGradient>
+    <radialGradient id="mars-grad" cx="35%" cy="32%" r="72%">
+      <stop offset="0%" stop-color="#FF7452"/>
+      <stop offset="55%" stop-color="#EA4E35"/>
+      <stop offset="100%" stop-color="#C83422"/>
+    </radialGradient>
+    <clipPath id="mars-clip">
+      <circle cx="496" cy="536" r="286"/>
+    </clipPath>
   </defs>
-  <g clip-path="url(#squircle-agent)">
-    <!-- Dark navy rounded square background -->
-    <rect x="0" y="0" width="1024" height="1024" rx="224" ry="224" fill="#0F172A"/>
+  <g clip-path="url(#squircle-mars)">
+    <!-- Dark navy macOS squircle background -->
+    <rect x="0" y="0" width="1024" height="1024" rx="224" ry="224" fill="#0B1324"/>
 
-    <!-- Outer speech-bubble ring (Agent) -->
-    <path d="M 650 218
-             A 320 320 0 1 0 325 765
-             L 230 850
-             L 278 725
-             A 320 320 0 0 0 822 425"
-          fill="none" stroke="url(#ring-grad-agent)" stroke-width="62" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Mars base sphere -->
+    <circle cx="496" cy="536" r="286" fill="url(#mars-grad)"/>
 
-    <!-- Four-point AI sparkle star at top-right -->
-    <path d="M 790 120
-             Q 790 230 900 230
-             Q 790 230 790 340
-             Q 790 230 680 230
-             Q 790 230 790 120 Z"
-          fill="#F59E0B"/>
+    <!-- Simplified flat Mars craters / surface patches -->
+    <g clip-path="url(#mars-clip)" fill="#BD3220" opacity="0.55">
+      <path d="M 330 350 C 370 310, 445 320, 460 365 C 470 398, 420 435, 375 420 C 330 405, 305 375, 330 350 Z"/>
+      <path d="M 520 440 C 575 415, 650 435, 665 485 C 680 530, 625 565, 570 550 C 515 535, 480 460, 520 440 Z"/>
+      <path d="M 365 595 C 415 570, 475 590, 485 635 C 495 675, 445 710, 395 695 C 345 680, 330 615, 365 595 Z"/>
+      <ellipse cx="640" cy="645" rx="46" ry="30" transform="rotate(-18 640 645)"/>
+      <ellipse cx="290" cy="500" rx="34" ry="24" transform="rotate(22 290 500)"/>
+    </g>
 
-    <!-- Mars red circle -->
-    <circle cx="512" cy="532" r="142" fill="#EE5248"/>
+    <!-- Subtle top-left highlight arc -->
+    <g clip-path="url(#mars-clip)">
+      <circle cx="420" cy="440" r="260" fill="#FF9E7D" opacity="0.16"/>
+    </g>
 
-    <!-- Stylized T: left white half -->
-    <path d="M 352 340 L 555 340 C 512 340 492 365 492 405 L 492 678 L 434 678 L 434 416 L 352 416 Z" fill="#FFFFFF"/>
-    <!-- Stylized T: right orange half -->
-    <path d="M 555 340 L 672 340 L 672 416 L 560 416 L 560 678 L 492 678 L 492 405 C 492 365 512 340 555 340 Z" fill="#F59E0B"/>
+    <!-- Top-right 4-point AI sparkle star -->
+    <path d="M 792 146
+             Q 792 238 884 238
+             Q 792 238 792 330
+             Q 792 238 700 238
+             Q 792 238 792 146 Z"
+          fill="#FFB020"/>
   </g>
 </svg>

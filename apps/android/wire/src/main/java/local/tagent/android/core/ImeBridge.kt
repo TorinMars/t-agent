@@ -7,10 +7,10 @@ object ImeBridge {
     /** The provider's authority is the app's package name plus this. */
     const val AUTHORITY_SUFFIX = ".imebridge"
 
-    /** Answers the switches: [SETTING_VOICE] and [SETTING_CLIP_SEND]. */
+    /** Answers the settings: [SETTING_VOICE], [SETTING_CLIP_SEND] and [SETTING_START]. */
     const val METHOD_SETTINGS = "settings"
 
-    /** Sets one switch: extras [EXTRA_NAME] and [EXTRA_ON]. */
+    /** Sets one setting: extras [EXTRA_NAME] and [EXTRA_ON], or [EXTRA_VALUE] for [SETTING_START]. */
     const val METHOD_SET_SETTING = "set-setting"
 
     /** A short-lived speech token: answers [RESULT] (the HTTP status, 0 for none, -1 when the app is not signed in) and [BODY]. */
@@ -29,13 +29,19 @@ object ImeBridge {
     const val DICTIONARY_SHA256 = "sha256"
     const val DICTIONARY_SIZE = "size"
 
+    /** The same two for the English word frequency list. */
+    const val METHOD_WORDS = "words"
+    const val WORDS_PATH = "words"
+
     const val EXTRA_NAME = "name"
+    const val EXTRA_VALUE = "value"
     const val EXTRA_ON = "on"
     const val EXTRA_TEXT = "text"
     const val RESULT = "result"
     const val BODY = "body"
     const val SETTING_VOICE = "voice"
     const val SETTING_CLIP_SEND = "clip_send"
+    const val SETTING_START = "start_in"
 
     const val NOT_SIGNED_IN = -1
 }

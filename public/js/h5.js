@@ -3236,6 +3236,15 @@
         edit: text => { if (chat !== mine) return; setBox(text); translateInput.focus({ preventScroll: true }); },
         // "Other…" of a question that waits: the quote is put before what is typed.
         quote: build => { if (chat !== mine) return; setBox(build(translateInput.value)); translateInput.focus({ preventScroll: true }); },
+        // The pictures of a message put back by "Edit" wait beside the box again. Resolves to what takes them out (Undo).
+        attach: async files => {
+          if (chat !== mine) return null;
+          const ids = await addChatImages(files, { first: true });
+          return () => {
+            chatImages.set(mine.key, (chatImages.get(mine.key) || []).filter(image => !ids.includes(image.id)));
+            if (chat === mine) publishChatImages();
+          };
+        },
         // The row was deleted or became a terminal: the list is read again, which shows what is there.
         onGone: () => { if (chat === mine && isShown(from, mine.taskId)) terminalsLoaded = loadTerminals(); },
         onStatus: status => { if (chat !== mine) return; mine.status = status; publishChat(); },
@@ -3465,22 +3474,33 @@
     canvas.getContext('2d').drawImage(bitmap, 0, 0);
     return new Promise((resolve, reject) => canvas.toBlob(blob => (blob ? resolve(blob) : reject(new Error('Could not read the image'))), 'image/jpeg', 0.92));
   }
-  async function addChatImages(files) {
+  // `first`: they go before the ones that wait (a message put back by "Edit"). Resolves to the ids of those that were added.
+  async function addChatImages(files, { first = false } = {}) {
     const mine = chat;
-    if (!mine) return;
+    const added = [];
+    if (!mine) return added;
+    const arrange = () => {
+      if (!first) return;
+      const list = chatImages.get(mine.key) || [];
+      chatImages.set(mine.key, [...list.filter(image => added.includes(image.id)), ...list.filter(image => !added.includes(image.id))]);
+      if (chat === mine) publishChatImages();
+    };
     for (const file of files) {
       const list = chatImages.get(mine.key) || [];
-      if (list.length >= CHAT_IMAGES) { tell('A message takes at most 10 images', 'error'); return; }
+      if (list.length >= CHAT_IMAGES) { tell('A message takes at most 10 images', 'error'); break; }
       try {
         const blob = await chatImageBlob(file);
         if (blob.size > CHAT_IMAGE_BYTES) { tell('An image of a message can be at most 5 MiB', 'error'); continue; }
         const url = await readDataUrl(blob);
         const next = chatImages.get(mine.key) || [];
-        if (next.length >= CHAT_IMAGES) { tell('A message takes at most 10 images', 'error'); return; }
+        if (next.length >= CHAT_IMAGES) { tell('A message takes at most 10 images', 'error'); break; }
         chatImages.set(mine.key, [...next, { id: (chatImageId += 1), url, name: file.name || 'image', media_type: blob.type, data: url.slice(url.indexOf(',') + 1) }]);
+        added.push(chatImageId);
       } catch { tell('This image cannot be sent to Claude', 'error'); continue; }
       if (chat === mine) publishChatImages();
     }
+    arrange();
+    return added;
   }
   ui.actions.chatImageRemove = id => {
     if (!chat) return;

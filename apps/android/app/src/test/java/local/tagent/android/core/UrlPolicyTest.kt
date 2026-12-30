@@ -71,7 +71,7 @@ class UrlPolicyTest {
 
     @Test
     fun bridgeNamesAreExact() {
-        assertEquals(listOf("tagentOpen", "tagentHaptic", "tagentKeyboard", "tagentApp", "tagentGesture", "tagentShot", "tagentSpeech"), UrlPolicy.MESSAGE_NAMES)
+        assertEquals(listOf("tagentOpen", "tagentHaptic", "tagentKeyboard", "tagentApp", "tagentGesture", "tagentShot", "tagentSpeech", "tagentMic"), UrlPolicy.MESSAGE_NAMES)
     }
 
     @Test
@@ -98,6 +98,11 @@ class UrlPolicyTest {
         assertNull(message("tagentSpeech", status, main = false))
         assertNull(message("tagentSpeech", status, origin = "https://evil.example.com"))
         assertNull(message("tagentSpeech", null))
+        assertEquals(PageMessage.Microphone(true), message("tagentMic", "hold"))
+        assertEquals(PageMessage.Microphone(false), message("tagentMic", "release"))
+        assertNull(message("tagentMic", "on"))
+        assertNull(message("tagentMic", "hold", main = false))
+        assertNull(message("tagentMic", "hold", origin = "https://evil.example.com"))
         for (body in listOf("", "status", "{}", """{"type":"open"}""", "[1]")) assertNull("speech refused: $body", message("tagentSpeech", body))
     }
 

@@ -38,7 +38,7 @@ class ClipSender(private val context: Context, private val preferences: SharedPr
         val now = System.currentTimeMillis()
         if (worker.isShutdown) return
         worker.execute {
-            val enabled = BridgeClient.settings(context).second
+            val enabled = BridgeClient.settings(context).clipSend
             val decision = rules.decide(clip, now, enabled, password, late)
             preferences.edit().putLong(KEY_HANDLED, rules.handled).apply()
             if (decision == ClipAutoSend.Decision.SEND) {

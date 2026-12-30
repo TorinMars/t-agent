@@ -58,6 +58,8 @@ import local.tagent.android.core.PageMessage
 import local.tagent.android.core.PickTypes
 import local.tagent.android.core.UrlPolicy
 import local.tagent.android.core.Urls
+import local.tagent.android.keyboard.voice.SoundFocus
+import local.tagent.android.keyboard.voice.SoundHold
 import java.io.File
 
 /**
@@ -170,6 +172,7 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
         container.removeView(webView)
         webView.destroy()
         speechBridge?.pageChanged()
+        sound.give()
         gestureArea = null // the new page reports its handle again
         drawerReady = false
         create()
@@ -239,6 +242,7 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
      */
     fun wentToBackground() {
         speechBridge?.stop()
+        sound.give() // the page takes it again if it still records when it is shown
         main.removeCallbacks(pauseTimersLater)
         main.postDelayed(pauseTimersLater, TIMERS_GRACE_MS)
     }
@@ -257,6 +261,7 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
         openPick = null
         speechBridge?.destroy()
         speechBridge = null
+        sound.give()
         container.removeView(webView)
         webView.destroy()
     }
@@ -278,6 +283,9 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
         }
         bridgeRule = rule
     }
+
+    /** Music pauses while the page records. */
+    private val sound by lazy { SoundHold(SoundFocus(activity.applicationContext)) }
 
     /** The page's reading aloud with the phone's engine; made at the first question of the page (the engine itself later still). */
     private var speechBridge: SpeechBridge? = null
@@ -301,6 +309,7 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
             is PageMessage.Shot -> host.onShotRequest(accepted.id) { data -> reply.postMessage(data) }
             // The phone's own voice for the page (SpeechBridge); the events go back on this listener's reply.
             is PageMessage.Speech -> speech().onCommand(accepted.command, reply)
+            is PageMessage.Microphone -> if (accepted.hold) sound.take() else sound.give()
         }
     }
 
@@ -458,6 +467,7 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
             drawerReady = false // the new page says so itself
             setEdgeStrip(false)
             speechBridge?.pageChanged() // a new page: what the old one was reading stops
+            sound.give() // and it records nothing any more
         }
 
         override fun onPageFinished(view: WebView, url: String?) {

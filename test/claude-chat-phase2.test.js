@@ -476,6 +476,55 @@ test('rewind: the first message starts a new conversation; a running turn refuse
   host.stop(task.id, id);
 });
 
+test('edit: cuts the conversation alone when idle, and stops a running turn first', async () => {
+  const { id, entries } = await twoTurns();
+  const second = entries[2].uuid;
+  const idle = await host.editMessage(task.id, id, { message_id: second });
+  assert.deepEqual([idle.ok, idle.count, idle.stopped], [true, 1, false]);
+  assert.deepEqual(await texts(id), ['first', 'one']);
+  assert.equal(host.snapshot(task.id, id).info.rewound.files, false);
+  host.undoRewind(task.id, id);
+  const running = await say(id, 'busy');
+  running.init();
+  const edited = host.editMessage(task.id, id, { message_id: second });
+  await until(() => running.calls.some(call => call[0] === 'interrupt'), 'the stop');
+  assert.equal(await code(() => host.submit(task.id, id, { id: 'meanwhile', text: 'x' })), 'CHAT_SWITCHING', 'nothing goes in while it stops');
+  running.result({ subtype: 'error_during_execution', result: undefined });
+  running.state('idle');
+  assert.deepEqual([(await edited).stopped, await texts(id)], [true, ['first', 'one']]);
+  assert.equal(host.snapshot(task.id, id).state, 'idle');
+  host.stop(task.id, id);
+});
+
+test('edit: what would refuse the cut is asked before Claude is stopped', async () => {
+  const { id, entries, session } = await twoTurns();
+  const running = await say(id, 'busy');
+  running.init();
+  const stops = () => running.calls.filter(call => call[0] === 'interrupt').length;
+  const edit = message => code(() => host.editMessage(task.id, id, { message_id: message }));
+  assert.equal(await edit('nosuch'), 'CHAT_REWIND_NOT_FOUND');
+  // A message waits: it would be sent after the stop.
+  host.submit(task.id, id, { id: 'waits', text: 'later', priority: 'later' });
+  assert.equal(await edit(entries[2].uuid), 'CHAT_SESSION_BUSY');
+  host.takeBack(task.id, id, 'waits');
+  // Added while Claude worked.
+  const added = entryOf('user', 'added', { type: 'attachment', attachment: { type: 'queued_command', prompt: 'added', source_uuid: '11111111-1111-4111-8111-111111111111' } });
+  added.parentUuid = entries.at(-1).uuid;
+  write(session, [added, entryOf('assistant', [{ type: 'text', text: 'three' }])]);
+  assert.equal(await edit('11111111-1111-4111-8111-111111111111'), 'CHAT_REWIND_MID_TURN');
+  write(session, [entryOf('system', null, { subtype: 'compact_boundary' }), entryOf('assistant', [{ type: 'text', text: 'after the compaction' }])]);
+  assert.equal(await edit(entries[2].uuid), 'CHAT_REWIND_COMPACTED');
+  running.emit({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'b1', task_type: 'local_bash' }] });
+  await until(() => host.snapshot(task.id, id).tasks !== null && stops() === 0, 'the tasks');
+  await tick();
+  assert.equal(await edit(entries[2].uuid), 'CHAT_SESSION_BUSY');
+  assert.equal(stops(), 0, 'Claude was never stopped');
+  assert.equal(host.snapshot(task.id, id).info.rewound, null, 'nothing was removed');
+  running.emit({ type: 'system', subtype: 'background_tasks_changed', tasks: [] });
+  await finish(running, id);
+  host.stop(task.id, id);
+});
+
 test('fork: a new session that reads its source until its first message', async () => {
   const { id, session, entries } = await twoTurns();
   const fork = await host.fork(task.id, id, { message_id: entries[2].uuid });

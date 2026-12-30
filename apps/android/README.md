@@ -112,7 +112,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/AskActionReceiver.kt` | A notification button the app does without opening (Confirm, Handled, Mark as done) |
 | `app/src/test/java/local/tagent/android/core/AsksTest.kt` | Tests of `Asks.kt` and of the notice's `level`, `quiet` and ask |
 | `app/src/main/java/local/tagent/android/Words.kt` | The words of the kinds the core returns (pairing refusals, update fetch errors, the VPN's engine lines, the skip-rule conversion summary, T-Music's import refusals, ...), from the string resources |
-| `app/src/main/java/local/tagent/android/WebPage.kt` | The `WebView`: settings, navigation rule, the seven bridge listeners, microphone and camera, file chooser (its own intent, several files, the camera, the clip of the answer), downloads, JavaScript dialogs, new windows |
+| `app/src/main/java/local/tagent/android/WebPage.kt` | The `WebView`: settings, navigation rule, the eight bridge listeners, microphone and camera, file chooser (its own intent, several files, the camera, the clip of the answer), downloads, JavaScript dialogs, new windows |
 | `app/src/main/java/local/tagent/android/ScanActivity.kt` | The camera scan screen with the found-engine card and the live countdown (also shows a link from another app, without the camera) |
 | `app/src/main/java/local/tagent/android/SettingsScreen.kt` | The base of every App settings screen: the top app bar with Up, the MD2 rows (icon, switch, text button, progress), the one-field dialog, the call to the engine with the login cookie |
 | `app/src/main/java/local/tagent/android/SettingsActivity.kt` | App settings, the first level: VPN, Skip ads, Floating ball, Music, Notifications, Account and security, Service settings, About, each with its state in one line |
@@ -376,6 +376,7 @@ The page finds the app by the objects the bridge puts into it (`window.tagentOpe
 | `tagentGesture` | `x,y,width,height` (CSS pixels) or `none` | the page's mouse handle: excluded from the system's edge swipe (Back) |
 | `tagentShot` | a 32-character hex id | the page asks for the ball's picture of Send to T-Agent; the answer is its data address (the page side and the button come in a later version) |
 | `tagentSpeech` | a JSON command: `{"type":"status"}` (or with `"lang"`), `{"type":"speak","id","text","lang","rate"}` (`lang`: `en-US`, `en-GB`, `zh-CN`), `{"type":"stop"}`, `{"type":"settings"}` | the page reads aloud with the phone's own text-to-speech engine (Android's WebView has no `speechSynthesis`); the answers (`status`, then `start`, `end` and `error` events with the reading's id) come back on this listener as JSON text. The contract is in `docs/design/learn-english-voice.md` |
+| `tagentMic` | `hold`, `release` | music and other players pause while the page records ("Other sound while the microphone records" in `docs/design/input.md`) |
 
 Only the picture of `tagentShot` and the answers of `tagentSpeech` go the other way, as messages on their own listener: the app runs no script in the page but App settings' fixed one (`AppSettings.SERVICE_SETTINGS_SCRIPT`). The floating ball's bridge of v2.231 to v2.238 (`tagentBall`, `tagentCopy`, `window.TAMouse`) was removed with its Wheel form. Details: `docs/design/android-floating-ball.md`.
 

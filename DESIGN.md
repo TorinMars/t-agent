@@ -43,7 +43,7 @@
 | [claude-chat.md](docs/design/claude-chat.md) | Claude chat sessions, server side: a row with `ui = chat`, the Agent SDK host (start options, flag mapping, states, lifecycle, limit, requests, queue), the API under `…/terminals/:tid/chat`, its events and history, activity, T-Attention and presence, remote engines and `terminal:claude-chat`; switching between terminal and chat, commands, attachments, usage, to-do list and background tasks, search and export, waiting messages over a restart. | 29 KB |
 | [claude-chat-decisions.md](docs/design/claude-chat-decisions.md) | Decisions that wait for the person in a Claude chat: the tools Claude records them with, limits, the shape in the snapshot and events, the routes (answer, drop, reopen) and the message an answer sends, storage, `terminal:claude-chat-decisions`. | 11 KB |
 | [claude-chat-tap-translate.md](docs/design/claude-chat-tap-translate.md) | Tap (touch) or Option+click (pointer) translation of a word, sentence and paragraph in a Claude reply, the translation of a selection, the card, what is saved to Learn and the hint. | 5 KB |
-| [claude-chat-history.md](docs/design/claude-chat-history.md) | Rewind, fork, find and export of a Claude chat: where they are, what goes back and what is refused, the pending cut, what a fork holds, the search bar, the export dialog. | 6 KB |
+| [claude-chat-history.md](docs/design/claude-chat-history.md) | Rewind, fork, find and export of a Claude chat: where they are, what goes back and what is refused, the pending cut, what a fork holds, the search bar, the export dialog. | 11 KB |
 | [claude-chat-background.md](docs/design/claude-chat-background.md) | Background results in a Claude chat: the line of a turn a background task started, when it opens, the view that does not move, and how results in a row are grouped. | 4 KB |
 | [claude-chat-commands.md](docs/design/claude-chat-commands.md) | What a Claude chat does besides messages: `!` shell commands, MCP servers, the screens of /permissions, /hooks, /memory, /status, /config and /login, their routes and capabilities. | 5 KB |
 | [shell-notebook.md](docs/design/shell-notebook.md) | The Shell notebook, server side: a notebook as a terminal row (`agent: 'notebook'`), the .ipynb file (nbformat 4.5), the output normaliser, the kernel (one shell per notebook, OSC 6973 markers, queue, Stop, restart, full-screen programs, input), the API under `…/notebooks/:tid`, its events, remote engines and `terminal:notebook`, limits. | 17 KB |
@@ -221,7 +221,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.387.0 Long background tasks in a Claude chat show a progress bar (count, failures, time left); tests report by themselves, other commands with tcli progress.
 > v2.387.1 The progress bar finds the task of a redirected command on Linux too.
 > v2.388.0 A background result in a Claude chat is one line that does not move the view; reading help and translation stay on your reply; no more stray rows for commands.
 > v2.389.0 Claude chat gets ! shell commands, an MCP screen, screens for /permissions, /hooks, /memory, /status, /config and /login, Open in terminal view, and copied text reaches your device.
@@ -241,3 +240,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.400.0 Voice input in T-Input (mic key on Android, right Option on the Mac) and automatic sending of phone copies to the shared clipboard; fixes the app list tests
 > v2.400.1 T-Input offers its dictionary right on the keyboard and gets it from your own T-Agent first, so Chinese typing no longer needs a hidden setup step
 > v2.400.2 A swipe up on the Recent row opens the recent sessions list on phones and tablets
+> v2.401.0 English suggestions, English start language and swipe-up symbols in T-Input, music pauses while voice input records, and Edit on sent chat messages

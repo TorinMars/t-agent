@@ -34,6 +34,8 @@ sealed class PageMessage {
     data class Shot(val id: String) : PageMessage()
     /** The page's reading aloud with the phone's text-to-speech engine (`tagentSpeech`, a JSON object: [SpeechMessages]); the events go back on this listener. */
     data class Speech(val command: SpeechCommand) : PageMessage()
+    /** The page records ([hold]) or has stopped: other sound pauses meanwhile (`tagentMic`, "hold" or "release"). */
+    data class Microphone(val hold: Boolean) : PageMessage()
 }
 
 object UrlPolicy {
@@ -44,7 +46,8 @@ object UrlPolicy {
     const val MESSAGE_GESTURE = "tagentGesture"
     const val MESSAGE_SHOT = "tagentShot"
     const val MESSAGE_SPEECH = "tagentSpeech"
-    val MESSAGE_NAMES = listOf(MESSAGE_OPEN, MESSAGE_HAPTIC, MESSAGE_KEYBOARD, MESSAGE_APP, MESSAGE_GESTURE, MESSAGE_SHOT, MESSAGE_SPEECH)
+    const val MESSAGE_MIC = "tagentMic"
+    val MESSAGE_NAMES = listOf(MESSAGE_OPEN, MESSAGE_HAPTIC, MESSAGE_KEYBOARD, MESSAGE_APP, MESSAGE_GESTURE, MESSAGE_SHOT, MESSAGE_SPEECH, MESSAGE_MIC)
     const val MAX_OPEN_LENGTH = 4096
 
     /**
@@ -80,7 +83,7 @@ object UrlPolicy {
     /**
      * Checks one message of the page. Only the main frame of the server's own origin may send; the body must be exactly what the listener
      * expects. `tagentOpen` takes an http(s) address (at most 4096 characters, with a host, no user or password, no spaces or control
-     * characters); `tagentGesture` takes "none" or "x,y,width,height" (GestureRect.parse); `tagentShot` takes a picture's id (32 hex digits, ShotHandoff.ID); `tagentSpeech` takes one JSON command (SpeechMessages.parse); `tagentApp` takes "settings", "edge:ready", "openApp:<id>" (AppDoors), "lang:en" or "lang:zh"; the others take a fixed word. Anything else is null and nothing happens.
+     * characters); `tagentGesture` takes "none" or "x,y,width,height" (GestureRect.parse); `tagentShot` takes a picture's id (32 hex digits, ShotHandoff.ID); `tagentSpeech` takes one JSON command (SpeechMessages.parse); `tagentApp` takes "settings", "edge:ready", "openApp:<id>" (AppDoors), "lang:en" or "lang:zh"; `tagentMic` takes "hold" or "release"; the others take a fixed word. Anything else is null and nothing happens.
      */
     fun pageMessage(name: String, body: String?, isMainFrame: Boolean, sourceOrigin: String, server: String): PageMessage? {
         if (!isMainFrame || body == null || !Urls.sameOrigin(sourceOrigin, server)) return null
@@ -107,6 +110,11 @@ object UrlPolicy {
             MESSAGE_GESTURE -> if (body == "none") PageMessage.GestureArea(null) else GestureRect.parse(body)?.let { PageMessage.GestureArea(it) }
             MESSAGE_SHOT -> if (ShotHandoff.ID.matches(body)) PageMessage.Shot(body) else null
             MESSAGE_SPEECH -> SpeechMessages.parse(body)?.let { PageMessage.Speech(it) }
+            MESSAGE_MIC -> when (body) {
+                "hold" -> PageMessage.Microphone(true)
+                "release" -> PageMessage.Microphone(false)
+                else -> null
+            }
             else -> null
         }
     }

@@ -6,13 +6,10 @@ import android.content.Context
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.MenuItem
 import android.view.View
-import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -23,7 +20,6 @@ import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.switchmaterial.SwitchMaterial
-import local.tagent.android.core.OwnRules
 import local.tagent.android.core.RouteLog
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -66,8 +62,8 @@ class RoutesActivity : AppCompatActivity() {
         val toolbar = findViewById<MaterialToolbar>(R.id.toolbar)
         toolbar.setTitle(R.string.routes_title)
         toolbar.setNavigationOnClickListener { finish() }
-        toolbar.menu.add(R.string.routes_copy).setOnMenuItemClickListener { copyAll(); true }
-        toolbar.menu.add(R.string.routes_clear).setOnMenuItemClickListener { confirmClear(); true }
+        toolbar.menu.add(R.string.routes_copy).apply { setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS) }.setOnMenuItemClickListener { copyAll(); true }
+        toolbar.menu.add(R.string.routes_clear).apply { setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS) }.setOnMenuItemClickListener { confirmClear(); true }
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.routes_root)) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)

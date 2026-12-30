@@ -1,5 +1,7 @@
 "Pinyin" = "拼音";
 "English" = "英文";
+"Chinese mode mark" = "中";
+"English mode mark" = "英";
 "Voice input (hold right Option)" = "语音输入（按住右 Option）";
 "release to insert · Esc cancels" = "松开插入 · Esc 取消";
 "Waiting for the last words…" = "正在等待最后几个字…";

@@ -2,7 +2,7 @@ import AppKit
 import TInputKit
 import TInputRime
 
-/// What the whole process shares: the engine, the mode, the candidate window and the menu bar item.
+/// What the whole process shares: the engine, the mode, the candidate window and the input menu.
 final class AppContext {
     static let shared = AppContext()
 
@@ -10,7 +10,8 @@ final class AppContext {
     let panel = CandidatePanel()
     let voice = VoiceInput()
     private(set) lazy var words = Words()
-    private(set) lazy var indicator = ModeIndicator(modes: modes)
+    private(set) lazy var inputMenu = InputMenu(modes: modes)
+    private(set) lazy var bubble = ModeBubble(modes: modes)
     private var rime: RimeLibrary?
     /// The controller of the text field being typed in.
     weak var active: TInputController?
@@ -25,7 +26,10 @@ final class AppContext {
     /// Loads librime and compiles the dictionaries in the background. Until that is done,
     /// keys type plain Latin letters.
     func start() {
-        modes.onChange = { [weak self] _ in self?.indicator.update() }
+        modes.onChange = { [weak self] _ in
+            self?.inputMenu.changed()
+            self?.bubble.modeChanged()
+        }
         do {
             try RimeLibrary.installPatches(from: Self.patches, into: Self.userData)
             rime = try RimeLibrary(sharedData: Self.sharedData, userData: Self.userData)
@@ -35,7 +39,7 @@ final class AppContext {
             // No engine: the input method still passes every key through.
             NSLog("T-Input: the engine could not start")
         }
-        indicator.connect()
+        inputMenu.connect()
     }
 
     func makeEngine() -> InputEngine { rime?.makeSession() ?? NoEngine() }

@@ -6,7 +6,7 @@ The macOS input method (InputMethodKit, Swift). Design: [../../docs/design/input
 |---|---|
 | `Sources/TInputKit/` | Key handling and the Chinese/English mode; no engine, no window. |
 | `Sources/TInputRime/`, `Sources/CRime/` | The librime wrapper. |
-| `Sources/TInput/` | The app: input controller, candidate window, menu bar item (merged into T-Agent.app's while it runs). |
+| `Sources/TInput/` | The app: input controller, candidate window, the mode under the cursor, the input menu (also in T-Agent.app's while it runs). |
 | `Sources/rime-check/` | Command-line check of the engine with the shipped data (spike S1). |
 | `Tests/TInputKitTests/` | Unit tests of the key handling. |
 | `Resources/` | `Info.plist` and the English and Chinese texts. |
@@ -20,6 +20,10 @@ apps/input-macos/scripts/build.sh   # apps/input-macos/dist/T-Input.app (also: n
 ```
 
 `swift test` alone runs the unit tests (from this folder, after `python3 -I ../input-shared/fetch.py librime-macos` once).
+
+## The mode
+
+A Shift tap switches Chinese and English. A small bubble under the text cursor says which, after a switch and on entering a text field. The menu bar shows no mode. "The mode under the cursor" in [../../docs/design/input.md](../../docs/design/input.md).
 
 ## Voice input
 
@@ -36,6 +40,8 @@ Installing changes the Mac and **needs the owner's approval**; no script does it
 5. Choose T-Input in the input menu. The first use compiles the dictionaries (a few seconds; plain letters until then).
 
 It keeps its compiled dictionaries and learned words in `~/Library/Application Support/T-Input/`.
+
+`apps/input-macos/dist/T-Input.app/Contents/MacOS/TInput --render-bubble <file.png>` draws the two marks of the mode bubble (also `--render-candidates`, `--render-voice`).
 
 To replace an installed copy: choose another input method, `killall TInput`, repeat steps 1 and 2.
 

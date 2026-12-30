@@ -92,7 +92,7 @@ test('the Mac input menu icon is a template, so macOS colours it for a dark and 
   assert.match(plist, /<key>tsInputMethodIconFileKey<\/key>\s*<string>icon\.tiff<\/string>/);
   assert.match(plist, /<key>TISIconIsTemplate<\/key>\s*<true\/>/);
   // A template icon is drawn from its alpha, so the drawing it comes from stays black only.
-  const drawing = read('apps/input-macos/Sources/TInput/ModeIndicator.swift').match(/static func icon\([\s\S]*?\n    }/)[0];
+  const drawing = read('apps/input-macos/Sources/TInput/InputMenu.swift').match(/static func icon\([\s\S]*?\n    }/)[0];
   assert.deepEqual([...new Set(drawing.match(/NSColor\.\w+/g))], ['NSColor.black']);
 });
 
@@ -102,13 +102,28 @@ test('T-Input and the Mac app use the same notification names, keys and identifi
   const constants = source => new Map([...source.matchAll(/static let (\w+) = "([^"]*)"/g)].map(m => [m[1], m[2]]));
   const ours = constants(input);
   const theirs = constants(app);
-  for (const key of ['stateName', 'queryName', 'shownName', 'commandName', 'jsonKey', 'pidKey', 'commandKey']) {
+  for (const key of ['stateName', 'queryName', 'commandName', 'jsonKey', 'pidKey', 'commandKey']) {
     assert.ok(ours.get(key), key);
     assert.equal(theirs.get(key), ours.get(key), key);
   }
   assert.match(read('apps/input-macos/Resources/Info.plist'), new RegExp(`<string>${theirs.get('inputBundleID').replaceAll('.', '\\.')}</string>`));
-  assert.ok(read('scripts/build-mac-app.js').includes(`'${ours.get('appBundleID')}'`));
+  // The app still answers each state: an older T-Input hides the menu bar item it had of its own.
+  assert.equal(theirs.get('shownName'), 'local.t-agent.input.shown');
   // The app sends back the ids it was given and knows none of its own; T-Input's list is the only one.
   const ids = [...input.matchAll(/case \w+ = "([^"]+)"/g)].map(m => m[1]);
   assert.equal(new Set(ids).size, 10);
+});
+
+test('the menu bar shows no input mode: T-Input has no item of its own and the app draws its icon alone', () => {
+  const swift = dir => walk(path.join(ROOT, dir)).filter(file => file.endsWith('.swift')).map(file => fs.readFileSync(file, 'utf8')).join('\n');
+  assert.doesNotMatch(swift('apps/input-macos/Sources'), /NSStatusBar|NSStatusItem/);
+  assert.doesNotMatch(swift('apps/macos'), /setInputMode|inputModeMark/);
+});
+
+test('the mode under the cursor has a mark for both modes in both languages', () => {
+  const marks = folder => Object.fromEntries([...read(`apps/input-macos/Resources/${folder}.lproj/Localizable.strings`)
+    .matchAll(/^"(Chinese|English) mode mark" = "([^"]*)";$/gm)]
+    .map(m => [m[1], m[2].replace(/\\U([0-9A-F]{4})/g, (_, code) => String.fromCharCode(parseInt(code, 16)))]));
+  assert.deepEqual(marks('en'), { Chinese: '\u4e2d', English: 'A' });
+  assert.deepEqual(marks('zh-Hans'), { Chinese: '\u4e2d', English: '\u82f1' });
 });

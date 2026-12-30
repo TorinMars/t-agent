@@ -189,14 +189,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         for entry in buildMenuItems(entries(), target: self, action: #selector(choose(_:))) { menu.addItem(entry) }
     }
 
-    /// The mode of T-Input beside the icon, nil for the icon alone.
-    func setInputMode(_ mode: InputModeMark?) {
-        item.length = mode == nil ? NSStatusItem.squareLength : NSStatusItem.variableLength
-        item.button?.imagePosition = mode == nil ? .imageOnly : .imageLeading
-        item.button?.title = mode?.label ?? ""
-        item.button?.setAccessibilityLabel(mode.map { "T-Agent, T-Input \($0.name)" } ?? "T-Agent")
-    }
-
     func setToolTip(_ text: String) { item.button?.toolTip = text }
 
     @objc func choose(_ sender: NSMenuItem) {

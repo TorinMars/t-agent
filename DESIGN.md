@@ -222,7 +222,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.401.1 The T-Attention steward no longer approves permission requests; they always go straight to you
 > v2.402.0 T-Agent Browser is part of the Android app: its own icon once turned on, the default-browser role, bars that hide while scrolling
 > v2.403.0 Settings, Translation: choose what Send does (as typed, translated, or translate into the box) and what releasing the mic does (four choices)
 > v2.404.0 T-Input: export, import and sync of learned words on Android and Mac, off until turned on
@@ -242,3 +241,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.410.1 T-Input: tap shift twice for caps lock, shift works in Chinese mode, and a comma key sits beside the space bar.
 > v2.410.2 Mac: the one menu bar icon shows T, Chinese or A for the input mode; the mark under the cursor is removed
 > v2.410.3 Chat accepts pictures up to 20 MB and scales large ones down before they reach Claude
+> v2.410.4 New icons for T-Agent and the phone browser

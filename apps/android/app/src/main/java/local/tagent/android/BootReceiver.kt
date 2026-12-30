@@ -24,5 +24,10 @@ class BootReceiver : BroadcastReceiver() {
         MeshRestorer.restore(context, if (reason == VpnRestore.Reason.BOOT) MeshRestore.Reason.BOOT else MeshRestore.Reason.UPDATE)
         VpnRestorer.restore(context, reason)
         AdbForwardService.sync(context)
+        // Music that was on when the update ended the process plays again (not after a restart of the phone).
+        if (reason == VpnRestore.Reason.UPDATE) {
+            val pending = goAsync()
+            MusicResume.check(context, foreground = true) { pending.finish() }
+        }
     }
 }

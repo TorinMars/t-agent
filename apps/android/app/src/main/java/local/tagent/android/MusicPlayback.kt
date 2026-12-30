@@ -29,8 +29,9 @@ import java.util.concurrent.Executors
  * screens reach it through [MusicService.playback] once they are connected (one process). Everything runs on the main thread except the file and the
  * library reads.
  *
- * The state is saved on a pause, on a change of song or of the queue, and when the service stops; never on a timer. It is restored when the service starts,
- * without preparing the player, so nothing plays and no notification shows until the person presses play.
+ * The state is saved when playback starts or stops, on a change of song or of the queue, and when the service stops; never on a timer. It is restored when
+ * the service starts, without preparing the player, so nothing plays and no notification shows until the person presses play, unless the app restarted while
+ * music was on ([resumeAfterRestart]).
  */
 @OptIn(UnstableApi::class)
 class MusicPlayback(private val context: Context, val player: ExoPlayer) : Player.Listener {
@@ -40,7 +41,10 @@ class MusicPlayback(private val context: Context, val player: ExoPlayer) : Playe
     private val listeners = LinkedHashSet<() -> Unit>()
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
-    private val stateFile = File(File(context.filesDir, "music"), "queue.json")
+    private val stateFile = MusicResume.stateFile(context)
+
+    /** A resume asked for before the saved queue was in the player. */
+    private var resumeAsked: ((Boolean) -> Unit)? = null
 
     /** The person acted before the saved queue was read: the saved one is not put back over theirs. */
     private var userActed = false
@@ -278,14 +282,21 @@ class MusicPlayback(private val context: Context, val player: ExoPlayer) : Playe
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
-        if (!isPlaying) save()
+        save()
         onPlayingChanged?.invoke(isPlaying)
         changed()
     }
 
-    override fun onPlaybackStateChanged(playbackState: Int) = changed()
+    override fun onPlaybackStateChanged(playbackState: Int) {
+        if (playbackState == Player.STATE_ENDED) save()
+        changed()
+    }
 
-    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = changed()
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        if (playWhenReady) MusicResume.drop()
+        save()
+        changed()
+    }
 
     /**
      * A song that cannot be played (its file is gone, or the phone cannot decode it) is skipped: it leaves the queue, the next one plays, and one line says so.
@@ -321,29 +332,50 @@ class MusicPlayback(private val context: Context, val player: ExoPlayer) : Playe
         changed()
     }
 
-    /** Writes the queue's state (on a background thread). Before the saved state was read, nothing is written over it unless the person acted. */
-    fun save() {
-        if (!restored && !userActed) return
-        val text = MusicStateFile.encode(MusicStateFile.of(queue, if (queue.isEmpty) 0 else player.currentPosition))
+    /**
+     * Writes the queue's state (on a background thread, then [after] there). Before the saved state was read, nothing is written over it unless the person
+     * acted. While a resume is still pending, its mark and its time are kept, so that another end of the process does not lose it.
+     */
+    fun save(after: (() -> Unit)? = null) {
+        if (!restored && !userActed || io.isShutdown) {
+            after?.invoke()
+            return
+        }
+        if (userActed) MusicResume.drop()
+        val pending = MusicResume.pending(context)
+        val state = MusicStateFile.of(
+            queue,
+            if (queue.isEmpty) 0 else player.currentPosition,
+            playing = pending != null || wantsToPlay,
+            savedAtMs = pending?.savedAtMs ?: System.currentTimeMillis(),
+        )
+        val text = MusicStateFile.encode(state)
         io.execute {
-            stateFile.parentFile?.mkdirs()
-            val atomic = AtomicFile(stateFile)
-            val out = try {
-                atomic.startWrite()
-            } catch (e: Exception) {
-                return@execute
-            }
-            try {
-                out.write(text.toByteArray(Charsets.UTF_8))
-                atomic.finishWrite(out)
-            } catch (e: Exception) {
-                atomic.failWrite(out)
-            }
+            write(text)
+            after?.invoke()
+        }
+    }
+
+    private fun write(text: String) {
+        stateFile.parentFile?.mkdirs()
+        val atomic = AtomicFile(stateFile)
+        val out = try {
+            atomic.startWrite()
+        } catch (e: Exception) {
+            return
+        }
+        try {
+            out.write(text.toByteArray(Charsets.UTF_8))
+            atomic.finishWrite(out)
+        } catch (e: Exception) {
+            atomic.failWrite(out)
         }
     }
 
     /** The saved state against the songs on the phone now (blocking: a background thread). */
     fun readSaved(): MusicSavedState {
+        // What the process before left is read before anything here writes the file.
+        MusicResume.pending(context)
         MusicLibrarySource.songsBlocking(context)
         val text = try {
             if (stateFile.isFile) AtomicFile(stateFile).readFully().toString(Charsets.UTF_8) else null
@@ -361,17 +393,39 @@ class MusicPlayback(private val context: Context, val player: ExoPlayer) : Playe
         io.execute {
             val state = readSaved()
             main.post {
-                restored = true
-                if (userActed) return@post
-                val songs = state.ids.mapNotNull(::song)
-                if (songs.size != state.ids.size) return@post
-                remember(songs)
-                queue.restore(state.ids, state.current, state.order, state.shuffle, state.repeat)
-                if (!queue.isEmpty) player.setMediaItems(songs.map(::item), queue.current, state.positionMs)
-                syncModes()
-                changed()
+                putBack(state)
+                resumeAsked?.let(::tryResume)
+                resumeAsked = null
             }
         }
+    }
+
+    private fun putBack(state: MusicSavedState) {
+        restored = true
+        if (userActed) return
+        val songs = state.ids.mapNotNull(::song)
+        if (songs.size != state.ids.size) return
+        remember(songs)
+        queue.restore(state.ids, state.current, state.order, state.shuffle, state.repeat)
+        if (!queue.isEmpty) player.setMediaItems(songs.map(::item), queue.current, state.positionMs)
+        syncModes()
+        changed()
+    }
+
+    /**
+     * Music was on when the process before ended: plays again at the saved place, once. [done] says whether it did; it did not when the resume is too old
+     * or already used, or the song that played is gone.
+     */
+    fun resumeAfterRestart(done: (Boolean) -> Unit) {
+        if (restored) tryResume(done) else resumeAsked = done
+    }
+
+    private fun tryResume(done: (Boolean) -> Unit) {
+        val before = MusicResume.pending(context)
+        MusicResume.drop()
+        val same = before != null && !userActed && queue.currentId == before.ids[before.current]
+        if (same) resume() else save()
+        done(same)
     }
 
     /** The service stops: the state is saved once more. */

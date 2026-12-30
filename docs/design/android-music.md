@@ -45,8 +45,17 @@ MD2 dark, phone first; the lists keep their place on a rotation (`configChanges`
 
 ## The queue's state
 
-- **Saved** (`core/MusicState.kt`, `files/music/queue.json`, atomic writes on a background thread): the song ids, the current one, the position, shuffle with its order, and repeat; on a pause, on a change of song or of the queue, and when the service stops. Never on a timer.
-- **Restored** when the service starts, without preparing the player: the queue is back at its place and nothing plays and no notification shows until the person presses play. Songs no longer on the phone are left out; when the current one is gone the next one in play order starts at 0. A damaged or foreign file is ignored (an empty queue), never a crash.
+- **Saved** (`core/MusicState.kt`, `files/music/queue.json`, atomic writes on a background thread): the song ids, the current one, the position, shuffle with its order, repeat, whether playback was on (`playing`: what the player is meant to do, so a call, a prompt or voice input leaves it on) and when it was saved (`saved_at`; a file without them means not playing); when playback starts or stops, on a change of song or of the queue, and when the service stops. Never on a timer.
+- **Restored** when the service starts, without preparing the player: the queue is back at its place and nothing plays and no notification shows until the person presses play (except after a restart while music was on, below). Songs no longer on the phone are left out; when the current one is gone the next one in play order starts at 0. A damaged or foreign file is ignored (an empty queue), never a crash.
+
+## Coming back after a restart
+
+The owner, 2026-12-30: music that was playing before the app restarted plays again (`MusicResume.kt`, the rule `MusicResumeRule` in `core/MusicState.kt`).
+
+- **When**: the file says playing and was saved at most 15 minutes ago, since the phone's last start. Never after a reboot. Not while another app is playing, and not without the music permission.
+- **Triggers**: after an update (`MY_PACKAGE_REPLACED` in `BootReceiver`; the service starts as a foreground service, with a plain "T-Music" notification until the player's takes its place), and when the main screen or a music screen is next opened after the process ended (a crash, a system stop, a refused start).
+- **Once**: what the process before left is read once, before this process writes the file, and dropped as soon as anything plays or the person acts. Until then later saves keep its mark and time. A song that is gone or a refused start of playback leaves it paused.
+- **Position**: written right before the updater hands the new version to the installer (`MusicService.saveBeforeInstall`), which also restarts the 15 minutes, so one very long song still resumes; also when the task is swiped away and when Android asks for memory. An install from elsewhere, or a crash, resumes at the last saved place (the start of the song, or the last pause or seek while paused), and is refused when that save is older than 15 minutes.
 
 ## Playlists and favourites
 

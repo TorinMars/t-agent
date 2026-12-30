@@ -4,12 +4,18 @@ import android.app.PendingIntent
 import android.app.TaskStackBuilder
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
+import androidx.core.app.NotificationChannelCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -43,7 +49,9 @@ import local.tagent.android.core.Notices
 import local.tagent.android.core.Song
 import java.io.IOException
 import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * T-Music's playback service ("Playback" in docs/design/android-music.md): a Media3 MediaSessionService with an audio-only ExoPlayer and one media session.
@@ -69,6 +77,25 @@ class MusicService : MediaSessionService() {
             private set
 
         const val CHANNEL_ID = "music"
+
+        /** The start of [MusicResume]: play again what was on when the process ended. */
+        const val ACTION_RESUME = "local.tagent.android.MUSIC_RESUME"
+
+        /** With [ACTION_RESUME]: started with startForegroundService, so a notification must show at once. */
+        const val EXTRA_FOREGROUND = "foreground"
+
+        /**
+         * The place and the time are written before something that ends the process without a callback (the install of an update). Called on a
+         * background thread; waits for the write, at most two seconds.
+         */
+        fun saveBeforeInstall() {
+            val written = CountDownLatch(1)
+            Handler(Looper.getMainLooper()).post {
+                val current = playback
+                if (current == null) written.countDown() else current.save { written.countDown() }
+            }
+            written.await(2, TimeUnit.SECONDS)
+        }
 
         /** A paused player stops the service this long after the pause: the library's foreground time after a pause, and a minute more. */
         val IDLE_STOP_MS = MediaSessionService.DEFAULT_FOREGROUND_SERVICE_TIMEOUT_MS + 60_000
@@ -109,6 +136,60 @@ class MusicService : MediaSessionService() {
         playback = made
         made.restore()
         main.postDelayed(stopWhenIdle, IDLE_STOP_MS)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_RESUME) resumeAfterRestart(intent.getBooleanExtra(EXTRA_FOREGROUND, false), startId)
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    /**
+     * Without a screen (after an update) the service is foreground before anything is read, as Android requires, with the media notification's own id, so
+     * the real one takes its place; when nothing is resumed it goes away again.
+     */
+    private fun resumeAfterRestart(foreground: Boolean, startId: Int) {
+        MusicResume.started()
+        val current = playback ?: return
+        val made = session ?: return
+        if (foreground && !current.wantsToPlay && !showStarting()) return stopSelf(startId)
+        // The library shows the notification only for a session it knows; no controller may have connected yet.
+        addSession(made)
+        current.resumeAfterRestart { resumed ->
+            if (!resumed && foreground && !current.wantsToPlay) {
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
+            }
+        }
+    }
+
+    private fun showStarting(): Boolean = try {
+        NotificationManagerCompat.from(this).createNotificationChannel(
+            NotificationChannelCompat.Builder(CHANNEL_ID, NotificationManagerCompat.IMPORTANCE_LOW).setName(getString(R.string.music_channel)).build(),
+        )
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_music)
+            .setContentTitle(getString(R.string.music_app_name))
+            .setContentIntent(sessionActivity())
+            .setSilent(true)
+            .build()
+        ServiceCompat.startForeground(
+            this, Notices.ID_MUSIC, notification,
+            if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0,
+        )
+        true
+    } catch (e: Exception) {
+        false
+    }
+
+    // Two places without a timer where the saved position gets newer while music plays.
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        playback?.save()
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        playback?.save()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session

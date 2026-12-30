@@ -143,6 +143,7 @@ abstract class MusicScreen : AppCompatActivity() {
         MusicLock.screenStarted(this)
         if (MusicLock.needed(this)) showLock() else hideLock()
         connect()
+        MusicResume.check(this)
         watch.start()
         MusicLibrarySource.listen(libraryListener)
         MusicPlaylistStore.listen(playlistsListener)

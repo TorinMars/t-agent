@@ -1,8 +1,9 @@
 package local.tagent.android.core
 
 // The saved state of T-Music's queue ("The queue's state" in docs/design/android-music.md): the songs, the current one, where in it, shuffle with its order,
-// and repeat. Written on pause, on a change of song and when the service stops (never on a timer), read when the service starts; the player is then prepared
-// at that place without playing. Per device on purpose: it names songs (MediaStore ids) that exist only on this phone. Pure: MusicPlayback.kt keeps the file.
+// and repeat, whether playback was on and when it was saved. Written when playback starts or pauses, on a change of song and when the service stops (never on a
+// timer), read when the service starts; the player is then put at that place, and plays only when the app restarted while music was on ([MusicResumeRule]).
+// Per device on purpose: it names songs (MediaStore ids) that exist only on this phone. Pure: MusicPlayback.kt keeps the file.
 
 data class MusicSavedState(
     val ids: List<Long>,
@@ -12,10 +13,14 @@ data class MusicSavedState(
     /** The shuffle order (a permutation of the indices of [ids]), or null to make a new one. */
     val order: IntArray?,
     val repeat: RepeatMode,
+    /** Playback was meant to be on (a short interruption such as a call or voice input leaves it on). */
+    val playing: Boolean = false,
+    /** When the state was written (wall clock, milliseconds); 0 when the file does not say. */
+    val savedAtMs: Long = 0,
 ) {
     override fun equals(other: Any?): Boolean = other is MusicSavedState && ids == other.ids && current == other.current &&
         positionMs == other.positionMs && shuffle == other.shuffle && repeat == other.repeat &&
-        order.contentEquals(other.order)
+        order.contentEquals(other.order) && playing == other.playing && savedAtMs == other.savedAtMs
 
     override fun hashCode(): Int = ids.hashCode() * 31 + current
 
@@ -30,8 +35,9 @@ object MusicStateFile {
     /** The most songs a saved queue keeps (a queue of a whole large library stays a small file). */
     const val MAX_SONGS = 20_000
 
-    fun of(queue: MusicQueue, positionMs: Long): MusicSavedState =
-        MusicSavedState(queue.items.toList(), queue.current, positionMs.coerceAtLeast(0), queue.shuffle, queue.order, queue.repeat)
+    fun of(queue: MusicQueue, positionMs: Long, playing: Boolean = false, savedAtMs: Long = 0): MusicSavedState = MusicSavedState(
+        queue.items.toList(), queue.current, positionMs.coerceAtLeast(0), queue.shuffle, queue.order, queue.repeat, playing && !queue.isEmpty, savedAtMs,
+    )
 
     fun encode(state: MusicSavedState): String {
         val ids = state.ids.take(MAX_SONGS)
@@ -45,6 +51,8 @@ object MusicStateFile {
                 "shuffle" to state.shuffle,
                 "order" to order?.toList(),
                 "repeat" to state.repeat.name.lowercase(),
+                "playing" to state.playing,
+                "saved_at" to state.savedAtMs,
             ),
         )
     }
@@ -68,7 +76,10 @@ object MusicStateFile {
                 else -> RepeatMode.OFF
             }
             if (ids.isEmpty()) return MusicSavedState.EMPTY.copy(shuffle = shuffle, repeat = repeat)
-            MusicSavedState(ids, current.coerceIn(0, ids.size - 1), position, shuffle, order, repeat)
+            // A file of an older version has neither: not playing.
+            val playing = root["playing"] as? Boolean ?: false
+            val savedAt = (root["saved_at"] as? Double)?.toLong()?.coerceAtLeast(0) ?: 0
+            MusicSavedState(ids, current.coerceIn(0, ids.size - 1), position, shuffle, order, repeat, playing, savedAt)
         } catch (e: JsonException) {
             MusicSavedState.EMPTY
         }
@@ -93,6 +104,22 @@ object MusicStateFile {
             val at = playOrder.indexOf(state.current)
             current = (playOrder.drop(at + 1) + playOrder.take(maxOf(at, 0))).map { newIndex[it] }.firstOrNull { it >= 0 } ?: 0
         }
-        return MusicSavedState(keep.map { state.ids[it] }, current, position, state.shuffle, order, state.repeat)
+        return MusicSavedState(keep.map { state.ids[it] }, current, position, state.shuffle, order, state.repeat, state.playing, state.savedAtMs)
+    }
+}
+
+/** Whether music that was on when the app's process ended starts again ("Coming back after a restart" in docs/design/android-music.md). */
+object MusicResumeRule {
+    /** An older save is left paused: the person has moved on. */
+    const val MAX_AGE_MS = 15 * 60_000L
+
+    /**
+     * [nowMs] the wall clock, [sinceBootMs] the time since the phone started: a state saved before the last start of the phone never resumes, and neither does
+     * one from the future (the clock was changed).
+     */
+    fun shouldResume(state: MusicSavedState, nowMs: Long, sinceBootMs: Long): Boolean {
+        if (!state.playing || state.current !in state.ids.indices) return false
+        val age = nowMs - state.savedAtMs
+        return age in 0..MAX_AGE_MS && age <= sinceBootMs
     }
 }

@@ -1376,6 +1376,10 @@ test('T-Music: a local player with a media session, its own launcher icon, no st
     assert.doesNotMatch(read(path.join(KOTLIN, name)), /scheduleAtFixedRate|Timer\(\)|WorkManager|AlarmManager/, `${name} has a timer`);
   }
   assert.match(service, /pauseAllPlayersAndStopSelf\(\)/);
+  // Music that was on when the process ended comes back after an update and on the next opening, never after a start of the phone.
+  assert.match(read(path.join(KOTLIN, 'BootReceiver.kt')), /if \(reason == VpnRestore\.Reason\.UPDATE\) \{\s+val pending = goAsync\(\)\s+MusicResume\.check\(context, foreground = true\)/);
+  for (const name of ['MainActivity.kt', 'MusicScreen.kt']) assert.match(read(path.join(KOTLIN, name)), /MusicResume\.check\(this\)/, `${name} does not resume`);
+  assert.match(read(path.join(KOTLIN, 'Updater.kt')), /MusicService\.saveBeforeInstall\(\)\s+session\.commit\(/);
   // The playlists and the settings are of this phone, with the reason.
   assert.match(read(path.join(KOTLIN, 'MusicPlaylistStore.kt')), /Per device on purpose/);
   assert.match(read(path.join(CORE, 'MusicSettings.kt')), /Per device on purpose/);

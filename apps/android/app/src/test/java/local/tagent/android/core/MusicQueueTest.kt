@@ -209,4 +209,34 @@ class MusicQueueTest {
         assertEquals(emptyList<Long>(), MusicStateFile.against(state) { false }.ids)
         assertEquals(state, MusicStateFile.against(state) { true })
     }
+
+    @Test
+    fun theSavedStateSaysWhetherMusicWasOnAndWhen() {
+        val q = MusicQueue().apply { set(listOf(1L, 2L), 1) }
+        val saved = MusicStateFile.of(q, 5_000, playing = true, savedAtMs = 1_800_000_000_123)
+        assertEquals(saved, MusicStateFile.decode(MusicStateFile.encode(saved)))
+        // An older file has neither field: not playing.
+        val old = MusicStateFile.decode("{\"v\":1,\"ids\":[1,2],\"current\":1,\"position_ms\":5000}")
+        assertFalse(old.playing)
+        assertEquals(0L, old.savedAtMs)
+        // Songs that left the phone do not change the mark; an empty queue is never playing.
+        assertTrue(MusicStateFile.against(saved) { it != 1L }.playing)
+        assertFalse(MusicStateFile.of(MusicQueue(), 0, playing = true, savedAtMs = 1).playing)
+    }
+
+    @Test
+    fun musicResumesOnlyWhenItWasOnAShortWhileAgoSinceThePhoneStarted() {
+        val now = 1_800_000_000_000
+        val hour = 3_600_000L
+        fun state(age: Long, playing: Boolean = true) =
+            MusicStateFile.of(MusicQueue().apply { set(listOf(1L), 0) }, 0, playing, now - age)
+        assertTrue(MusicResumeRule.shouldResume(state(0), now, hour))
+        assertTrue(MusicResumeRule.shouldResume(state(MusicResumeRule.MAX_AGE_MS), now, hour))
+        assertFalse(MusicResumeRule.shouldResume(state(MusicResumeRule.MAX_AGE_MS + 1), now, hour))
+        assertFalse(MusicResumeRule.shouldResume(state(1_000, playing = false), now, hour))
+        // Saved before the phone's last start, or in the future.
+        assertFalse(MusicResumeRule.shouldResume(state(120_000), now, 60_000))
+        assertFalse(MusicResumeRule.shouldResume(state(-1), now, hour))
+        assertFalse(MusicResumeRule.shouldResume(MusicSavedState.EMPTY.copy(playing = true, savedAtMs = now), now, hour))
+    }
 }

@@ -278,6 +278,8 @@ class Updater private constructor(private val context: Context) {
                         .putExtra(EXTRA_BY_PERSON, byPerson)
                         .putExtra(EXTRA_VERSION, version)
                     val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+                    // The install ends the process without a callback: T-Music's place is written first.
+                    MusicService.saveBeforeInstall()
                     session.commit(PendingIntent.getBroadcast(context, id, status, flags).intentSender)
                 }
             } catch (e: Exception) {
@@ -314,6 +316,7 @@ class Updater private constructor(private val context: Context) {
                 @Suppress("DEPRECATION")
                 val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
                 if (byPerson && confirm != null) {
+                    MusicService.playback?.save()
                     context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 } else {
                     // Not now: the session is dropped, and the page offers Install the next time the app is open.

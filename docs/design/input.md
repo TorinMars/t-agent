@@ -46,6 +46,18 @@ Chinese first, English inside it, with the speech service chosen in T-Agent (Ten
 - **When it cannot work** it says why on the screen: signed out, no connection, no permission, not set up, the engine is not the main one, or what the provider refused.
 - **Open:** whether macOS lets an input method record (spike S5, [input-phases.md](input-phases.md)). The build is signed ad hoc, so macOS may ask for the microphone again after each rebuild. If an input method cannot record, the fallback of "Mac input method" in [app-merge.md](app-merge.md) (T-Agent.app records) is still to build.
 
+## Other sound while the microphone records
+
+The owner's request (2026-12-30): music stops while voice input records on the phone and starts again when the input is done.
+
+- **What pauses it.** The app asks Android for transient audio focus (`AUDIOFOCUS_GAIN_TRANSIENT`, not "may duck", so players pause instead of getting quieter) when a recording starts, and gives it back when it ends. A player resumes only what it paused itself, so nothing that was silent starts. T-Music pauses and resumes the same way. A player that ignores audio focus keeps playing. A tap on a microphone too short to be a recording may pause the music for a moment.
+- **Ends of a recording.** Released, cancelled, too short, the time limit, an error, voice input turned off; the keyboard hidden or another field; the page closed, reloaded, its process ended, or the app in the background; a process that ends loses its focus by itself. The words that are still being recognised do not keep the music paused.
+- **The keyboard** holds it from the press of the mic key until the recorder stops (`keyboard/voice/SoundHold.kt`: the rules; `SoundFocus.kt`: Android).
+- **The page in the app** (the chat and terminal microphone, the Recent row, the steward and assignee tiles, "Say it") tells the app `hold` and `release` on the `tagentMic` listener ([android-app.md](android-app.md)). `public/js/voice-input.js` counts who holds (`VoiceInput.holdSound()` returns the function that lets go), holds from the press until the microphone is switched off, and never while the page is hidden. A microphone that is only kept ready holds nothing.
+- **A voice conversation** ([attention-steward.md](attention-steward.md)) holds it from its start to its end, so the music does not come back while the steward thinks or speaks.
+- **A spoken cloud answer of the steward** pauses music while it plays and lets it go on after. In the app it plays through Web Audio (`webAudioElement` in `cloud-voice.mjs`): a WebView's `<audio>` takes the audio focus for good with a sound of more than a few seconds (seen on the emulator), and the music would not come back. Other sounds of the page that use `<audio>` (Learn's cloud voice) still do that.
+- **A browser** without the app changes nothing: the page has no way to ask.
+
 ## Clipboard auto-send
 
 While T-Input is the selected Android keyboard, new text copies go to the shared clipboard ([shared-clipboard.md](shared-clipboard.md)). The keyboard hears the copy (`clip/ClipSender.kt`), decides (`core/ClipAutoSend.kt`) and hands the text to the main process, which sends it under the app's own switches: the app is on and "Share this phone's clipboard" is on.

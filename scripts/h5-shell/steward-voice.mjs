@@ -161,6 +161,8 @@ export function createStewardVoice(ui, store, { win = typeof window !== 'undefin
     prime();
     pending = null;
     toldApp = false;
+    // Music stays paused until the conversation ends, not only while the microphone records.
+    const unhush = win.VoiceInput.holdSound ? win.VoiceInput.holdSound() : () => {};
     const made = createVoiceLoop({
       recorder: current,
       speaker: { speak: (text, done) => read(text, done), stop: stopReading },
@@ -168,6 +170,7 @@ export function createStewardVoice(ui, store, { win = typeof window !== 'undefin
       timers: { set: (fn, ms) => win.setTimeout(fn, ms), clear: id => win.clearTimeout(id) },
       onState: next => emit({ talk: next.phase === 'idle' ? null : next }),
       onEnd: reason => {
+        unhush();
         if (loop === made) loop = null;
         pending = null;
         emit({ talk: null });

@@ -415,6 +415,23 @@ const VoiceInput = (() => {
 
   const warmAvailable = () => Boolean(typeof navigator !== 'undefined' && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (window.AudioContext || window.webkitAudioContext));
   const hidden = () => typeof document !== 'undefined' && Boolean(document.hidden);
+  // Other sound (music) makes way while the page records: the Android app is told over its `tagentMic` listener ("Other sound while the microphone
+  // records" in docs/design/input.md). A browser has no such listener. Several may hold at once (a voice conversation and its recordings).
+  const sound = { holds: 0, told: false };
+  function tellSound() {
+    const app = window.tagentMic;
+    const wanted = sound.holds > 0 && !hidden();
+    if (!app || wanted === sound.told) return;
+    sound.told = wanted;
+    app.postMessage(wanted ? 'hold' : 'release');
+  }
+  // Returns the function that lets go (calling it again does nothing).
+  function holdSound() {
+    let held = true;
+    sound.holds += 1;
+    tellSound();
+    return () => { if (!held) return; held = false; sound.holds -= 1; tellSound(); };
+  }
   const intended = () => [...pool.intents.values()].some(intent => intent.on);
   const keeps = () => voice.enabled && !hidden() && (pool.wanted || intended() || Date.now() < pool.lingerUntil);
   const tracksEnded = graph => graph.stream.getTracks().some(track => track.readyState !== 'live') || graph.context.state === 'closed';
@@ -584,7 +601,7 @@ const VoiceInput = (() => {
     applyEnabled(value);
   }
   if (typeof document !== 'undefined' && document.addEventListener && typeof window !== 'undefined' && window.addEventListener) {
-    document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); else void warmUp(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); else void warmUp(); tellSound(); });
     window.addEventListener('pagehide', letGo);
     // Turned off in another tab of this browser: this tab must not keep the microphone either.
     window.addEventListener('storage', event => { if (event.key === ENABLED_KEY) applyEnabled(event.newValue !== '0'); });
@@ -602,6 +619,7 @@ const VoiceInput = (() => {
     let state = 'idle';
     let recognizer, graph, resampler, stopTimer, limitTimer;
     let holdsMic = false; // counted in pool.recording
+    let unhush = null; // lets other sound go on again (holdSound)
     let live = false, startedAt = 0, timing = null; // this recording: whether a block has come, when it was pressed, and its start delays
     let liveAt = 0, noSound = false, unwatch = null; // when it went live, whether its audio was all zeros, and what takes the `mute` listener off
     let committed = '', partial = '';
@@ -694,6 +712,7 @@ const VoiceInput = (() => {
     }
     function release(linger) { // switch the microphone off; it is kept ready or let go (giveBack)
       wave.hide();
+      if (unhush) { unhush(); unhush = null; }
       if (holdsMic) { holdsMic = false; pool.recording -= 1; }
       const done = graph;
       graph = null;
@@ -804,6 +823,7 @@ const VoiceInput = (() => {
       filled = 0; early = []; earlyBytes = 0; stopAfterToken = false; live = false; timing = null; noSound = false;
       forgetIntents();
       if (!holdsMic) { holdsMic = true; pool.recording += 1; }
+      if (!unhush) unhush = holdSound(); // before the microphone is live: the music is not in the recording
       render();
       try {
         // Everything slow runs at the same time: the microphone permission, the audio worklet and the token. The microphone is recording as soon as the
@@ -990,6 +1010,7 @@ const VoiceInput = (() => {
 
   return {
     attach, createResampler, createRecognizer, tencentError, compose, follow, parseTimings, addTiming,
+    holdSound, // a voice conversation holds other sound back from its start to its end (steward-voice.mjs)
     // Keeping the microphone ready, always or for a while after a recording: a switch reads and sets it; `onKeepWarm` and `onStayReady` follow changes.
     setKeepWarm, get keepWarm() { return pool.wanted; }, canKeepWarm: warmAvailable,
     onKeepWarm(listener) { pool.listeners.add(listener); return () => pool.listeners.delete(listener); },

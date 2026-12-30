@@ -104,6 +104,7 @@ module.exports = {
   // covered by that (a source that nothing else reaches is still a full run).
   sourceScans: [
     { test: 'test/h5-undeclared-names.test.js', sources: ['scripts/h5-shell/**', 'scripts/mindmap/**', 'scripts/notebook/**', 'public/js/*.js', 'lib/*.{js,mjs}', 'services/attention-schedule.js'] },
+    { test: 'test/apps-sources-tracked.test.js', sources: ['apps/**'] },
     { test: 'test/browser-android.test.js', sources: ['apps/android/browser/**', 'apps/android/app/src/main/java/local/tagent/android/{TAgentApp,WebPage}.kt', 'scripts/h5-shell/BrowserPhoneApp.jsx', 'lib/apps-registry.mjs'] },
     { test: 'test/input-app.test.js', sources: ['apps/android/{keyboard,rime}/**', 'apps/android/app/src/main/java/local/tagent/android/TAgentApp.kt', 'apps/input-shared/**', 'apps/input-macos/**'] },
   ],

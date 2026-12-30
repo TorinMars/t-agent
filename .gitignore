@@ -1,12 +1,13 @@
 .env
-data/
+# The runtime folders at the root of the checkout. Anchored: a source package may be called data, logs or tasks (test/apps-sources-tracked.test.js).
+/data/
 # The macOS app bundle built by scripts/build-mac-app.js.
 dist/
 # Copies of the old data folder left by the one-time data-home move (lib/data-home.js), and their partial copies.
 data.backup-*/
-logs/
+/logs/
 node_modules
 node_modules/
-tasks/
+/tasks/
 # Shell notebooks made in a task whose folder is this checkout (docs/design/shell-notebook.md): the person's own files, never part of the repo.
 /notebooks/

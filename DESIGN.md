@@ -222,7 +222,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.390.0 A browser approval can be answered inside its session, in chat and terminal views, and the session shows Needs you.
 > v2.391.0 All bookmarks of T-Agent Browser sync through T-Agent between computers (up to 200,000).
 > v2.392.0 Claude chat gets rewind (files, conversation or both), fork, find in chat (Cmd/Ctrl+F) and export; the Edit action is replaced by rewind.
 > v2.393.0 Background results in a row fold into one line and the newest reply shows in full.
@@ -242,3 +241,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.402.0 T-Agent Browser is part of the Android app: its own icon once turned on, the default-browser role, bars that hide while scrolling
 > v2.403.0 Settings, Translation: choose what Send does (as typed, translated, or translate into the box) and what releasing the mic does (four choices)
 > v2.404.0 T-Input: export, import and sync of learned words on Android and Mac, off until turned on
+> v2.404.1 The Mac input method's input menu icon is marked as a template, so it is readable on a dark menu bar.

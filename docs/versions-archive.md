@@ -522,3 +522,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.388.0 A background result in a Claude chat is one line that does not move the view; reading help and translation stay on your reply; no more stray rows for commands.
 > v2.389.0 Claude chat gets ! shell commands, an MCP screen, screens for /permissions, /hooks, /memory, /status, /config and /login, Open in terminal view, and copied text reaches your device.
 > v2.389.1 The shell hint keeps a folder's name untranslated.
+> v2.390.0 A browser approval can be answered inside its session, in chat and terminal views, and the session shows Needs you.

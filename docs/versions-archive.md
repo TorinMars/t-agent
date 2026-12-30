@@ -541,3 +541,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.401.1 The T-Attention steward no longer approves permission requests; they always go straight to you
 > v2.402.0 T-Agent Browser is part of the Android app: its own icon once turned on, the default-browser role, bars that hide while scrolling
 > v2.403.0 Settings, Translation: choose what Send does (as typed, translated, or translate into the box) and what releasing the mic does (four choices)
+> v2.404.0 T-Input: export, import and sync of learned words on Android and Mac, off until turned on

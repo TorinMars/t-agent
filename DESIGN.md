@@ -222,7 +222,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.404.0 T-Input: export, import and sync of learned words on Android and Mac, off until turned on
 > v2.404.1 The Mac input method's input menu icon is marked as a template, so it is readable on a dark menu bar.
 > v2.405.0 Mac menu bar: T-Input's mode and menu are shown in T-Agent's item, one icon instead of two.
 > v2.405.1 Android: music that was playing starts again after an app update or restart, not after a pause or when the headphones are gone.
@@ -242,3 +241,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.410.4 New icons for T-Agent and the phone browser
 > v2.410.5 New T-Input app icon on the Mac and Android
 > v2.410.6 All app icons are drawn from the owner's SVG files
+> v2.410.7 New planet app icons: Mars, the Earth and the Moon with a pen

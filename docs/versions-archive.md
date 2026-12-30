@@ -526,3 +526,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.391.0 All bookmarks of T-Agent Browser sync through T-Agent between computers (up to 200,000).
 > v2.392.0 Claude chat gets rewind (files, conversation or both), fork, find in chat (Cmd/Ctrl+F) and export; the Edit action is replaced by rewind.
 > v2.393.0 Background results in a row fold into one line and the newest reply shows in full.
+> v2.394.0 Tap a word in a Claude reply to translate it, again for the sentence and paragraph; on computers Option/Alt+click and a Translate button for a selection.

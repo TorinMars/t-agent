@@ -86,3 +86,12 @@ test('the word frequency list is pinned at a commit, is not committed and is cre
   }
   assert.equal(sources.filter(file => /en_50k/.test(path.basename(file)) && file.endsWith('.txt')).length, 0);
 });
+
+test('the Mac input menu icon is a template, so macOS colours it for a dark and a light menu bar', () => {
+  const plist = read('apps/input-macos/Resources/Info.plist').replace(/<!--[\s\S]*?-->/g, '');
+  assert.match(plist, /<key>tsInputMethodIconFileKey<\/key>\s*<string>icon\.tiff<\/string>/);
+  assert.match(plist, /<key>TISIconIsTemplate<\/key>\s*<true\/>/);
+  // A template icon is drawn from its alpha, so the drawing it comes from stays black only.
+  const drawing = read('apps/input-macos/Sources/TInput/ModeIndicator.swift').match(/static func icon\([\s\S]*?\n    }/)[0];
+  assert.deepEqual([...new Set(drawing.match(/NSColor\.\w+/g))], ['NSColor.black']);
+});

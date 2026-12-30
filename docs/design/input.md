@@ -62,6 +62,8 @@ On the letters page a swipe up on a letter types its symbol; a tap types the let
 
 `npm run build:mac-input` builds `apps/input-macos/dist/T-Input.app`; installing is done by the person ([apps/input-macos/README.md](../../apps/input-macos/README.md)). Building, installing and updating it from T-Agent's page is not built yet.
 
+The input menu icon (`icon.tiff`, 16px at 1x and 2x) is black with alpha only, and `TISIconIsTemplate` in `Info.plist` makes macOS colour it for dark and light menu bars.
+
 ## Learned words
 
 Rime learns the Chinese words the person commits (the user dictionary `rime_ice.userdb`; English words are not learned). The person can save them to a file,

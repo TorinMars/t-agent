@@ -26,5 +26,7 @@
   <key>tsInputMethodCharacterRepertoireKey</key>
   <array><string>Hans</string><string>Latn</string></array>
   <key>tsInputMethodIconFileKey</key><string>icon.tiff</string>
+  <!-- icon.tiff is black on transparent; macOS colours it for the menu bar. Without this it stays black on a dark bar. -->
+  <key>TISIconIsTemplate</key><true/>
 </dict>
 </plist>

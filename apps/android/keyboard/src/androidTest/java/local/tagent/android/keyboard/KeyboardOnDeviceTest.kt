@@ -158,6 +158,8 @@ class KeyboardOnDeviceTest {
         private val automation: UiAutomation get() = instrumentation.uiAutomation
                 private val ime get() = "${context.packageName}/local.tagent.android.keyboard.ime.TInputService"
         private var previous = ""
+        private var previousStart: String? = null
+        private val preferences get() = context.getSharedPreferences("keyboard", android.content.Context.MODE_PRIVATE)
 
         private fun shell(command: String): String =
             ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).use { String(it.readBytes()).trim() }
@@ -180,6 +182,9 @@ class KeyboardOnDeviceTest {
             automation.serviceInfo = automation.serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
             installDictionary()
             shell("mkdir -p /data/local/tmp/tinput-shots")
+            // The keys here expect Chinese at the start; the keyboard's own default is English. Written before the keyboard starts.
+            previousStart = preferences.getString("start", null)
+            preferences.edit().putString("start", "chinese").commit()
             previous = shell("settings get secure default_input_method")
             shell("ime enable $ime")
             shell("ime set $ime")
@@ -191,6 +196,7 @@ class KeyboardOnDeviceTest {
         fun putThePreviousKeyboardBack() {
             if (previous.isNotEmpty() && previous != ime) shell("ime set $previous")
             shell("ime disable $ime")
+            preferences.edit().putString("start", previousStart).commit()
         }
     }
 }

@@ -1,20 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- For themed icons, which need one colour: a white "T" (a crossbar and a stem), inside the 66dp safe zone of the 108dp adaptive icon. -->
+<!-- T-Agent's themed icon, in one colour. Written by scripts/app-icons/make-icons.swift. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:fillColor="#FFFFFF"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="1.4"
-        android:strokeLineJoin="round"
-        android:pathData="M35.7,35.1 L72.3,35.1 L72.3,43.5 L35.7,43.5 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="1.4"
-        android:strokeLineJoin="round"
-        android:pathData="M49.5,43.5 L58.5,43.5 L58.5,72.9 L49.5,72.9 Z" />
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="20.5" android:translateY="20.5" android:scaleX="0.0654296875" android:scaleY="0.0654296875">
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M842,542C842,738.613 682.613,898 486,898C289.387,898 130,738.613 130,542C130,345.387 289.387,186 486,186C682.613,186 842,345.387 842,542ZM318,676C318,713.555 353.817,744 398,744C442.183,744 478,713.555 478,676C478,638.445 442.183,608 398,608C353.817,608 318,638.445 318,676ZM656.875,655.762C629.562,664.637 612.401,687.16 618.545,706.069C624.689,724.978 651.811,733.113 679.125,724.238C706.438,715.363 723.599,692.84 717.455,673.931C711.311,655.022 684.189,646.887 656.875,655.762ZM514.054,470.456C505.098,512.593 539.003,555.502 589.783,566.296C640.563,577.089 688.989,551.681 697.946,509.544C706.902,467.407 672.997,424.498 622.217,413.704C571.437,402.911 523.011,428.319 514.054,470.456ZM282,356C282,393.555 322.294,424 372,424C421.706,424 462,393.555 462,356C462,318.445 421.706,288 372,288C322.294,288 282,318.445 282,356ZM904,206C842.667,206 812,236.667 812,298C812,236.667 781.333,206 720,206C781.333,206 812,175.333 812,114C812,175.333 842.667,206 904,206Z" />
+    </group>
 </vector>

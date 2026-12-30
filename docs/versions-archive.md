@@ -540,3 +540,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.401.0 English suggestions, English start language and swipe-up symbols in T-Input, music pauses while voice input records, and Edit on sent chat messages
 > v2.401.1 The T-Attention steward no longer approves permission requests; they always go straight to you
 > v2.402.0 T-Agent Browser is part of the Android app: its own icon once turned on, the default-browser role, bars that hide while scrolling
+> v2.403.0 Settings, Translation: choose what Send does (as typed, translated, or translate into the box) and what releasing the mic does (four choices)

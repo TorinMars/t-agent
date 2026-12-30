@@ -222,7 +222,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.403.0 Settings, Translation: choose what Send does (as typed, translated, or translate into the box) and what releasing the mic does (four choices)
 > v2.404.0 T-Input: export, import and sync of learned words on Android and Mac, off until turned on
 > v2.404.1 The Mac input method's input menu icon is marked as a template, so it is readable on a dark menu bar.
 > v2.405.0 Mac menu bar: T-Input's mode and menu are shown in T-Agent's item, one icon instead of two.
@@ -242,3 +241,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.410.3 Chat accepts pictures up to 20 MB and scales large ones down before they reach Claude
 > v2.410.4 New icons for T-Agent and the phone browser
 > v2.410.5 New T-Input app icon on the Mac and Android
+> v2.410.6 All app icons are drawn from the owner's SVG files

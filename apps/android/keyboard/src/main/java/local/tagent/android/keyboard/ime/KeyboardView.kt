@@ -22,9 +22,11 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import local.tagent.android.keyboard.DictionaryFetch
+import local.tagent.android.keyboard.EnglishHost
 import local.tagent.android.keyboard.R
 import local.tagent.android.keyboard.core.DictionaryBar
 import local.tagent.android.keyboard.core.dictionaryBar
+import local.tagent.android.keyboard.core.englishBar
 import local.tagent.android.keyboard.core.Key
 import local.tagent.android.keyboard.core.KeyboardController
 import local.tagent.android.keyboard.core.Language
@@ -56,6 +58,11 @@ class KeyboardView(
     private val keys = FrameLayout(context)
     private var keysShown: Any? = null
     private var barShown: Any? = null
+    // The letter keys as drawn: a change of shift or of the next quote relabels them without rebuilding the keys under a finger.
+    private val letters = mutableListOf<LetterFace>()
+    private var shiftIcon: android.widget.ImageView? = null
+
+    private class LetterFace(val letter: Char, val key: KeyView, val face: TextView, val hint: TextView)
     private var notice: String? = null
 
     init {
@@ -93,7 +100,7 @@ class KeyboardView(
     private fun renderBar() {
         val state = listOf(
             controller.secure, controller.composing, controller.candidates, controller.grid, controller.language, RimeHost.state, notice,
-            DictionaryFetch.state,
+            DictionaryFetch.state, DictionaryFetch.wordsFailed, EnglishHost.state, controller.word, controller.suggests,
         )
         if (state == barShown) return
         barShown = state
@@ -101,10 +108,12 @@ class KeyboardView(
         bar.addView(
             when {
                 controller.secure -> notice()
-                notice != null && !controller.composing -> said()
+                notice != null && !controller.composing && controller.word.isEmpty() -> said()
                 controller.composing && controller.grid -> gridTitle()
-                controller.composing -> candidateRow()
-                else -> dictionaryBar(controller.pinyin, RimeHost.state, DictionaryFetch.state)?.let(::dictionary) ?: idle()
+                controller.composing -> candidateRow(grid = true)
+                controller.word.isNotEmpty() -> candidateRow(grid = false)
+                else -> (dictionaryBar(controller.pinyin, RimeHost.state, DictionaryFetch.state)
+                    ?: englishBar(controller.suggests, EnglishHost.state, DictionaryFetch.state, DictionaryFetch.wordsFailed))?.let(::dictionary) ?: idle()
             },
         )
     }
@@ -154,14 +163,14 @@ class KeyboardView(
         addView(button(R.drawable.input_ic_keyboard, R.color.input_dim, R.string.input_hide_keyboard, onHide))
     }
 
-    // Chinese without a dictionary: letters go straight into the field, and the bar says so and offers the download until it is there.
+    // Chinese without a dictionary, or English without the word list: the bar says so and offers the download until it is there.
     private fun dictionary(state: DictionaryBar) = FrameLayout(context).apply {
         layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
         val tappable = state == DictionaryBar.Offer || state == DictionaryBar.Failed
         val words = when (state) {
-            DictionaryBar.Offer -> context.getString(R.string.input_bar_dictionary_offer)
+            DictionaryBar.Offer -> context.getString(if (controller.pinyin) R.string.input_bar_dictionary_offer else R.string.input_bar_words_offer)
             DictionaryBar.Failed -> context.getString(R.string.input_bar_dictionary_failed)
-            DictionaryBar.Preparing -> context.getString(R.string.input_dictionary_compiling)
+            DictionaryBar.Preparing -> context.getString(if (controller.pinyin) R.string.input_dictionary_compiling else R.string.input_dictionary_installing)
             is DictionaryBar.Downloading -> state.percent?.let { context.getString(R.string.input_dictionary_downloading_percent, it) }
                 ?: context.getString(R.string.input_dictionary_downloading)
         }
@@ -209,7 +218,7 @@ class KeyboardView(
             setOnClickListener { controller.pick(index) }
         }
 
-    private fun candidateRow() = row().apply {
+    private fun candidateRow(grid: Boolean) = row().apply {
         val list = LinearLayout(context)
         controller.candidates.forEachIndexed { index, text -> list.addView(candidate(index, text), LayoutParams(WRAP_CONTENT, MATCH_PARENT)) }
         val scroll = HorizontalScrollView(context).apply {
@@ -217,19 +226,49 @@ class KeyboardView(
             addView(list, FrameLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
         }
         addView(scroll, LayoutParams(0, MATCH_PARENT, 1f))
-        addView(button(R.drawable.input_ic_down, R.color.input_text, R.string.input_show_all) { controller.toggleGrid() })
+        if (grid) addView(button(R.drawable.input_ic_down, R.color.input_text, R.string.input_show_all) { controller.toggleGrid() })
     }
 
     private fun renderKeys() {
         val state: Any = if (controller.grid) {
             listOf("grid", controller.candidates)
         } else {
-            listOf(controller.page, controller.pinyin, controller.language, controller.secure, controller.shift)
+            listOf(controller.page, controller.pinyin, controller.language, controller.secure)
         }
-        if (state == keysShown) return
+        if (state == keysShown) {
+            relabel()
+            return
+        }
         keysShown = state
         keys.removeAllViews()
+        letters.clear()
+        shiftIcon = null
         keys.addView(if (controller.grid) grid() else board())
+        relabel()
+    }
+
+    private fun relabel() {
+        for (it in letters) {
+            val shown = if (controller.shift && !controller.pinyin) it.letter.uppercase() else it.letter.toString()
+            it.face.text = shown
+            it.key.contentDescription = shown
+            it.hint.text = controller.swipeText(it.letter)
+        }
+        shiftIcon?.setColorFilter(context.color(if (controller.shift) R.color.input_primary else R.color.input_text_fn))
+    }
+
+    private fun letterKey(letter: Char): KeyView {
+        val key = key(R.color.input_key, letter.toString()) { controller.letter(letter) }
+        val face = context.label(letter.toString(), 20f, R.color.input_text)
+        val hint = context.label("", 10f, R.color.input_dim).apply { setPadding(0, context.dp(2), context.dp(4), 0) }
+        key.face(face)
+        key.corner(hint)
+        key.swipe = KeyView.Swipe({ controller.swipeText(letter) }) {
+            clearNotice()
+            controller.swipe(letter)
+        }
+        letters.add(LetterFace(letter, key, face, hint))
+        return key
     }
 
     private fun grid() = ScrollView(context).apply {
@@ -272,10 +311,7 @@ class KeyboardView(
     }
 
     private fun view(key: Key): KeyView = when (key) {
-        is Key.Letter -> {
-            val shown = if (controller.shift && !controller.pinyin) key.letter.uppercase() else key.letter.toString()
-            textKey(shown, 20f, R.color.input_text, R.color.input_key, shown) { controller.letter(key.letter) }
-        }
+        is Key.Letter -> letterKey(key.letter)
         is Key.Symbol -> textKey(key.text, 20f, R.color.input_text, if (key.text == "\u3002" || key.text == ".") R.color.input_key_fn else R.color.input_key, key.text) {
             controller.symbol(key.text)
         }
@@ -289,13 +325,16 @@ class KeyboardView(
 
     private fun key(background: Int, label: String, repeats: Boolean = false, onPress: () -> Unit) =
         KeyView(context, context.color(background), context.color(R.color.input_key_pressed), repeats) {
-            if (notice != null) {
-                notice = null
-                barShown = null
-                render()
-            }
+            clearNotice()
             onPress()
         }.apply { contentDescription = label }
+
+    private fun clearNotice() {
+        if (notice == null) return
+        notice = null
+        barShown = null
+        render()
+    }
 
     private fun textKey(text: CharSequence, size: Float, color: Int, background: Int, label: String, onPress: () -> Unit) =
         key(background, label, onPress = onPress).apply { face(context.label(text, size, color)) }
@@ -307,8 +346,10 @@ class KeyboardView(
         Key.Kind.SHIFT -> if (controller.pinyin) {
             textKey("'", 13f, R.color.input_text_fn, R.color.input_key_fn, context.getString(R.string.input_key_break)) { controller.shiftOrBreak() }
         } else {
-            iconKey(R.drawable.input_ic_shift, if (controller.shift) R.color.input_primary else R.color.input_text_fn, R.color.input_key_fn, R.string.input_key_shift) {
-                controller.shiftOrBreak()
+            key(R.color.input_key_fn, context.getString(R.string.input_key_shift)) { controller.shiftOrBreak() }.apply {
+                val icon = context.icon(R.drawable.input_ic_shift, R.color.input_text_fn)
+                face(icon)
+                shiftIcon = icon
             }
         }
         Key.Kind.DELETE -> iconKey(R.drawable.input_ic_delete, R.color.input_text_fn, R.color.input_key_fn, R.string.input_key_delete, repeats = true) { controller.delete() }

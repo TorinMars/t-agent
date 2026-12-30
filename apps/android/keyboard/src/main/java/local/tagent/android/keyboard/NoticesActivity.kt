@@ -15,6 +15,7 @@ class NoticesActivity : AppCompatActivity() {
         title = getString(R.string.input_notices_title)
         val text = runCatching { assets.open("licenses/input-notices.txt").bufferedReader().use { it.readText() } }
             .getOrElse { getString(R.string.input_notices_missing) }
+            .let { getString(R.string.input_notices_frequency) + "\n\n" + it }
         val view = label(text, 11f, R.color.input_text).apply {
             typeface = android.graphics.Typeface.MONOSPACE
             setTextIsSelectable(true)

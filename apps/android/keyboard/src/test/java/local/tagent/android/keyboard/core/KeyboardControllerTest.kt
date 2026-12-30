@@ -59,7 +59,17 @@ private class FakeHost : Host {
     var text = ""
     var deleted = 0
     var actions = mutableListOf<Int?>()
+    var composing = ""
+    override fun compose(word: String) {
+        composing = word
+    }
+    override fun finishWord() {
+        text += composing
+        composing = ""
+    }
+    // As an editor does: a commit takes the place of the composing text.
     override fun commit(text: String) {
+        composing = ""
         this.text += text
     }
     override fun deleteBackward() {
@@ -234,5 +244,136 @@ class KeyboardControllerTest {
         assertNull(Field.of(text or InputType.TYPE_TEXT_FLAG_MULTI_LINE, EditorInfo.IME_ACTION_SEND).action)
         assertNull(Field.of(text, EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION).action)
         assertTrue(Field.of(InputType.TYPE_CLASS_PHONE, 0).numeric)
+    }
+
+    // ---- English suggestions, the start language and swiping up ----
+
+    private val english = EnglishWords.load(listOf(sequenceOf("...", "hello\thello", "help\thelp")), sequenceOf("hello 2", "help 1"))
+    private val suggesting = KeyboardController(host, { english }) { engine }.apply {
+        start(Field(suggest = true))
+        toggleLanguage()
+    }
+
+    private fun typeEnglish(letters: String) = letters.forEach(suggesting::letter)
+
+    @Test
+    fun anEnglishWordIsComposedWithItselfAsTheFirstChoiceAndATapReplacesIt() {
+        typeEnglish("hel")
+        assertEquals("hel", host.composing)
+        assertEquals("", host.text)
+        assertEquals(listOf("hel", "hello", "help"), suggesting.candidates)
+        suggesting.pick(1)
+        assertEquals("hello ", host.text)
+        assertEquals("", suggesting.word)
+        assertTrue(suggesting.candidates.isEmpty())
+        assertEquals(0, engine.buffer.length)
+    }
+
+    @Test
+    fun spaceEnterAndPunctuationKeepWhatWasTyped() {
+        typeEnglish("hel")
+        suggesting.space()
+        typeEnglish("he")
+        suggesting.symbol(",")
+        typeEnglish("h")
+        suggesting.enter()
+        assertEquals("hel he,h", host.text)
+        assertEquals(1, host.actions.size)
+    }
+
+    @Test
+    fun backspaceEditsTheWordAndEmptiesIt() {
+        typeEnglish("he")
+        suggesting.delete()
+        assertEquals("h", host.composing)
+        suggesting.delete()
+        assertEquals("", host.composing)
+        assertEquals("", suggesting.word)
+        assertEquals(0, host.deleted)
+        suggesting.delete()
+        assertEquals(1, host.deleted)
+    }
+
+    @Test
+    fun aCursorThatLeavesTheWordOrAnotherFieldEndsItWithoutChangingIt() {
+        typeEnglish("he")
+        // A late report of what was there before the word is not taken for a move.
+        suggesting.selectionChanged(5, 5, -1, -1)
+        assertEquals("he", suggesting.word)
+        suggesting.selectionChanged(7, 7, 5, 7)
+        assertEquals("he", suggesting.word)
+        suggesting.selectionChanged(1, 1, 5, 7)
+        assertEquals("", suggesting.word)
+        assertEquals("he", host.text)
+        typeEnglish("h")
+        suggesting.start(Field())
+        assertEquals("", suggesting.word)
+        assertEquals("heh", host.text)
+    }
+
+    @Test
+    fun withoutSuggestionsLettersGoStraightIn() {
+        suggesting.start(Field(secure = true))
+        typeEnglish("he")
+        suggesting.start(Field(suggest = false))
+        typeEnglish("llo")
+        assertEquals("hello", host.text)
+        assertTrue(suggesting.candidates.isEmpty())
+        type("ni")
+        assertEquals("nihao".take(2), engine.buffer)
+    }
+
+    @Test
+    fun theKeyboardOpensInTheChosenLanguageAndTheLanguageKeyHolds() {
+        assertEquals(Language.ENGLISH, startLanguage(null))
+        assertEquals(Language.CHINESE, startLanguage("chinese"))
+        assertNull(startLanguage("last"))
+        controller.open(startLanguage(null))
+        assertEquals(Language.ENGLISH, controller.language)
+        assertFalse(controller.touched)
+        controller.toggleLanguage()
+        assertTrue(controller.touched)
+        assertFalse(opensAnew(shownOn = "app/1", field = "app/1"))
+        assertTrue(opensAnew(shownOn = null, field = "app/1"))
+        assertTrue(opensAnew(shownOn = "app/1", field = "app/2"))
+        controller.open(null)
+        assertEquals(Language.CHINESE, controller.language)
+    }
+
+    @Test
+    fun aSwipeTypesTheSymbolOfTheLetterAfterWhatIsComposed() {
+        val forms = "qwertyuiopasdfghjklzxcvbnm".map { swipeSymbol(it, false) }.joinToString("")
+        assertEquals("1234567890@#\$_&-+()*\"':;!?", forms)
+        typeEnglish("hel")
+        suggesting.swipe('q')
+        assertEquals("hel1", host.text)
+        type("")
+        controller.start(Field())
+        host.text = ""
+        type("ni")
+        controller.swipe('n')
+        assertEquals("\u4f60\uff01", host.text)
+    }
+
+    @Test
+    fun chineseQuotesOpenAndCloseInTurnAndStartOverInANewField() {
+        controller.swipe('x')
+        controller.swipe('x')
+        controller.swipe('c')
+        controller.swipe('k')
+        assertEquals("\u201c\u201d\u2018\uff08", host.text)
+        controller.start(Field())
+        assertEquals("\u201c", controller.swipeText('x'))
+        assertEquals("\u2018", controller.swipeText('c'))
+        controller.start(Field(secure = true))
+        assertEquals("\"", controller.swipeText('x'))
+    }
+
+    @Test
+    fun aTapWithALittleMovementIsNotASwipe() {
+        assertFalse(swipedUp(0f, 10f))
+        assertFalse(swipedUp(30f, 20f))
+        assertFalse(swipedUp(0f, -40f))
+        assertTrue(swipedUp(5f, 20f))
     }
 }

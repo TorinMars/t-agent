@@ -3,42 +3,46 @@
     <clipPath id="squircle-mars">
       <rect x="0" y="0" width="1024" height="1024" rx="224" ry="224"/>
     </clipPath>
+    <linearGradient id="bg-mars" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFF5EE"/>
+      <stop offset="100%" stop-color="#FFE6D5"/>
+    </linearGradient>
     <radialGradient id="mars-grad" cx="35%" cy="32%" r="72%">
       <stop offset="0%" stop-color="#FF7452"/>
       <stop offset="55%" stop-color="#EA4E35"/>
       <stop offset="100%" stop-color="#C83422"/>
     </radialGradient>
     <clipPath id="mars-clip">
-      <circle cx="496" cy="536" r="286"/>
+      <circle cx="486" cy="542" r="356"/>
     </clipPath>
   </defs>
   <g clip-path="url(#squircle-mars)">
-    <!-- Dark navy macOS squircle background -->
-    <rect x="0" y="0" width="1024" height="1024" rx="224" ry="224" fill="#0B1324"/>
+    <!-- Light warm peach background -->
+    <rect x="0" y="0" width="1024" height="1024" rx="224" ry="224" fill="url(#bg-mars)"/>
 
-    <!-- Mars base sphere -->
-    <circle cx="496" cy="536" r="286" fill="url(#mars-grad)"/>
+    <!-- Larger Mars base sphere -->
+    <circle cx="486" cy="542" r="356" fill="url(#mars-grad)"/>
 
-    <!-- Simplified flat Mars craters / surface patches -->
+    <!-- Simplified flat Mars craters / surface patches (scaled up) -->
     <g clip-path="url(#mars-clip)" fill="#BD3220" opacity="0.55">
-      <path d="M 330 350 C 370 310, 445 320, 460 365 C 470 398, 420 435, 375 420 C 330 405, 305 375, 330 350 Z"/>
-      <path d="M 520 440 C 575 415, 650 435, 665 485 C 680 530, 625 565, 570 550 C 515 535, 480 460, 520 440 Z"/>
-      <path d="M 365 595 C 415 570, 475 590, 485 635 C 495 675, 445 710, 395 695 C 345 680, 330 615, 365 595 Z"/>
-      <ellipse cx="640" cy="645" rx="46" ry="30" transform="rotate(-18 640 645)"/>
-      <ellipse cx="290" cy="500" rx="34" ry="24" transform="rotate(22 290 500)"/>
+      <path d="M 280 310 C 330 260, 422 272, 442 328 C 454 370, 392 416, 336 398 C 280 380, 248 342, 280 310 Z"/>
+      <path d="M 516 422 C 584 392, 678 416, 696 478 C 715 534, 646 578, 578 560 C 510 542, 466 448, 516 422 Z"/>
+      <path d="M 324 616 C 386 584, 460 608, 472 664 C 484 714, 422 758, 360 740 C 298 722, 280 640, 324 616 Z"/>
+      <ellipse cx="665" cy="676" rx="58" ry="38" transform="rotate(-18 665 676)"/>
+      <ellipse cx="230" cy="498" rx="42" ry="30" transform="rotate(22 230 498)"/>
     </g>
 
     <!-- Subtle top-left highlight arc -->
     <g clip-path="url(#mars-clip)">
-      <circle cx="420" cy="440" r="260" fill="#FF9E7D" opacity="0.16"/>
+      <circle cx="392" cy="422" r="324" fill="#FF9E7D" opacity="0.16"/>
     </g>
 
     <!-- Top-right 4-point AI sparkle star -->
-    <path d="M 792 146
-             Q 792 238 884 238
-             Q 792 238 792 330
-             Q 792 238 700 238
-             Q 792 238 792 146 Z"
+    <path d="M 812 114
+             Q 812 206 904 206
+             Q 812 206 812 298
+             Q 812 206 720 206
+             Q 812 206 812 114 Z"
           fill="#FFB020"/>
   </g>
 </svg>

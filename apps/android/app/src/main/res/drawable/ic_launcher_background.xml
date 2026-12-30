@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="#0B1324" />
-</shape>
+<!-- T-Agent's icon, the adaptive icon's background. Written by scripts/app-icons/make-icons.swift. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="18" android:translateY="18" android:scaleX="0.0703125" android:scaleY="0.0703125">
+        <path android:pathData="M-256,-256h1536v1536h-1536z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="1024" android:endY="1024">
+                    <item android:offset="0" android:color="#FFF5EE" />
+                    <item android:offset="1" android:color="#FFE6D5" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+</vector>

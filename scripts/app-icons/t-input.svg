@@ -9,39 +9,34 @@
       <stop offset="100%" stop-color="#B8C4D6"/>
     </radialGradient>
     <clipPath id="moon-clip">
-      <circle cx="496" cy="512" r="286"/>
+      <circle cx="496" cy="512" r="356"/>
     </clipPath>
   </defs>
   <g clip-path="url(#squircle-moon)">
     <!-- Dark navy macOS squircle background -->
     <rect x="0" y="0" width="1024" height="1024" rx="224" ry="224" fill="#0B1324"/>
 
-    <!-- Moon base sphere -->
-    <circle cx="496" cy="512" r="286" fill="url(#moon-grad)"/>
+    <!-- Larger Moon base sphere (light silver-cream) -->
+    <circle cx="496" cy="512" r="356" fill="url(#moon-grad)"/>
 
-    <!-- Simplified flat lunar craters -->
+    <!-- Simplified flat lunar craters (scaled up) -->
     <g clip-path="url(#moon-clip)" fill="#C5CFE0">
-      <circle cx="415" cy="365" r="58"/>
-      <circle cx="575" cy="405" r="76"/>
-      <circle cx="655" cy="530" r="44"/>
-      <circle cx="380" cy="565" r="42"/>
-      <circle cx="485" cy="655" r="34"/>
-      <circle cx="335" cy="450" r="26"/>
-      <circle cx="515" cy="495" r="28"/>
+      <circle cx="395" cy="328" r="72"/>
+      <circle cx="594" cy="378" r="94"/>
+      <circle cx="694" cy="534" r="54"/>
+      <circle cx="352" cy="578" r="52"/>
+      <circle cx="482" cy="690" r="42"/>
+      <circle cx="296" cy="436" r="32"/>
+      <circle cx="520" cy="492" r="34"/>
     </g>
 
     <!-- Flat diagonal pen icon at bottom-right -->
-    <g transform="translate(708, 692) rotate(45)">
-      <!-- Dark outline for clean separation against moon -->
+    <g transform="translate(724, 708) rotate(45)">
       <path d="M -38 -150 L 38 -150 L 38 110 L 0 185 L -38 110 Z"
             fill="#0B1324" stroke="#0B1324" stroke-width="26" stroke-linejoin="round"/>
-      <!-- Pen clip -->
       <rect x="34" y="-110" width="16" height="110" rx="8" fill="#FFFFFF" stroke="#0B1324" stroke-width="10"/>
-      <!-- Pen body (white) -->
       <rect x="-34" y="-146" width="68" height="252" rx="14" fill="#FFFFFF"/>
-      <!-- Pen cap accent band (amber/orange to echo Mars theme) -->
       <rect x="-34" y="-104" width="68" height="26" fill="#F59E0B"/>
-      <!-- Pen cone / nib -->
       <polygon points="-34,106 34,106 0,178" fill="#E2E8F0"/>
       <polygon points="-14,149 14,149 0,178" fill="#0B1324"/>
     </g>

@@ -150,6 +150,36 @@ test('run-now: POST /:id/run-now (also by ref); a busy session is 1, a script re
   }
 });
 
+test('--allow: what a script may use of tcli, with a script or alone on update; a wrong name is refused before any request', async () => {
+  const saved = { kind: 'script', task_id: '7', script: 'echo hi', timeout_min: 45, instance: 'engine-a' };
+  const fake = await fakeServer({
+    handler: (req, res, { url, send }) => {
+      if (url.pathname !== '/api/attention/1') return false;
+      if (req.method === 'GET') return send(200, { item: { id: 1, title: 'Nightly', status: 'todo', then_action: saved }, events: [] });
+      return false;
+    },
+  });
+  try {
+    assert.equal((await tcli(['add', 'Nightly', '--every', 'daily', '--time', '02:00', '--script', 'ls', '--task', '7', '--allow', 'notify,browser'], auth(fake))).code, 0);
+    assert.deepEqual(lastRequest(fake).body.then_action.grant_scopes, ['browser', 'notify']);
+    assert.equal((await tcli(['update', '1', '--script', 'ls', '--task', '7', '--allow', 'all'], auth(fake))).code, 0);
+    assert.deepEqual(lastRequest(fake).body.then_action.grant_scopes, ['browser', 'oss', 'notify', 'mindmap']);
+    assert.equal((await tcli(['update', '1', '--allow', 'notify'], auth(fake))).code, 0);
+    assert.deepEqual(lastRequest(fake).body.then_action, { ...saved, grant_scopes: ['notify'] });
+    assert.equal((await tcli(['update', '1', '--allow', 'none'], auth(fake))).code, 0);
+    assert.deepEqual(lastRequest(fake).body.then_action.grant_scopes, []);
+    const before = fake.requests.length;
+    for (const [args, message] of [[['update', '1', '--allow', 'email'], /--allow needs all, none or some of/], [['update', '1', '--allow', 'notify', '--prompt', 'x', '--session', '7:t1'], /--allow is for a script/]]) {
+      const answer = await tcli(args, auth(fake));
+      assert.equal(answer.code, 1);
+      assert.match(answer.stderr, message);
+    }
+    assert.equal(fake.requests.length, before);
+  } finally {
+    await fake.close();
+  }
+});
+
 test('preview: the rule in words and the next times; a rule the server refuses is 1; action flags are not taken', async () => {
   let bodies = [];
   const fake = await fakeServer({

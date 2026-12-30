@@ -915,7 +915,21 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     return {};
   }
   const isScript = text => { const action = parseJson(text); return Boolean(action && action.kind === 'script'); };
-  const scriptNeedsPerson = () => new AttentionError('SCRIPT_NEEDS_PERSON', 'Only you can set or change a script: use the page or a CLI token made in Settings', 403);
+  const scriptNeedsPerson = () => new AttentionError('SCRIPT_NEEDS_PERSON', 'Only you can resume a script or change its authorization: use the page or a CLI token made in Settings', 403);
+  // An agent in a T-Agent terminal of this engine (its terminal token) may set, change and run a script, with no approval (the owner's decision,
+  // 2026-12-30; "Run a script" in docs/design/attention-schedules.md). Not from a script's own terminal (`scheduled`), not from a terminal of another engine
+  // that reaches the main engine (`instance`), and not for a script that runs on another engine. `texts`: the then_action values involved.
+  function checkAgentScript(tagent, ...texts) {
+    if (!tagent) return;
+    let self = null;
+    try { self = remotePrompts ? remotePrompts.instance() : null; } catch { self = null; }
+    const elsewhere = (tagent.instance && tagent.instance !== self) || texts.some(text => { const action = parseJson(text); return Boolean(action && action.kind === 'script' && remoteAction(action)); });
+    if (tagent.scheduled || elsewhere) {
+      throw new AttentionError('SCRIPT_NEEDS_PERSON', 'An agent can set or run a script only from a terminal of the engine that holds the task and runs the script: use the page or a CLI token made in Settings', 403);
+    }
+  }
+  // The timeline line that says an agent did it (the actor is the terminal, whatever `source` the request names). what: set | changed | removed | run.
+  const writeAgentScript = (itemId, at, status, tagent, what) => writeEvent(itemId, at, `terminal ${tagent.task_id}:${tagent.terminal_id}`.slice(0, LIMITS.source), 'script_by_agent', status, status, { what, task_id: tagent.task_id, terminal_id: tagent.terminal_id });
   // The event data of a changed field (the JSON ones parsed).
   const dataOf = (field, value) => (JSON_FIELDS.has(field) ? parseJson(value) : value);
 
@@ -926,8 +940,8 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     const context = desk.context;
     const fields = resolveParent(desk.fields);
     if (fields.schedule !== undefined) fields.schedule = resolveSchedule(fields.schedule.raw, null);
-    if (tagent && isScript(fields.then_action)) throw scriptNeedsPerson();
     if (typeof fields.then_action === 'string') fields.then_action = ownInstance(fields.then_action);
+    if (isScript(fields.then_action)) checkAgentScript(tagent, fields.then_action);
     if (fields.then_action) checkPrompt(fields.then_action);
     if (typeof fields.then_action === 'string') fields.then_action = settleAction(fields.then_action, { scheduleText: fields.schedule, tagent });
     if (!fields.title) throw invalid('title cannot be empty');
@@ -978,6 +992,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     if (row.next_at) data.next_at = row.next_at;
     if (mergedContext) data.context = Object.keys(mergedContext).sort();
     const event = writeEvent(item.id, at, actorOf(actor), 'created', null, item.status, data);
+    if (tagent && isScript(row.then_action)) writeAgentScript(item.id, at, item.status, tagent, 'set');
     const activityEvent = [entry, ...desk.entries].filter(Boolean).map(data => writeEvent(item.id, at, actorOf(actor), 'activity', item.status, item.status, data)).pop() || null;
     return { kind: 'created', item, previous: null, event, activity: activityEvent };
   }
@@ -1004,9 +1019,9 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       const other = selectByRef.get(changes.external_ref);
       if (other && other.id !== before.id) throw new AttentionError('EXTERNAL_REF_EXISTS', 'A task with this external_ref already exists', 409, { id: other.id });
     }
-    // A script is set or changed only by the person (the page, a linked engine, a CLI token made in Settings), never with a terminal's own token,
-    // which is what agents use: also not its schedule.
-    if (tagent && (isScript(before.then_action) || isScript(changes.then_action)) && (changes.then_action !== undefined || changes.schedule !== undefined)) throw scriptNeedsPerson();
+    // A script's action or schedule: a terminal token is checked (checkAgentScript) and leaves its own timeline line.
+    const scriptTouched = (isScript(before.then_action) || isScript(changes.then_action)) && (changes.then_action !== undefined || changes.schedule !== undefined);
+    if (scriptTouched) checkAgentScript(tagent, before.then_action, changes.then_action);
     if (changes.then_action) checkPrompt(changes.then_action);
     // The conversation id and the frequency acknowledgement of a prompt action (settleAction); a changed rule alone can clear the acknowledgement.
     {
@@ -1073,6 +1088,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     // The done of a recurring item is on the timeline as a status change to done (the run is done), while the item itself is back in To do.
     if (recurringDone) Object.assign(data, { status: 'done', recurring: true });
     const event = writeEvent(before.id, at, actorOf(actor), statusChanged || recurringDone ? 'status' : 'updated', before.status, recurringDone ? 'done' : item.status, data);
+    if (tagent && scriptTouched) writeAgentScript(before.id, at, item.status, tagent, !isScript(before.then_action) ? 'set' : changes.then_action !== undefined && !isScript(changes.then_action) ? 'removed' : 'changed');
     const activityEvent = writeEntries(at, item.status);
     return { kind: 'updated', item, previous: rowToItem(before), event, activity: activityEvent };
   }
@@ -2417,8 +2433,8 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     return change.item;
   }
 
-  // POST /:id/run-now: a prompt is sent now when its session is idle (else 409 and nothing changes); a script runs again ("Run again"; only for the
-  // person, and not while it still runs); a reminder fires now.
+  // POST /:id/run-now: a prompt is sent now when its session is idle (else 409 and nothing changes); a script runs again ("Run again"; the person or an
+  // agent of this engine, and not while it still runs); a reminder fires now.
   const runNow = (id, options) => runNowRecord(id, options).item;
   // The same, -> { item, run } (run: its record, null when it could not be written).
   function runNowRecord(id, { actor, tagent = null } = {}) {
@@ -2434,11 +2450,12 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       if (state !== 'idle') throw new AttentionError('SESSION_NOT_FOUND', 'The session was not found; the prompt was not sent', 409);
     }
     if (action && action.kind === 'script') {
-      if (tagent) throw scriptNeedsPerson();
+      checkAgentScript(tagent, before.then_action);
       if (openRun(before)) throw new AttentionError('SCRIPT_RUNNING', 'The script is still running', 409);
     }
     const fired = fireItemRecord(before.id, { manual: true, actor: actorOf(actor) });
     if (!fired || !fired.item) throw new AttentionError('NOT_FOUND', 'Task not found', 404);
+    if (tagent && action && action.kind === 'script') grantEvent(before.id, 'script_by_agent', { what: 'run', task_id: tagent.task_id, terminal_id: tagent.terminal_id }, `terminal ${tagent.task_id}:${tagent.terminal_id}`);
     let run = null;
     try { run = fired.runId ? runStore.get(fired.runId) : null; } catch { run = null; }
     return { item: fired.item, run };
@@ -2471,12 +2488,12 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       return { ...base, engine, scopes, grant: null, state: error && error.code === 'OLD_ENGINE' ? 'unsupported' : 'offline' };
     }
   }
-  // A timeline entry for a grant change the person made (no token in it).
-  function grantEvent(id, type, data) {
+  // A timeline entry for a grant change or an agent's run of a script (no token in it).
+  function grantEvent(id, type, data, actor = 'user') {
     const change = db.transaction(() => {
       const current = selectItem.get(Number(id));
       if (!current) return null;
-      const event = writeEvent(current.id, stamp(), 'user', type, current.status, current.status, data);
+      const event = writeEvent(current.id, stamp(), actor, type, current.status, current.status, data);
       const item = rowToItem(current);
       return { kind: 'updated', item, previous: item, event };
     })();
@@ -2574,6 +2591,13 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     return true;
   }
 
+  // The token of a scheduled script's own terminal (a run in a terminal): it is not an agent's, so it may not set or run scripts (checkAgentScript).
+  function markScriptTerminal({ taskId, terminalId } = {}) {
+    const entry = terminalByKey.get(terminalKey(taskId, terminalId));
+    if (entry) entry.tagent = { ...entry.tagent, scheduled: true };
+    return Boolean(entry);
+  }
+
   const terminalTokenCount = () => terminalByKey.size;
 
   // Returns { id, name } for a valid, unrevoked token (and stores last_used_at), else null.
@@ -2652,7 +2676,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
 
   return { addSaid, addNote, setReportCheck, handout, undoHandout, addInstruction, setInstructionSent, removeInstruction, joinCommand, splitInstruction, list, get, sourceStats, getByRef, events, detail, detailByRef, create, update, upsertByRef, remove, removeUndoable, restoreDeleted, move, onChange, onChangeInternal, listTokens, createToken, revokeToken, verifyToken, tokenActive,
     fireDue, nextDueAt, snooze, restore, runNow, runNowRecord, runs, runLog, finishScript, recoverScripts, recoverPrompts, pause, resume, stopWaiting, bound, sessionDeleted, warningsOf, preview, setSessions, setRemotePrompts, setGrants, settleGrants, grantInfo, revokeGrant, reissueGrant, timeZone: zone,
-    issueTerminalToken, revokeTerminalToken, terminalTokenCount, createPairing, pairingStatus, cancelPairing, claimPairing, getGuide: guide.get, saveGuide: guide.save };
+    issueTerminalToken, markScriptTerminal, revokeTerminalToken, terminalTokenCount, createPairing, pairingStatus, cancelPairing, claimPairing, getGuide: guide.get, saveGuide: guide.save };
 }
 
 // The service of this server's database, made on first use (so requiring this file does not open the database).

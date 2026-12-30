@@ -169,7 +169,7 @@ test('a task from before gets its grant when it first fires; a grant the person 
   assert.equal(grants.verify(fs.readFileSync(printed, 'utf8')).grant.id, fresh.id);
   const reissued = await service.reissueGrant(item.id);
   assert.deepEqual([reissued.state, reissued.grant.id === fresh.id], ['active', false]);
-  // A person only.
+  // A person only, also for an agent that may set scripts.
   await assert.rejects(() => service.revokeGrant(item.id, { tagent: { task_id: '1', terminal_id: 'x' } }), error => error instanceof AttentionError && error.code === 'SCRIPT_NEEDS_PERSON');
   await assert.rejects(() => service.reissueGrant(item.id, { tagent: { task_id: '1', terminal_id: 'x' } }), { code: 'SCRIPT_NEEDS_PERSON' });
   const remind = service.create({ title: 'Only a reminder' });

@@ -52,7 +52,8 @@ The routes refuse these to the token of the steward's terminal (403 `STEWARD_MAY
 - tick a report's steps, confirm or send back a report, mark another task's wait handled, take away an ask or a report;
 - change a waiting or reviewed task's status, schedule or session context; snooze, restore, run or stop it;
 - delete a task, bring back a deleted one, change the copy of another engine's task;
-- join a task that waits, or schedule or run a prompt for a session.
+- join a task that waits, or schedule or run a prompt for a session;
+- set, change or run a scheduled script (other agents may; the steward's shell is limited and a script would not be).
 
 The steward settles no permission request of another session: the chat's answer route takes the page's sign-in, not this token ("Permission requests of other sessions").
 

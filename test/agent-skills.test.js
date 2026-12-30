@@ -592,7 +592,7 @@ const ATTENTION_SOURCE = fs.readFileSync(ATTENTION.sourceFile, 'utf8');
 const ATTENTION_COMMANDS = new Set(['add', 'update', 'review', 'confirm', 'reject', 'handled', 'wait', 'work', 'done', 'fail', 'move', 'list', 'tree', 'show', 'login', 'preview', 'run-now', 'pause', 'resume', 'join', 'ask', 'report']);
 // The schedule flags (one line of the skill: only when the user asks for a reminder or a repeating task).
 const ATTENTION_FLAGS = new Set(['parent', 'status', 'custom-status', 'result', 'notes', 'ref', 'json', 'title', 'note', 'reason', 'link', 'label', 'before', 'after', 'top', 'bottom', 'tree', 'url', 'token',
-  'at', 'every', 'time', 'duration', 'all-day', 'prompt', 'session', 'no-schedule',
+  'at', 'every', 'time', 'duration', 'all-day', 'prompt', 'session', 'no-schedule', 'script', 'script-file', 'task', 'timeout-min', 'allow',
   'question', 'why', 'option', 'recommend', 'unanswered', 'plan', 'plan-file', 'conclusion', 'did', 'verified', 'unverified', 'needs', 'output']);
 
 test('t-attention SKILL.md: valid frontmatter, only commands and flags of the CLI contract, short enough', () => {

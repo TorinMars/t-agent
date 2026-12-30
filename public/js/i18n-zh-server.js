@@ -1821,4 +1821,9 @@ I18n.add({
   'This forked chat has not started yet. Send a message first.': '这个分叉对话还没有开始。请先发送一条消息。',
   'Go back to an earlier message': '回到之前的消息',
   'Copy this chat into a new session': '把本对话复制到新会话',
+  // Bookmark sync of the phone browser (routes/phone-bookmarks.js, routes/browser-ext.js).
+  'Only the T-Agent app on a phone may sync bookmarks': '只有手机上的 T-Agent 应用可以同步书签',
+  'This phone is not allowed to sync bookmarks': '这部手机没有同步书签的权限',
+  'There is no such phone': '没有这部手机',
+  'device must be an install id': 'device 必须是安装标识',
 });

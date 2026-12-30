@@ -736,6 +736,7 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         controller = null
         signingIn = null
         store.wipe()
+        BrowserSyncProvider.forget(this)
         NotificationService.sync(this)
         Notifier(this).clearAll()
         CallRinger.dismiss(this)

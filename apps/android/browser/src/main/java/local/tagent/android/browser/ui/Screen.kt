@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.switchmaterial.SwitchMaterial
 import local.tagent.android.browser.R
 
 sealed class Item {
@@ -37,6 +38,9 @@ sealed class Item {
     ) : Item()
 
     data class Action(val text: String, val run: () -> Unit) : Item()
+
+    /** A setting that is on or off, at once; the whole row toggles it. */
+    data class Toggle(val title: String, val subtitle: String, val icon: Int, val checked: Boolean, val onChange: (Boolean) -> Unit) : Item()
 }
 
 /**
@@ -147,6 +151,11 @@ class Screen(
         }
 
         is Item.Entry -> entry(item)
+
+        is Item.Toggle -> (entry(Item.Entry(item.title, item.subtitle, icon = item.icon, onClick = { item.onChange(!item.checked) })) as LinearLayout).apply {
+            val switch = SwitchMaterial(activity).apply { isChecked = item.checked; isClickable = false; isFocusable = false }
+            addView(switch, LinearLayout.LayoutParams(WRAP, WRAP).margins(right = activity.dp(12)))
+        }
     }
 
     private fun entry(item: Item.Entry): View {

@@ -3148,7 +3148,7 @@ I18n.add({
   "The newest one that connected": "最近连接的那个",
   "The default: the browser that connected last.": "默认：最后连接的浏览器。",
   "T-Agent Browser data": "T-Agent Browser 数据",
-  "Cookies, history, bookmarks and saved logins of T-Agent Browser stay on this computer. They are not synced and not sent to other devices.": "T-Agent Browser 的 Cookie、历史记录、书签和已保存的登录信息只留在这台电脑上，不会同步，也不会发到其他设备。",
+  "Cookies, history and saved logins of T-Agent Browser stay on this computer. Bookmarks sync with your own T-Agent.": "T-Agent Browser 的 Cookie、历史记录和已保存的登录信息只留在这台电脑上。书签会与你自己的 T-Agent 同步。",
   "T-Agent Browser is installed and updated from its own repository:": "T-Agent Browser 在它自己的仓库里安装和更新：",
   "Profile folder": "配置文件夹",
   "Update the browser extension for the side panel and permissions": "请更新浏览器扩展，以使用侧边栏和权限功能",
@@ -7091,4 +7091,10 @@ I18n.add({
   "T-Input": "T-Input",
   "IME": "输入法 IME",
   "typing": "打字",
+  // Bookmark sync of the phone browser (scripts/h5-shell/BrowserPhoneApp.jsx).
+  "Its bookmarks sync with your T-Agent. Cookies, history and saved logins stay on the phone.": "它的书签会与你的 T-Agent 同步。Cookie、历史记录和已保存的登录信息只留在手机上。",
+  "Phones that sync bookmarks": "同步书签的手机",
+  "Last synced {1}": "上次同步：{1}",
+  "Remove this phone?": "移除这部手机？",
+  "It stops syncing bookmarks. To sync again, turn “Sync bookmarks with T-Agent” off and on in the browser on the phone.": "它将停止同步书签。要重新同步，请在手机浏览器里把“与 T-Agent 同步书签”关掉再打开。",
 });

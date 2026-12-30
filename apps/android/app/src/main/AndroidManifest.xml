@@ -400,6 +400,12 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- The browser's door to the main process for bookmark sync (BrowserSyncProvider.kt): only this app's own processes reach it. -->
+        <provider
+            android:name=".BrowserSyncProvider"
+            android:authorities="${applicationId}.browsersync"
+            android:exported="false" />
+
         <!-- The keyboard's door to the main process (ImeBridgeProvider.kt): only this app's own processes reach it. -->
         <provider
             android:name=".ImeBridgeProvider"

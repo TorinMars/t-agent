@@ -174,6 +174,8 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/ImeBridgeProvider.kt` | The keyboard's door to the main process (not exported): a speech token, copied text for the shared clipboard, the switches, the sync of the learned words |
 | `app/src/main/java/local/tagent/android/UserWordsBridge.kt` | The requests of the word sync to the main engine, with the app's login; the words pass through a file of the app |
 | `app/src/main/java/local/tagent/android/BrowserSettingsActivity.kt` | The Browser screen of App settings: turn T-Agent Browser on, open it, make it the default browser |
+| `app/src/main/java/local/tagent/android/BrowserSyncProvider.kt` | The browser's door to the main process for bookmark sync (not exported): asks the engine for a bookmark-sync token with the app's login and leaves it, with the engine's address, in a private file |
+| `app/src/main/java/local/tagent/android/core/BrowserSyncLink.kt` | Pure. That file, when a token is kept or asked for again, and what an answer without a token means |
 | `app/src/main/java/local/tagent/android/ClipboardActivity.kt` | The Shared clipboard screen of App settings |
 | `app/src/main/java/local/tagent/android/ClipBubbleWindow.kt` | The window of the bubble beside the floating line: what another device copied, the tap that pastes or copies, the swipe |
 | `app/src/debug/java/local/tagent/android/ClipBubbleDebugReceiver.kt` | Debug builds only: raises the bubble from `adb shell am broadcast`, for the emulator |
@@ -307,6 +309,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/debug/java/local/tagent/android/ClipPanelDebugReceiver.kt` | Debug builds only: stand-in entries and states for the panel "Recent clipboard" from `adb shell am broadcast`, for the emulator |
 | `app/src/test/java/local/tagent/android/core/BluetoothBatteryTest.kt` | The reminder rule and the battery reports |
 | `app/src/test/java/local/tagent/android/core/BluetoothDevicesTest.kt` | Those lists |
+| `app/src/test/java/local/tagent/android/core/BrowserSyncLinkTest.kt` | The link file of the browser's bookmark sync: kept or asked again, and what an answer means |
 | `app/src/main/cpp/launcher.c`, `app/src/main/cpp/CMakeLists.txt` | The fd launcher (C, NDK): starts the VPN core with the tun descriptor left open for it |
 | `core/` | tagent-core, the VPN core (Go, GPL-3.0, its own `LICENSE` and `NOTICE`): mihomo pinned in `go.mod` and used unmodified, the capture (`capture/`, `tunhook/`), the control socket (`control/`), the UID client (`uid/`), the protect hook and its connection check (`protect/`), the trust store (`certs/`: Go's roots pointed at Android's CA store) |
 | `../../scripts/android-app/build-core.js` | Builds tagent-core for linux/arm64 before every build (cached by the hash of its source) and writes its licence notice (nothing of it is committed) |

@@ -21,6 +21,7 @@ import local.tagent.android.browser.core.CUSTOM_ENGINE
 import local.tagent.android.browser.core.OTHER
 import local.tagent.android.browser.core.SEARCH_ENGINES
 import local.tagent.android.browser.core.SiteAnswer
+import local.tagent.android.browser.core.SyncStatus
 import local.tagent.android.browser.core.TabInfo
 import local.tagent.android.browser.core.daysAgo
 import local.tagent.android.browser.core.displayParts
@@ -162,7 +163,8 @@ fun BrowserActivity.showEditBookmark(id: String) {
         text = getString(R.string.browser_save)
         isAllCaps = false
         setOnClickListener {
-            if (browser.bookmarks.update(id, name.text.toString(), url.text.toString(), parent)) popScreen()
+            // Deleted on another device while this was open: there is nothing to save to.
+            if (browser.bookmarks.get(id) == null || browser.bookmarks.update(id, name.text.toString(), url.text.toString(), parent)) popScreen()
             else message(getString(R.string.browser_bad_address))
         }
     }
@@ -276,6 +278,10 @@ fun BrowserActivity.showSettings() {
             Item.Entry(getString(R.string.browser_search_engine), engine, icon = R.drawable.browser_ic_search, onClick = { chooseSearch(screen) }),
             Item.Entry(getString(R.string.browser_default_browser), getString(if (isDefaultBrowser) R.string.browser_is_default else R.string.browser_not_default), icon = R.drawable.browser_ic_globe,
                 onClick = { setDefaultBrowser() }),
+            Item.Toggle(getString(R.string.browser_sync), syncLine(), R.drawable.browser_ic_reload, settings.on) { on ->
+                sync.setOn(on)
+                screen.refresh()
+            },
             Item.Entry(getString(R.string.browser_site_permissions), if (saved == 0) "" else getString(R.string.browser_sites_count, saved), icon = R.drawable.browser_ic_shield,
                 onClick = { showSitePermissions() }),
             Item.Entry(getString(R.string.browser_passkeys), getString(R.string.browser_passkeys_note), icon = R.drawable.browser_ic_lock),
@@ -283,6 +289,20 @@ fun BrowserActivity.showSettings() {
             Item.Entry(getString(R.string.browser_version), packageManager.getPackageInfo(packageName, 0).versionName.orEmpty(), icon = R.drawable.browser_ic_settings),
         )
     }))
+}
+
+/** One line on the last sync: when it worked, or why it did not. */
+private fun BrowserActivity.syncLine(): String = when {
+    !settings.on -> getString(R.string.browser_sync_off)
+    settings.removed -> getString(R.string.browser_sync_removed)
+    else -> when (settings.status) {
+        SyncStatus.NEVER -> getString(R.string.browser_sync_never)
+        SyncStatus.SYNCED -> getString(R.string.browser_sync_done, Date(settings.syncedAt).let { DateFormat.getMediumDateFormat(this).format(it) + " " + DateFormat.getTimeFormat(this).format(it) })
+        SyncStatus.SIGNED_OUT -> getString(R.string.browser_sync_signed_out)
+        SyncStatus.UNREACHABLE -> getString(R.string.browser_sync_unreachable)
+        SyncStatus.OLD -> getString(R.string.browser_sync_old)
+        SyncStatus.REMOVED -> getString(R.string.browser_sync_removed)
+    }
 }
 
 private fun BrowserActivity.chooseSearch(screen: Screen) {

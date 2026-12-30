@@ -5,7 +5,8 @@
 //  - bookmarks: POST /api/browser-ext/bookmarks, the app's bookmark sync (its pairing token; this machine only; before the session like pair).
 //  - page:  /api/browser-ext (behind the login): GET (paired browsers with their kind, online state, the extension folder, default_kind, app_installed, app_profile_dir), POST /pair-code,
 //           POST /app-pairing-file (2.6, this machine only), PUT /default { default },
-//           PATCH /:browser_id { name }, DELETE /:browser_id (revokes; the open socket is closed with 4401).
+//           PATCH /:browser_id { name }, DELETE /:browser_id (revokes; the open socket is closed with 4401), GET /phones and DELETE /phones/:id (the
+//           phones that sync bookmarks, routes/phone-bookmarks.js).
 //  - relay: /api/tcli/browser/* for `tcli browser` (scripts/tcli-browser.js): the terminal hook token in X-T-Agent-Task, X-T-Agent-Terminal and
 //           X-T-Agent-Token (lib/terminal-relay-auth.js) from this machine, mounted like the OSS relay before the body parsers and the gates.
 //           A request without those headers, or not from this machine, is passed on untouched (and meets the login gate).
@@ -133,6 +134,8 @@ function createBrowserPageRouter({ bridge, extensionDir = EXTENSION_DIR, localUr
   // (services/browser-remote-client.js). server.js gives both; without them there is no such part.
   access = null,
   remote = null,
+  // The phones that sync their bookmarks with this engine (services/phone-bookmarks.js).
+  phones = () => require('../services/phone-bookmarks').getPhoneBookmarks(),
 } = {}) {
   const router = express.Router();
   router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
@@ -178,6 +181,16 @@ function createBrowserPageRouter({ bridge, extensionDir = EXTENSION_DIR, localUr
     if (req[INTERNAL] || terminal) return res.status(403).json({ error: 'PERSON_ONLY', message: 'Only the person changes this, on this computer’s own page' });
     if (typeof (req.body && req.body.enabled) !== 'boolean') return res.status(400).json({ error: 'BAD_PARAMS', message: 'enabled must be true or false' });
     return res.json(access().setEnabled(req.body.enabled));
+  });
+  router.get('/phones', (req, res) => {
+    try { res.json({ phones: phones().list() }); } catch (error) { sendError(res, error); }
+  });
+  // Removes a phone: its token stops working, and the phone does not ask for a new one by itself.
+  router.delete('/phones/:id', (req, res) => {
+    try {
+      if (!phones().remove(req.params.id)) return res.status(404).json({ error: 'NOT_FOUND', message: 'There is no such phone' });
+      return res.json({ ok: true });
+    } catch (error) { return sendError(res, error); }
   });
   router.post('/pair-code', (req, res) => {
     try { res.json(bridge().createPairCode()); } catch (error) { sendError(res, error); }

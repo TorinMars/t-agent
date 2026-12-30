@@ -8,6 +8,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import local.tagent.android.browser.core.Bookmark
 import local.tagent.android.browser.core.SiteAnswer
 import local.tagent.android.browser.core.SiteKind
+import local.tagent.android.browser.core.TOMBSTONE_MS
 
 data class Visit(val id: Long, val url: String, val title: String, val time: Long)
 
@@ -19,17 +20,20 @@ data class SiteRow(val origin: String, val kind: SiteKind, val answer: SiteAnswe
 private const val MAX_HISTORY = 20_000
 
 /** Everything the app keeps, but the settings (Settings.kt) and the open tabs (session.json). None of it leaves the phone. */
-class Store(context: Context, name: String = "browser.db") : SQLiteOpenHelper(context, name, null, 1) {
+class Store(context: Context, name: String = "browser.db") : SQLiteOpenHelper(context, name, null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE history (id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL, title TEXT NOT NULL, time INTEGER NOT NULL)")
         db.execSQL("CREATE INDEX history_time ON history (time)")
         db.execSQL("CREATE INDEX history_url ON history (url)")
-        db.execSQL("CREATE TABLE bookmarks (id TEXT PRIMARY KEY, folder INTEGER NOT NULL, parentId TEXT NOT NULL, position REAL NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, addedAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, deleted INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE bookmarks (id TEXT PRIMARY KEY, folder INTEGER NOT NULL, parentId TEXT NOT NULL, position REAL NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, addedAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, deleted INTEGER NOT NULL, dirty INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE downloads (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, host TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, uri TEXT NOT NULL, state TEXT NOT NULL, time INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE sites (origin TEXT NOT NULL, kind TEXT NOT NULL, answer TEXT NOT NULL, PRIMARY KEY (origin, kind))")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        // Version 2: what changed here since T-Agent last had it (BookmarkSync.kt). Every earlier bookmark is new to it.
+        if (oldVersion < 2) db.execSQL("ALTER TABLE bookmarks ADD COLUMN dirty INTEGER NOT NULL DEFAULT 1")
+    }
 
     private fun <T> query(sql: String, vararg args: String, row: (Cursor) -> T): List<T> =
         readableDatabase.rawQuery(sql, args).use { cursor -> buildList { while (cursor.moveToNext()) add(row(cursor)) } }
@@ -59,14 +63,17 @@ class Store(context: Context, name: String = "browser.db") : SQLiteOpenHelper(co
     fun clearHistory() { writableDatabase.delete("history", null, null) }
 
     // Bookmarks.
-    fun bookmarks(): List<Bookmark> = query("SELECT id, folder, parentId, position, title, url, addedAt, updatedAt, deleted FROM bookmarks") {
-        Bookmark(it.getString(0), it.getInt(1) == 1, it.getString(2), it.getDouble(3), it.getString(4), it.getString(5), it.getLong(6), it.getLong(7), it.getInt(8) == 1)
+    fun bookmarks(): List<Bookmark> {
+        writableDatabase.delete("bookmarks", "deleted = 1 AND updatedAt < ?", arrayOf((System.currentTimeMillis() - TOMBSTONE_MS).toString()))
+        return query("SELECT id, folder, parentId, position, title, url, addedAt, updatedAt, deleted, dirty FROM bookmarks") {
+            Bookmark(it.getString(0), it.getInt(1) == 1, it.getString(2), it.getDouble(3), it.getString(4), it.getString(5), it.getLong(6), it.getLong(7), it.getInt(8) == 1, it.getInt(9) == 1)
+        }
     }
 
     fun save(b: Bookmark) {
         val values = ContentValues().apply {
             put("id", b.id); put("folder", if (b.folder) 1 else 0); put("parentId", b.parentId); put("position", b.position); put("title", b.title)
-            put("url", b.url); put("addedAt", b.addedAt); put("updatedAt", b.updatedAt); put("deleted", if (b.deleted) 1 else 0)
+            put("url", b.url); put("addedAt", b.addedAt); put("updatedAt", b.updatedAt); put("deleted", if (b.deleted) 1 else 0); put("dirty", if (b.dirty) 1 else 0)
         }
         writableDatabase.insertWithOnConflict("bookmarks", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }

@@ -222,7 +222,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.393.0 Background results in a row fold into one line and the newest reply shows in full.
 > v2.394.0 Tap a word in a Claude reply to translate it, again for the sentence and paragraph; on computers Option/Alt+click and a Translate button for a selection.
 > v2.395.0 Claude's suggested next message is a line above the input box: tap to edit, send it directly, or close it.
 > v2.396.0 Agents can edit and reorder a task's links with tcli task link edit and move
@@ -242,3 +241,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.404.1 The Mac input method's input menu icon is marked as a template, so it is readable on a dark menu bar.
 > v2.405.0 Mac menu bar: T-Input's mode and menu are shown in T-Agent's item, one icon instead of two.
 > v2.405.1 Android: music that was playing starts again after an app update or restart, not after a pause or when the headphones are gone.
+> v2.405.2 Chat: selecting text in WebKit paints no bars between rows; a script for a nightly full test run (scripts/nightly-test.js)

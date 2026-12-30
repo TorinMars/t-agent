@@ -524,3 +524,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.389.1 The shell hint keeps a folder's name untranslated.
 > v2.390.0 A browser approval can be answered inside its session, in chat and terminal views, and the session shows Needs you.
 > v2.391.0 All bookmarks of T-Agent Browser sync through T-Agent between computers (up to 200,000).
+> v2.392.0 Claude chat gets rewind (files, conversation or both), fork, find in chat (Cmd/Ctrl+F) and export; the Edit action is replaced by rewind.

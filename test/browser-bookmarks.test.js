@@ -10,6 +10,7 @@ const { createBookmarkStore, bookmarkableUrl, newerRecord, BAR, OTHER } = requir
 const { createBrowserBookmarks } = require('../services/browser-bookmarks');
 const { createBrowserBookmarksRouter } = require('../routes/browser-ext');
 const { memoryDb } = require('./helpers/fake-browser-ext');
+const { createBrowserBridge } = require('../services/browser-bridge');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ta-browser-bookmarks-'));
 function clock(start = 1_700_000_000_000) {
@@ -260,4 +261,56 @@ test('the sync route takes the app\'s pairing token only; another token or a web
   assert.equal((await post({ authorization: 'Bearer tab_other' })).status, 401);
   assert.equal((await post({})).status, 401);
   assert.equal((await post({ authorization: 'Bearer tab_good', origin: 'https://web.test' })).status, 403);
+});
+
+test('the sync route with the real bridge: a paired app syncs; an extension token and a wrong token are refused', async t => {
+  const bridge = createBrowserBridge({ db: memoryDb(), serverName: () => 'T01', log: () => {} });
+  t.after(() => bridge.closeAll());
+  const pairAs = kind => bridge.pair({ code: bridge.createPairCode().code, kind }).token;
+  const app = pairAs('app');
+  const extension = pairAs('extension');
+  const service = engine();
+  const { server, base } = await listen(createBrowserBookmarksRouter({ bridge: () => bridge, bookmarks: () => service }));
+  t.after(() => server.close());
+  const call = (token, method) => fetch(`${base}/api/browser-ext/bookmarks`, {
+    method,
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    ...(method === 'POST' ? { body: JSON.stringify({ records: [record('bk_mine', Date.now())] }) } : {}),
+  });
+  const posted = await call(app, 'POST');
+  assert.equal(posted.status, 200);
+  assert.deepEqual((await posted.json()).records.map(item => item.id), ['bk_mine']);
+  const got = await call(app, 'GET');
+  assert.equal(got.status, 200);
+  assert.equal((await got.json()).total, 1);
+  for (const token of [extension, `${app}x`, 'tab_wrong']) {
+    assert.equal((await call(token, 'GET')).status, 401);
+    assert.equal((await call(token, 'POST')).status, 401);
+  }
+});
+
+test('a failing token check answers a JSON error without a stack trace', async t => {
+  const bridge = () => ({ isAppToken: () => { throw new TypeError('secret detail'); } });
+  const { server, base } = await listen(createBrowserBookmarksRouter({ bridge, bookmarks: () => engine() }));
+  t.after(() => server.close());
+  const answer = await fetch(`${base}/api/browser-ext/bookmarks`, { headers: { authorization: 'Bearer tab_any' } });
+  assert.equal(answer.status, 500);
+  assert.deepEqual(await answer.json(), { error: 'INTERNAL_ERROR', message: 'Internal error' });
+});
+
+// Routes and services call the bridge by name; a method left out of the factory's returned object fails only at run time.
+test('every bridge method that routes and services call is on the object the factory returns', t => {
+  const bridge = createBrowserBridge({ db: memoryDb(), serverName: () => 'T01', log: () => {} });
+  t.after(() => bridge.closeAll());
+  const root = path.join(__dirname, '..');
+  const files = ['server.js', ...['routes', 'services'].flatMap(dir => fs.readdirSync(path.join(root, dir), { recursive: true })
+    .filter(name => name.endsWith('.js') && name !== 'browser-bridge.js').map(name => path.join(dir, name)))];
+  const called = new Set();
+  for (const file of files) {
+    const source = fs.readFileSync(path.join(root, file), 'utf8');
+    if (!/browser/i.test(file) && !source.includes('browser-bridge')) continue;
+    for (const [, name] of source.matchAll(/\b(?:bridge|browserBridge)(?:\(\))?\??\.([A-Za-z_]\w*)/g)) if (name !== 'js') called.add(name);
+  }
+  assert.ok(called.has('isAppToken'), 'the scan finds the calls');
+  assert.deepEqual([...called].filter(name => typeof bridge[name] !== 'function').sort(), []);
 });

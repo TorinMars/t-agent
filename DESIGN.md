@@ -222,7 +222,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.400.2 A swipe up on the Recent row opens the recent sessions list on phones and tablets
 > v2.401.0 English suggestions, English start language and swipe-up symbols in T-Input, music pauses while voice input records, and Edit on sent chat messages
 > v2.401.1 The T-Attention steward no longer approves permission requests; they always go straight to you
 > v2.402.0 T-Agent Browser is part of the Android app: its own icon once turned on, the default-browser role, bars that hide while scrolling
@@ -242,3 +241,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.409.2 Mac: the Chinese or English mark leaves the menu bar and shows briefly under the text cursor
 > v2.410.0 The phone's VPN resolves system DNS names, and records recent connections you can search and turn into your own routing rules
 > v2.410.1 T-Input: tap shift twice for caps lock, shift works in Chinese mode, and a comma key sits beside the space bar.
+> v2.410.2 Mac: the one menu bar icon shows T, Chinese or A for the input mode; the mark under the cursor is removed

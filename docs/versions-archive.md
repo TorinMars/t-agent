@@ -536,3 +536,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.399.0 The Android app includes the T-Input keyboard for Chinese pinyin and English (dictionary downloaded on first use), and T-Input's code, Mac input method included, lives in this repository
 > v2.400.0 Voice input in T-Input (mic key on Android, right Option on the Mac) and automatic sending of phone copies to the shared clipboard; fixes the app list tests
 > v2.400.1 T-Input offers its dictionary right on the keyboard and gets it from your own T-Agent first, so Chinese typing no longer needs a hidden setup step
+> v2.400.2 A swipe up on the Recent row opens the recent sessions list on phones and tablets

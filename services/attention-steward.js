@@ -458,7 +458,10 @@ function createAttentionSteward({
     if (tail === 'report/checks') throw mayNot('tick the steps of a report');
     if (tail === 'undo-delete') throw mayNot('bring back a deleted task');
     if (given.then_action && given.then_action.kind === 'prompt') throw mayNot('schedule a prompt for a session');
+    // Its shell is limited; a script would not be ("Run a script" in docs/design/attention-schedules.md).
+    if (given.then_action && given.then_action.kind === 'script') throw mayNot('set or run a script');
     const item = await itemOf(route);
+    if (item && item.then_action && item.then_action.kind === 'script' && (tail === 'run-now' || 'then_action' in given || 'schedule' in given)) throw mayNot('set or run a script');
     if (!item || own(item)) return;
     const waits = item.status === 'waiting_user';
     const inReview = item.status === 'review';

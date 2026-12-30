@@ -256,24 +256,44 @@ test('a script runs in a new terminal: exit 0 is done, another exit or the time 
   assert.equal(service.get(item.id).attention_reason, 'Script stopped at 10:00');
 });
 
-test('a script is set or changed only by the person: a terminal token gets 403 SCRIPT_NEEDS_PERSON, and may still mark it done', () => {
+test('an agent\'s terminal token may set, change, run and remove a script; the timeline says an agent did it, whatever source it names', () => {
   const { service, sessions } = setup();
   sessions.state.sessions.set('1:t1', 'idle');
   const tagent = { task_id: '1', terminal_id: 't1' };
   const script = { kind: 'script', task_id: 1, script: 'echo hi' };
-  fails(() => service.create({ title: 'x', then_action: script }, { tagent }), 'SCRIPT_NEEDS_PERSON', 403);
+  const agentEvents = id => service.events(id).filter(event => event.type === 'script_by_agent').map(event => [event.data.what, event.actor]).reverse();
+  const item = service.create({ title: 'Agent', schedule: daily(), then_action: { ...script, grant_scopes: ['notify'] } }, { actor: 'user', tagent });
+  assert.deepEqual(item.then_action.grant_scopes, ['notify']);
+  const changed = service.update(item.id, { then_action: { ...script, script: 'echo bye' } }, { actor: 'user', tagent });
+  assert.deepEqual([changed.then_action.script, changed.then_action.grant_scopes], ['echo bye', ['notify']], 'an edit without scopes keeps the saved ones');
+  service.update(item.id, { schedule: daily('10:00') }, { tagent });
+  service.runNow(item.id, { actor: 'user', tagent });
+  service.update(item.id, { then_action: null }, { tagent });
+  const by = 'terminal 1:t1';
+  assert.deepEqual(agentEvents(item.id), [['set', by], ['changed', by], ['changed', by], ['run', by], ['removed', by]]);
+  // The person leaves no such line.
+  const mine = service.create({ title: 'Mine', schedule: daily(), then_action: script }, { actor: 'cli' });
+  service.update(mine.id, { then_action: { ...script, script: 'echo bye' } }, { actor: 'user' });
+  assert.deepEqual(agentEvents(mine.id), []);
+});
+
+test('a script stays closed to a script\'s own terminal and to a terminal of another engine', () => {
+  const { service } = setup();
+  const script = { kind: 'script', task_id: 1, script: 'echo hi' };
   const item = service.create({ title: 'Mine', schedule: daily(), then_action: script }, { actor: 'cli' });
-  fails(() => service.update(item.id, { then_action: { ...script, script: 'rm -rf ~' } }, { tagent }), 'SCRIPT_NEEDS_PERSON', 403);
-  fails(() => service.update(item.id, { then_action: null }, { tagent }), 'SCRIPT_NEEDS_PERSON', 403);
-  fails(() => service.update(item.id, { schedule: daily('10:00') }, { tagent }), 'SCRIPT_NEEDS_PERSON', 403);
-  fails(() => service.runNow(item.id, { tagent }), 'SCRIPT_NEEDS_PERSON', 403);
-  assert.equal(service.update(item.id, { status: 'done', title: 'Mine' }, { tagent }).schedule_state, 'waiting', 'reading and marking done are fine');
-  // The person (no terminal token) changes it, and the event says who.
-  service.update(item.id, { then_action: { ...script, script: 'echo bye' } }, { actor: 'user' });
-  const event = service.events(item.id)[0];
-  assert.deepEqual([event.actor, event.data.then_action.script], ['user', 'echo bye']);
-  // A prompt is not restricted.
-  assert.ok(service.create({ title: 'p', then_action: { kind: 'prompt', task_id: 1, terminal_id: 't1', text: 'x' } }, { tagent }));
+  for (const tagent of [{ task_id: '1', terminal_id: 't1', scheduled: true }, { task_id: '1', terminal_id: 't1', instance: 'other-engine' }]) {
+    fails(() => service.create({ title: 'x', then_action: script }, { tagent }), 'SCRIPT_NEEDS_PERSON', 403);
+    fails(() => service.update(item.id, { then_action: { ...script, script: 'echo no' } }, { tagent }), 'SCRIPT_NEEDS_PERSON', 403);
+    fails(() => service.update(item.id, { schedule: daily('10:00') }, { tagent }), 'SCRIPT_NEEDS_PERSON', 403);
+    fails(() => service.runNow(item.id, { tagent }), 'SCRIPT_NEEDS_PERSON', 403);
+    assert.equal(service.update(item.id, { status: 'done' }, { tagent }).schedule_state, 'waiting', 'reading and marking done are fine');
+  }
+  // The token of a script's own terminal is marked so; another terminal's is not.
+  service.issueTerminalToken({ taskId: 1, terminalId: 'a' });
+  const run = service.issueTerminalToken({ taskId: 1, terminalId: 'run' });
+  assert.equal(service.markScriptTerminal({ taskId: 1, terminalId: 'run' }), true);
+  assert.equal(service.verifyToken(run.token).tagent.scheduled, true);
+  assert.equal(service.verifyToken(service.issueTerminalToken({ taskId: 1, terminalId: 'a' }).token).tagent.scheduled, undefined);
 });
 
 test('the timer fires at the next time (at most a minute apart) and is set again by a change that brings a time closer', () => {

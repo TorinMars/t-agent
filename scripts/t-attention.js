@@ -23,7 +23,7 @@ const GROUPS = [
 ];
 const STATUS_LABELS = { todo: 'To do', working: 'Working', waiting_user: 'Needs you', review: 'Review', done: 'Done', failed: 'Failed', cancelled: 'Cancelled' };
 const VALUE_FLAGS = new Set(['target', 'url', 'token', 'title', 'notes', 'priority', 'due', 'status', 'ref', 'reason', 'link', 'label', 'note', 'q', 'limit', 'timeout', 'name', 'kind', 'parent', 'custom-status', 'result', 'before', 'after', 'source',
-  'at', 'every', 'time', 'starts', 'ends', 'duration', 'prompt', 'session', 'script', 'script-file', 'task', 'timeout-min', 'wait-min',
+  'at', 'every', 'time', 'starts', 'ends', 'duration', 'prompt', 'session', 'script', 'script-file', 'task', 'timeout-min', 'allow', 'wait-min',
   'to', 'tag', 'into', 'question', 'why', 'option', 'recommend', 'unanswered', 'plan', 'plan-file', 'conclusion', 'did', 'verified', 'unverified', 'needs', 'output']);
 // The flags that may be given several times; their values are kept in order.
 const REPEAT_FLAGS = new Set(['option', 'did', 'verified', 'unverified', 'needs', 'output']);
@@ -31,9 +31,9 @@ const ASK_FLAGS = ['question', 'why', 'option', 'recommend', 'unanswered', 'plan
 const REPORT_FLAGS = ['conclusion', 'did', 'verified', 'unverified', 'needs', 'output'];
 const BOOL_FLAGS = new Set(['failed', 'json', 'all', 'help', 'no-check', 'no-hooks', 'yes', 'purge', 'top', 'bottom', 'tree', 'dry-run', 'no-schedule', 'all-day']);
 // Schedules ("Scheduled and recurring tasks" in docs/design/attention-schedules.md): add and update take these; update also --no-schedule.
-const SCHEDULE_FLAGS = ['at', 'every', 'time', 'starts', 'ends', 'duration', 'all-day', 'prompt', 'session', 'script', 'script-file', 'task', 'timeout-min', 'wait-min'];
+const SCHEDULE_FLAGS = ['at', 'every', 'time', 'starts', 'ends', 'duration', 'all-day', 'prompt', 'session', 'script', 'script-file', 'task', 'timeout-min', 'allow', 'wait-min'];
 // The flags of the "Then" part (the action at the time); the others are the "When" part, the only ones `preview` takes.
-const ACTION_FLAGS = ['prompt', 'session', 'script', 'script-file', 'task', 'timeout-min', 'wait-min'];
+const ACTION_FLAGS = ['prompt', 'session', 'script', 'script-file', 'task', 'timeout-min', 'allow', 'wait-min'];
 const WHEN_FLAGS = SCHEDULE_FLAGS.filter(name => !ACTION_FLAGS.includes(name));
 const SCRIPT_MAX = 4000; // the server's limit (services/attention-schedule.js)
 const WEEKDAYS = { mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6, sun: 7 };
@@ -66,7 +66,8 @@ const writeConfigOf = (values, env) => client.writeConfig(values, { env, homedir
 
 // --at, --every, --time, --starts, --ends, --duration, --all-day, --prompt, --session, --script / --script-file, --task and --timeout-min -> the schedule and then_action of
 // the body (the server checks them again and adds its time zone). --no-schedule clears the schedule; --prompt '' or --script '' goes back to a reminder.
-// A script can be set only with a token the person made in Settings: a terminal's own token gets 403 SCRIPT_NEEDS_PERSON from the server.
+// An agent in a T-Agent terminal may set and run a script; the server refuses the cases it lists with 403 SCRIPT_NEEDS_PERSON. --allow: what the script
+// may use of tcli (`grant_scopes`; all four when never given, an edit without it keeps the saved ones).
 function scheduleFrom(flags, { update = false } = {}) {
   const body = {};
   const has = name => flags[name] !== undefined;
@@ -119,9 +120,11 @@ function scheduleFrom(flags, { update = false } = {}) {
     if (ends) schedule.ends = ends;
     body.schedule = Object.assign(schedule, length);
   }
-  const scripted = has('script') || has('script-file') || has('task') || has('timeout-min');
+  // --allow alone on update changes only the permissions: run() reads the saved script first.
+  const scripted = has('script') || has('script-file') || has('task') || has('timeout-min') || (has('allow') && !update);
   if (scripted && (has('prompt') || has('session'))) throw new UsageError('Give --prompt (send to a session) or --script (run a script), not both');
   if (scripted) body.then_action = scriptAction(flags, { update });
+  if (has('allow') && (has('prompt') || has('session'))) throw new UsageError('--allow is for a script, not a prompt');
   if (has('prompt') || has('session')) {
     const text = has('prompt') ? String(flags.prompt) : '';
     if (!text.trim()) {
@@ -177,7 +180,7 @@ function scriptAction(flags, { update }) {
     try { script = fs.readFileSync(String(flags['script-file']), 'utf8'); } catch (error) { throw new UsageError(`Cannot read --script-file ${flags['script-file']}: ${error.code || error.message}`); }
   }
   if (!script.trim()) {
-    if (has('task') || has('timeout-min') || has('script-file')) throw new UsageError('--task and --timeout-min need --script "<commands>" or --script-file F');
+    if (has('task') || has('timeout-min') || has('script-file') || has('allow')) throw new UsageError('--task and --timeout-min need --script "<commands>" or --script-file F');
     if (!update) throw new UsageError('--script cannot be empty');
     return { kind: 'remind' };
   }
@@ -190,7 +193,18 @@ function scriptAction(flags, { update }) {
     if (!Number.isInteger(minutes) || minutes < 1 || minutes > 720) throw new UsageError('--timeout-min must be a number of minutes from 1 to 720');
     action.timeout_min = minutes;
   }
+  if (has('allow')) action.grant_scopes = allowList(flags.allow);
   return action;
+}
+
+// --allow notify,browser | all | none -> the names, in the server's order.
+const SCRIPT_SCOPES = ['browser', 'oss', 'notify', 'mindmap'];
+function allowList(value) {
+  const names = String(value).toLowerCase().split(',').map(name => name.trim()).filter(Boolean);
+  if (names.length === 1 && names[0] === 'all') return SCRIPT_SCOPES.slice();
+  if (names.length === 1 && names[0] === 'none') return [];
+  if (!names.length || names.some(name => !SCRIPT_SCOPES.includes(name))) throw new UsageError(`--allow needs all, none or some of ${SCRIPT_SCOPES.join(', ')}: ${value}`);
+  return SCRIPT_SCOPES.filter(name => names.includes(name));
 }
 
 // One run record: "#12 11-30 09:00 script ok exit 0 · 1.2s · Script exited 0 · log".
@@ -353,8 +367,12 @@ Schedule (add, update)
                             background process in
                             that task's folder
                             (1-720 min, default 30);
-                            only with a token made in
-                            Settings, not a terminal's
+    [--allow LIST]          what the script may use of
+                            tcli: browser,oss,notify,
+                            mindmap, all or none
+                            (new script: all; update:
+                            unchanged; alone on update
+                            it changes only this)
   --no-schedule             update: clear the schedule
 
 Statuses: todo working waiting_user review
@@ -660,6 +678,8 @@ function eventLine(event) {
     what = `Created${event.to_status ? ` (${STATUS_LABELS[event.to_status] || event.to_status})` : ''}`;
   } else if (event.type === 'status' || (event.from_status !== event.to_status && event.to_status)) {
     what = `${STATUS_LABELS[event.from_status] || event.from_status || '-'} -> ${STATUS_LABELS[event.to_status] || event.to_status}`;
+  } else if (event.type === 'script_by_agent' && event.data) {
+    what = `Script ${{ set: 'set', changed: 'changed', removed: 'removed', run: 'run' }[event.data.what] || 'changed'} by an agent (${event.actor})`;
   } else {
     what = event.type;
   }
@@ -719,7 +739,10 @@ function formatItem(item, events) {
   if (item.schedule_text) fields.push(`Schedule: ${item.schedule_text}`);
   if (item.next_at) fields.push(`Next:     ${shortTime(item.next_at)}`);
   if (item.then_action && item.then_action.kind === 'prompt') fields.push(`Then:     prompt to session ${item.then_action.task_id}:${item.then_action.terminal_id}`);
-  if (item.then_action && item.then_action.kind === 'script') fields.push(`Then:     script in task ${item.then_action.task_id}`);
+  if (item.then_action && item.then_action.kind === 'script') {
+    const allowed = item.then_action.grant_scopes;
+    fields.push(`Then:     script in task ${item.then_action.task_id} (may use: ${!allowed ? 'all of tcli' : allowed.join(', ') || 'none'})`);
+  }
   if (item.attention_reason && !needs.length) fields.push(`Reason:   ${item.attention_reason}`);
   if (item.link_url) fields.push(`Link:     ${item.link_label ? `${item.link_label} ` : ''}${item.link_url}`);
   if (item.external_ref) fields.push(`Ref:      ${item.external_ref}`);
@@ -840,9 +863,19 @@ async function run(argv, { env = process.env, print, printError, ask = defaultAs
     const body = { ...fieldsFrom(flags), ...scheduleFrom(flags, { update: true }) };
     if (flags.ref !== undefined) body.external_ref = flags.ref === '' ? null : flags.ref;
     addNote(body, flags);
-    if (!Object.keys(body).length) throw new UsageError('update needs at least one field, for example --status review');
+    // --allow without a script: the saved script again, with these permissions.
+    const onlyAllow = flags.allow !== undefined && !body.then_action;
+    const allow = onlyAllow ? allowList(flags.allow) : null;
+    if (!Object.keys(body).length && !onlyAllow) throw new UsageError('update needs at least one field, for example --status review');
     const api = connect(flags, env);
-    const item = await api.update(await resolveId(api, spec), body);
+    const id = await resolveId(api, spec);
+    if (onlyAllow) {
+      const found = await api.get(id);
+      const action = found && found.item && found.item.then_action;
+      if (!action || action.kind !== 'script') throw new UsageError('--allow needs a task that runs a script (or give --script or --script-file too)');
+      body.then_action = { ...action, grant_scopes: allow };
+    }
+    const item = await api.update(id, body);
     printWarnings(item, printError);
     show(item, `Updated #${item.id} ${oneLine(item.title)} (${STATUS_LABELS[item.status] || item.status})`);
     return EXIT.ok;

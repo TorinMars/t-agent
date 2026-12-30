@@ -986,6 +986,20 @@ test('deleting the task or removing the script revokes the grant on the engine t
   assert.equal((await A.page('POST', `/${prompt}/grant/revoke`, {})).status, 409);
 });
 
+test('an agent of the main engine may set a script of its own engine; not one of another engine, and a linked engine\'s terminal may not at all', async t => {
+  const { A, B } = await scriptNetwork(t);
+  const own = await A.agent('POST', '', scriptBody());
+  assert.equal(own.status, 201, JSON.stringify(own.body));
+  assert.equal(own.body.then_action.instance, A.instanceId);
+  const forwarded = await B.agent('POST', '', { ...scriptBody(), title: 'From B' });
+  assert.deepEqual([forwarded.status, forwarded.body.error], [403, 'SCRIPT_NEEDS_PERSON']);
+  const theirs = (await B.page('POST', '', { ...scriptBody(), title: 'Runs on B' })).body.id;
+  for (const [method, route, body] of [['POST', `/${theirs}/run-now`, {}], ['PATCH', `/${theirs}`, { then_action: { kind: 'script', task_id: '8', script: 'echo no' } }]]) {
+    const refused = await A.agent(method, route, body);
+    assert.deepEqual([refused.status, refused.body.error], [403, 'SCRIPT_NEEDS_PERSON'], route);
+  }
+});
+
 test('an agent token cannot revoke or reissue a grant; the engine API of grants needs the link', async t => {
   const { A, B } = await scriptNetwork(t);
   const id = (await B.page('POST', '', scriptBody())).body.id;

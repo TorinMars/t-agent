@@ -280,7 +280,7 @@ CREATE TABLE IF NOT EXISTS attention_events (
   item_id     INTEGER NOT NULL REFERENCES attention_items(id) ON DELETE CASCADE,
   at          TEXT    NOT NULL,
   actor       TEXT    NOT NULL,  -- 'user', 'cli', a token name or a listener name
-  type        TEXT    NOT NULL,  -- created | updated | status | activity (timeline: data {kind, text}) | grant_issued | grant_revoked (a script's tcli authorization); deleted is published only
+  type        TEXT    NOT NULL,  -- created | updated | status | activity (timeline: data {kind, text}) | grant_issued | grant_revoked (a script's tcli authorization) | script_by_agent (an agent set, changed, removed or ran a script); deleted is published only
   from_status TEXT,
   to_status   TEXT,
   data        TEXT

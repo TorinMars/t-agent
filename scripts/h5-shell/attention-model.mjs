@@ -508,6 +508,8 @@ function fieldSentences(data, titleOf) {
   return out;
 }
 
+const AGENT_SCRIPT_SENTENCES = { set: 'Script set by an agent', changed: 'Script changed by an agent', removed: 'Script removed by an agent', run: 'Script run by an agent' };
+
 // One event as its sentences ([] when it says nothing a person needs to read: an update of the context only, or of the order alone).
 export function eventSentences(event, titleOf = () => '') {
   if (!event) return [];
@@ -528,6 +530,8 @@ export function eventSentences(event, titleOf = () => '') {
   if (event.type === 'created') return [{ key: 'Created', text: '', kind: 'created' }];
   // The own authorization of a scheduled script ("Schedule grants" in docs/design/attention-schedule-runs.md): issued, or revoked (with the reason in English,
   // a fixed set that the page translates: `reason: true`).
+  // What an agent did to a script, with its terminal as the actor (`kind: 'updated'` shows it).
+  if (event.type === 'script_by_agent') return [{ key: AGENT_SCRIPT_SENTENCES[data.what] || AGENT_SCRIPT_SENTENCES.changed, text: '', kind: 'updated' }];
   if (event.type === 'grant_issued') return [{ key: 'Script permissions issued', text: '', kind: 'note' }];
   if (event.type === 'grant_revoked') return [{ key: 'Script permissions revoked', text: String(data.reason || ''), kind: 'note', reason: true }];
   // Prompt schedules ("Deleting a session", "Pause" and "Delivering a prompt" in docs/design/attention-prompt-schedules.md): paused (the reason is one of a fixed set the

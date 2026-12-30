@@ -459,7 +459,7 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
   }));
 
   // -> { item, run } (the item after the run, and its run record or null). A prompt item: sent now when its session is idle (409 SESSION_BUSY, SESSION_NOT_RUNNING or SESSION_NOT_FOUND otherwise); a script runs again
-  // (409 SCRIPT_RUNNING while it runs; 403 SCRIPT_NEEDS_PERSON with a terminal's token); a reminder fires now.
+  // (409 SCRIPT_RUNNING while it runs; 403 SCRIPT_NEEDS_PERSON with a terminal's token of another engine or of a script's own terminal); a reminder fires now.
   router.post('/:id/run-now', wrap((req, res) => {
     const id = idOf(req.params.id);
     if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');

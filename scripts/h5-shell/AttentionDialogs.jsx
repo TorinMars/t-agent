@@ -566,8 +566,8 @@ export function ScheduleFields({ form, setForm, item, state, fixed = false, year
               ) : null}
             </>
           ) : null}
-          {/* Run a script: in a new terminal of a task of the item's own engine (its folder, the person's shell); only the person can set it (the
-              server answers 403 SCRIPT_NEEDS_PERSON to an agent's token, and its message shows in the error line). */}
+          {/* Run a script: in a new terminal of a task of the item's own engine (its folder, the person's shell); the person sets it here (an
+              agent may set it with the CLI; a refusal of the server shows in the error line). */}
           {form.then === 'script' ? (
             <>
               <TextField

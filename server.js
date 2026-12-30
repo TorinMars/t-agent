@@ -1148,6 +1148,7 @@ server.listen(config.port, config.host, () => {
   terminal.setAttentionTerminals({
     url: attentionLocalUrl,
     issue: (taskId, terminalId) => attentionService.issueTerminalToken({ taskId, terminalId }).token,
+    markScript: (taskId, terminalId) => attentionService.markScriptTerminal({ taskId, terminalId }),
     revoke: (taskId, terminalId) => attentionService.revokeTerminalToken({ taskId, terminalId }),
   });
   // T-Attention schedules (services/attention-scheduler.js): the timer fires this engine's own items from now on; a prompt goes to a session of this

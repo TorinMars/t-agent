@@ -343,6 +343,8 @@ test('the steward\'s token is refused what only the person may do', async t => {
     ['PATCH', `/${waiting.id}`, { status: 'working' }], ['PATCH', `/${waiting.id}`, { status: 'done' }], ['PATCH', `/${waiting.id}`, { ask: null }],
     ['PATCH', `/${waiting.id}`, { report: REPORT }], ['PATCH', `/${waiting.id}`, { context: { tagent: null } }], ['PATCH', `/${waiting.id}`, { schedule: { kind: 'once', at: '2099-01-01T10:00' } }],
     ['POST', '/', { title: 'x', schedule: { kind: 'once', at: '2099-01-01T10:00' }, then_action: { kind: 'prompt', task_id: 7, terminal_id: 't-7', text: 'yes' } }],
+    ['POST', '/', { title: 'x', then_action: { kind: 'script', task_id: 7, script: 'true' } }],
+    ['PATCH', `/${review.id}`, { then_action: { kind: 'script', task_id: 7, script: 'true' } }],
   ];
   for (const [method, route, body] of refused) {
     const answer = await call(method, route, body, token);

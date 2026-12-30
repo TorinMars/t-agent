@@ -26,6 +26,11 @@ const atomsOf = row => (row.type === 'bg-group' ? resultsOf(row) : [row.key]);
 // The reading column: at most `theme.chat.column` wide, in the middle, with the chat's side room.
 export const column = theme => ({ boxSizing: 'border-box', width: '100%', maxWidth: theme.chat.column, mx: 'auto', px: `${theme.chat.gutter}px`, [TOUCH]: { px: `${theme.chat.gutterTouch}px` } });
 
+// WebKit (Safari, the Mac app) paints a selection that runs past a block (a triple-click ends at the start of the next one) as full-width bars over the
+// gaps between blocks, from every block flow on the way. A flex column paints none, so the list and the answer's wrappers are one. Not for a box that
+// holds text of its own, or blocks whose margins must collapse (the markdown).
+export const NO_GAP_PAINT = { display: 'flex', flexDirection: 'column' };
+
 // The pills that float over the conversation: "Jump to latest", the new messages and the state of a kept conversation.
 const pill = theme => ({
   position: 'absolute', left: '50%', transform: 'translateX(-50%)', height: theme.chat.pill.height, px: 2, whiteSpace: 'nowrap', borderRadius: `${theme.chat.radius.chip}px`, bgcolor: theme.chat.raised,
@@ -322,7 +327,7 @@ export function ChatList({ rows, renderRow, onReachTop, onFill = onReachTop, sen
       <Box ref={box} className="h5-chat-scroll" onScroll={note} onClickCapture={hold} tabIndex={0} aria-label={t('Conversation')} role="log"
         // Its own stacking context: nothing raised inside the conversation (a message's actions) paints over "Jump to latest" or takes its tap.
         sx={{ isolation: 'isolate', flex: '1 1 auto', minWidth: 0, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', outline: 'none' }}>
-        <Box ref={content} sx={theme => ({ position: 'relative', display: 'flow-root', ...column(theme), pt: 1, pb: 1.5, [TOUCH]: { ...column(theme)[TOUCH], pb: 2 },
+        <Box ref={content} sx={theme => ({ position: 'relative', ...NO_GAP_PAINT, ...column(theme), pt: 1, pb: 1.5, [TOUCH]: { ...column(theme)[TOUCH], pb: 2 },
           // The empty room for the suggestion line is always there, so nothing moves when it comes or goes.
           ...(foot ? { '--h5-chat-end': `${theme.chat.suggestion.room}px`, pb: `${12 + theme.chat.suggestion.room}px`, [TOUCH]: { ...column(theme)[TOUCH], '--h5-chat-end': `${theme.chat.suggestion.roomTouch}px`, pb: `${16 + theme.chat.suggestion.roomTouch}px` } } : null) })} data-rows={rows.length}>
           {rows.slice(start).map(row => <Box key={row.key} data-key={row.key} sx={{ display: 'flow-root' }}>{renderRow(marks.has(row.key) && !(row.type === 'bg-group' && row.open) ? { ...row, fresh: marks.get(row.key) } : row)}</Box>)}

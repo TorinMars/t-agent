@@ -33,6 +33,7 @@ import { checks, discussion } from './learn-mode-store.mjs';
 import { SentenceLight } from './LineTranslation.jsx';
 import { pairs } from './line-pairs.mjs';
 import { resultWords } from './background-turns.mjs';
+import { NO_GAP_PAINT } from './ChatList.jsx';
 import { translations } from './chat-translate.mjs';
 
 const WRAP = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' };
@@ -661,12 +662,12 @@ function AnswerRow({ row, ctx }) {
     <Box className="h5-chat-answer" data-turn={turn} data-streaming={item.streaming || undefined} data-help={help.on || undefined} onClick={click} onMouseDown={translate.onMouseDown}
       onPointerDown={event => { tap.onPointerDown(event); translate.onPointerDown(event); }}
       {...(menu ? { tabIndex: 0, 'aria-haspopup': 'menu', onKeyDown: event => { if (event.key === 'Enter' && event.target === event.currentTarget) open(event); } } : null)}
-      sx={{ position: 'relative', minWidth: 0, borderRadius: 1, outline: 'none', '&:focus-visible': { outline: 2, outlineColor: 'primary.main' }, ...SHOW_ACTS }}>
-      <Box sx={{ position: 'relative', minWidth: 0 }}>
+      sx={{ position: 'relative', ...NO_GAP_PAINT, minWidth: 0, borderRadius: 1, outline: 'none', '&:focus-visible': { outline: 2, outlineColor: 'primary.main' }, ...SHOW_ACTS }}>
+      <Box sx={{ position: 'relative', ...NO_GAP_PAINT, minWidth: 0 }}>
         {(help.on || paired) && text ? <SentenceLight turn={row.help} root={text} /> : null}
         {help.on && text ? <Marks root={text} help={help} /> : null}
         {text ? <TapLight root={text} /> : null}
-        <Box ref={setText} className="h5-chat-answer-text" sx={{ position: 'relative', minWidth: 0, ...(help.on ? { cursor: 'pointer' } : null) }}>
+        <Box ref={setText} className="h5-chat-answer-text" sx={{ position: 'relative', ...NO_GAP_PAINT, minWidth: 0, ...(help.on ? { cursor: 'pointer' } : null) }}>
           <Markdown text={item.text} />
         </Box>
       </Box>

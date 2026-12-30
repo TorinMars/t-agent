@@ -111,7 +111,7 @@
 | [page-attention-needs.md](docs/design/page-attention-needs.md) | The Needs you sheet: how it opens, its shape and rows, the one count of what needs the person. | 3 KB |
 | [page-attention-schedules.md](docs/design/page-attention-schedules.md) | Scheduled and recurring tasks and prompt schedules on the page: the list sections and row lines, When and Then in the edit view, run records, script permissions. | 9 KB |
 | [page-attention-settings.md](docs/design/page-attention-settings.md) | T-Attention's settings, plugins and the marketplace on the page, and the first-run guide. | 15 KB |
-| [page-ui-icons.md](docs/design/page-ui-icons.md) | The icon library, self-drawn icons and the mapping table of every icon (update it when you add an icon). | 21 KB |
+| [page-ui-icons.md](docs/design/page-ui-icons.md) | The icon library, self-drawn icons, the mapping table of every icon (update it when you add an icon) and the app icons. | 36 KB |
 | [page-bundles-and-tests.md](docs/design/page-bundles-and-tests.md) | How the page bundles and lazy chunks are built, bundle size and touch targets, the page tests. | 16 KB |
 | [toast.md](docs/design/toast.md) | In-app notices: banners and capsules on a phone, cards on a computer, events and feedback, the store, timings, gestures, keys. | 6 KB |
 | [interface-language.md](docs/design/interface-language.md) | English source text and the Chinese translation layer (`public/js/i18n*.js`); the Android app's Chinese resources and how it follows the page's language. | 9 KB |

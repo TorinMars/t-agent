@@ -117,7 +117,7 @@ function iconButton(label, name, onclick, badge) {
 function header(title, opts = {}) {
   const tabs = state && state.counts ? state.counts.tabs : 0;
   return h('header', null,
-    opts.back ? iconButton('Back', 'back', opts.back) : h('span', { class: 'logo', 'aria-hidden': 'true' }, 'T'),
+    opts.back ? iconButton('Back', 'back', opts.back) : h('span', { class: 'logo', 'aria-hidden': 'true' }),
     h('h1', null, title),
     opts.noList ? null : iconButton('All T-Agent tabs', 'list', () => { ui.list = true; ui.override = null; ui.overrideId = null; render(); }, tabs > 0 ? tabs : 0),
     iconButton('Settings', 'gear', () => chrome.runtime.openOptionsPage()),

@@ -145,9 +145,12 @@ test('AndroidManifest.xml: the pairing link, cleartext traffic, permissions, no 
   assert.ok(fs.existsSync(path.join(MAIN, 'res', 'mipmap', 'ic_launcher.xml')), 'the adaptive icon');
   const icon = read(path.join(MAIN, 'res', 'mipmap', 'ic_launcher.xml'));
   assert.match(icon, /<adaptive-icon/);
-  assert.match(read(path.join(MAIN, 'res', 'drawable', 'ic_launcher_background.xml')), /#1E2230/);
-  assert.match(read(path.join(MAIN, 'res', 'drawable', 'ic_launcher_foreground.xml')), /#FFFFFF/);
-  assert.ok(!fs.readdirSync(path.join(MAIN, 'res')).some(name => name.startsWith('mipmap') && fs.readdirSync(path.join(MAIN, 'res', name)).some(file => /\.png$/.test(file))), 'no binary icons');
+  assert.match(read(path.join(MAIN, 'res', 'drawable', 'ic_launcher_background.xml')), /@drawable\/ic_launcher_art/);
+  assert.match(read(path.join(MAIN, 'res', 'drawable', 'ic_launcher_monochrome.xml')), /#FFFFFF/);
+  // The only picture files are the icon's art and the logo of the app's screens (scripts/app-icons/make-icons.swift).
+  const pictures = fs.readdirSync(path.join(MAIN, 'res'))
+    .flatMap(folder => fs.readdirSync(path.join(MAIN, 'res', folder)).filter(file => /\.(png|jpe?g|webp)$/.test(file)).map(file => `${folder}/${file}`));
+  assert.deepEqual(pictures.sort(), ['drawable-nodpi/ic_launcher_art.jpg', 'drawable-xxxhdpi/ic_logo.png']);
 });
 
 test('the debug door of the clipboard bubble is in debug builds only', () => {

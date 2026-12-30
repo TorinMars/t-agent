@@ -192,7 +192,7 @@ test('a universal build runs the exact commands and lays out a signed bundle wit
       NSPrincipalClass: 'NSApplication',
       NSAppTransportSecurity: { NSAllowsLocalNetworking: true },
       // The hash of exactly what was compiled: the sorted Swift files, this build script and the icon tool.
-      TAgentSourceHash: hashInputs({ sources, buildScript: path.join(ROOT, 'scripts', 'build-mac-app.js'), iconSource: path.join(ROOT, 'scripts', 'mac-app', 'make-icon.swift') }),
+      TAgentSourceHash: hashInputs({ sources, buildScript: path.join(ROOT, 'scripts', 'build-mac-app.js'), iconSource: path.join(ROOT, 'scripts', 'mac-app', 'make-icon.swift'), iconArt: path.join(ROOT, 'scripts', 'app-icons', 't-agent.jpg') }),
     });
     assert.equal(result.sourceHash, parsePlist(fs.readFileSync(path.join(fx.app, 'Contents', 'Info.plist'), 'utf8')).TAgentSourceHash);
     assert.match(result.sourceHash, /^[0-9a-f]{64}$/);
@@ -219,16 +219,18 @@ test('Info.plist escapes XML and is well-formed for any version string', () => {
   assert.equal(parsePlist(infoPlist('1&<2>')).CFBundleShortVersionString, '1&<2>');
 });
 
-test('every build writes TAgentSourceHash of its own inputs: a changed Swift file, build script or icon tool gives a new value', async () => {
+test('every build writes TAgentSourceHash of its own inputs: a changed Swift file, build script, icon tool or icon picture gives a new value', async () => {
   const fx = fixture();
   try {
     const script = path.join(fx.dir, 'build-mac-app.js');
     const icon = path.join(fx.dir, 'make-icon.swift');
     fs.copyFileSync(path.join(ROOT, 'scripts', 'build-mac-app.js'), script);
     fs.copyFileSync(path.join(ROOT, 'scripts', 'mac-app', 'make-icon.swift'), icon);
+    const art = path.join(fx.dir, 't-agent.jpg');
+    fs.copyFileSync(path.join(ROOT, 'scripts', 'app-icons', 't-agent.jpg'), art);
     const plistHash = () => parsePlist(fs.readFileSync(path.join(fx.app, 'Contents', 'Info.plist'), 'utf8')).TAgentSourceHash;
     const seen = new Set();
-    const build = async () => { const result = await buildApp(fx.options({ buildScript: script, iconSource: icon })); assert.equal(plistHash(), result.sourceHash); return result.sourceHash; };
+    const build = async () => { const result = await buildApp(fx.options({ buildScript: script, iconSource: icon, iconArt: art })); assert.equal(plistHash(), result.sourceHash); return result.sourceHash; };
     const first = await build();
     seen.add(first);
     assert.equal(await build(), first, 'the same inputs give the same hash');
@@ -237,6 +239,7 @@ test('every build writes TAgentSourceHash of its own inputs: a changed Swift fil
       () => fs.writeFileSync(path.join(fx.root, 'apps', 'macos', 'Extra.swift'), ''),
       () => fs.appendFileSync(script, '\n'),
       () => fs.appendFileSync(icon, '\n'),
+      () => fs.appendFileSync(art, '\n'),
     ]) {
       change();
       const next = await build();

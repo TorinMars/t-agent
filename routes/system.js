@@ -58,6 +58,13 @@ const restartAllDue = () => { try { return restartAll().summary(); } catch { ret
 router.get('/update-status', (req, res) => {
   res.json({ ...updates.publicState(), is_update_admin: isAdmin(req), restart: updates.restartSupport(), updated_notice: noticeDue(req), version_skew: skewDue(), restart_all: restartAllDue() });
 });
+// What the versions after the running one bring, up to `version`, for the "is ready" notice and the Update dialog (services/update-notes.js).
+router.get('/update-notes', async (req, res) => {
+  const version = String(req.query.version || '');
+  if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) return res.status(400).json({ error: 'VALIDATION_FAILED' });
+  try { res.json(await updates.releaseNotes(version)); }
+  catch (error) { console.error('[update-notes]', error.message); res.status(500).json({ error: 'UPDATE_NOTES_FAILED' }); }
+});
 const restartAllAnswer = async (req, res, run) => {
   if (!isAdmin(req)) return res.status(403).json({ error: 'UPDATE_ADMIN_REQUIRED' });
   try {

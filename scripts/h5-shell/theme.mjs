@@ -182,6 +182,7 @@ const MENUS = {
 const NOTICES = {
   surface: 'rgba(44, 44, 48, 0.86)', solid: 'rgb(44, 44, 48)', blur: 'blur(24px) saturate(1.6)', border: 'rgba(255, 255, 255, 0.12)',
   shadow: '0 8px 24px rgba(0, 0, 0, 0.5)', lifted: '0 16px 40px rgba(0, 0, 0, 0.6)', dim: 'rgba(0, 0, 0, 0.4)', tile: 'rgba(255, 255, 255, 0.16)', row: 'rgba(255, 255, 255, 0.12)',
+  notesHeight: 'min(200px, 30vh)', // the list of what newer versions bring, in the notice of a downloaded update
   radius: { banner: 22, card: 16, capsule: 22, tile: 10, group: 14 }, tileSize: 38, cardWidth: 352, capsuleHeight: 44, rowHeight: 46, edge: 8,
 };
 

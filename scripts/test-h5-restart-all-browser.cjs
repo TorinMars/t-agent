@@ -74,6 +74,7 @@ async function open(browser, w, { phone = false, zh = false } = {}) {
       w.status = { ...w.status, background_updates: { enabled: w.puts.at(-1).enabled, supported: true }, ...(w.puts.at(-1).enabled ? {} : { prepared: null }) };
       return json(w.status.background_updates);
     }
+    if (pathname === '/api/system/update-notes') return json({ notes: w.notes || [] });
     if (pathname === '/api/system/restart-all') {
       if (method === 'POST') { const body = JSON.parse(request.postData()); w.posts.push(body); w.view = { ...w.view, request: { mode: body.mode, phase: 'waiting', failed: null, dependents: [] } }; }
       if (method === 'DELETE') { w.posts.push('cancel'); w.view = { ...w.view, request: null }; }
@@ -106,6 +107,20 @@ const noticeText = page => page.locator('.h5-notices').first().textContent();
 const actions = page => page.locator('.h5-notice-action-button').evaluateAll(list => list.map(node => node.dataset.action));
 
 const SCENARIOS = {
+  async 'what the newer versions bring stands between the text and the engine rows'(browser) {
+    const notes = ['Fix the desktop browser bookmark sync server error', 'Let terminal agents create scheduled scripts, with the schedule shown in T-Attention', 'Chat view: a suggested next message over the input box']
+      .flatMap((note, index) => [0, 1].map(half => ({ version: `1.${9 - index * 2 - half}.0`, note: `${note}. The list scrolls inside the notice when it is long.` })));
+    for (const phone of [false, true]) {
+      const { context, page } = await open(browser, world({ notes }), { phone });
+      await page.locator(`${NOTICE} .h5-release-notes`).waitFor();
+      const top = selector => page.locator(`${NOTICE} ${selector}`).first().evaluate(node => node.getBoundingClientRect().top);
+      assert.ok(await top('.h5-notice-message') < await top('.h5-release-notes') && await top('.h5-release-notes') < await top('.h5-notice-engines'));
+      const last = await button(page, 'later').boundingBox();
+      assert.ok(last.y + last.height <= (phone ? 844 : 900), JSON.stringify(last));
+      await shot(page, `notes-engines-${phone ? 390 : 1440}`);
+      await context.close();
+    }
+  },
   async 'the notice lists the engines; Restart all asks, is kept, and can be cancelled'(browser) {
     for (const phone of [false, true]) {
       const w = world();

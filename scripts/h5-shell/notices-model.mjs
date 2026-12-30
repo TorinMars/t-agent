@@ -64,6 +64,8 @@ export function makeNotice(id, message, type, options = {}, now = Date.now()) {
     if (options.sticky === true && actions.length) record.sticky = true;
     // A list under the text ([{ key, name, note, state, tone }]) and a status line, already translated: the notice that lists the engines of a restart.
     if (Array.isArray(options.rows)) record.rows = options.rows;
+    // What each newer version brings ([{ version, note }]), drawn over the rows: the notice of a downloaded update.
+    if (Array.isArray(options.notes) && options.notes.length) record.notes = options.notes;
     if (options.status) record.status = String(options.status);
     if (options.sign) record.sign = String(options.sign);
   }

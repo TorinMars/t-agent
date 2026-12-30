@@ -19,6 +19,7 @@ const {
 const { copyRelease, stageArchive, stageGithubArchive } = require('./archive-updater');
 const { createUpdateSource } = require('./update-source');
 const { createUpdatePrepare, updatesMayTouchCheckout, removeStalePrefetchFolders, PREFETCH_PREFIX } = require('./update-prepare');
+const { createUpdateNotes } = require('./update-notes');
 const { prepareWorkspace, trackedChanges, dirtyError } = require('../lib/git-update-workspace');
 const { createUpdateWhenIdle, RESTART_REQUIRED, DEFAULT_QUIET_MS } = require('./update-when-idle');
 const { detectSupervisor } = require('../lib/update-supervisor');
@@ -366,12 +367,12 @@ async function check({ background = false, ...options } = {}) {
   return publicState();
 }
 
-function execGit(args, timeout = 60_000, { quiet = false, silent = false, env = {} } = {}) {
+function execGit(args, timeout = 60_000, { quiet = false, silent = false, env = {}, maxBuffer = 1024 * 1024 } = {}) {
   return runUpdateCommand('git', args, {
     cwd: projectRoot,
     env: { ...process.env, ...env, PATH: executablePath() },
     timeout,
-    maxBuffer: 1024 * 1024,
+    maxBuffer,
   }, { stage: `git:${args[0]}`, errorCode: `GIT_${String(args[0]).toUpperCase()}_FAILED`, quiet, silent });
 }
 // The same command with its start and end kept out of the service log (see runCheck).
@@ -676,6 +677,23 @@ const background = {
   },
 };
 
+// The release notes of the versions after the running one, up to `version` (services/update-notes.js).
+const updateNotes = createUpdateNotes({
+  // The archive of the version notes grows with every release, so it gets more room than the other commands.
+  git: args => silentGit(args, undefined, { maxBuffer: 8 * 1024 * 1024 }),
+  isGit: () => installationType() === 'git',
+  root: projectRoot,
+  runningVersion: () => runningVersion,
+  diskVersion: () => { try { return readLocalManifest().app_version; } catch { return null; } },
+  revisions: version => {
+    const prepared = preparation.publicState(runningVersion).prepared;
+    return [prepared && prepared.version === version ? prepared.commit : null, checkedSource && checkedSource.commit, `${config.gitRemote}/${config.gitBranch}`];
+  },
+});
+async function releaseNotes(version) {
+  return { version, previous_version: runningVersion, notes: await updateNotes(version) };
+}
+
 // "Update all" (updateWhenIdle below): the idle wait that updates or restarts this service once a person asked for it. Nothing starts it by itself.
 const idleUpdate = createUpdateWhenIdle({
   updateState: () => state,
@@ -753,4 +771,4 @@ const requestRestart = () => serverRestart.request();
 // True from an accepted restart until the exit, and while a restart is being prepared: POST /api/system/apply-update answers 409 RESTART_PENDING.
 const restartPending = () => serverRestart.pending() || Boolean(restartPromise);
 
-module.exports = { apply, check, markNotified, publicState, readLocalManifest, start, npmEnv, bootId, runningVersion, setIdleProbe, updateWhenIdle, restartNow, restartSupport, requestRestart, restartPending, background };
+module.exports = { apply, check, releaseNotes, markNotified, publicState, readLocalManifest, start, npmEnv, bootId, runningVersion, setIdleProbe, updateWhenIdle, restartNow, restartSupport, requestRestart, restartPending, background };

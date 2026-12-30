@@ -10,16 +10,15 @@
 //   below, drawn from the answer already read. That dialog is the person's choice, never a required step; its one button, Close, needs no acknowledgement.
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
-import Typography from '@mui/material/Typography';
 import { api, t, keep } from './common.jsx';
 import { PageTheme } from './PageTheme.jsx';
+import { ReleaseNotes } from './ReleaseNotes.jsx';
 
 const tf = (template, ...values) => t(template).replace(/\{(\d)\}/g, (all, number) => String(values[Number(number) - 1]));
 
@@ -48,19 +47,7 @@ function UpdatedNoticeDialog({ notice, onExited }) {
         {linked.map(row => (
           <DialogContentText key={row.id} className="h5-updated-linked" variant="body2" sx={{ mt: 1 }}>{tf('{1} was also updated to v{2}.', keep(row.name), row.version)}</DialogContentText>
         ))}
-        {notes.length ? (
-          <>
-            <Typography variant="overline" component="h3" color="text.secondary" sx={{ display: 'block', mt: 2, mb: 0.5, lineHeight: '16px' }}>{t("What's new")}</Typography>
-            <Box id="h5-updated-notes" translate="no" role="list" sx={{ maxHeight: 'min(280px, 40vh)', overflowY: 'auto', mx: -0.5, px: 0.5 }}>
-              {notes.map(row => (
-                <Box key={row.version} role="listitem" className="h5-updated-note" sx={{ display: 'flex', gap: 1.5, py: 0.75 }}>
-                  <Typography component="span" variant="body2" color="primary" sx={{ flex: '0 0 auto', minWidth: 62, fontVariantNumeric: 'tabular-nums' }}>v{row.version}</Typography>
-                  <Typography component="span" variant="body2" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{row.note}</Typography>
-                </Box>
-              ))}
-            </Box>
-          </>
-        ) : null}
+        <ReleaseNotes id="h5-updated-notes" rowClass="h5-updated-note" rows={notes} maxHeight="min(280px, 40vh)" />
       </DialogContent>
       <DialogActions>
         <Button id="h5-updated-close" onClick={close}>{t('Close')}</Button>

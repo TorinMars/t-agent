@@ -985,7 +985,7 @@ function createBrowserBridge({
   removeBootstrapFile(); // a file of an earlier run holds a code this server no longer knows
 
   return {
-    createPairCode, createAppPairingFile, pair, defaultKind, defaultComputer, setDefaultKind, list,
+    createPairCode, createAppPairingFile, pair, isAppToken, defaultKind, defaultComputer, setDefaultKind, list,
     remoteSession: key => remoteSessions.get(key) || null, remoteSessionKeys: () => [...remoteSessions.keys()], status, rename, remove, command, attach, handleUpgrade, onEvent: onEventListener, closeAll,
     connected: () => connections.size > 0, turnEnded, terminalEnded, tabCare: () => care.snapshot(),
     // Sessions and requests (services/browser-sessions.js registers its handlers with onRequest).

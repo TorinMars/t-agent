@@ -96,7 +96,9 @@ function createBrowserBookmarksRouter({ bridge, bookmarks, isLocal = fromThisMac
     if (origin !== undefined && origin !== APP_ORIGIN) return res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED', message: 'Only the T-Agent Browser app may sync bookmarks' });
     if (req.method !== 'POST' && req.method !== 'GET') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED', message: 'Use GET or POST' });
     const match = /^Bearer (\S{1,200})$/.exec(req.get('authorization') || '');
-    if (!match || !bridge().isAppToken(match[1])) return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Pair T-Agent Browser again' });
+    try {
+      if (!match || !bridge().isAppToken(match[1])) return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Pair T-Agent Browser again' });
+    } catch (error) { return sendError(res, error); }
     return next();
   });
   router.get('/', (req, res) => {

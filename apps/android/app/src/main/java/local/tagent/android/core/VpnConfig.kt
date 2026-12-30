@@ -21,7 +21,8 @@ class VpnConfigException(message: String) : Exception(message)
  *   app is outside it), the choice of a proxy in a group is kept between runs (`profile.store-selected`, in the core's folder on this phone: which proxy is
  *   chosen is a per-device choice, like the running core it belongs to; the proxies one phone reaches best are not those of another network), and the DNS block
  *   is turned on and completed from [defaultDns] (every key the profile lacks; its own keys stay), or added when the profile has none: mihomo refuses DNS that
- *   is on without a nameserver, and a profile often has just `dns: { enable: false }`;
+ *   is on without a nameserver, and a profile often has just `dns: { enable: false }`. Every `system` server of the block becomes the phone's own servers
+ *   ([SystemDns]: the core cannot find them itself);
  * - power ("The core's settings for power" in docs/design/android-vpn.md): TCP keep-alive is off (`disable-keep-alive: true`, the keep-alive keys of the
  *   profile are dropped), as mihomo forces it on Android builds (`keepalive.SetDisableKeepAlive`: `runtime.GOOS == "android"`) and so the owner's
  *   ClashMetaForAndroid fork runs; our core is built for linux, where mihomo would probe every idle outbound connection every 15 s (Go's default) and wake the
@@ -60,6 +61,8 @@ object VpnConfig {
          * switches the tun off in its own `hub.ApplyConfig`. Everything else is the same as for a start.
          */
         val reload: Boolean = false,
+        /** The DNS servers of the phone's network, written in place of the profile's `system` ([SystemDns]); none usable: [SystemDns.FALLBACK]. */
+        val systemDns: List<String> = emptyList(),
     )
 
     /** The shortest time between the periodic tests of a group or a provider while "Test nodes less often" is on. */
@@ -130,6 +133,7 @@ object VpnConfig {
                 val own = dns[key]
                 if (own == null || (own is List<*> && own.isEmpty()) || (own is String && own.isBlank())) dns[key] = value
             }
+            SystemDns.replace(dns, SystemDns.usable(options.systemDns))
         }
         return Dump(DumpSettings.builder().setDefaultFlowStyle(FlowStyle.BLOCK).setWidth(Int.MAX_VALUE).build()).dumpToString(root)
     }
@@ -161,6 +165,13 @@ object VpnConfig {
         read(profile)["log-level"]
     } catch (e: VpnConfigException) {
         null
+    }
+
+    /** Whether the profile's DNS block asks for `system` anywhere: only then do the phone's servers matter to its config. */
+    fun usesSystemDns(profile: String): Boolean = try {
+        (read(profile)["dns"] as? Map<*, *>)?.let { SystemDns.uses(it) } == true
+    } catch (e: VpnConfigException) {
+        false
     }
 
     /** The DNS block of a profile that has none: fake IPs for names, encrypted resolvers, and plain ones only to find the encrypted ones. */

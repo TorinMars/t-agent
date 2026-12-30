@@ -14,6 +14,7 @@
     <string name="input_key_delete">Delete</string>
     <string name="input_key_enter">Enter</string>
     <string name="input_key_shift">Shift</string>
+    <string name="input_key_shift_locked">Shift, caps lock on</string>
     <string name="input_key_break">Syllable break</string>
     <string name="input_key_space">Space</string>
     <string name="input_key_language">Chinese or English</string>

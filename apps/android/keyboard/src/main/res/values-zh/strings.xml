@@ -14,6 +14,7 @@
     <string name="input_key_delete">删除</string>
     <string name="input_key_enter">回车</string>
     <string name="input_key_shift">大写</string>
+    <string name="input_key_shift_locked">大写，锁定已开启</string>
     <string name="input_key_break">分词</string>
     <string name="input_key_space">空格</string>
     <string name="input_key_language">中英切换</string>

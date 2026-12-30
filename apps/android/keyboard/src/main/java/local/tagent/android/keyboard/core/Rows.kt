@@ -3,7 +3,8 @@ package local.tagent.android.keyboard.core
 /** A key of the keyboard. [weight] is its share of the row's width. */
 sealed class Key(val weight: Float) {
     class Letter(val letter: Char) : Key(1f)
-    class Symbol(val text: String, weight: Float = 1f) : Key(weight)
+    /** [fn]: drawn like the function keys. */
+    class Symbol(val text: String, weight: Float = 1f, val fn: Boolean = false) : Key(weight)
     class Space(weight: Float) : Key(weight)
     class Action(val kind: Kind, weight: Float) : Key(weight)
     class Gap(weight: Float) : Key(weight)
@@ -36,11 +37,12 @@ private const val SWIPE_UP_DP = 18f
 /** The rows of each page, as on the approved screens. */
 fun rows(page: Page, pinyin: Boolean): List<List<Key>> {
     val bottom = listOf(
-        Key.Action(Key.Kind.SYMBOLS, 1.4f),
-        Key.Action(Key.Kind.LANGUAGE, 1.3f),
+        Key.Action(Key.Kind.SYMBOLS, 1.3f),
+        Key.Action(Key.Kind.LANGUAGE, 1.2f),
+        Key.Symbol(if (pinyin) "\uff0c" else ",", fn = true),
         // Held, it speaks ([SpacePress]).
-        Key.Space(4.8f),
-        Key.Symbol(if (pinyin) "\u3002" else "."),
+        Key.Space(4f),
+        Key.Symbol(if (pinyin) "\u3002" else ".", fn = true),
         Key.Action(Key.Kind.ENTER, 1.5f),
     )
     val delete = Key.Action(Key.Kind.DELETE, 1.5f)

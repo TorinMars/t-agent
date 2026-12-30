@@ -196,7 +196,7 @@ test('platforms: a list for a platform, and Android-only entries never reach the
   const android = offWeb.filter(entry => entry.platforms.includes('android'));
   assert.deepEqual(offWeb.filter(entry => !android.includes(entry)).map(entry => [entry.id, entry.platforms]), [['screenshot', ['mac']]], 'the Mac app\u2019s own part');
   assert.deepEqual(android.map(entry => entry.id), ['music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb', 'bluetooth-battery']);
-  assert.deepEqual(appsFor('android').map(entry => entry.id), ['mesh', 'clipboard', 'input', 'music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb', 'bluetooth-battery'], 'mesh, clipboard and input are page apps that also have a native screen for the phone');
+  assert.deepEqual(appsFor('android').map(entry => entry.id), ['browser', 'mesh', 'clipboard', 'input', 'music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb', 'bluetooth-battery'], 'browser, mesh, clipboard and input are page apps that also have a native screen for the phone');
   assert.ok(appsFor('web').every(entry => entry.platforms.includes('web')));
   assert.equal(appsFor('web').length + offWeb.length, REGISTRY.length);
   assert.deepEqual(appsFor('ios'), []);
@@ -326,7 +326,7 @@ test('Usage time and Memories have a screen of their own and a surface; Browser 
     assert.deepEqual([entry.screen, entry.page, entry.surface, entry.pinnable, entry.canDisable, entry.nav], ['lazy', page, surface, true, true, { rail: 'top', railId: `h5-nav-${id}`, ...(entry.nav.short ? { short: entry.nav.short } : {}) }], `${id}: pinnable, so an item of the rail like Mail's`);
     assert.equal(entry.settings.page, `app:${id}`, `${id}: its header's settings action opens its page`);
   }
-  assert.deepEqual(appById('browser').settings.parts, ['browser-skill', 'browser-workflows', 'browser-sites', 'browser-app', 'browser-app-default', 'browser-app-remote', 'browser-app-profile'], 'one Browser entry for both backends: the app adds four parts, no new group');
+  assert.deepEqual(appById('browser').settings.parts, ['browser-skill', 'browser-workflows', 'browser-sites', 'browser-app', 'browser-app-default', 'browser-app-remote', 'browser-app-profile', 'browser-phone'], 'one Browser entry for both backends and the phone\u2019s browser: the parts, no new group');
   assert.deepEqual(appById('browser').settings.device, ['browser-ext']);
   assert.deepEqual([appById('browser').screen, appById('browser').pinnable, appById('browser').settings.page], ['none', false, 'app:browser']);
   const { findApp } = await registry();

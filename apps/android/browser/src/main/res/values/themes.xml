@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material Design 2 (Material Components, not Material 3), dark only, as the other T-Agent apps. -->
+    <style name="browser_Theme.Dark" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="colorPrimary">@color/browser_primary</item>
+        <item name="colorPrimaryVariant">@color/browser_primary</item>
+        <item name="colorOnPrimary">@color/browser_on_primary</item>
+        <item name="colorSecondary">@color/browser_primary</item>
+        <item name="colorSecondaryVariant">@color/browser_primary</item>
+        <item name="colorOnSecondary">@color/browser_on_primary</item>
+        <item name="colorSurface">@color/browser_surface</item>
+        <item name="colorOnSurface">@color/browser_on_surface</item>
+        <item name="android:colorBackground">@color/browser_background</item>
+        <item name="colorOnBackground">@color/browser_on_surface</item>
+        <item name="colorError">@color/browser_error</item>
+        <item name="colorOnError">@color/browser_on_error</item>
+        <item name="android:windowBackground">@color/browser_background</item>
+        <item name="android:statusBarColor">@color/browser_surface</item>
+        <item name="android:navigationBarColor">@color/browser_surface</item>
+        <item name="android:textColorPrimary">@color/browser_on_surface</item>
+        <item name="android:textColorSecondary">@color/browser_on_surface_medium</item>
+        <item name="android:textColorHint">@color/browser_on_surface_medium</item>
+        <item name="shapeAppearanceSmallComponent">@style/browser_Shape.Small</item>
+        <item name="shapeAppearanceMediumComponent">@style/browser_Shape.Small</item>
+        <item name="materialAlertDialogTheme">@style/browser_Dialog.Alert</item>
+    </style>
+
+    <style name="browser_Shape.Small" parent="ShapeAppearance.MaterialComponents.SmallComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">8dp</item>
+    </style>
+
+    <style name="browser_Dialog.Alert" parent="ThemeOverlay.MaterialComponents.MaterialAlertDialog">
+        <item name="shapeAppearanceOverlay">@style/browser_Shape.Small</item>
+        <item name="buttonBarPositiveButtonStyle">@style/browser_Button.Text</item>
+        <item name="buttonBarNegativeButtonStyle">@style/browser_Button.Text</item>
+        <item name="buttonBarNeutralButtonStyle">@style/browser_Button.Text</item>
+    </style>
+
+    <style name="browser_Button.Text" parent="Widget.MaterialComponents.Button.TextButton.Dialog">
+        <item name="android:textAllCaps">false</item>
+    </style>
+</resources>

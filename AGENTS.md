@@ -8,9 +8,10 @@
 - When you change a feature, update its topic file (not the index). A new area gets a new lower-case-kebab file with a `# ` title and the "Part of" line, and a row in the table of `DESIGN.md`. Code comments name the place as `"<heading or bold title>" in docs/design/<file>.md`.
 - Handoff notes (current state, unverified items, known limitations, things to watch out for): `docs/HANDOFF.md` (older sections in `docs/HANDOFF-archive.md`). Read it before taking over.
 
-## T-Agent Browser lives in t-browser
+## T-Agent Browser: the desktop app lives in t-browser, the phone browser is here
 
-- The app lives in its own repository, `TorinMars/t-browser`, which builds, installs and updates it. t-agent has no copy of its source and does not build it: a change to the app is made in t-browser.
+- The phone browser is `apps/android/browser`, a module of the Android app in the process `:browser` ("The phone browser joins the app" in `docs/design/app-merge.md`). Its resources start with `browser_`, it depends on no code of `:app`, it never reads the app's login cookie (`setDataDirectorySuffix` in `TAgentApp.kt`) and never turns WebView debugging on. It is off until the person turns it on. `test/browser-android.test.js` checks this.
+- The desktop app lives in its own repository, `TorinMars/t-browser`, which builds, installs and updates it. t-agent has no copy of its source and does not build it: a change to the app is made in t-browser.
 - `lib/browser-app-contract/` holds copies of four t-browser files the server loads. Never edit them here: renew them with `node scripts/sync-browser-app-contract.js --from <t-browser folder>`.
 
 ## T-Input, the input method

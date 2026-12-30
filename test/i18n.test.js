@@ -224,6 +224,8 @@ const CJK_ALLOWED = new Set([
   ...ANDROID_ZH_FILES,
   // The keyboard module's (test/input-app.test.js checks it against its English).
   'apps/android/keyboard/src/main/res/values-zh/strings.xml',
+  // The browser module's (test/browser-android.test.js checks it against its English).
+  'apps/android/browser/src/main/res/values-zh/strings.xml',
 ]);
 function sourceFiles(dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

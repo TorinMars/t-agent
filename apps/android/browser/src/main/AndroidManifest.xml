@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- The browser's own permissions; the app declares INTERNET, the camera and the microphone already. Asked only for sites the person allows. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Passkeys: asking the password manager on behalf of the website that is open. -->
+    <uses-permission android:name="android.permission.CREDENTIAL_MANAGER_SET_ORIGIN" />
+
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+
+    <application>
+        <!-- T-Agent Browser: a task and a launcher entry of its own, in the process :browser with a WebView data folder of its own (TAgentApp). It is off
+             until the person turns it on (BrowserComponent), and only Android 10 and later can turn it on. A disabled activity has no launcher icon and
+             answers no link. -->
+        <activity
+            android:name=".ui.BrowserActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/browser_ic_launcher"
+            android:label="@string/browser_app_name"
+            android:launchMode="singleTask"
+            android:process=":browser"
+            android:roundIcon="@mipmap/browser_ic_launcher"
+            android:taskAffinity="local.tagent.android.browser"
+            android:theme="@style/browser_Theme.Dark"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.APP_BROWSER" />
+            </intent-filter>
+            <!-- The only other way in: a web link. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

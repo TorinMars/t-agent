@@ -76,7 +76,7 @@ test('apps/android/README.md names every Kotlin file and the build and install c
 // the English); everything else, Kotlin and tests included, has no CJK (write Chinese test text as \u escapes).
 test('the texts of the app are resources: English in values, Chinese only in values-zh (no CJK anywhere else in apps/android or scripts/android-app)', () => {
   let files = 0;
-  const zhFolders = [MAIN, path.join(FOLDER, 'keyboard', 'src', 'main')].map(main => path.join(main, 'res', 'values-zh') + path.sep);
+  const zhFolders = [MAIN, path.join(FOLDER, 'keyboard', 'src', 'main'), path.join(FOLDER, 'browser', 'src', 'main')].map(main => path.join(main, 'res', 'values-zh') + path.sep);
   for (const file of [...walk(FOLDER), ...walk(SCRIPT_DIR)]) {
     if (BINARY.test(file) || zhFolders.some(folder => file.startsWith(folder))) continue;
     files += 1;
@@ -228,9 +228,9 @@ test('the Android-only apps: the registry, the Kotlin doors (core/AppDoors.kt) a
   const android = registry.appsFor('android');
   // The same ids in the same order: adding an Android entry to the registry without its door (or the reverse) fails here.
   assert.deepEqual(pairs.map(pair => pair[0]), android.map(entry => entry.id));
-  // The Android-only entries are native screens; `mesh`, `clipboard` and `input` are apps of the web too, with a native screen for the phone.
+  // The Android-only entries are native screens; `browser`, `mesh`, `clipboard` and `input` are apps of the web too, with a native screen for the phone.
   const androidOnly = android.filter(entry => !entry.platforms.includes('web'));
-  assert.deepEqual(android.map(entry => entry.id).filter(id => !['mesh', 'clipboard', 'input'].includes(id)), androidOnly.map(entry => entry.id));
+  assert.deepEqual(android.map(entry => entry.id).filter(id => !['browser', 'mesh', 'clipboard', 'input'].includes(id)), androidOnly.map(entry => entry.id));
   assert.deepEqual(androidOnly.map(entry => entry.id), registry.REGISTRY.filter(entry => entry.screen === 'native').map(entry => entry.id), 'every native entry is Android-only and the reverse');
   for (const entry of androidOnly) assert.deepEqual([entry.platforms, entry.screen, entry.nav, entry.pinnable], [['android'], 'native', null, false], `${entry.id} is a native screen of the app, not on the bar or the rail`);
   // Each door leads to an item of App settings (the screens are opened through SettingsActivity: MainActivity.onOpenAppRequested).
@@ -609,7 +609,7 @@ test('build.js: the version, the version code, local.properties text, the option
   assert.throws(() => build.parseArgs(['--wat']), /Unknown option/);
   assert.deepEqual(build.gradleTasks({ debug: false, test: false }), [':app:assembleRelease']);
   assert.deepEqual(build.gradleTasks({ debug: true, test: false }), [':app:assembleDebug']);
-  assert.deepEqual(build.gradleTasks({ debug: false, test: true }), [':app:testDebugUnitTest', ':keyboard:testDebugUnitTest', ':rime:testDebugUnitTest']);
+  assert.deepEqual(build.gradleTasks({ debug: false, test: true }), [':app:testDebugUnitTest', ':keyboard:testDebugUnitTest', ':rime:testDebugUnitTest', ':browser:testDebugUnitTest']);
   assert.match(build.apkPath({ debug: true }), /outputs\/apk\/debug\/app-debug\.apk$/);
   assert.match(build.apkPath({ debug: false }), /outputs\/apk\/release\/app-release\.apk$/);
   const script = read(path.join(SCRIPT_DIR, 'build.js'));
@@ -739,7 +739,7 @@ test('Gradle runs the unit tests and builds the debug APK', { skip: skip || fals
   const env = { ...process.env, JAVA_HOME: javaHome, ANDROID_HOME: sdk, ANDROID_SDK_ROOT: sdk };
   const gradlew = path.join(FOLDER, 'gradlew');
   fs.chmodSync(gradlew, 0o755);
-  const run = spawnSync(gradlew, ['--no-daemon', ':app:testDebugUnitTest', ':keyboard:testDebugUnitTest', ':app:assembleDebug'], { cwd: FOLDER, env, encoding: 'utf8', timeout: 540000, maxBuffer: 64 * 1024 * 1024 });
+  const run = spawnSync(gradlew, ['--no-daemon', ':app:testDebugUnitTest', ':keyboard:testDebugUnitTest', ':browser:testDebugUnitTest', ':app:assembleDebug'], { cwd: FOLDER, env, encoding: 'utf8', timeout: 540000, maxBuffer: 64 * 1024 * 1024 });
   assert.equal(run.status, 0, `Gradle failed:\n${String(run.stdout).split('\n').slice(-40).join('\n')}\n${String(run.stderr).split('\n').slice(-40).join('\n')}`);
   const apk = path.join(FOLDER, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
   assert.ok(fs.existsSync(apk), 'the debug APK exists');

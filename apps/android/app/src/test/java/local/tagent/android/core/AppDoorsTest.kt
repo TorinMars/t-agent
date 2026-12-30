@@ -18,7 +18,8 @@ class AppDoorsTest {
         assertEquals(SettingsItem.KEYBOARD, AppDoors.screenOf("input"))
         assertNull(AppDoors.partOf("vpn"))
         assertNull(AppDoors.partOf(null))
-        assertEquals(listOf("mesh", "clipboard", "input", "music", "vpn", "skip-ads", "floating-ball", "remote-adb", "bluetooth-battery"), AppDoors.SCREENS.keys.toList())
+        assertEquals(SettingsItem.BROWSER, AppDoors.screenOf("browser"))
+        assertEquals(listOf("browser", "mesh", "clipboard", "input", "music", "vpn", "skip-ads", "floating-ball", "remote-adb", "bluetooth-battery"), AppDoors.SCREENS.keys.toList())
     }
 
     @Test

@@ -1,0 +1,4 @@
+old_t_browser_commit	commit_here	subject
+379d7f7b97b031a1b085be3c5afbba39a318694e	46233ab8fd3fbbfbd9bd36d354c036b0c88c335a	Add the design proposal for an Android app of T-Agent Browser
+f86a840183704e8893afafd193ecae54c94bdef3	8a8c46d6951e53c540ae121771b2439fbdd23609	Add phase 1 of the Android app and record the phase 0 results
+c6dcbca2409ff8f31e9266677c39a1a0afe55a7d	4fa5d4b2c46a8f9ddacde0cd6422be0efa3caca7	Hide the Android app's top and bottom bars while a page is scrolled down

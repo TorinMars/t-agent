@@ -8,7 +8,7 @@ Code: `services/browser-remote-client.js` (session computer), `routes/browser-re
 
 ## The switch
 
-"Let my other computers use this browser" (Settings → Apps and plugins → Browser extension → Other computers), off by default, `system_state` `browser_remote_v1` (device scope, never synced). It covers T-Agent Browser only (paired browsers of kind `app`), never the Chrome extension. With it off a linked computer learns only `{ exists: true, allowed: false }`, and commands, waits and answers are refused (`REMOTE_NOT_ALLOWED`).
+"Let my other computers use this browser" (Settings → Apps and plugins → Browser → Other computers), off by default, `system_state` `browser_remote_v1` (device scope, never synced). It covers T-Agent Browser only (paired browsers of kind `app`), never the Chrome extension. With it off a linked computer learns only `{ exists: true, allowed: false }`, and commands, waits and answers are refused (`REMOTE_NOT_ALLOWED`).
 
 **Guard.** `PUT /api/browser-ext/remote-access` is behind the page's login and same-origin gate like every setting. It also refuses a route run in-process for an agent (`lib/internal-request.js`, so `tcli settings`) and a request with terminal headers (`PERSON_ONLY`). No linked engine has a way to it: it is not on the list of `routes/device-settings.js`, and `/v1` has no route for it. In the registry of `tcli settings` it is `browser.remote-access`, level `page`. As with every page setting, in the access mode "local access only" a program on the computer can call the page's API.
 

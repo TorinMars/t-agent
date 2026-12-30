@@ -1,6 +1,6 @@
 name: Android
 
-# The JVM unit tests of the Android app and its keyboard. test.yml does not run Gradle. -PnoNative leaves librime, the VPN core and the launcher out.
+# The JVM unit tests of the Android app, its keyboard and its browser. test.yml does not run Gradle. -PnoNative leaves librime, the VPN core and the launcher out.
 on:
   push:
     branches: [main]
@@ -30,4 +30,4 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('apps/android/**/*.gradle.kts', 'apps/android/gradle/wrapper/gradle-wrapper.properties') }}
       - name: Run the unit tests
         working-directory: apps/android
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :keyboard:testDebugUnitTest :rime:testDebugUnitTest -PnoNative
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :keyboard:testDebugUnitTest :rime:testDebugUnitTest :browser:testDebugUnitTest -PnoNative

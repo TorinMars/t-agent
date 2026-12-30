@@ -20,9 +20,9 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/Urls.kt` | Pure. Parsing of http(s) addresses, origins, the form the app keeps addresses in, the typed address, page paths, local network or remote |
 | `app/src/main/java/local/tagent/android/core/Pairing.kt` | Pure. The pairing link `t-agent://pair?d=...` (strict checks of every field, a refusal as a `PairingError`), the countdown, the sign-in address |
 | `app/src/main/java/local/tagent/android/core/OpenLink.kt` | Pure. The app-first link `t-agent://open?to=<page path>` of the engine's handoff page (`GET /open`): the page path it carries and the rule that only a page path of the engine is used |
-| `app/src/main/java/local/tagent/android/core/AppDoors.kt` | Pure. The doors from the page's All apps and search to the native screens of the Android-only apps (T-Music, VPN, Skip ads, Floating ball): the registry id of an `openApp:<id>` message and the App settings item (and the part of its screen) that holds it |
+| `app/src/main/java/local/tagent/android/core/AppDoors.kt` | Pure. The doors from the page's All apps and search to the native screens of the Android-only apps (Browser, T-Music, VPN, Skip ads, Floating ball): the registry id of an `openApp:<id>` message and the App settings item (and the part of its screen) that holds it |
 | `app/src/main/java/local/tagent/android/core/EdgeDrawer.kt` | Pure. "Left edge opens the task list": the exclusion strip, the edge of a Back, the order between the system's word and the touch guard, the scripts run in the page |
-| `app/src/main/java/local/tagent/android/core/ProcessRole.kt` | Pure. Whether this process is the main one or the keyboard's `:ime`, which starts none of what the main process starts |
+| `app/src/main/java/local/tagent/android/core/ProcessRole.kt` | Pure. Whether this process is the main one, the keyboard's `:ime` or the browser's `:browser`, which start none of what the main process starts |
 | `app/src/main/java/local/tagent/android/core/UrlPolicy.kt` | Pure. What stays in the web view and what opens in the browser, the seven page messages and who may send them, the camera and microphone rule, download names |
 | `app/src/main/java/local/tagent/android/core/EngineStore.kt` | Pure. The saved engine (name, id, addresses; the main engine, the only one the app works with), its "Sign in to the main engine" flag and the lock and update switch settings over a tiny key-value interface |
 | `app/src/main/java/local/tagent/android/core/Reachability.kt` | Pure state machine (health check, timer and clock injected): which address to use, failover, the offline state, the 5 second recheck (stopped while the app is in the background; no other engine is offered), and the texts of the view |
@@ -115,7 +115,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/WebPage.kt` | The `WebView`: settings, navigation rule, the eight bridge listeners, microphone and camera, file chooser (its own intent, several files, the camera, the clip of the answer), downloads, JavaScript dialogs, new windows |
 | `app/src/main/java/local/tagent/android/ScanActivity.kt` | The camera scan screen with the found-engine card and the live countdown (also shows a link from another app, without the camera) |
 | `app/src/main/java/local/tagent/android/SettingsScreen.kt` | The base of every App settings screen: the top app bar with Up, the MD2 rows (icon, switch, text button, progress), the one-field dialog, the call to the engine with the login cookie |
-| `app/src/main/java/local/tagent/android/SettingsActivity.kt` | App settings, the first level: VPN, Skip ads, Floating ball, Music, Notifications, Account and security, Service settings, About, each with its state in one line |
+| `app/src/main/java/local/tagent/android/SettingsActivity.kt` | App settings, the first level: VPN, Skip ads, Floating ball, Keyboard, Browser, Music, Notifications, Account and security, Service settings, About, each with its state in one line |
 | `app/src/main/java/local/tagent/android/NotificationsActivity.kt` | App settings › Notifications: the switch, Notification in the status bar (shown or hidden), the connection, battery and maker hints, the test notification, why the phone stays quiet, calls and the test call |
 | `app/src/main/java/local/tagent/android/SkipAdsActivity.kt` | App settings › Skip ads: the service, the rules on the engine (built-in, sets, import, export, convert, update), the counts and apps of this phone, the apps where skipping is off |
 | `app/src/main/java/local/tagent/android/AdbActivity.kt` | App settings › Remote ADB: the switch, the auto-off time, the state of the adb ports, the pairing dialog and the engine, and the commands to run on the computer |
@@ -171,6 +171,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/ClipboardSendActivity.kt` | The one-tap send (a windowless activity) and the share target "Shared clipboard" |
 | `app/src/main/java/local/tagent/android/ClipboardTile.kt` | The Quick Settings tile "Send clipboard" |
 | `app/src/main/java/local/tagent/android/ImeBridgeProvider.kt` | The keyboard's door to the main process (not exported): a speech token, copied text for the shared clipboard, the two switches |
+| `app/src/main/java/local/tagent/android/BrowserSettingsActivity.kt` | The Browser screen of App settings: turn T-Agent Browser on, open it, make it the default browser |
 | `app/src/main/java/local/tagent/android/ClipboardActivity.kt` | The Shared clipboard screen of App settings |
 | `app/src/main/java/local/tagent/android/ClipBubbleWindow.kt` | The window of the bubble beside the floating line: what another device copied, the tap that pastes or copies, the swipe |
 | `app/src/debug/java/local/tagent/android/ClipBubbleDebugReceiver.kt` | Debug builds only: raises the bubble from `adb shell am broadcast`, for the emulator |
@@ -313,6 +314,8 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 The resources are in `app/src/main/res` (strings, T-Music's strings in `strings_music.xml`, the line's in `strings_line.xml`, their Simplified Chinese in `values-zh/`, the app's languages in `xml/locales_config.xml`, the dark Material Design 2 theme, layouts, the vector icons: a white "T" on #1E2230, and T-Music's white note on the same colour).
 
 ## The keyboard
+
+`browser/` (T-Agent Browser, in the process `:browser`, its resources named `browser_`) is a library module of the same APK ("The phone browser joins the app" in `docs/design/app-merge.md`; how it works: `docs/design/browser-app-android.md`). It is off until the person turns it on under App settings, Browser.
 
 `keyboard/` (the input method T-Input, in the process `:ime`) and `rime/` (librime through JNI and the dictionary download) are library modules of the same APK ("T-Input" in `docs/design/input.md`). Gradle builds librime from pinned sources (`rime/native/build.py`; the pins are in `../input-shared/pins.json`), so a build also needs Python 3, NDK 27.2.12479018 and CMake 3.31.6; the sources are fetched once into `~/.local/share/t-agent/input-vendor` (about 1 GB). `./gradlew ... -PnoNative` skips the native code for JVM tests only.
 

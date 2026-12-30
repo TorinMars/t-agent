@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The instrumented tests run in one process and launch the browser from it, so the test APK turns the activity on and keeps it in that process. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- What the app's manifest gives the browser in the real app: the test APK is built from the library alone. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <application android:usesCleartextTraffic="true">
+        <activity
+            android:name="local.tagent.android.browser.ui.BrowserActivity"
+            android:enabled="true"
+            android:process=""
+            tools:replace="android:enabled,android:process" />
+    </application>
+</manifest>

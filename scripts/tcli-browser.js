@@ -60,7 +60,7 @@ function waitingLine(approval, lastAt, at) {
 // The summary: every command in one line. The detail (options, rules, every error) is in the topics of scripts/tcli-browser-help.js: `tcli browser help <topic>`.
 const HELP = `tcli browser: drive this computer's browser
 through the T-Agent extension (pair it in
-Settings > Apps and plugins > Browser extension)
+Settings > Apps and plugins > Browser)
 
 Usage: tcli browser <command> [options]
        tcli browser help <topic>
@@ -410,7 +410,7 @@ function createBrowserGroup(h) {
     const linked = (answer && answer.linked) || [];
     for (const computer of linked) lines.push(...linkedLines(computer, answer));
     const chosen = Boolean(answer && answer.default_computer);
-    if (!browsers.length && !linked.length) lines.push('Pair one in T-Agent: Settings > Apps and plugins > Browser extension.');
+    if (!browsers.length && !linked.length) lines.push('Pair one in T-Agent: Settings > Apps and plugins > Browser.');
     else if (!active && !chosen && browsers.length) lines.push('Open Chrome with the T-Agent extension on this computer; it connects by itself.');
     if (verbose) {
       if (Array.isArray(answer && answer.methods)) lines.push(`Methods: ${answer.methods.join(', ')}`);

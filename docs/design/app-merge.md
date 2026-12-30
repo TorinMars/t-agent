@@ -2,7 +2,7 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-**State (2026-12-29): phases 0, 1 and 2 are built** (the keyboard is in the repository and the app, with voice input and clipboard auto-send; what it is now: [input.md](input.md); the Mac microphone, spike S5, is not yet tried). Differences from the plan below: the page's Keyboard app has no Mac install button or automatic rebuild yet, and the dictionary is downloaded by the phone only (the engine does not pass it on). Phases 3 to 6 are design.
+**State (2026-12-30): phases 0, 1, 2 and 4 are built** (phase 4, the phone browser: [browser-app-android.md](browser-app-android.md), history hashes in [browser-android-history-map.tsv](browser-android-history-map.tsv); the keyboard is in the repository and the app, with voice input and clipboard auto-send; what it is now: [input.md](input.md); the Mac microphone, spike S5, is not yet tried). Differences from the plan below: the page's Keyboard app has no Mac install button or automatic rebuild yet, and the dictionary is downloaded by the phone only (the engine does not pass it on). Phases 3, 5 and 6 are design.
 
 The owner's decisions (2026-12-29):
 
@@ -266,7 +266,7 @@ Each can be released on its own.
 - **1. The keyboard moves in.** History import of t-input; `apps/android/keyboard` and `rime`, `apps/input-macos`, `apps/input-shared`; dictionaries by download; notices; registry entry `input`; `AGENTS.md`, i18n rules, CI jobs. **Checks:** all earlier t-input tests; typing Chinese on the emulator and on one Mac; no DevTools socket or new permission for the main app; APK size; an update installs over the old app and keeps its data.
 - **2. Voice and clipboard auto-send** (the first feature phase). **Checks:** protocol tests shared with the page; tests of what is skipped; one mixed Chinese and English sentence by the owner on the phone and on each Mac; spike S5 first on the Mac.
 - **3. The desktop browser moves in.** History import, `apps/browser`, copies removed, bridge release 3.10.0, then 3.11.0. **Checks:** browser unit and Electron tests here; K01 updates twice from the menu and keeps its profile and default-browser role.
-- **4. The phone browser joins the app.** `apps/android/browser` in `:browser`, a browser only, as t-browser's Android phase 1. **Checks:** its instrumented tests; a test that the main process has no DevTools socket; the login cookie is not visible to pages; default-browser role.
+- **4. The phone browser joins the app (built, 2026-12-30).** `apps/android/browser` in `:browser`, a browser only, as t-browser's Android phase 1. **Checks:** its instrumented tests; a test that the main process has no DevTools socket (`test/browser-android.test.js`: only the app calls `setWebContentsDebuggingEnabled`, and only in a debug build); the login cookie is not visible to pages; default-browser role. Differences: the switch is Android's component state (the activity is disabled in the manifest, so no resource flag is needed below Android 10); only the three commits of t-browser's `feat/android-app` were imported (the gradle wrapper and build files of its old project were left out).
 - **5. Phone browser with T-Agent** (pairing without a code through the app's login, bookmark sync, agent control), as t-browser's Android design, phases 2 to 4. **Checks:** its route and gate tests and a security review.
 - **6. Retire the old repositories** (above). It needs phases 1, 3 and 4; not phase 5.
 

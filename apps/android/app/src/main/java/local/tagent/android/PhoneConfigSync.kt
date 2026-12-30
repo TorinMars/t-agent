@@ -27,6 +27,7 @@ import local.tagent.android.core.MusicSettings
 import local.tagent.android.core.OtherVpn
 import local.tagent.android.core.PhoneChange
 import local.tagent.android.core.PhoneConfig
+import local.tagent.android.browser.BrowserComponent
 import local.tagent.android.core.PhoneResult
 import local.tagent.android.core.PhoneValue
 import local.tagent.android.core.SongSort
@@ -69,6 +70,9 @@ object PhoneConfigSync {
         }
         VpnRuntime.listen { changedSoon(app) }
     }
+
+    /** Reports again after a change that is kept in no preferences file (the browser's switch is Android's component state). */
+    fun changed(context: Context) = changedSoon(context.applicationContext)
 
     private fun changedSoon(app: Context) {
         main.post {
@@ -235,6 +239,7 @@ object PhoneConfigSync {
         add("music.show-lyrics", music.showLyrics)
         add("music.sort", music.sort.name)
         add("music.launcher-icon", MusicSettingsActivity.launcherShown(app))
+        add("browser.on", BrowserComponent.isOn(app), needs = if (BrowserComponent.supported) null else "android-version")
         return out
     }
 
@@ -293,6 +298,11 @@ object PhoneConfigSync {
             "clipboard.bubble" -> ClipboardSync.setBubble(app, value as? Boolean ?: return bad())
             "keyboard.voice" -> KeyboardSettings(PrefsStore(app, KeyboardSettings.PREFS)).voice = value as? Boolean ?: return bad()
             "keyboard.clip-send" -> KeyboardSettings(PrefsStore(app, KeyboardSettings.PREFS)).clipSend = value as? Boolean ?: return bad()
+            "browser.on" -> {
+                val on = value as? Boolean ?: return bad()
+                if (!BrowserComponent.setOn(app, on)) return needs("android-version")
+                changed(app)
+            }
             "keyboard.start-in" -> {
                 val start = (value as? String)?.takeIf { it in KeyboardSettings.STARTS } ?: return bad()
                 KeyboardSettings(PrefsStore(app, KeyboardSettings.PREFS)).start = start

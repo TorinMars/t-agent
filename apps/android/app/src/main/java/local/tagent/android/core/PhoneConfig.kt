@@ -31,6 +31,7 @@ object PhoneConfig {
         "bt-battery.on", "bt-battery.threshold",
         "adb.on", "adb.auto-off",
         "music.permission", "music.show-short", "music.show-lyrics", "music.sort", "music.launcher-icon",
+        "browser.on",
     )
 
     private val PARTS = mapOf("vpn" to BallPart.VPN, "notifications" to BallPart.NOTIFICATIONS, "skip-ads" to BallPart.SKIP_ADS)

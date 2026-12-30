@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "t-agent-android"
-include(":app", ":keyboard", ":rime", ":wire")
+include(":app", ":keyboard", ":rime", ":wire", ":browser")

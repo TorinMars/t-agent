@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="browser_address" type="id" />
+    <item name="browser_tabs_button" type="id" />
+    <item name="browser_menu_button" type="id" />
+    <item name="browser_star_button" type="id" />
+    <item name="browser_find_field" type="id" />
+    <item name="browser_find_count" type="id" />
+</resources>

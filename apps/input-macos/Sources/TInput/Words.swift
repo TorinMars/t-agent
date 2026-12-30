@@ -8,7 +8,23 @@ import TInputRime
 final class Words {
     struct Actions {
         let sync, now, export, load, devices, clear, wipe: Selector
+
+        func selector(for command: String?) -> Selector? {
+            switch command.flatMap(AgentCommand.init(rawValue:)) {
+            case .wordSync: return sync
+            case .syncNow: return now
+            case .exportWords: return export
+            case .importWords: return load
+            case .wordDevices: return devices
+            case .clearWords: return clear
+            case .wipeWords: return wipe
+            default: return nil
+            }
+        }
     }
+
+    /// The entries changed (sync turned on or off, a round began or ended).
+    var onChange: () -> Void = {}
 
     private static let enabledKey = "wordSync"
     private static let stateKey = "wordSyncState"
@@ -17,12 +33,15 @@ final class Words {
     private let queue = DispatchQueue(label: "t-input.words")
     private let record = WordsRecord(ledger: AppContext.userData.deletingLastPathComponent().appendingPathComponent("words/ledger.tsv"))
     private var typedSince = 0
-    private var running = false
+    private var running = false { didSet { onChange() } }
     private var timer: Timer?
 
     private var enabled: Bool {
         get { UserDefaults.standard.bool(forKey: Self.enabledKey) }
-        set { UserDefaults.standard.set(newValue, forKey: Self.enabledKey) }
+        set {
+            UserDefaults.standard.set(newValue, forKey: Self.enabledKey)
+            onChange()
+        }
     }
 
     private var state: SyncState {
@@ -34,12 +53,18 @@ final class Words {
             self.state = fresh
             return fresh
         }
-        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: Self.stateKey) }
+        set {
+            UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: Self.stateKey)
+            onChange()
+        }
     }
 
     private var problem: String? {
         get { UserDefaults.standard.string(forKey: Self.problemKey) }
-        set { UserDefaults.standard.set(newValue, forKey: Self.problemKey) }
+        set {
+            UserDefaults.standard.set(newValue, forKey: Self.problemKey)
+            onChange()
+        }
     }
 
     /// Sync was turned on or off: the next round joins anew.
@@ -61,29 +86,33 @@ final class Words {
 
     // MARK: - The menu
 
-    func addItems(to menu: NSMenu, target: AnyObject, actions: Actions) {
+    /// The word entries of every menu that shows them: the input menus here and the one of T-Agent.app.
+    func entries() -> [MenuNode] {
         func text(_ key: String) -> String { NSLocalizedString(key, comment: "words") }
-        func add(_ title: String, _ action: Selector?) {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        var nodes = [MenuNode(text("Word sync"), .wordSync, checked: enabled)]
+        if enabled {
+            nodes.append(MenuNode(text("Sync now"), .syncNow, enabled: !running))
+            let last = state.last
+            nodes.append(MenuNode(last == 0 ? text("Never synced")
+                                            : String(format: text("Last sync: %@"), DateFormatter.localizedString(from: Date(timeIntervalSince1970: last), dateStyle: .short, timeStyle: .short)), enabled: false))
+        }
+        if let problem { nodes.append(MenuNode(Self.explain(problem), enabled: false)) }
+        nodes += [MenuNode(text("Export words…"), .exportWords), MenuNode(text("Import words…"), .importWords),
+                  MenuNode(text("Devices on T-Agent…"), .wordDevices), MenuNode(text("Clear learned words…"), .clearWords),
+                  MenuNode(text("Delete words on T-Agent…"), .wipeWords)]
+        return nodes
+    }
+
+    func addItems(to menu: NSMenu, target: AnyObject, actions: Actions) {
+        menu.addItem(.separator())
+        for node in entries() {
+            let action = node.enabled ? actions.selector(for: node.command) : nil
+            let item = NSMenuItem(title: node.title, action: action, keyEquivalent: "")
             item.target = target
             item.isEnabled = action != nil
+            item.state = node.checked ? .on : .off
             menu.addItem(item)
         }
-        menu.addItem(.separator())
-        add(text("Word sync"), actions.sync)
-        menu.items.last?.state = enabled ? .on : .off
-        if enabled {
-            add(text("Sync now"), running ? nil : actions.now)
-            let last = state.last
-            add(last == 0 ? text("Never synced")
-                          : String(format: text("Last sync: %@"), DateFormatter.localizedString(from: Date(timeIntervalSince1970: last), dateStyle: .short, timeStyle: .short)), nil)
-        }
-        if let problem { add(Self.explain(problem), nil) }
-        add(text("Export words…"), actions.export)
-        add(text("Import words…"), actions.load)
-        add(text("Devices on T-Agent…"), actions.devices)
-        add(text("Clear learned words…"), actions.clear)
-        add(text("Delete words on T-Agent…"), actions.wipe)
     }
 
     func toggleSync() {

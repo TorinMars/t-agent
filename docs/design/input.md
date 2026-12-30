@@ -64,6 +64,19 @@ On the letters page a swipe up on a letter types its symbol; a tap types the let
 
 The input menu icon (`icon.tiff`, 16px at 1x and 2x) is black with alpha only, and `TISIconIsTemplate` in `Info.plist` makes macOS colour it for dark and light menu bars.
 
+### One menu bar item with T-Agent.app
+
+> Code: `Sources/TInputKit/AgentLink.swift` (names, command ids, the entries, when T-Input's own item shows), `Sources/TInput/AgentBridge.swift`, `ModeIndicator.swift`, `apps/macos/InputLink.swift`.
+
+While T-Input is in use and T-Agent.app runs, there is one item: the app's icon followed by the mode's mark, which T-Input sends. The app's menu has a "T-Input" section: Pinyin and English (the current one checked), Voice input, and a "Words" submenu with the word entries. The titles are T-Input's, in its language; the app draws what it gets and sends the chosen command id back, and T-Input runs it with its usual dialogs. The system input menu is unchanged.
+
+The two processes talk on this Mac only, with distributed notifications delivered at once (neither app is sandboxed). Only the mode, the menu entries and command ids cross, never typed text, candidates or words. T-Input takes only the ids of `AgentCommand`.
+
+- T-Input says its state (in use, mark, entries, process id) when it starts and at every change; "not in use" comes after the same 0.3 s as before, so the item does not blink between text fields.
+- The app answers each state with its process id. Only then does T-Input hide its own item, and only for a running app with the identifier `local.t-agent.app`. With an older app or none, T-Input's item stays as before.
+- Each side watches the other's process. When the app ends, T-Input's item comes back if T-Input is in use; when T-Input ends, the mark and the section go.
+- The app asks for the state when it starts, so a running T-Input is merged without switching input sources.
+
 ## Learned words
 
 Rime learns the Chinese words the person commits (the user dictionary `rime_ice.userdb`; English words are not learned). The person can save them to a file,

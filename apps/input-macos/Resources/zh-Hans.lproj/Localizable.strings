@@ -20,6 +20,7 @@
 "The speech service has no quota left." = "语音识别额度已用完。";
 "The speech service is busy. Try again later." = "语音识别服务繁忙，请稍后再试。";
 "Speech recognition failed. %@" = "语音识别失败。%@";
+"Words" = "词库";
 "Word sync" = "词库同步";
 "Sync now" = "立即同步";
 "Never synced" = "从未同步";

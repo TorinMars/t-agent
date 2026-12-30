@@ -20,6 +20,7 @@
 "The speech service has no quota left." = "The speech service has no quota left.";
 "The speech service is busy. Try again later." = "The speech service is busy. Try again later.";
 "Speech recognition failed. %@" = "Speech recognition failed. %@";
+"Words" = "Words";
 "Word sync" = "Word sync";
 "Sync now" = "Sync now";
 "Never synced" = "Never synced";

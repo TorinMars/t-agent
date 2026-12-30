@@ -13,6 +13,8 @@ enum MenuCommand: Equatable {
     case service(ServiceAction)
     case toggleAutoStart
     case snip(SnipCommand)
+    /// A command id of T-Input's menu, sent back to it.
+    case input(String)
     case quit
 }
 
@@ -28,6 +30,8 @@ struct MenuEntry: Equatable {
     /// The key shown beside the item.
     var key: String = ""
     var modifiers: NSEvent.ModifierFlags = []
+    /// A short word at the right end (macOS 14 and newer).
+    var badge: String = ""
     /// A submenu.
     var children: [MenuEntry] = []
 
@@ -60,12 +64,20 @@ func serviceActionEnabled(_ action: ServiceAction, _ state: MonitorState, config
 /// The menu bar menu: the status (and that browsers use the same service), Open T-Agent, Open in Browser, the web
 /// addresses (a click copies one, Option-click opens it in the browser), Start / Restart / Stop, the launch preference
 /// and Quit.
-/// `screenshot` is the Screenshot group (SnipController.swift).
-func statusMenuEntries(_ state: MonitorState, config: AppConfig, autoStart: Bool, screenshot: [MenuEntry] = []) -> [MenuEntry] {
+/// `input` is the T-Input group, empty while T-Input is not in use (InputLink.swift); `screenshot` the Screenshot group
+/// (SnipController.swift).
+func statusMenuEntries(_ state: MonitorState, config: AppConfig, autoStart: Bool, screenshot: [MenuEntry] = [],
+                       input: [MenuEntry] = []) -> [MenuEntry] {
     var entries: [MenuEntry] = [
         MenuEntry(title: statusLine(state, config: config), enabled: false),
         MenuEntry(title: "The same web service your browsers use", enabled: false),
         .line,
+    ]
+    if !input.isEmpty {
+        entries.append(contentsOf: input)
+        entries.append(.line)
+    }
+    entries += [
         MenuEntry(title: "Open T-Agent", command: .openWindow),
         MenuEntry(title: "Open in Browser", command: .openInBrowser, enabled: state.phase == .running),
         .line,
@@ -116,6 +128,7 @@ func buildMenuItems(_ entries: [MenuEntry], target: AnyObject?, action: Selector
             // The character already comes from the person's keyboard layout.
             item.allowsAutomaticKeyEquivalentLocalization = false
         }
+        if #available(macOS 14.0, *), !entry.badge.isEmpty { item.badge = NSMenuItemBadge(string: entry.badge) }
         if !entry.children.isEmpty {
             let menu = NSMenu(title: entry.title)
             menu.autoenablesItems = false
@@ -174,6 +187,14 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         for entry in buildMenuItems(entries(), target: self, action: #selector(choose(_:))) { menu.addItem(entry) }
+    }
+
+    /// The mode of T-Input beside the icon, nil for the icon alone.
+    func setInputMode(_ mode: InputModeMark?) {
+        item.length = mode == nil ? NSStatusItem.squareLength : NSStatusItem.variableLength
+        item.button?.imagePosition = mode == nil ? .imageOnly : .imageLeading
+        item.button?.title = mode?.label ?? ""
+        item.button?.setAccessibilityLabel(mode.map { "T-Agent, T-Input \($0.name)" } ?? "T-Agent")
     }
 
     func setToolTip(_ text: String) { item.button?.toolTip = text }

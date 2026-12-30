@@ -1,18 +1,80 @@
 import AppKit
 import TInputKit
 
-/// The menu bar item "\u{4E2D} T-Input" / "A T-Input" and the input menu, shown while T-Input is in use.
+/// The menu bar item "\u{4E2D} T-Input" / "A T-Input" and the input menu, shown while T-Input is in use. While T-Agent.app
+/// shows both as one item of its own (AgentBridge), this item stays hidden.
 final class ModeIndicator: NSObject, NSMenuDelegate {
     private let modes: ModeState
     private var item: NSStatusItem?
     private var hiding: DispatchWorkItem?
+    private let bridge = AgentBridge()
+    private var inUse = false
+    private var publishing = false
 
     init(modes: ModeState) {
         self.modes = modes
     }
 
+    /// Listens to T-Agent.app and says the state once, so that a running app has answered before the item is first needed.
+    func connect() {
+        bridge.onQuery = { [weak self] in self?.changed() }
+        bridge.onMergeChange = { [weak self] in self?.refreshItem() }
+        bridge.onCommand = { [weak self] command in
+            // Not from inside the notification: a command may open a dialog that waits.
+            RunLoop.main.perform(inModes: [.default]) {
+                if NSApp.modalWindow == nil { self?.perform(command) }
+            }
+        }
+        bridge.start()
+        AppContext.shared.words.onChange = { [weak self] in self?.changed() }
+        changed()
+    }
+
     func show() {
         hiding?.cancel()
+        inUse = true
+        update()
+    }
+
+    /// A moment later, so that moving between text fields does not make the item blink.
+    func hideSoon() {
+        hiding?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.inUse = false
+            self?.update()
+        }
+        hiding = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+    }
+
+    func update() {
+        refreshItem()
+        changed()
+    }
+
+    /// Tells T-Agent.app the state; several changes in one turn are said once.
+    func changed() {
+        if publishing { return }
+        publishing = true
+        RunLoop.main.perform(inModes: [.common]) { [weak self] in
+            guard let self else { return }
+            self.publishing = false
+            self.bridge.publish(inUse: self.inUse, label: self.label, mode: self.modeName, menu: self.agentMenu())
+        }
+    }
+
+    private var label: String { modes.mode == .chinese ? "\u{4E2D}" : "A" }
+
+    private var modeName: String {
+        modes.mode == .chinese ? NSLocalizedString("Pinyin", comment: "") : NSLocalizedString("English", comment: "")
+    }
+
+    private func refreshItem() {
+        bridge.use(inUse)
+        guard bridge.merge.ownItemVisible else {
+            item?.isVisible = false
+            return
+        }
         if item == nil {
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             item.button?.imagePosition = .imageLeading
@@ -23,21 +85,35 @@ final class ModeIndicator: NSObject, NSMenuDelegate {
             self.item = item
         }
         item?.isVisible = true
-        update()
+        item?.button?.image = Self.icon(label)
+        item?.button?.setAccessibilityLabel(modeName)
     }
 
-    /// A moment later, so that moving between text fields does not make the item blink.
-    func hideSoon() {
-        hiding?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.item?.isVisible = false }
-        hiding = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+    /// The mode and voice entries, the same for every menu that shows them.
+    private func choices() -> [MenuNode] {
+        [MenuNode(NSLocalizedString("Pinyin", comment: "input menu"), .pinyin, checked: modes.mode == .chinese, badge: "Shift"),
+         MenuNode(NSLocalizedString("English", comment: "input menu"), .english, checked: modes.mode == .english, badge: "Shift"),
+         MenuNode(NSLocalizedString("Voice input (hold right Option)", comment: "input menu"), .voice, checked: VoiceInput.isEnabled)]
     }
 
-    func update() {
-        item?.button?.image = Self.icon(modes.mode == .chinese ? "\u{4E2D}" : "A")
-        item?.button?.setAccessibilityLabel(modes.mode == .chinese ? NSLocalizedString("Pinyin", comment: "")
-                                                                   : NSLocalizedString("English", comment: ""))
+    private func agentMenu() -> [MenuNode] {
+        choices() + [MenuNode(NSLocalizedString("Words", comment: "input menu"), children: AppContext.shared.words.entries())]
+    }
+
+    private func perform(_ command: AgentCommand) {
+        let words = AppContext.shared.words
+        switch command {
+        case .pinyin: choose(.chinese)
+        case .english: choose(.english)
+        case .voice: toggleVoice()
+        case .wordSync: words.toggleSync()
+        case .syncNow: words.syncNow()
+        case .exportWords: words.exportFile()
+        case .importWords: words.importFile()
+        case .wordDevices: words.removeDevice()
+        case .clearWords: words.clear()
+        case .wipeWords: words.deleteOnAgent()
+        }
     }
 
     /// A character in a rounded box, as a template image.
@@ -67,22 +143,14 @@ final class ModeIndicator: NSObject, NSMenuDelegate {
 
     private func fill(_ menu: NSMenu, target: AnyObject, pinyin: Selector, english: Selector, voice: Selector) {
         menu.removeAllItems()
-        let choices: [(String, Selector, InputMode)] = [
-            (NSLocalizedString("Pinyin", comment: "input menu"), pinyin, .chinese),
-            (NSLocalizedString("English", comment: "input menu"), english, .english),
-        ]
-        for (title, action, mode) in choices {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        for (node, action) in zip(choices(), [pinyin, english, voice]) {
+            let item = NSMenuItem(title: node.title, action: action, keyEquivalent: "")
             item.target = target
-            item.state = modes.mode == mode ? .on : .off
-            if #available(macOS 14.0, *) { item.badge = NSMenuItemBadge(string: "Shift") }
+            item.state = node.checked ? .on : .off
+            if #available(macOS 14.0, *), let badge = node.badge { item.badge = NSMenuItemBadge(string: badge) }
+            if node.command == AgentCommand.voice.rawValue { menu.addItem(.separator()) }
             menu.addItem(item)
         }
-        menu.addItem(.separator())
-        let speak = NSMenuItem(title: NSLocalizedString("Voice input (hold right Option)", comment: "input menu"), action: voice, keyEquivalent: "")
-        speak.target = target
-        speak.state = VoiceInput.isEnabled ? .on : .off
-        menu.addItem(speak)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -102,7 +170,10 @@ final class ModeIndicator: NSObject, NSMenuDelegate {
 
     @objc private func choosePinyin() { choose(.chinese) }
     @objc private func chooseEnglish() { choose(.english) }
-    @objc private func toggleVoice() { VoiceInput.isEnabled.toggle() }
+    @objc private func toggleVoice() {
+        VoiceInput.isEnabled.toggle()
+        changed()
+    }
     @objc private func toggleWordSync() { AppContext.shared.words.toggleSync() }
     @objc private func syncWords() { AppContext.shared.words.syncNow() }
     @objc private func exportWords() { AppContext.shared.words.exportFile() }

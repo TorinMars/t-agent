@@ -34,8 +34,9 @@ function collectCodes() {
   for (const code of ['TCLI_GRANT_REVOKED', 'TCLI_GRANT_SCOPE']) codes.add(code); // made from the grant by `refusal()`, not listed in REFUSALS
   // Not reachable from tcli browser: the pairing route's own refusal of a web page, and the OSS download of scripts/tcli.js.
   for (const code of ['ORIGIN_NOT_ALLOWED', 'INCOMPLETE_DOWNLOAD']) codes.delete(code);
-  // Answered only to the page (the Run dialog of the browser workflows), never to tcli: they have no hint and no meaning line.
-  for (const code of ['WORKFLOW_NOT_SYNCED', 'BROWSER_WORKFLOWS_UNSUPPORTED', 'WORKFLOW_RUN_LOST', 'SESSION_BUSY', 'SESSION_NOT_RUNNING', 'SESSION_NOT_FOUND', 'VALIDATION_FAILED']) codes.delete(code);
+  // Answered only to the page (the Run dialog of the browser workflows, the phones of the Browser app page), never to tcli: they have no hint and no meaning line.
+  for (const code of ['WORKFLOW_NOT_SYNCED', 'BROWSER_WORKFLOWS_UNSUPPORTED', 'WORKFLOW_RUN_LOST', 'SESSION_BUSY', 'SESSION_NOT_RUNNING', 'SESSION_NOT_FOUND', 'VALIDATION_FAILED',
+    'PHONE_NOT_FOUND']) codes.delete(code); // PHONE_NOT_FOUND: Remove of a phone on the Browser app page
   return codes;
 }
 

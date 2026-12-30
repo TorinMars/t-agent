@@ -188,7 +188,7 @@ function createBrowserPageRouter({ bridge, extensionDir = EXTENSION_DIR, localUr
   // Removes a phone: its token stops working, and the phone does not ask for a new one by itself.
   router.delete('/phones/:id', (req, res) => {
     try {
-      if (!phones().remove(req.params.id)) return res.status(404).json({ error: 'NOT_FOUND', message: 'There is no such phone' });
+      if (!phones().remove(req.params.id)) return res.status(404).json({ error: 'PHONE_NOT_FOUND', message: 'There is no such phone' });
       return res.json({ ok: true });
     } catch (error) { return sendError(res, error); }
   });

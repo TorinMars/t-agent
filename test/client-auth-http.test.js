@@ -90,7 +90,7 @@ for (const [environment, allowHttp] of [['test', 'false'], ['production', 'false
   assert.equal((await call(LOGIN)).status, 200);
   assert.equal((await call(`${LOGIN}/`)).status, 200);
   assert.equal((await call('/js/auth.js')).status, 200);
-  for (const open of ['/manifest-h5.json', '/icons/icon-192.png', '/icons/icon-512.png']) assert.equal((await call(open)).status, 200, `${open} is open for the home-screen app of the login page`);
+  for (const open of ['/manifest-h5.json', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon-maskable-512.png', '/icons/apple-touch-icon.png']) assert.equal((await call(open)).status, 200, `${open} is open for the home-screen app of the login page`);
   assert.equal((await call('/manifest.json')).status, 404, 'the desktop manifest stays closed');
   assert.equal((await call(`${LOGIN}/login`, { body: { username: 'local', password: '' } })).status, 403);
   assert.equal((await call(`${LOGIN}/setup/start`, { body: {}, headers: { Origin: 'https://attacker.test' } })).status, 403);

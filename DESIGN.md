@@ -222,7 +222,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.400.1 T-Input offers its dictionary right on the keyboard and gets it from your own T-Agent first, so Chinese typing no longer needs a hidden setup step
 > v2.400.2 A swipe up on the Recent row opens the recent sessions list on phones and tablets
 > v2.401.0 English suggestions, English start language and swipe-up symbols in T-Input, music pauses while voice input records, and Edit on sent chat messages
 > v2.401.1 The T-Attention steward no longer approves permission requests; they always go straight to you
@@ -242,3 +241,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.409.1 T-Input voice tries every address of the speech service and says why a connection failed
 > v2.409.2 Mac: the Chinese or English mark leaves the menu bar and shows briefly under the text cursor
 > v2.410.0 The phone's VPN resolves system DNS names, and records recent connections you can search and turn into your own routing rules
+> v2.410.1 T-Input: tap shift twice for caps lock, shift works in Chinese mode, and a comma key sits beside the space bar.

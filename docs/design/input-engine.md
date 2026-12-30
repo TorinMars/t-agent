@@ -36,7 +36,7 @@ Built (phase 3); how to build and check it is in [mac/README.md](../../apps/inpu
   with a key or a mouse click does not switch. The mode is one for the whole input method. In English mode keys never reach the engine.
 - A Command shortcut while composing inserts the typed letters first. In a secure field the composing text is dropped and keys pass through.
 - The candidate window is our own dark panel (`IMKCandidates` offers too little control), below the line, above it where there is no room.
-- No menu bar item of its own: the mode is shown under the text cursor ("The mode under the cursor" in [input.md](input.md)). The system's input menu has
+- A menu bar icon that shows the mode while T-Input is the selected source, its own only while T-Agent.app does not run ("The mode in the menu bar" in [input.md](input.md)). The system's input menu has
   Pinyin and English, voice input and the word entries, and so has T-Agent.app's menu while it runs.
 - **Signing.** This Mac has no code-signing identity, so the build signs ad hoc. An ad-hoc signature changes with every build, and macOS may then ask
   for permissions again. A self-signed certificate made once, as t-browser does, is the proposal (needs the owner's approval). Whether macOS 27

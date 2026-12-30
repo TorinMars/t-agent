@@ -65,7 +65,6 @@ final class TInputController: IMKInputController {
         guard result.changed else { return }
         let composition = result.composition
         composing = composition != nil
-        if composing { AppContext.shared.bubble.hide() }
         let preedit = composition?.preedit ?? ""
         let marked = NSAttributedString(string: preedit, attributes: [.underlineStyle: NSUnderlineStyle.single.rawValue])
         client.setMarkedText(marked, selectionRange: NSRange(location: composition?.cursor ?? 0, length: 0),
@@ -105,7 +104,6 @@ final class TInputController: IMKInputController {
         // Keys arrive as on a US keyboard, whatever the person's Latin layout is.
         (sender as? IMKTextInput)?.overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.ABC")
         AppContext.shared.inputMenu.show()
-        AppContext.shared.bubble.activated(self)
     }
 
     override func deactivateServer(_ sender: Any!) {
@@ -113,7 +111,6 @@ final class TInputController: IMKInputController {
         commitComposition(sender)
         AppContext.shared.panel.hide()
         AppContext.shared.inputMenu.hideSoon()
-        AppContext.shared.bubble.deactivated(self)
         super.deactivateServer(sender)
         // Word sync, when one is due: the text field is left, so nothing is being typed.
         composing = false

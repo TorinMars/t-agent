@@ -72,28 +72,35 @@ The owner's request (2026-12-30).
 
 The input menu icon (`icon.tiff`, 16px at 1x and 2x) is black with alpha only, and `TISIconIsTemplate` in `Info.plist` makes macOS colour it for dark and light menu bars.
 
-### The mode under the cursor
+### The mode in the menu bar
 
-> Code: `Sources/TInputKit/ModeBubbleRules.swift` (when it shows; unit tested), `Sources/TInput/ModeBubble.swift` (the window).
+> Code: `StatusMark.swift` (the drawing, the same file in `apps/macos` and `apps/input-macos/Sources/TInput`), `apps/macos/InputLink.swift` and `StatusMenu.swift`, `Sources/TInput/InputMenu.swift` and `AgentBridge.swift`.
 
-The menu bar says nothing about Chinese or English (the owner's request, 2026-12-30: a mark that is sometimes there and sometimes not is worse than none). The mode is shown where the person types: a small dark bubble under the text cursor, in the look of the candidate window, with U+4E2D for Chinese and U+82F1 for English in the Chinese UI (U+4E2D and "A" in the English one; the `mode mark` strings).
+One menu bar icon of one size (a square item, an 18 x 18 template image), never any text beside it, and nothing at the text cursor (the owner's decision, 2026-12-30: a mark that is sometimes there and sometimes not is worse than none).
 
-- It shows for about 1.2 s with a short fade when the mode switches (a Shift tap or a menu) while a text field is active, and when T-Input becomes active in a field.
-- An app that leaves and enters a field again and again gets no new one: none for an app whose field was left, or that showed one, less than 2 s ago, and the end of the mark waits 0.15 s after a leave, so it does not blink.
-- It goes at once when composing starts (so also when the candidate window shows) or voice input starts, and after the field is left. It is never shown in a secure field. It takes no focus and no click.
-- The place is the line rectangle the app gives for the cursor, below the line, above it where there is no room. An app that gives no usable rectangle (zeros, or a point on no screen) gets no bubble. Only that rectangle is read, never the app's text.
+| Selected input source | Icon |
+|---|---|
+| Another one | a rounded outline square with a T (T-Agent.app's icon) |
+| T-Input, Chinese | the same square with U+4E2D |
+| T-Input, English | the same square with "A" |
+
+- "Selected" is the system's selected keyboard input source (`TISCopyCurrentKeyboardInputSource` and its change notification), not whether a text field is active, so the icon does not change between fields or apps. When macOS switches the source by itself (a password field), the icon follows.
+- The mode is what T-Input last said. It says it when it starts and at every change, with or without an active field. Before it has said one, and after it ends, the icon shows Chinese, the mode a new T-Input starts in.
+- The tooltip and the accessibility label say the mode in words.
+- While no T-Agent.app runs, T-Input has its own item with the same two marks and the input menu, only while it is the selected source; it hides when the app answers. It waits 1 s after its own start for that answer.
 
 ### One menu bar item with T-Agent.app
 
-> Code: `Sources/TInputKit/AgentLink.swift` (names, command ids, the entries), `Sources/TInput/AgentBridge.swift`, `InputMenu.swift`, `apps/macos/InputLink.swift`.
+> Code: `Sources/TInputKit/AgentLink.swift` (names, command ids, the entries, when the own item shows), `Sources/TInput/AgentBridge.swift`, `InputMenu.swift`, `apps/macos/InputLink.swift`.
 
-T-Input has no menu bar item of its own, and T-Agent.app's item is its icon alone. While T-Input is in use and T-Agent.app runs, the app's menu has a "T-Input" section: Pinyin and English (the current one checked), Voice input, and a "Words" submenu with the word entries. The titles are T-Input's, in its language; the app draws what it gets and sends the chosen command id back, and T-Input runs it with its usual dialogs. The system input menu has the same entries, so without the app nothing is out of reach.
+While T-Input is in use and T-Agent.app runs, the app's menu has a "T-Input" section: Pinyin and English (the current one checked), Voice input, and a "Words" submenu with the word entries. The titles are T-Input's, in its language; the app draws what it gets and sends the chosen command id back, and T-Input runs it with its usual dialogs. The system input menu has the same entries, so without the app nothing is out of reach.
 
 The two processes talk on this Mac only, with distributed notifications delivered at once (neither app is sandboxed). Only the mode, the menu entries and command ids cross, never typed text, candidates or words. T-Input takes only the ids of `AgentCommand`.
 
 - T-Input says its state (in use, mode, entries, process id) when it starts and at every change; "not in use" comes after 0.3 s, so the section does not come and go between text fields.
-- The app watches T-Input's process; when it ends, the section goes. The app asks for the state when it starts, so a running T-Input is merged without switching input sources.
-- Older copies of one side: a new T-Input sends an empty mode mark, so an older app shows none; a new app reads past the mark of an older T-Input and still answers each state, which is what makes that T-Input hide its own item.
+- The app watches T-Input's process; when it ends, the section goes. The app asks for the state when it starts, so a running T-Input is merged without switching input sources. The app answers every state, and T-Input watches the app's process and shows its own item again when it ends.
+- The app reads the mode from the checked entry of the menu, which every version of T-Input sends.
+- Older copies of one side. A new T-Input sends an empty mode mark, so no older app writes text beside its icon. A new app with an older T-Input shows the mode in its icon; a T-Input of 2.409.2 also still shows its bubble at the cursor until it is replaced. An older app with a new T-Input answers, so T-Input hides its item and the mode is not shown until the app is updated.
 
 ## Learned words
 

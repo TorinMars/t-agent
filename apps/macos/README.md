@@ -1,6 +1,6 @@
 # T-Agent.app (macOS shell app)
 
-A native window for the T-Agent web service: the page in a WKWebView, a menu bar item (its icon alone) with the service's state, its web addresses and Start / Restart / Stop, and `t-agent://` links. The Node server is not part of the app; PM2 or launchd keeps running it, and browsers, phones and linked devices keep using it. Quitting the app never stops the server. AppKit and WebKit (plus Carbon's input source and hot key calls; Vision, VisionKit and ScreenCaptureKit for the screenshot tools) only, built with the Command Line Tools. The design is in `docs/design/mac-app.md`.
+A native window for the T-Agent web service: the page in a WKWebView, a menu bar item (one icon, which shows T-Input's mode while that is the selected input source) with the service's state, its web addresses and Start / Restart / Stop, and `t-agent://` links. The Node server is not part of the app; PM2 or launchd keeps running it, and browsers, phones and linked devices keep using it. Quitting the app never stops the server. AppKit and WebKit (plus Carbon's input source and hot key calls; Vision, VisionKit and ScreenCaptureKit for the screenshot tools) only, built with the Command Line Tools. The design is in `docs/design/mac-app.md`.
 
 | File | What is in it |
 |------|---------------|
@@ -13,7 +13,8 @@ A native window for the T-Agent web service: the page in a WKWebView, a menu bar
 | `Failover.swift` | Another linked engine while this Mac's server is down: `linked` of app.json, the order of the addresses, the pure decision and the title line |
 | `Placeholder.swift` | The not-running view and its text per state |
 | `StatusMenu.swift` | The menu bar item: entries per state, the web addresses, the icon drawn in code |
-| `InputLink.swift` | One menu bar item with T-Input: the names both sides use, reading its state, the menu entries, the answer and the command sent back, the watch on its process (injected) |
+| `StatusMark.swift` | The drawing of the menu bar icons; the same file as in T-Input |
+| `InputLink.swift` | One menu bar item with T-Input: the names both sides use, the selected input source, reading its state, the mode, the menu entries, the answer and the command sent back, the watch on its process (injected) |
 | `MainMenu.swift` | The main menu; the Edit menu makes Cmd+C / V / X / A / Z work in the page |
 | `MainWindow.swift` | The window, the web view and its navigation, UI and download delegates, the `tagentOpen`, `tagentInputSource`, `tagentReopen` and `tagentWindow` message handlers, the switch of the title bar |
 | `WindowChrome.swift` | The merged title bar: the decision, the values the page is told, the page script (mark, attribute, CSS variables, drag areas), the web view that drags and the window buttons' place |

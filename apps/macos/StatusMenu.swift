@@ -143,26 +143,49 @@ func buildMenuItems(_ entries: [MenuEntry], target: AnyObject?, action: Selector
     }
 }
 
-/// The menu bar icon, drawn in code as a template image: a rounded square with a T.
-func statusItemImage() -> NSImage {
-    let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
-        NSColor.black.setStroke()
-        let frame = NSBezierPath(roundedRect: NSRect(x: 2.25, y: 2.25, width: 13.5, height: 13.5), xRadius: 3.5, yRadius: 3.5)
-        frame.lineWidth = 1.5
-        frame.stroke()
-        let letter = NSBezierPath()
-        letter.lineWidth = 1.5
-        letter.lineCapStyle = .round
-        letter.move(to: NSPoint(x: 6, y: 12))
-        letter.line(to: NSPoint(x: 12, y: 12))
-        letter.move(to: NSPoint(x: 9, y: 12))
-        letter.line(to: NSPoint(x: 9, y: 5.5))
-        letter.stroke()
-        return true
+/// What the menu bar icon shows: the app, or the mode of T-Input while that is the selected input source.
+enum MenuBarMark: Equatable {
+    case app, chinese, english
+}
+
+/// The menu bar icon, drawn in code as a template image: a rounded square with a T, or the mode mark (StatusMark.swift).
+func statusItemImage(_ mark: MenuBarMark = .app) -> NSImage {
+    let image: NSImage
+    switch mark {
+    case .app:
+        image = framedStatusImage {
+            let letter = NSBezierPath()
+            letter.lineWidth = 1.5
+            letter.lineCapStyle = .round
+            letter.move(to: NSPoint(x: 6, y: 12))
+            letter.line(to: NSPoint(x: 12, y: 12))
+            letter.move(to: NSPoint(x: 9, y: 12))
+            letter.line(to: NSPoint(x: 9, y: 5.5))
+            letter.stroke()
+        }
+    case .chinese: image = modeStatusImage(chinese: true)
+    case .english: image = modeStatusImage(chinese: false)
     }
-    image.isTemplate = true
-    image.accessibilityDescription = "T-Agent"
+    image.accessibilityDescription = statusLabel(mark)
     return image
+}
+
+/// The accessibility label of the icon: the mode in words.
+func statusLabel(_ mark: MenuBarMark) -> String {
+    switch mark {
+    case .app: return "T-Agent"
+    case .chinese: return "T-Agent, T-Input Chinese"
+    case .english: return "T-Agent, T-Input English"
+    }
+}
+
+/// The tooltip: the service's status, and the mode in words while T-Input is selected.
+func statusToolTip(_ status: String, mark: MenuBarMark) -> String {
+    switch mark {
+    case .app: return status
+    case .chinese: return status + "\nT-Input: Chinese"
+    case .english: return status + "\nT-Input: English"
+    }
 }
 
 /// The NSStatusItem; its menu is rebuilt from `entries()` each time it opens.
@@ -189,7 +212,12 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         for entry in buildMenuItems(entries(), target: self, action: #selector(choose(_:))) { menu.addItem(entry) }
     }
 
-    func setToolTip(_ text: String) { item.button?.toolTip = text }
+    /// The icon alone, always of the same size: never any text beside it.
+    func show(_ mark: MenuBarMark, status: String) {
+        item.button?.image = statusItemImage(mark)
+        item.button?.toolTip = statusToolTip(status, mark: mark)
+        item.button?.setAccessibilityLabel(statusLabel(mark))
+    }
 
     @objc func choose(_ sender: NSMenuItem) {
         guard let box = sender.representedObject as? MenuCommandBox else { return }

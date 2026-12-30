@@ -21,9 +21,6 @@ final class VoiceInput {
     private var holding: DispatchWorkItem?
     private var watching: Timer?
 
-    /// A recording, or its last words, is under way.
-    var running: Bool { take != nil }
-
     /// One recording.
     private final class Take: SpeechListener {
         weak var owner: VoiceInput?
@@ -88,7 +85,6 @@ final class VoiceInput {
     }
 
     private func begin(_ client: IMKTextInput) {
-        AppContext.shared.bubble.hide()
         var line = NSRect.zero
         client.attributes(forCharacterIndex: 0, lineHeightRectangle: &line)
         capsule.open(at: line)

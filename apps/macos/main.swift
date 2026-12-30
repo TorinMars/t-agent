@@ -11,6 +11,7 @@
 //   ServiceMonitor  the running / not running state machine, the automatic start, the check timers
 //   Placeholder     the not-running view
 //   StatusMenu      the menu bar item
+//   StatusMark      the menu bar icons' drawing, also in T-Input
 //   InputLink       T-Input's menu in the app's menu bar item (distributed notifications, injected)
 //   MainMenu        the main menu (the Edit menu makes Cmd+C / V / X / A / Z work in the page)
 //   MainWindow      the window, the web view and its delegates

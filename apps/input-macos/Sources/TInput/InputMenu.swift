@@ -1,10 +1,13 @@
 import AppKit
 import TInputKit
 
-/// The entries of the input menu, here and in T-Agent.app's menu, and what T-Input says to that app. T-Input has no menu bar item
-/// of its own: the mode is shown under the text cursor (ModeBubble).
-final class InputMenu: NSObject {
+/// The entries of the input menu, what T-Input says to T-Agent.app, and T-Input's own menu bar item: the mode mark, shown while
+/// T-Input is the selected input source and no T-Agent.app shows it in its item (AgentBridge).
+final class InputMenu: NSObject, NSMenuDelegate {
     private let modes: ModeState
+    private var item: NSStatusItem?
+    /// A running app has had its chance to answer.
+    private var settled = false
     private var hiding: DispatchWorkItem?
     private let bridge = AgentBridge()
     private var inUse = false
@@ -14,9 +17,10 @@ final class InputMenu: NSObject {
         self.modes = modes
     }
 
-    /// Listens to T-Agent.app and says the state once.
+    /// Listens to T-Agent.app and says the state once. The own item waits a moment, so that a running app has answered first.
     func connect() {
         bridge.onQuery = { [weak self] in self?.changed() }
+        bridge.onItemChange = { [weak self] in self?.refreshItem() }
         bridge.onCommand = { [weak self] command in
             // Not from inside the notification: a command may open a dialog that waits.
             RunLoop.main.perform(inModes: [.default]) {
@@ -26,12 +30,43 @@ final class InputMenu: NSObject {
         bridge.start()
         AppContext.shared.words.onChange = { [weak self] in self?.changed() }
         changed()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            self?.settled = true
+            self?.refreshItem()
+        }
     }
 
     func show() {
         hiding?.cancel()
         inUse = true
+        // In case a change of the input source was not heard.
+        bridge.readSelection()
+        update()
+    }
+
+    func update() {
+        refreshItem()
         changed()
+    }
+
+    /// Always the same size and never any text beside it.
+    private func refreshItem() {
+        guard settled, bridge.merge.ownItemVisible else {
+            item?.isVisible = false
+            return
+        }
+        if item == nil {
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+            let menu = NSMenu()
+            menu.delegate = self
+            item.menu = menu
+            self.item = item
+        }
+        let words = "T-Input: \(modeName)"
+        item?.isVisible = true
+        item?.button?.image = modeStatusImage(chinese: modes.mode == .chinese)
+        item?.button?.toolTip = words
+        item?.button?.setAccessibilityLabel(words)
     }
 
     /// A moment later, so that moving between text fields does not make the app's menu section blink.
@@ -108,6 +143,12 @@ final class InputMenu: NSObject {
 
     func makeMenu(target: AnyObject, pinyin: Selector, english: Selector, voice: Selector) -> NSMenu {
         let menu = NSMenu()
+        fill(menu, target: target, pinyin: pinyin, english: english, voice: voice)
+        return menu
+    }
+
+    private func fill(_ menu: NSMenu, target: AnyObject, pinyin: Selector, english: Selector, voice: Selector) {
+        menu.removeAllItems()
         for (node, action) in zip(choices(), [pinyin, english, voice]) {
             let item = NSMenuItem(title: node.title, action: action, keyEquivalent: "")
             item.target = target
@@ -116,7 +157,13 @@ final class InputMenu: NSObject {
             if node.command == AgentCommand.voice.rawValue { menu.addItem(.separator()) }
             menu.addItem(item)
         }
-        return menu
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        fill(menu, target: self, pinyin: #selector(choosePinyin), english: #selector(chooseEnglish), voice: #selector(toggleVoiceItem))
+        AppContext.shared.words.addItems(to: menu, target: self, actions: Words.Actions(
+            sync: #selector(toggleWordSync), now: #selector(syncWords), export: #selector(exportWords), load: #selector(importWords),
+            devices: #selector(wordDevices), clear: #selector(clearWords), wipe: #selector(wipeWords)))
     }
 
     private func choose(_ mode: InputMode) {
@@ -131,4 +178,15 @@ final class InputMenu: NSObject {
         VoiceInput.isEnabled.toggle()
         changed()
     }
+
+    @objc private func choosePinyin() { choose(.chinese) }
+    @objc private func chooseEnglish() { choose(.english) }
+    @objc private func toggleVoiceItem() { toggleVoice() }
+    @objc private func toggleWordSync() { AppContext.shared.words.toggleSync() }
+    @objc private func syncWords() { AppContext.shared.words.syncNow() }
+    @objc private func exportWords() { AppContext.shared.words.exportFile() }
+    @objc private func importWords() { AppContext.shared.words.importFile() }
+    @objc private func wordDevices() { AppContext.shared.words.removeDevice() }
+    @objc private func clearWords() { AppContext.shared.words.clear() }
+    @objc private func wipeWords() { AppContext.shared.words.deleteOnAgent() }
 }

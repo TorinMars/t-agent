@@ -15,6 +15,8 @@ const GENERATED = [
   /^(?:(?!src\/)[^/]+\/)*(?:build|\.build|\.cxx|\.cache|\.gradle|\.kotlin|dist)\//,
   /\/src\/main\/(?:jniLibs|assets\/licenses|cpp\/include)\//,
   /(?:^|\/)xcuserdata\//,
+  // librime's header, which the Mac input method's check.sh and build.sh copy from the vendor download (apps/input-macos/.gitignore).
+  /^apps\/input-macos\/Sources\/CRime\/include\/rime_api\.h$/,
 ];
 
 test('no source file under apps/ is ignored', { skip: !checkout && 'not a git checkout' }, () => {

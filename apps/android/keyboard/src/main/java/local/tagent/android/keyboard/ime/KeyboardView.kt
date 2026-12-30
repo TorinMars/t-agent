@@ -21,7 +21,10 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import local.tagent.android.keyboard.DictionaryFetch
 import local.tagent.android.keyboard.R
+import local.tagent.android.keyboard.core.DictionaryBar
+import local.tagent.android.keyboard.core.dictionaryBar
 import local.tagent.android.keyboard.core.Key
 import local.tagent.android.keyboard.core.KeyboardController
 import local.tagent.android.keyboard.core.Language
@@ -38,6 +41,7 @@ class KeyboardView(
     private val mic: KeyView.HoldKey,
     private val onSettings: () -> Unit,
     private val onHide: () -> Unit,
+    private val onDownload: () -> Unit,
 ) : LinearLayout(context) {
 
     private val rowHeight = context.dp(if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) 40 else 53)
@@ -89,6 +93,7 @@ class KeyboardView(
     private fun renderBar() {
         val state = listOf(
             controller.secure, controller.composing, controller.candidates, controller.grid, controller.language, RimeHost.state, notice,
+            DictionaryFetch.state,
         )
         if (state == barShown) return
         barShown = state
@@ -99,7 +104,7 @@ class KeyboardView(
                 notice != null && !controller.composing -> said()
                 controller.composing && controller.grid -> gridTitle()
                 controller.composing -> candidateRow()
-                else -> idle()
+                else -> dictionaryBar(controller.pinyin, RimeHost.state, DictionaryFetch.state)?.let(::dictionary) ?: idle()
             },
         )
     }
@@ -141,12 +146,52 @@ class KeyboardView(
         val mode = context.getString(if (controller.language == Language.CHINESE) R.string.input_mode_pinyin else R.string.input_mode_english)
         val status = when {
             RimeHost.state == RimeHost.State.FAILED -> context.getString(R.string.input_status_failed)
-            RimeHost.state == RimeHost.State.MISSING -> context.getString(R.string.input_status_missing)
+            RimeHost.state == RimeHost.State.MISSING -> context.getString(R.string.input_status_line, mode)
             RimeHost.state != RimeHost.State.READY -> context.getString(R.string.input_status_preparing)
             else -> context.getString(R.string.input_status_line, mode)
         }
         addView(context.label(status, 12f, R.color.input_dim), LayoutParams(0, WRAP_CONTENT, 1f))
         addView(button(R.drawable.input_ic_keyboard, R.color.input_dim, R.string.input_hide_keyboard, onHide))
+    }
+
+    // Chinese without a dictionary: letters go straight into the field, and the bar says so and offers the download until it is there.
+    private fun dictionary(state: DictionaryBar) = FrameLayout(context).apply {
+        layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
+        val tappable = state == DictionaryBar.Offer || state == DictionaryBar.Failed
+        val words = when (state) {
+            DictionaryBar.Offer -> context.getString(R.string.input_bar_dictionary_offer)
+            DictionaryBar.Failed -> context.getString(R.string.input_bar_dictionary_failed)
+            DictionaryBar.Preparing -> context.getString(R.string.input_dictionary_compiling)
+            is DictionaryBar.Downloading -> state.percent?.let { context.getString(R.string.input_dictionary_downloading_percent, it) }
+                ?: context.getString(R.string.input_dictionary_downloading)
+        }
+        val middle = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(
+                context.label(words, 12f, if (state == DictionaryBar.Failed) R.color.input_warning else R.color.input_primary).apply { maxLines = 2 },
+                LayoutParams(0, WRAP_CONTENT, 1f),
+            )
+            if (tappable) {
+                val action = context.getString(if (state == DictionaryBar.Failed) R.string.input_bar_dictionary_retry else R.string.input_dictionary_action)
+                addView(context.label(action, 13f, R.color.input_primary).apply {
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(context.dp(8), 0, context.dp(4), 0)
+                })
+                isClickable = true
+                setOnClickListener { onDownload() }
+            }
+        }
+        val row = row().apply {
+            addView(button(R.drawable.input_ic_gear, R.color.input_dim, R.string.input_open_settings, onSettings))
+            addView(middle, LayoutParams(0, MATCH_PARENT, 1f))
+            addView(button(R.drawable.input_ic_keyboard, R.color.input_dim, R.string.input_hide_keyboard, onHide))
+        }
+        addView(row)
+        val percent = (state as? DictionaryBar.Downloading)?.percent
+        if (percent != null) {
+            val width = resources.displayMetrics.widthPixels * percent / 100
+            addView(View(context).apply { setBackgroundColor(context.color(R.color.input_primary)) }, FrameLayout.LayoutParams(width, context.dp(2), Gravity.BOTTOM))
+        }
     }
 
     private fun gridTitle() = row().apply {

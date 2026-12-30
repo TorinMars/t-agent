@@ -12,7 +12,7 @@ around the cursor except what one editing action needs at that moment.
 
 ## May leave the device: the complete list
 
-1. The dictionary download on the settings screen: a plain request to rime-ice's GitHub release page, carrying nothing about the person or what they type.
+1. The dictionary download, started by the person on the candidate bar or the settings screen: from their own T-Agent (the request carries the login, as every request of the app, and asks only for the file), else a plain request to rime-ice's GitHub release page. Neither carries anything about the person or what they type. The engine's own fetch from GitHub carries nothing about them either.
 2. Voice input, while the person holds the key: a request for a short-lived speech token to T-Agent (the main engine from the phone, this computer from the Mac), and the audio to the speech service chosen in T-Agent, straight from the device over TLS.
 3. On Android only, with "Send what I copy" and the shared clipboard on: copied text to the shared clipboard in T-Agent, with the skips of "Clipboard auto-send" in [input.md](input.md).
 

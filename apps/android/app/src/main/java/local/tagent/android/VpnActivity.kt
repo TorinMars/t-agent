@@ -24,12 +24,14 @@ import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.switchmaterial.SwitchMaterial
 import local.tagent.android.core.SlotStep
 import local.tagent.android.core.VpnPath
 import local.tagent.android.core.VpnSlot
 import local.tagent.android.core.LogTail
 import local.tagent.android.core.MihomoApi
+import local.tagent.android.core.OwnRules
 import local.tagent.android.core.ProfilePickup
 import local.tagent.android.core.SelfRoute
 import local.tagent.android.core.Subscription
@@ -73,6 +75,10 @@ class VpnActivity : AppCompatActivity() {
     private var updating = false
     private var groups: List<MihomoApi.Group> = emptyList()
     private var groupsBox: LinearLayout? = null
+    private var rulesBox: LinearLayout? = null
+    /** The person's own rules as the engine answered; null while they are read or cannot be. */
+    private var rules: OwnRules.View? = null
+    private var rulesFailed = false
     private var trafficText: TextView? = null
     private var stateView: TextView? = null
     private var logText: TextView? = null
@@ -156,6 +162,7 @@ class VpnActivity : AppCompatActivity() {
         takeMeshIntent()
         syncTraffic()
         list.postDelayed(ticker, 500)
+        loadRules()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -282,6 +289,7 @@ class VpnActivity : AppCompatActivity() {
     private fun build() {
         list.removeAllViews()
         groupsBox = null
+        rulesBox = null
         subscriptionBox = null
         trafficText = null
         stateView = null
@@ -355,6 +363,16 @@ class VpnActivity : AppCompatActivity() {
         row(getString(R.string.capture_title), getString(if (VpnRuntime.captureOn) R.string.capture_row_on else R.string.capture_row_off)) {
             startActivity(Intent(this, CaptureActivity::class.java))
         }
+
+        section(R.string.vpn_section_routing)
+        row(getString(R.string.routes_title), getString(if (store.recordRoutes) R.string.routes_row else R.string.routes_row_off)) {
+            startActivity(Intent(this, RoutesActivity::class.java))
+        }
+        val rulesList = LinearLayout(this)
+        rulesList.orientation = LinearLayout.VERTICAL
+        list.addView(rulesList)
+        rulesBox = rulesList
+        buildRules()
 
         meshBox = mesh.addTo(list)
 
@@ -463,6 +481,64 @@ class VpnActivity : AppCompatActivity() {
         val at = store.fetchedMs ?: return getString(R.string.vpn_profile_saved)
         val ago = DateUtils.getRelativeTimeSpanString(at, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
         return getString(R.string.vpn_profile_updated, ago)
+    }
+
+    // ---- The person's own rules ("Own rules" in docs/design/android-vpn.md) ----
+
+    private fun loadRules() {
+        RuleDialog.call(this, "GET", null, null) { view ->
+            rulesFailed = view == null
+            if (view != null) rules = view
+            buildRules()
+        }
+    }
+
+    private fun buildRules() {
+        val box = rulesBox ?: return
+        box.removeAllViews()
+        val view = rules
+        if (view == null) {
+            row(getString(R.string.rules_title), getString(if (rulesFailed) R.string.rules_unreachable else R.string.rules_reading), box) { loadRules() }
+            return
+        }
+        row(getString(R.string.rules_title), getString(if (view.rules.isEmpty()) R.string.rules_none else R.string.rules_hint), box)
+        for (rule in view.rules) {
+            val match = getString(
+                when (rule.type) { "host" -> R.string.rules_match_host; "suffix" -> R.string.rules_match_suffix; else -> R.string.rules_match_ip },
+                rule.value,
+            )
+            val route = RuleDialog.targetText(this, rule.target)
+            val line = row(match, if (rule.applied) route else getString(R.string.rules_not_applied, route), box) { changeRule(view, rule) }
+            if (!rule.applied) line.subtitle.setTextColor(getColor(R.color.error))
+            line.action.visibility = View.VISIBLE
+            line.action.setText(R.string.rules_delete)
+            line.action.setOnClickListener { deleteRule(rule) }
+        }
+    }
+
+    private fun changeRule(view: OwnRules.View, rule: OwnRules.Rule) {
+        val targets = listOf("DIRECT", "REJECT") + view.groups
+        MaterialAlertDialogBuilder(this)
+            .setTitle(rule.value)
+            .setSingleChoiceItems(targets.map { RuleDialog.targetText(this, it) }.toTypedArray(), targets.indexOf(rule.target)) { dialog, which ->
+                dialog.dismiss()
+                RuleDialog.call(this, "POST", rule.id, OwnRules.targetBody(targets[which])) { next -> if (next != null) { rules = next; buildRules() } }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    /** A rule can be made again, so it goes at once, with Undo. */
+    private fun deleteRule(rule: OwnRules.Rule) {
+        RuleDialog.call(this, "DELETE", rule.id, null) { next ->
+            if (next == null) return@call
+            rules = next
+            buildRules()
+            val kind = OwnRules.Kind.entries.first { it.type == rule.type }
+            Snackbar.make(list, R.string.rules_deleted, Snackbar.LENGTH_LONG).setAction(R.string.rules_undo) {
+                RuleDialog.call(this, "POST", null, OwnRules.addBody(OwnRules.Match(kind, rule.value), rule.target)) { back -> if (back != null) { rules = back; buildRules() } }
+            }.show()
+        }
     }
 
     // ---- The subscription ("The subscription" in docs/design/android-vpn.md) ----

@@ -36,7 +36,7 @@ ${TA_TCLI:+node} "${TA_TCLI:-tcli}" help
 - `engine`: run a command or copy a file on a linked engine, like ssh/scp (main engine only; recorded on both). `tcli engine help`
 - `mesh`: the user's private network: status, ping, forward a port. `tcli mesh help`
 - `clip`: the shared clipboard: list, get, set, rm, restore, pin. `tcli clip help`
-- `vpn`: the phone VPN's log on the main engine. `tcli vpn help`
+- `vpn`: the phone VPN's log, recent connections and routing rules on the main engine. `tcli vpn help`
 - `crash`: the Android app's crashes, grouped, with source names (main engine). `tcli crash help`
 - `adb`: the user's Android phone over the internet. `tcli adb help`
 - `settings`: read and change T-Agent's settings. `tcli settings help`

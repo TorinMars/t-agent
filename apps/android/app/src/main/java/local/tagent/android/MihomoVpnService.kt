@@ -414,6 +414,7 @@ class MihomoVpnService : VpnService() {
         if (uidServer != null) args += listOf("-uid", CaptureClient.uidPath(this).absolutePath)
         // Inside the tunnel the core ends with CoreProtect.EXIT_NOT_OUTSIDE when its protected connections get no answer.
         if (selfInside) args += "-self-inside"
+        if (!store.recordRoutes) args += "-no-routes"
         appLog(store, "info", if (selfInside) "T-Agent itself is inside the tunnel; its core's sockets are protected" else if (selfOutside) "T-Agent itself is kept outside the tunnel on this phone (remembered for this version of the app)" else "T-Agent itself is outside the tunnel (the choice of apps)")
         widened?.routing?.let { routing ->
             val uids = routing.packages.mapNotNull { name -> try { packageManager.getApplicationInfo(name, 0).uid } catch (e: PackageManager.NameNotFoundException) { null } }
@@ -840,6 +841,8 @@ class MihomoVpnService : VpnService() {
         beside.stop()
         val running = pid
         pid = 0
+        // The last connections of the route log are only in the core's memory.
+        if (running > 0) try { RouteStore.pull(this, all = true, timeoutMs = 1_000) } catch (e: Throwable) { /* the log is optional */ }
         if (running > 0) NativeLauncher.stop(running)
         VpnStore(this).corePid = 0
         uidServer?.stop()

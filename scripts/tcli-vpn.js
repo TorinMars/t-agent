@@ -27,6 +27,27 @@ Usage: tcli vpn <command> [options]
         app frame), and how long the phone's events waited
         before they were uploaded
 
+  routes [--since 24h] [--host <text>] [--app <text>] [--failed]
+      [--direct|--proxied|--rejected] [--limit N] [--json]
+        the phone's recent connections, newest first: app,
+        host, port, the rule that matched, the route (direct,
+        reject, or group and node) and whether it opened
+        (default: 24 hours, 100 lines). --clear removes the
+        engine's copy
+  rules [--match <host>] [--target <group>] [--type <TYPE>]
+      [--limit N] [--json]
+        the whole rule set of the phone's profile in order,
+        the person's own rules first (source own), with the
+        hits of the route log of the last 24 hours; --match
+        says which rule a host hits first and which earlier
+        rules (GEOIP, RULE-SET, ...) cannot be decided here;
+        also the groups with their node names. Read only:
+        suggest a change, the person adds it
+
+The route log holds host names, which are browsing history:
+kept 3 days on the main engine, never synced. "Record
+routes" on the phone switches it off.
+
 Kinds of the engine: twin (the engine's core), profile,
 tun (every step of a VPN (TUN) start or stop, and why
 one failed), dropped. Older files may also hold round, node, choice, push,
@@ -43,6 +64,8 @@ tcli engine). Files are kept 14 days.
 Exit codes: 0 ok, 1 usage, 2 not in a T-Agent terminal,
 4 server, network or "not the main engine".
 `;
+
+const { ruleKey, ruleKeyOfLog } = require('../services/vpn-rules');
 
 const DAY_MS = 86_400_000;
 const avg = list => (list.length ? list.reduce((sum, value) => sum + value, 0) / list.length : 0);
@@ -149,6 +172,38 @@ function formatSummary(report) {
   return out.join('\n').replace(/\n+$/, '');
 }
 
+// ---- The route log and the rules ----
+const clock = iso => String(iso).slice(5, 19).replace('T', ' ');
+const routeText = entry => (entry.route === 'direct' ? 'DIRECT' : entry.route === 'reject' ? 'REJECT' : `${entry.group || '?'}${entry.node ? `[${entry.node}]` : ''}`);
+const routeLine = entry => `${clock(entry.last || entry.t)}Z  ${entry.app || 'unknown'}  ${entry.host}:${entry.port}/${entry.net}  ${entry.rule || '-'} -> ${routeText(entry)}  ${entry.ok ? 'ok' : `FAILED (${entry.error})`}${entry.n > 1 ? `  x${entry.n}` : ''}`;
+
+// Top hosts per route and the failures of the route log's entries, with the hits of each rule.
+function summarizeRoutes(entries, { top = 5 } = {}) {
+  const byRoute = {};
+  const failures = {};
+  const hits = {};
+  let total = 0;
+  for (const entry of entries) {
+    const n = entry.n || 1;
+    total += n;
+    const route = entry.route === 'proxy' ? `proxy (${entry.group || '?'})` : entry.route;
+    byRoute[route] = byRoute[route] || {};
+    byRoute[route][entry.host] = (byRoute[route][entry.host] || 0) + n;
+    if (entry.ok === false) { const key = `${entry.host} ${entry.error} via ${routeText(entry)}`; failures[key] = (failures[key] || 0) + n; }
+    if (entry.rule) hits[entry.rule] = (hits[entry.rule] || 0) + n;
+  }
+  const first = object => sortedEntries(object).slice(0, top);
+  return { total, top_hosts: Object.fromEntries(Object.entries(byRoute).map(([route, hosts]) => [route, first(hosts)])), failures: sortedEntries(failures).slice(0, top * 2), rule_hits: sortedEntries(hits) };
+}
+function formatRoutes(summary) {
+  if (!summary.total) return 'Connections\n  none recorded';
+  const out = ['Connections', `  ${summary.total} recorded`];
+  for (const [route, hosts] of Object.entries(summary.top_hosts)) out.push(`  ${route}: ${hosts.map(([host, n]) => `${host} ${n}`).join(', ')}`);
+  out.push(summary.failures.length ? '  failures:' : '  failures: none');
+  for (const [what, n] of summary.failures) out.push(`    ${n}x ${what}`);
+  return out.join('\n');
+}
+
 function createVpnGroup({ parseArgs, callJson, usage, EXIT }) {
   const SINCE = /^(\d{1,4}[mhd]|\d{4}-\d{2}-\d{2}.*)$/;
   async function fetchLines(ctx, flags, { defaultSince, limit }) {
@@ -173,11 +228,63 @@ function createVpnGroup({ parseArgs, callJson, usage, EXIT }) {
     if (positional.length) throw usage('Usage: tcli vpn summary [--since 24h|7d|<ISO>] [--json]');
     const { answer } = await fetchLines(ctx, flags, { defaultSince: '24h', limit: '20000' });
     const report = summarize(answer.lines, { sinceMs: answer.since ? Date.parse(answer.since) : null });
-    ctx.out(flags.json ? JSON.stringify(report, null, 2) : formatSummary(report));
+    // An engine without the route log still gives the rest.
+    let routes = null;
+    try { routes = summarizeRoutes((await callJson(ctx.relay(), 'GET', '/vpn/routes', { query: { since: flags.since || '24h', limit: '5000' } })).entries); } catch { routes = null; }
+    ctx.out(flags.json ? JSON.stringify({ ...report, ...(routes ? { connections: routes } : {}) }, null, 2) : [formatSummary(report), ...(routes ? [formatRoutes(routes)] : [])].join('\n\n'));
     return EXIT.ok;
   }
 
-  const COMMANDS = { log: logCommand, summary: summaryCommand };
+  async function routesCommand(ctx, argv) {
+    const { flags, positional } = parseArgs(argv, { values: ['since', 'host', 'app', 'limit'], bools: ['failed', 'direct', 'proxied', 'rejected', 'clear'] });
+    if (positional.length || [flags.direct, flags.proxied, flags.rejected].filter(Boolean).length > 1) throw usage('Usage: tcli vpn routes [--since 24h] [--host <text>] [--app <text>] [--failed] [--direct|--proxied|--rejected] [--limit N] [--json] [--clear]');
+    if (flags.clear) {
+      const answer = await callJson(ctx.relay(), 'DELETE', '/vpn/routes');
+      ctx.out(`Cleared the route log of this engine (${answer.removed} files)`);
+      return EXIT.ok;
+    }
+    const since = flags.since || '24h';
+    if (!SINCE.test(since)) throw usage('--since is a time like 24h, 7d or 30m, or an ISO date');
+    if (flags.limit !== undefined && !/^\d{1,4}$/.test(flags.limit)) throw usage('--limit is a whole number');
+    const route = flags.direct ? 'direct' : flags.proxied ? 'proxy' : flags.rejected ? 'reject' : undefined;
+    const answer = await callJson(ctx.relay(), 'GET', '/vpn/routes', { query: { since, host: flags.host, app: flags.app, route, failed: flags.failed ? '1' : undefined, limit: flags.limit || '100' } });
+    if (flags.json) ctx.out(JSON.stringify(answer.entries, null, 2));
+    else if (!answer.entries.length) ctx.out('No connections recorded (is "Record routes" on, and the VPN?)');
+    else for (const entry of answer.entries) ctx.out(routeLine(entry));
+    return EXIT.ok;
+  }
+
+  async function rulesCommand(ctx, argv) {
+    const { flags, positional } = parseArgs(argv, { values: ['match', 'target', 'type', 'limit'], });
+    if (positional.length) throw usage('Usage: tcli vpn rules [--match <host>] [--target <group>] [--type <TYPE>] [--limit N] [--json]');
+    if (flags.limit !== undefined && !/^\d{1,6}$/.test(flags.limit)) throw usage('--limit is a whole number');
+    const answer = await callJson(ctx.relay(), 'GET', '/vpn/rules', { query: { match: flags.match, target: flags.target, type: flags.type, limit: flags.limit } });
+    let entries = [];
+    try { entries = (await callJson(ctx.relay(), 'GET', '/vpn/routes', { query: { since: '24h', limit: '5000' } })).entries; } catch { entries = []; }
+    const hits = new Map();
+    for (const entry of entries) { const key = ruleKeyOfLog(entry.rule); if (key) hits.set(key, (hits.get(key) || 0) + (entry.n || 1)); }
+    const rows = answer.rules.map(rule => ({ ...rule, hits: hits.get(ruleKey(rule.type, rule.value)) || 0 }));
+    if (flags.json) { ctx.out(JSON.stringify({ ...answer, rules: rows }, null, 2)); return EXIT.ok; }
+    const text = rule => `${rule.index}. ${rule.type}${rule.value ? ` ${rule.value}` : ''} -> ${rule.target}  [${rule.source}]`;
+    if (answer.match) {
+      const m = answer.match;
+      ctx.out(m.rule ? `${m.host}: first sure hit is rule ${text(m.rule)}` : `${m.host}: no rule can be said to hit for sure`);
+      if (m.unknown_total) {
+        ctx.out(`Earlier rules that cannot be decided offline and may hit first (${m.unknown_total}):`);
+        for (const rule of m.unknown) ctx.out(`  ${text(rule)}`);
+      }
+      return EXIT.ok;
+    }
+    for (const rule of rows) ctx.out(`${text(rule)}${rule.hits ? `  hits ${rule.hits}` : ''}`);
+    if (answer.total > rows.length) ctx.out(`... ${answer.total - rows.length} more (--limit)`);
+    if (answer.skipped.length) ctx.out(`Own rules not applied (no such group): ${answer.skipped.map(rule => `${rule.value} -> ${rule.target}`).join(', ')}`);
+    ctx.out('');
+    ctx.out('Groups:');
+    for (const group of answer.groups) ctx.out(`  ${group.name} (${group.type}): ${[...group.members, ...group.providers.map(name => `provider ${name}`)].join(', ') || '-'}`);
+    return EXIT.ok;
+  }
+
+  const COMMANDS = { log: logCommand, summary: summaryCommand, routes: routesCommand, rules: rulesCommand };
   async function run(commandName, rest, ctx) {
     if (rest.includes('--help') || rest.includes('-h')) { ctx.stdout.write(HELP); return EXIT.ok; }
     if (!Object.prototype.hasOwnProperty.call(COMMANDS, commandName)) throw usage(`Unknown command "vpn ${commandName}"; see tcli vpn help`);
@@ -186,4 +293,4 @@ function createVpnGroup({ parseArgs, callJson, usage, EXIT }) {
   return { help: HELP, run };
 }
 
-module.exports = { createVpnGroup, summarize, formatSummary, HELP, DAY_MS };
+module.exports = { createVpnGroup, summarize, formatSummary, summarizeRoutes, formatRoutes, routeLine, HELP, DAY_MS };

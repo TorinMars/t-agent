@@ -73,6 +73,7 @@
     <string name="input_voice_not_set_up">T-Agent 尚未配置语音输入（设置 > 语音输入）。</string>
     <string name="input_voice_failed">语音输入失败：%1$s</string>
     <string name="input_voice_no_provider">无法连接语音识别服务，请检查网络。</string>
+    <string name="input_voice_refused">语音识别服务拒绝了连接。</string>
     <string name="input_voice_timeout">语音识别超时。</string>
     <string name="input_voice_key">腾讯云拒绝了密钥：请在 T-Agent 中检查。</string>
     <string name="input_voice_key_permission">腾讯云密钥没有语音识别权限。</string>

@@ -28,12 +28,12 @@
 | [terminals.md](docs/design/terminals.md) | PTY lifecycle, protocol v2, ending processes, sessions after a service restart (restore, boot id), idle cost, terminal order, restore and history, agent (Claude) terminals, a rename typed into the agent (`/rename`), peer file access (MCP), activity push, file links, clipboard (OSC 52), links opened by programs. | 69 KB |
 | [shared-clipboard.md](docs/design/shared-clipboard.md) | The app Shared clipboard: text and images copied on one device are on the others (history on every engine, the Mac watcher and its helper, merge and echo rules, the sync between engines, the API of the page and the Android app, the Android app's receive and one-tap send, the bubbles at the phone's and the Mac's line, `tcli clip`). | 11 KB |
 | [app-merge.md](docs/design/app-merge.md) | Merging T-Input and T-Browser into T-Agent: one repository, one Android app; layout, processes, licences, phases. | 30 KB |
-| [input.md](docs/design/input.md) | T-Input, the input method: where it is, how it is built and tested, the Android and Mac parts, voice input, clipboard auto-send. | 7 KB |
+| [input.md](docs/design/input.md) | T-Input, the input method: where it is, how it is built and tested, the Android and Mac parts, voice input, learned words (export, import, sync), clipboard auto-send. | 18 KB |
 | [input-architecture.md](docs/design/input-architecture.md) | T-Input: the parts and how they talk. | 3 KB |
 | [input-engine.md](docs/design/input-engine.md) | T-Input: librime on macOS and Android, learning, sensitive fields. | 7 KB |
 | [input-dictionaries-and-licences.md](docs/design/input-dictionaries-and-licences.md) | T-Input: dictionaries, every licence and the version pins. | 4 KB |
 | [input-privacy.md](docs/design/input-privacy.md) | T-Input: what stays on the device and what may leave it. | 2 KB |
-| [input-t-agent.md](docs/design/input-t-agent.md) | T-Input: the earlier design of voice input and word sync through T-Agent (word sync not built). | 6 KB |
+| [input-t-agent.md](docs/design/input-t-agent.md) | T-Input and T-Agent: the store of synced words, and the earlier design of voice input and pairing. | 6 KB |
 | [input-phases.md](docs/design/input-phases.md) | T-Input: spikes and open questions. | 2 KB |
 | [terminal-initial-command.md](docs/design/terminal-initial-command.md) | The initial command of a new plain terminal: `command` of `POST …/terminals`, typed once the shell is ready, the capability `terminal:initial-command`, the field and its Recent menu in the New session dialog. | 6 KB |
 | [agent-backends.md](docs/design/agent-backends.md) | Claude Code sessions on Official, DeepSeek or GLM, and switching a running session: the contract of the registry (`lib/agent-backends.js`), the environment of each pair, the settings and routes, the capabilities, the error codes, the state keys and the page module. | 14 KB |

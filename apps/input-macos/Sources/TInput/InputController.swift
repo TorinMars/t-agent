@@ -8,7 +8,7 @@ import TInputKit
 final class TInputController: IMKInputController {
     private let handler = KeyHandler(engine: AppContext.shared.makeEngine(), modes: AppContext.shared.modes)
     private var shiftDownAt: TimeInterval = 0
-    private var composing = false
+    private(set) var composing = false
 
     override func recognizedEvents(_ sender: Any!) -> Int {
         Int(NSEvent.EventTypeMask([.keyDown, .flagsChanged]).rawValue)
@@ -57,7 +57,11 @@ final class TInputController: IMKInputController {
 
     private func apply(_ result: KeyResult, to client: IMKTextInput) {
         let nowhere = NSRange(location: NSNotFound, length: NSNotFound)
-        if let commit = result.commit { client.insertText(commit, replacementRange: nowhere) }
+        if let commit = result.commit {
+            client.insertText(commit, replacementRange: nowhere)
+            // Only counted, to know when word sync is due.
+            AppContext.shared.words.typed()
+        }
         guard result.changed else { return }
         let composition = result.composition
         composing = composition != nil
@@ -108,6 +112,9 @@ final class TInputController: IMKInputController {
         AppContext.shared.panel.hide()
         AppContext.shared.indicator.hideSoon()
         super.deactivateServer(sender)
+        // Word sync, when one is due: the text field is left, so nothing is being typed.
+        composing = false
+        AppContext.shared.words.maybeSync()
     }
 
     override func commitComposition(_ sender: Any!) {
@@ -116,11 +123,22 @@ final class TInputController: IMKInputController {
 
     // The system's input menu shows the same two items as the menu bar item.
     override func menu() -> NSMenu! {
-        AppContext.shared.indicator.makeMenu(target: self, pinyin: #selector(choosePinyin(_:)),
-                                             english: #selector(chooseEnglish(_:)), voice: #selector(toggleVoice(_:)))
+        let menu = AppContext.shared.indicator.makeMenu(target: self, pinyin: #selector(choosePinyin(_:)),
+                                                        english: #selector(chooseEnglish(_:)), voice: #selector(toggleVoice(_:)))
+        AppContext.shared.words.addItems(to: menu, target: self, actions: Words.Actions(
+            sync: #selector(toggleWordSync(_:)), now: #selector(syncWords(_:)), export: #selector(exportWords(_:)), load: #selector(importWords(_:)),
+            devices: #selector(wordDevices(_:)), clear: #selector(clearWords(_:)), wipe: #selector(wipeWords(_:))))
+        return menu
     }
 
     @objc private func choosePinyin(_ sender: Any?) { switchMode(to: .chinese) }
     @objc private func chooseEnglish(_ sender: Any?) { switchMode(to: .english) }
     @objc private func toggleVoice(_ sender: Any?) { VoiceInput.isEnabled.toggle() }
+    @objc private func toggleWordSync(_ sender: Any?) { AppContext.shared.words.toggleSync() }
+    @objc private func syncWords(_ sender: Any?) { AppContext.shared.words.syncNow() }
+    @objc private func exportWords(_ sender: Any?) { AppContext.shared.words.exportFile() }
+    @objc private func importWords(_ sender: Any?) { AppContext.shared.words.importFile() }
+    @objc private func wordDevices(_ sender: Any?) { AppContext.shared.words.removeDevice() }
+    @objc private func clearWords(_ sender: Any?) { AppContext.shared.words.clear() }
+    @objc private func wipeWords(_ sender: Any?) { AppContext.shared.words.deleteOnAgent() }
 }

@@ -62,6 +62,34 @@ On the letters page a swipe up on a letter types its symbol; a tap types the let
 
 `npm run build:mac-input` builds `apps/input-macos/dist/T-Input.app`; installing is done by the person ([apps/input-macos/README.md](../../apps/input-macos/README.md)). Building, installing and updating it from T-Agent's page is not built yet.
 
+## Learned words
+
+Rime learns the Chinese words the person commits (the user dictionary `rime_ice.userdb`; English words are not learned). The person can save them to a file,
+read such a file, and, off until turned on for each device, sync them between their devices ([input-privacy.md](input-privacy.md) first).
+
+- **Where.** Android: keyboard settings, "Learned words" (export, import, word sync, "Sync now" with the time of the last sync, the devices on T-Agent, clear).
+  Mac: the input menu (and the menu bar item).
+- **One file format** on both, also the sync snapshot: UTF-8 text, a first line `# T-Input learned words`, `#@format\tt-input-words`, `#@version\t1`, then one
+  word a line, tab separated: `code` (pinyin syllables with spaces), `text`, `count`, `used`, `removed` (times in seconds). An exported file holds only the words
+  that are not deleted (`removed` 0). The default name is `t-input-words.tsv`; at most 8 MB.
+- **Merge** (import and sync, the same rule): per (code, text) the larger `count`, the later `used` and the later `removed`. A word is there while `used` is later
+  than `removed`. So nothing is lost, the order does not matter and doing it twice changes nothing. The message says how many words were written or read, or why
+  it failed.
+- **Each device** keeps this record beside Rime's dictionary (`words/ledger.tsv`), because Rime has no wall-clock time. Before a merge it reads Rime's snapshot: a
+  count that grew marks the word used now, a word Rime marked deleted is marked removed now. The first time, existing words count as old (`used` 1), so a later
+  deletion from another device wins over them. What the merge changes is written back with librime's import (`import_user_dict`); librime keeps the larger count,
+  and a negative count deletes. Every librime session is closed for the write and made again at the next key; it never happens while something is composed.
+- **Deleting one word** is Rime's own action on the highlighted candidate (Mac: Control+Fn+Delete). The deletion travels with sync: it is a removal at that time, so
+  it wins over earlier use on any device; typing the word again brings it back. The Android keyboard has no such gesture yet; a word deleted elsewhere is deleted on
+  the phone by sync. An exported file never holds deleted words, so importing an older file does not bring a deleted word back.
+- **Clear** removes this device's dictionary and record, turns word sync off there and removes the device from T-Agent. Words already on other devices stay there.
+- **Sync.** T-Agent only stores the newest snapshot of each device; the devices merge ([input-t-agent.md](input-t-agent.md)). A round: list the snapshots, fetch those
+  of other devices that changed, merge them into the dictionary, upload the own snapshot if it changed. It runs on "Sync now", when the keyboard is put away after
+  100 committed pieces of text, and when it was last done 6 hours ago (the keyboard: when it is put away; the Mac: when a text field is left, and on a 6-hour timer).
+  Never while composing. The phone's round runs only while the keyboard or its settings are used.
+- **Turning off** sync keeps the snapshot on T-Agent; "Remove" a device, or "Delete the words on T-Agent", deletes. A removed device, and every device after a
+  delete-all, turns its own sync off at its next round and says why. The words on the devices stay.
+
 ## Voice input
 
 Chinese first, English inside it, with the speech service chosen in T-Agent (Tencent is the one the owner uses; Bailian works the same way). Audio goes from the device straight to the provider with a short-lived token or signed address; no key is on the phone or in the input method, and nothing is written to disk.

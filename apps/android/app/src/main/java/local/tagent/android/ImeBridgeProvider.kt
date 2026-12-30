@@ -33,6 +33,7 @@ class ImeBridgeProvider : ContentProvider() {
                     putBoolean(ImeBridge.SETTING_VOICE, settings.voice)
                     putBoolean(ImeBridge.SETTING_CLIP_SEND, settings.clipSend)
                     putString(ImeBridge.SETTING_START, settings.start)
+                    putBoolean(ImeBridge.SETTING_WORD_SYNC, settings.wordSync)
                 }
                 ImeBridge.METHOD_SET_SETTING ->
                     if (extras?.getString(ImeBridge.EXTRA_NAME) == ImeBridge.SETTING_START) {
@@ -40,6 +41,7 @@ class ImeBridgeProvider : ContentProvider() {
                         Bundle()
                     } else if (settings.set(extras?.getString(ImeBridge.EXTRA_NAME), extras?.getBoolean(ImeBridge.EXTRA_ON) == true)) Bundle() else null
                 ImeBridge.METHOD_SPEECH_TOKEN -> speechToken(app)
+                ImeBridge.METHOD_USER_WORDS -> UserWordsBridge.call(app, extras)
                 ImeBridge.METHOD_DICTIONARY -> dictionary(dictionaryUrl(app), app)
                 ImeBridge.METHOD_WORDS -> dictionary(wordsUrl(app), app)
                 ImeBridge.METHOD_CLIP -> {

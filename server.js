@@ -422,6 +422,9 @@ app.use('/api/android-app/vpn-config', require('./routes/vpn').createVpnAppConfi
 // The settings of the Android app, reported and taken by the app (docs/design/phone-settings.md), behind the same gates.
 // The keyboard's dictionary, fetched by this engine for the app ("The dictionary" in docs/design/input.md); nothing about the person is sent.
 app.use('/api/android-app/dictionary', require('./routes/input-dictionary').createInputDictionaryRouter());
+// The keyboard's synced words (routes/input-words.js, "Word sync" in docs/design/input-t-agent.md), behind the login and the main-engine gate above.
+const inputWords = require('./routes/input-words');
+app.use('/api/android-app/words', inputWords.createInputWordsRouter({ allowed: inputWords.securedTransport }));
 app.use('/api/android-app/config', require('./routes/phone-config').createPhoneConfigRouter());
 app.use('/api/android-app/vpn-log', require('./routes/vpn-log').createVpnLogUploadRouter());
 app.use('/api/browser-workflows', require('./routes/browser-workflows').createBrowserWorkflowsRouter({ bridge: () => browserBridge, recordings: () => browserRecordings }));
@@ -526,6 +529,8 @@ app.use('/api/public-address', require('./routes/public-address').createPublicAd
     // The T-Attention tasks the main engine serves to the other engines' pages, commands and listeners (services/attention-main.js): the item routes of /attention.
     ['/attention-home', require('./routes/attention-home').createAttentionHomeRouter({ items: () => attentionRoutes.router, main: require('./services/attention-main').getAttentionMain() })],
     ['/attention-updates', require('./routes/attention-updates').createUpdatesHomeRouter(attentionUpdates)],
+    // The words of another engine's input method (routes/input-words.js).
+    ['/input-words', require('./routes/input-words').createInputWordsRouter()],
     // The person's own data the main engine serves to the others' pages (services/personal-home.js): the mind maps, through the same router as /api/mindmaps.
     ['/mindmaps', require('./routes/mindmap').createMindmapRouter({ service: require('./services/mindmap').getMindmapService(), sync: mindmapSyncOf })],
     // The prototypes the main engine serves to the others' pages and tcli (services/prototype-home.js): the same router, the caller's author and session in the body.
@@ -535,6 +540,8 @@ app.use('/api/public-address', require('./routes/public-address').createPublicAd
   ]));
   // What the main engine runs for another engine's page, per feature (POST /v1/personal-home; the next features register here too).
   require('./services/personal-home').getPersonalHome().register(require('./services/mindmap-sync').FEATURE, { allow: require('./services/mindmap-sync').allowsHomeRequest });
+  // T-Input's synced words of another engine's input method (routes/input-words.js): only its own routes.
+  require('./services/personal-home').getPersonalHome().register(require('./routes/input-words').FEATURE, { allow: require('./routes/input-words').allowsHomeRequest });
   // The prototypes (services/prototype-home.js): only the routes of routes/prototype.js.
   require('./services/personal-home').getPersonalHome().register(require('./services/prototype-home').FEATURE, { allow: require('./services/prototype-home').allowsHomeRequest });
   // The mail reader (services/mail-home.js): only the routes of routes/mail.js; an attachment may take a while.

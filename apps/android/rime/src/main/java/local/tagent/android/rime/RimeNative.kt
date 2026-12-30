@@ -19,4 +19,9 @@ internal object RimeNative {
     external fun select(session: Long, index: Int): Boolean
     external fun clear(session: Long)
     external fun setOption(session: Long, name: ByteArray, value: Boolean)
+    external fun closeSessions()
+    external fun findSession(session: Long): Boolean
+    external fun backupUserDict(name: ByteArray): Boolean
+    external fun userDataSyncDir(): ByteArray?
+    external fun importUserDict(name: ByteArray, file: ByteArray): Int
 }

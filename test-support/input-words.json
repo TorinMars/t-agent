@@ -1,0 +1,435 @@
+{
+ "about": "Replayed by WordBookTest (Android) and WordBookTests (Mac). Words: code, text, count, used, removed.",
+ "cases": [
+  {
+   "name": "first look: old words, and a deleted one",
+   "baseline": true,
+   "now": 100,
+   "ledger": [],
+   "rime": [
+    [
+     "ce shi",
+     "alpha",
+     3
+    ],
+    [
+     "ce yi",
+     "beta",
+     -2
+    ],
+    [
+     "ling",
+     "zero",
+     0
+    ]
+   ],
+   "incoming": [],
+   "expect": {
+    "ledger": [
+     [
+      "ce shi",
+      "alpha",
+      3,
+      1,
+      0
+     ],
+     [
+      "ce yi",
+      "beta",
+      2,
+      0,
+      1
+     ]
+    ],
+    "plan": []
+   }
+  },
+  {
+   "name": "use, deletion and a word not seen before are noted with the time",
+   "baseline": false,
+   "now": 200,
+   "ledger": [
+    [
+     "a",
+     "used",
+     2,
+     10,
+     0
+    ],
+    [
+     "b",
+     "gone",
+     4,
+     10,
+     0
+    ],
+    [
+     "c",
+     "same",
+     1,
+     10,
+     0
+    ]
+   ],
+   "rime": [
+    [
+     "a",
+     "used",
+     3
+    ],
+    [
+     "b",
+     "gone",
+     -4
+    ],
+    [
+     "c",
+     "same",
+     1
+    ],
+    [
+     "d",
+     "new",
+     1
+    ]
+   ],
+   "incoming": [],
+   "expect": {
+    "ledger": [
+     [
+      "a",
+      "used",
+      3,
+      200,
+      0
+     ],
+     [
+      "b",
+      "gone",
+      4,
+      10,
+      200
+     ],
+     [
+      "c",
+      "same",
+      1,
+      10,
+      0
+     ],
+     [
+      "d",
+      "new",
+      1,
+      200,
+      0
+     ]
+    ],
+    "plan": []
+   }
+  },
+  {
+   "name": "a deletion from another device wins over earlier use",
+   "baseline": false,
+   "now": 300,
+   "ledger": [
+    [
+     "a",
+     "w",
+     5,
+     100,
+     0
+    ]
+   ],
+   "rime": [
+    [
+     "a",
+     "w",
+     5
+    ]
+   ],
+   "incoming": [
+    [
+     "a",
+     "w",
+     2,
+     50,
+     200
+    ]
+   ],
+   "expect": {
+    "ledger": [
+     [
+      "a",
+      "w",
+      5,
+      100,
+      200
+     ]
+    ],
+    "plan": [
+     [
+      "w",
+      "a",
+      -5
+     ]
+    ]
+   }
+  },
+  {
+   "name": "a deletion older than the use loses",
+   "baseline": false,
+   "now": 300,
+   "ledger": [
+    [
+     "a",
+     "w",
+     5,
+     250,
+     0
+    ]
+   ],
+   "rime": [
+    [
+     "a",
+     "w",
+     5
+    ]
+   ],
+   "incoming": [
+    [
+     "a",
+     "w",
+     9,
+     50,
+     200
+    ]
+   ],
+   "expect": {
+    "ledger": [
+     [
+      "a",
+      "w",
+      9,
+      250,
+      200
+     ]
+    ],
+    "plan": [
+     [
+      "w",
+      "a",
+      9
+     ]
+    ]
+   }
+  },
+  {
+   "name": "typing a deleted word again brings it back",
+   "baseline": false,
+   "now": 400,
+   "ledger": [
+    [
+     "a",
+     "w",
+     5,
+     100,
+     200
+    ]
+   ],
+   "rime": [
+    [
+     "a",
+     "w",
+     6
+    ]
+   ],
+   "incoming": [],
+   "expect": {
+    "ledger": [
+     [
+      "a",
+      "w",
+      6,
+      400,
+      200
+     ]
+    ],
+    "plan": []
+   }
+  },
+  {
+   "name": "a word revived elsewhere overrides the deleted mark",
+   "baseline": false,
+   "now": 400,
+   "ledger": [
+    [
+     "a",
+     "w",
+     5,
+     100,
+     200
+    ]
+   ],
+   "rime": [
+    [
+     "a",
+     "w",
+     -5
+    ]
+   ],
+   "incoming": [
+    [
+     "a",
+     "w",
+     6,
+     300,
+     200
+    ]
+   ],
+   "expect": {
+    "ledger": [
+     [
+      "a",
+      "w",
+      6,
+      300,
+      200
+     ]
+    ],
+    "plan": [
+     [
+      "w",
+      "a",
+      6
+     ]
+    ]
+   }
+  },
+  {
+   "name": "a smaller count changes nothing, a new word is written",
+   "baseline": false,
+   "now": 400,
+   "ledger": [
+    [
+     "a",
+     "w",
+     5,
+     100,
+     0
+    ]
+   ],
+   "rime": [
+    [
+     "a",
+     "w",
+     5
+    ]
+   ],
+   "incoming": [
+    [
+     "a",
+     "w",
+     3,
+     100,
+     0
+    ],
+    [
+     "ni ni",
+     "\u6d4b\u8bd5",
+     2,
+     90,
+     0
+    ],
+    [
+     "b",
+     "deletedelsewhere",
+     1,
+     1,
+     50
+    ]
+   ],
+   "expect": {
+    "ledger": [
+     [
+      "a",
+      "w",
+      5,
+      100,
+      0
+     ],
+     [
+      "b",
+      "deletedelsewhere",
+      1,
+      1,
+      50
+     ],
+     [
+      "ni ni",
+      "\u6d4b\u8bd5",
+      2,
+      90,
+      0
+     ]
+    ],
+    "plan": [
+     [
+      "\u6d4b\u8bd5",
+      "ni ni",
+      2
+     ]
+    ]
+   }
+  }
+ ],
+ "files": {
+  "file": "# T-Input learned words\n#@format\tt-input-words\n#@version\t1\nb c\tbeta\t2\t20\t0\na\talpha\t1\t10\t0\n\n# note\nbad\tline\nz\tzero\t0\t1\t0\n",
+  "words": [
+   [
+    "a",
+    "alpha",
+    1,
+    10,
+    0
+   ],
+   [
+    "b c",
+    "beta",
+    2,
+    20,
+    0
+   ]
+  ],
+  "written": "# T-Input learned words\n#@format\tt-input-words\n#@version\t1\na\talpha\t1\t10\t0\nb c\tbeta\t2\t20\t0\n",
+  "bad": [
+   [
+    "not a word file",
+    "NOT_A_WORD_FILE"
+   ],
+   [
+    "",
+    "NOT_A_WORD_FILE"
+   ],
+   [
+    "# T-Input learned words\n#@format\tt-input-words\n#@version\t2\n",
+    "NEWER"
+   ]
+  ]
+ },
+ "rimeSnapshot": {
+  "text": "# Rime user dictionary\n#@/db_name\trime_ice\n#@/tick\t5\nce shi \talpha\tc=3 d=1.5 t=4\nce yi \tbeta\tc=-2 d=0 t=5\nbroken\n",
+  "words": [
+   [
+    "ce shi",
+    "alpha",
+    3
+   ],
+   [
+    "ce yi",
+    "beta",
+    -2
+   ]
+  ]
+ }
+}

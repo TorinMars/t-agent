@@ -32,7 +32,7 @@ interface VoiceScreen {
 }
 
 /**
- * One press of the mic key: records, asks the app for a token (the login stays in the main process), streams the audio straight to the speech provider
+ * One hold of the space bar: records, asks the app for a token (the login stays in the main process), streams the audio straight to the speech provider
  * and hands the words over on release. The socket, the protocol and every write run on one thread of their own; the screen is called on the main thread.
  * Audio goes to the provider only, and nothing of it or of the words is logged.
  */

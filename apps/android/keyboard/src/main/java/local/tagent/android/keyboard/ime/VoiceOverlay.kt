@@ -47,7 +47,7 @@ private class Wave(context: Context) : View(context) {
     }
 }
 
-/** What covers the keyboard while the mic key is held (the approved screen of pr-7amz3d06ok). It takes no touch: the key keeps the finger. */
+/** What covers the keyboard while the space bar is held (the approved screen of pr-7amz3d06ok). It takes no touch: the space bar keeps the finger. */
 @SuppressLint("ViewConstructor")
 class VoiceOverlay(context: Context) : LinearLayout(context) {
     private val state = context.label("", 12f, R.color.input_primary).apply { letterSpacing = 0.08f }

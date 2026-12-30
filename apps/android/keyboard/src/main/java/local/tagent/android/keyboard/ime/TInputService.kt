@@ -30,11 +30,12 @@ import local.tagent.android.keyboard.core.KeyboardController
 import local.tagent.android.keyboard.core.Language
 import local.tagent.android.keyboard.core.opensAnew
 import local.tagent.android.keyboard.core.startLanguage
+import local.tagent.android.keyboard.core.voiceOffered
 import local.tagent.android.rime.RimeHost
 import local.tagent.android.rime.RimeSession
 
 /**
- * The keyboard. It logs nothing. What it sends: the audio of a held mic key, straight to the speech provider ([VoiceInput]), and a new copy, through
+ * The keyboard. It logs nothing. What it sends: the audio while the space bar is held, straight to the speech provider ([VoiceInput]), and a new copy, through
  * the app, to the shared clipboard ([ClipSender]) ("Voice input" and "Clipboard auto-send" in docs/design/input.md).
  */
 class TInputService : InputMethodService(), Host, VoiceScreen {
@@ -56,8 +57,13 @@ class TInputService : InputMethodService(), Host, VoiceScreen {
     // The switch "Voice input" as the app last answered it.
     @Volatile private var voiceOn = true
 
-    private val mic = object : KeyView.HoldKey {
+    // Voice input, held on the space bar.
+    private val speak = object : KeyView.HoldKey {
         private var pressed = false
+
+        override val offered get() = voiceOffered(controller.field, voiceOn)
+
+        override val recording get() = pressed && voice?.active == true
 
         override fun down() {
             val problem = whyNot()
@@ -75,15 +81,13 @@ class TInputService : InputMethodService(), Host, VoiceScreen {
             if (pressed) voice?.slide(upDp)
         }
 
-        // A screen reader has no hold: its first press starts, its second ends.
         override fun up(lifted: Boolean) {
-            if (!pressed) {
-                if (lifted && voice?.active != true) down()
-                return
-            }
+            if (!pressed) return
             pressed = false
             if (lifted) voice?.release() else voice?.cancel()
         }
+
+        override fun toggle() = if (recording) up(true) else down()
     }
 
     private fun whyNot(): VoiceProblem? = when {
@@ -118,6 +122,8 @@ class TInputService : InputMethodService(), Host, VoiceScreen {
         val settings = BridgeClient.settings(this)
         main.post {
             voiceOn = settings.voice
+            // The space bar's mic mark follows the switch.
+            view?.render()
             val start = settings.start ?: return@post
             if (start == preferences.getString("start", null)) return@post
             preferences.edit().putString("start", start).apply()
@@ -158,7 +164,7 @@ class TInputService : InputMethodService(), Host, VoiceScreen {
 
     override fun onCreateInputView(): View {
         val keyboard = KeyboardView(
-            this, controller, mic,
+            this, controller, speak,
             onSettings = { startActivity(Intent(this, KeyboardSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
             onHide = { requestHideSelf(0) },
             onDownload = { DictionaryFetch.start(this) },

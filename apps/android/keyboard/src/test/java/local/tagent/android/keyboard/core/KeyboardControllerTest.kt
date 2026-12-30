@@ -218,10 +218,14 @@ class KeyboardControllerTest {
 
     @Test
     fun rowsMatchTheScreens() {
-        assertEquals(listOf(10, 11, 9, 6), rows(Page.LETTERS, true).map { it.size })
-        assertEquals(listOf(10, 10, 9, 6), rows(Page.NUMBERS, true).map { it.size })
-        assertEquals("\u3002", (rows(Page.LETTERS, true).last()[4] as Key.Symbol).text)
-        assertEquals(".", (rows(Page.LETTERS, false).last()[4] as Key.Symbol).text)
+        assertEquals(listOf(10, 11, 9, 5), rows(Page.LETTERS, true).map { it.size })
+        assertEquals(listOf(10, 10, 9, 5), rows(Page.NUMBERS, true).map { it.size })
+        assertEquals("\u3002", (rows(Page.LETTERS, true).last()[3] as Key.Symbol).text)
+        assertEquals(".", (rows(Page.LETTERS, false).last()[3] as Key.Symbol).text)
+        // The space bar has the width the mic key had; the row stays as wide as it was.
+        val bottom = rows(Page.LETTERS, true).last()
+        assertEquals(4.8f, (bottom[2] as Key.Space).weight, 0.001f)
+        assertEquals(10f, bottom.map { it.weight }.sum(), 0.001f)
     }
 
     @Test

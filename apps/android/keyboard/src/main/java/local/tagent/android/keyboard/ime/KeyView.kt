@@ -6,28 +6,50 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import android.widget.PopupWindow
 import local.tagent.android.keyboard.R
+import local.tagent.android.keyboard.core.SpacePress
 import local.tagent.android.keyboard.core.swipedUp
 
 /**
  * One key. The whole cell takes the touch; the drawn cap is inset, so the gaps between keys belong to the keys. It acts when the finger goes down,
- * and again and again while held if [repeats]. A key with a [swipe] acts when the finger lifts instead, or as soon as another key goes down, so
- * that fast typing keeps its order.
+ * and again and again while held if [repeats]. A key with a [swipe] or a [hold] acts when the finger lifts instead, or as soon as another key goes
+ * down, so that fast typing keeps its order.
  */
 @SuppressLint("ViewConstructor")
 class KeyView(context: Context, private val capColor: Int, private val pressedColor: Int, private val repeats: Boolean, private val action: () -> Unit) :
     FrameLayout(context) {
 
-    /** A key that is held rather than pressed (the mic): told of the finger going down, how far it moved up in dp, and lifting ([HoldKey.up] false when taken away). */
+    /** What holding a key does (voice input on the space bar): told when the hold begins, how far the finger is above where it went down, and its end. */
     interface HoldKey {
+        /** Whether a hold does anything here; where not, the key is only tapped. */
+        val offered: Boolean
+
+        /** A screen reader's recording is running: the next activation ends it. */
+        val recording: Boolean
+
         fun down()
         fun move(upDp: Float)
+
+        /** [lifted] false: the touch was taken away. */
         fun up(lifted: Boolean)
+
+        /** A screen reader has no hold: the first call starts, the second ends. */
+        fun toggle()
     }
 
     var hold: HoldKey? = null
+    private val press = SpacePress()
+    private val held = Runnable {
+        val holder = hold ?: return@Runnable
+        if (!isShown || !press.held(holder.offered)) return@Runnable
+        if (pending === this) pending = null
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        holder.down()
+    }
     private var downX = 0f
     private var downY = 0f
 
@@ -95,20 +117,20 @@ class KeyView(context: Context, private val capColor: Int, private val pressedCo
             }
             return true
         }
-        val held = hold
-        if (held != null) {
+        val holder = hold
+        if (holder != null) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     shape.setColor(pressedColor)
                     performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     downY = event.rawY
-                    held.down()
+                    press.down()
+                    pending = this
+                    postDelayed(held, ViewConfiguration.getLongPressTimeout().toLong())
                 }
-                MotionEvent.ACTION_MOVE -> held.move((downY - event.rawY) / resources.displayMetrics.density)
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    release()
-                    held.up(event.actionMasked == MotionEvent.ACTION_UP)
-                }
+                MotionEvent.ACTION_MOVE -> if (press.speaking) holder.move((downY - event.rawY) / resources.displayMetrics.density)
+                MotionEvent.ACTION_UP -> endHold(lifted = true)
+                MotionEvent.ACTION_CANCEL -> endHold(lifted = false)
             }
             return true
         }
@@ -124,8 +146,29 @@ class KeyView(context: Context, private val capColor: Int, private val pressedCo
         return true
     }
 
+    private fun endHold(lifted: Boolean) {
+        removeCallbacks(held)
+        if (pending === this) pending = null
+        release()
+        when (press.end(lifted)) {
+            SpacePress.End.SPACE -> action()
+            SpacePress.End.VOICE_RELEASE -> hold?.up(true)
+            SpacePress.End.VOICE_CANCEL -> hold?.up(false)
+            SpacePress.End.NOTHING -> {}
+        }
+    }
+
+    // Another key goes down: what this one still owes is typed first.
     private fun finishPress() {
         if (pending !== this) return
+        if (hold != null) {
+            if (!press.otherKey()) return
+            removeCallbacks(held)
+            pending = null
+            release()
+            action()
+            return
+        }
         val up = swiping
         drop()
         val swiped = swipe ?: return
@@ -167,11 +210,19 @@ class KeyView(context: Context, private val capColor: Int, private val pressedCo
     // What a screen reader calls; a finger goes through onTouchEvent.
     override fun performClick(): Boolean {
         super.performClick()
-        action()
+        val holder = hold
+        if (holder != null && holder.recording) holder.toggle() else action()
         return true
     }
 
+    // A keyboard put away with a finger still down neither types nor starts to record.
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != View.VISIBLE && hold != null) endHold(lifted = false)
+    }
+
     override fun onDetachedFromWindow() {
+        if (hold != null) endHold(lifted = false)
         drop()
         super.onDetachedFromWindow()
     }
@@ -182,7 +233,7 @@ class KeyView(context: Context, private val capColor: Int, private val pressedCo
     }
 
     private companion object {
-        // The letter key that is down and has not typed yet.
+        // The key that is down and has not typed yet (a letter, or the space bar).
         var pending: KeyView? = null
 
         const val FIRST_REPEAT_MS = 400L

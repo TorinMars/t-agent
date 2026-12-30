@@ -27,6 +27,10 @@ cp "$rime/librime.1.19.0.dylib" "$app/Contents/Frameworks/librime.1.dylib"
 # librime loads every plugin of the folder beside it; only rime-ice's need is shipped.
 cp "$rime/rime-plugins/librime-lua.dylib" "$app/Contents/Frameworks/rime-plugins/"
 "$app/Contents/MacOS/TInput" --write-icon "$app/Contents/Resources/icon.tiff"
+# The app's icon (icon.tiff above is the input menu's template mark), drawn like T-Agent.app's from its own master picture.
+swiftc -Onone -swift-version 5 -framework AppKit ../../scripts/mac-app/make-icon.swift -o "$work/make-icon"
+"$work/make-icon" "$work/AppIcon.iconset" ../../scripts/app-icons/t-input.jpg
+iconutil -c icns "$work/AppIcon.iconset" -o "$app/Contents/Resources/AppIcon.icns"
 
 for library in "$app/Contents/Frameworks/librime.1.dylib" "$app/Contents/Frameworks/rime-plugins/librime-lua.dylib"; do
     codesign --force --sign - "$library"

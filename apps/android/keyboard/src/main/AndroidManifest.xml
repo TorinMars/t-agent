@@ -8,6 +8,8 @@
         <service
             android:name=".ime.TInputService"
             android:exported="true"
+            android:icon="@mipmap/input_ic_launcher"
+            android:roundIcon="@mipmap/input_ic_launcher"
             android:label="@string/input_app_name"
             android:permission="android.permission.BIND_INPUT_METHOD"
             android:process=":ime">
@@ -23,6 +25,8 @@
         <activity
             android:name=".KeyboardSettingsActivity"
             android:exported="true"
+            android:icon="@mipmap/input_ic_launcher"
+            android:roundIcon="@mipmap/input_ic_launcher"
             android:label="@string/input_app_name"
             android:process=":ime"
             android:theme="@style/Theme.input_Keyboard" />

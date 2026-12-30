@@ -2,8 +2,10 @@
 // See "The app icons" in docs/design/page-ui-icons.md.
 //
 //   swiftc -O scripts/app-icons/make-icons.swift -o "$TMPDIR/make-icons"
-//   "$TMPDIR/make-icons" import <art.png> <master.jpg>   the owner's art (a dark rounded square on a grey backdrop) to a master
-//   "$TMPDIR/make-icons" write <repository folder>       every derived file from scripts/app-icons/t-agent.jpg and t-browser.jpg
+//   "$TMPDIR/make-icons" import <art> <master.jpg> [left side]
+//       the owner's art (a dark rounded square on a plain backdrop) to a master; "left side": where the square starts and how wide it is,
+//       in the art's pixels (by default 200 1648 of 2048, as in the first two pictures; T-Input's was 197 1606 of 2000)
+//   "$TMPDIR/make-icons" write <repository folder>       every derived file from the masters t-agent.jpg, t-browser.jpg and t-input.jpg
 //
 // A master is a full square of 1024 x 1024 without transparency: the art on its own dark background, which fills the corners too. A platform
 // that rounds or masks icons itself takes it as it is (padded when its mask is a circle); the others get it clipped to a rounded square here.
@@ -117,11 +119,12 @@ func depth(_ x: Double, _ y: Double, _ n: Double, inset: Double, radius: Double)
     return radius - outside - min(max(qx, qy), 0)
 }
 
-// The art's rounded square: 199.5 to 1848 in the owner's 2048 px pictures. Its edge (the grey backdrop's soft shadow, a dark rim) is left out.
-func importArt(_ from: String, _ to: String) {
+// The art's rounded square, given as its left (and top) and its side. Its edge (the backdrop's soft shadow, a dark rim) is left out.
+func importArt(_ from: String, _ to: String, square area: (Double, Double)?) {
     let art = load(from)
     let factor = Double(art.width) / 2048
-    let crop = CGRect(x: 200 * factor, y: 200 * factor, width: 1648 * factor, height: 1648 * factor).integral
+    let (left, side) = area ?? (200 * factor, 1648 * factor)
+    let crop = CGRect(x: left, y: left, width: side, height: side).integral
     guard let square = art.cropping(to: crop) else { fail("cannot crop \(from)") }
     let n = 1024
     var bitmap = render(n, alpha: false) { $0.draw(square, in: CGRect(x: 0, y: 0, width: n, height: n)) }
@@ -252,9 +255,17 @@ func writeAll(_ root: String) {
     // Less of the canvas than for T-Agent: the art has a thin frame whose corners a circle mask would cut.
     write(padded(browser, size: 432, part: 63.0 / 108), "\(root)/apps/android/browser/src/main/res/drawable-nodpi/browser_ic_launcher_art.jpg",
           type: "public.jpeg", quality: 0.9)
+
+    // T-Input's keyboard (the Mac input method draws its icon from the master at build time, apps/input-macos/scripts/build.sh).
+    let input = load("\(root)/scripts/app-icons/t-input.jpg")
+    write(padded(input, size: 432, part: 68.0 / 108), "\(root)/apps/android/keyboard/src/main/res/drawable-nodpi/input_ic_launcher_art.jpg",
+          type: "public.jpeg", quality: 0.9)
 }
 
 let arguments = Array(CommandLine.arguments.dropFirst())
-if arguments.count == 3 && arguments[0] == "import" { importArt(arguments[1], arguments[2]) }
+if arguments.count == 3 && arguments[0] == "import" { importArt(arguments[1], arguments[2], square: nil) }
+else if arguments.count == 5 && arguments[0] == "import", let left = Double(arguments[3]), let side = Double(arguments[4]) {
+    importArt(arguments[1], arguments[2], square: (left, side))
+}
 else if arguments.count == 2 && arguments[0] == "write" { writeAll(arguments[1]) }
-else { fail("usage: make-icons import <art.png> <master.jpg> | write <repository folder>") }
+else { fail("usage: make-icons import <art> <master.jpg> [left side] | write <repository folder>") }

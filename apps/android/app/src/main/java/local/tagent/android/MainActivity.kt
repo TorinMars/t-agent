@@ -221,6 +221,8 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         main.removeCallbacks(installInBackground)
         updater.pageShown(true)
         page.cameToFront()
+        // Music that was on when the process ended plays again ("Coming back after a restart" in docs/design/android-music.md).
+        MusicResume.check(this)
         val away = backgroundedAtMs
         if (away != null) {
             if (LockPolicy.locksOnReturn(store.lockEnabled, away, System.currentTimeMillis())) {

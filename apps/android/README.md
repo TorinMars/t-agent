@@ -205,6 +205,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/MusicBatch.kt` | Selecting songs in a song list: the contextual bar over the top app bar, the ticks on the rows, and the batch actions (Add to playlist, Play next, Add to queue, Add to favourites, Remove from this list) with their Undo |
 | `app/src/main/java/local/tagent/android/MusicSettingsActivity.kt` | The player's settings: short audio, access to music, lyrics folders, Export and Import playlists, the T-Music launcher icon |
 | `app/src/main/java/local/tagent/android/MusicService.kt` | The playback service: a Media3 `MediaSessionService` (notification, lock screen, headset and Bluetooth buttons), the audio-only player that reads `content://` only, the covers for the session, the stop after a pause |
+| `app/src/main/java/local/tagent/android/MusicResume.kt` | Music that was on when the process ended plays again after an update and on the next opening |
 | `app/src/main/java/local/tagent/android/MusicPlayback.kt` | The playback's state: the queue mirrored into the player, the actions of the screens, the saved state, a song that is gone skipped with one line |
 | `app/src/main/java/local/tagent/android/MusicLibrarySource.kt` | The library read from MediaStore (on a worker), the permission, and the content observer while a music screen is shown |
 | `app/src/main/java/local/tagent/android/MusicArt.kt` | The covers: read from MediaStore on two threads, kept in a small memory cache |

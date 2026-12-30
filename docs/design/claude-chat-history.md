@@ -10,14 +10,37 @@ Going back to an earlier message, copying a chat into a new session, finding wor
 
 | | Computer | Phone |
 |---|---|---|
+| Edit | the first button on the person's message (hover); a button on a waiting message | the message's bottom sheet, first; a button on a waiting message |
 | Rewind | a button on the person's message (hover); the More menu; `/rewind`; Escape twice while nothing runs | the message's bottom sheet; the More menu; `/rewind` |
 | Fork | the same button row; the More menu; `/fork` | the same sheet; the More menu; `/fork` |
 | Find | the More menu; Cmd or Ctrl+F | the More menu |
 | Export | the More menu; `/export` | the same |
 
-The person's message has no "Edit": a rewind puts its text back into the input box. Rewind and fork need the capabilities
+Rewind and fork need the capabilities
 `terminal:claude-chat-rewind` and `terminal:claude-chat-fork`; an engine without them shows neither, and there `/rewind` and `/fork` go to Claude.
 A view that stands inside another page (T-Attention's steward) has none of this but its own Copy.
+
+## Edit
+
+"Edit" takes a sent message back to be changed and sent again (the owner's request, 2026-12-30). It is one step, without a dialog, and it cuts the
+conversation only: files stay as they are (Rewind handles files).
+
+- **What happens.** The conversation is cut before the message, as a rewind of "Conversation only" does, and its text and pictures go back into the
+  input box, before a draft that is there; the box gets the focus. The "Rewound · N messages removed" line with "Undo" stays; when Claude had
+  edited files after the message (in the edits this page holds) it also says "Files Claude changed stay as they are". "Undo" takes the text and the
+  pictures out of the box again. A picture that cannot be had (an engine without `terminal:claude-chat-pictures`) and an attached file that is no
+  picture (sent by a command line, not by this page, whose box puts a file's link into the text) are said in a notice: add them again.
+- **While Claude answers.** `POST …/chat/rewind/edit { message_id }` asks everything that would refuse the cut before it stops anything, then stops
+  the turn (as Stop does, an open request is refused), waits until it has ended (at most 15 s) and cuts: `{ ok, count, stopped }`. A message sent
+  meanwhile is refused (`CHAT_SWITCHING`).
+- **When it cannot cut.** Nothing is removed and Claude is not stopped; a notice says why and a copy of the text goes into the box, to be sent as a
+  correction. The cases: a background task, a monitor or a `!` command runs; messages wait in the queue (they would be sent once the turn stops);
+  a message added while Claude worked; a message before a compaction; Claude did not stop in time.
+- **Older engines.** The route needs the capability `terminal:claude-chat-edit`. An engine with rewind but without it edits while nothing runs
+  (through `POST …/chat/rewind`); while Claude answers, the notice says to stop Claude first. An engine without rewind shows Edit too: the notice says
+  that it needs an update, and the copy goes into the box.
+- **A waiting message.** Its chip has "Edit" before "Take back": it is taken back and its text and pictures go into the box. When Claude already has
+  it, the page says so and the box stays. A message whose pictures or files cannot be put back stays queued, and the page says why.
 
 ## Rewind
 
@@ -33,7 +56,7 @@ A view that stands inside another page (T-Attention's steward) has none of this 
 - **Refused** (with the reason in the dialog or a notice): while a turn or a background task runs (`CHAT_SESSION_BUSY`); a message added while
   Claude worked (`CHAT_REWIND_MID_TURN`); a message before a compaction (`CHAT_REWIND_COMPACTED`). Files can still go back for both.
 - **The switch to the terminal** is refused while a cut is pending (`CHAT_SWITCH_REWOUND`), also with `force`.
-- **The page.** The message's text goes into the input box, before a draft that is there. A line under the conversation says "Rewound · N messages
+- **The page.** (Edit does this without the dialog.) The message's text goes into the input box, before a draft that is there. A line under the conversation says "Rewound · N messages
   removed" with "Undo" ("Bring messages back" when files went back), until the next send.
 
 ## Fork

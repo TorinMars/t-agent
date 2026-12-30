@@ -287,6 +287,26 @@ function createChatStub({ history = historyMessages(), info = INFO, state = 'idl
         }
         res.json({ ok: true, mode, files: mode === 'conversation' ? 0 : 1, count: taken.length });
       });
+      // "Edit": `chat.refuseEdit` is a refusal; a running turn is stopped by the server itself.
+      app.post(`${path}/rewind/edit`, json, (req, res) => {
+        note(req);
+        if (chat.refuseEdit) return res.status(409).json(chat.refuseEdit);
+        const id = req.body.message_id;
+        const from = chat.history.findIndex(entry => entry.uuid === id);
+        const stopped = chat.state === 'running';
+        if (stopped) chat.setState('idle');
+        taken = from < 0 ? [] : chat.history.splice(from);
+        chat.info.rewound = { count: taken.length || 1, files: false, message_id: id };
+        chat.reset('rewind');
+        chat.push({ type: 'info', info: chat.info });
+        res.json({ ok: true, count: chat.info.rewound.count, stopped });
+      });
+      // The pictures of a message; `chat.noPictures` is an engine that cannot give them.
+      app.get(`${path}/pictures/:id/:index`, (req, res) => {
+        note(req);
+        if (chat.noPictures) return res.status(404).json({ error: 'CHAT_PICTURE_NOT_FOUND' });
+        res.type('image/png').send(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+      });
       app.delete(`${path}/rewind`, (req, res) => {
         note(req);
         chat.history.push(...taken);

@@ -475,7 +475,7 @@ router.get(`${CHAT_ROUTE}/mcp`, forwardChat(req => `${chatPath(req)}/mcp`, { cap
 router.post(`${CHAT_ROUTE}/mcp/:name/:action`, smallBody, forwardChat(req => `${chatPath(req)}/mcp/${encodeURIComponent(req.params.name)}/${encodeURIComponent(req.params.action)}`, { capability: 'terminal:claude-chat-mcp' }));
 router.post(`${CHAT_ROUTE}/shell`, smallBody, forwardChat(req => `${chatPath(req)}/shell`, { success: 202, capability: 'terminal:claude-chat-shell' }));
 router.post(`${CHAT_ROUTE}/shell/:runId/stop`, smallBody, forwardChat(req => `${chatPath(req)}/shell/${encodeURIComponent(req.params.runId)}/stop`, { capability: 'terminal:claude-chat-shell' }));
-for (const [method, suffix, success, capability] of [['post', '/rewind/preview', 200, 'rewind'], ['post', '/rewind', 200, 'rewind'], ['delete', '/rewind', 200, 'rewind'], ['post', '/fork', 201, 'fork']]) {
+for (const [method, suffix, success, capability] of [['post', '/rewind/preview', 200, 'rewind'], ['post', '/rewind', 200, 'rewind'], ['post', '/rewind/edit', 200, 'edit'], ['delete', '/rewind', 200, 'rewind'], ['post', '/fork', 201, 'fork']]) {
   router[method](`${CHAT_ROUTE}${suffix}`, smallBody, forwardChat(req => `${chatPath(req)}${suffix}`, { success, capability: `terminal:claude-chat-${capability}` }));
 }
 router.post(`${CHAT_ROUTE}/suggestion/dismiss`, smallBody, forwardChat(req => `${chatPath(req)}/suggestion/dismiss`, { capability: 'terminal:claude-chat-suggestion' }));

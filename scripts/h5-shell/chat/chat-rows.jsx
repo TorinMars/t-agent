@@ -534,7 +534,6 @@ function UserRow({ row, ctx }) {
   // A view that embeds the chat may show a message as the person's own words ({ text, voice }, the steward's pane).
   const own = ctx.words ? ctx.words(item.text) : null;
   const text = own ? own.text : item.text;
-  const menu = ctx.touch && item.text;
   const [done, setDone] = useState(false);
   const copy = () => { void copyText(text).then(ok => { if (ok) { setDone(true); setTimeout(() => setDone(false), 1500); } }); };
   // English learning mode: the check under the message, or "Check my English" among its actions.
@@ -545,20 +544,25 @@ function UserRow({ row, ctx }) {
   // Rewind and fork start from a message the conversation holds.
   const rewind = ctx.rewind && !item.pending ? () => ctx.rewind(item.id) : null;
   const fork = ctx.fork && !item.pending ? () => ctx.fork(item.id, text) : null;
+  // "Edit" puts the message back into the box; it is offered for what the conversation holds.
+  const edit = ctx.editMessage && !item.pending && (item.text || item.images) ? () => ctx.editMessage(item, text) : null;
   const actions = [
+    ...(edit ? [{ name: 'edit', label: 'Edit', icon: 'edit', run: edit }] : []),
     ...(rewind ? [{ name: 'rewind', label: 'Rewind to here', icon: 'undo', run: rewind }] : []),
     ...(fork ? [{ name: 'fork', label: 'Fork from here', icon: 'fork', run: fork }] : []),
-    { name: 'copy', label: 'Copy', icon: 'copy', run: copy },
+    ...(item.text ? [{ name: 'copy', label: 'Copy', icon: 'copy', run: copy }] : []),
     ...(offer ? [{ name: 'check', label: 'Check my English', icon: 'learn', run: offer }] : []),
   ];
+  const menu = ctx.touch && actions.length > 0;
   return (
     <>
     <Box className="h5-chat-user" data-pending={item.pending || undefined} data-last={row.lastUser || undefined} sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'flex-end', minWidth: 0, ...SHOW_ACTS }}>
-      {item.text ? (
+      {item.text || edit ? (
         <Box className="h5-chat-acts" sx={{ ...ACTS, mr: 0.5 }}>
+          {edit ? <IconButton size="small" className="h5-chat-edit-message" {...named(t('Edit'))} onClick={edit} sx={SMALL}><Icon name="edit" size={14} /></IconButton> : null}
           {rewind ? <IconButton size="small" className="h5-chat-rewind-to" {...named(t('Rewind to here'))} onClick={rewind} sx={SMALL}><Icon name="undo" size={14} /></IconButton> : null}
           {fork ? <IconButton size="small" className="h5-chat-fork-from" {...named(t('Fork from here'))} onClick={fork} sx={SMALL}><Icon name="fork" size={14} /></IconButton> : null}
-          <CopyButton className="h5-chat-copy-message" text={text} size={14} sx={SMALL} />
+          {item.text ? <CopyButton className="h5-chat-copy-message" text={text} size={14} sx={SMALL} /> : null}
           {offer ? <IconButton size="small" className="h5-chat-check-mine" {...named(t('Check my English'))} onClick={offer} sx={SMALL}><Icon name="learn" size={14} /></IconButton> : null}
         </Box>
       ) : null}
@@ -732,6 +736,7 @@ function RowBody({ row, ctx }) {
     case 'rewound': return (
       <Box className="h5-chat-rewound" role="status" sx={{ ...HISTORY_LINE, '&::before, &::after': HISTORY_RULE }}>
         <span>{row.count === 1 ? t('Rewound \u00b7 1 message removed') : tfill('Rewound \u00b7 {1} messages removed', row.count)}</span>
+        {row.kept ? <Box component="span" className="h5-chat-rewound-kept">{t('Files Claude changed stay as they are')}</Box> : null}
         <ButtonBase className="h5-chat-undo-rewind" onClick={ctx.undoRewind} sx={HISTORY_BUTTON}>{t(row.files ? 'Bring messages back' : 'Undo')}</ButtonBase>
       </Box>
     );

@@ -3,15 +3,14 @@
 //
 //   swiftc -O scripts/app-icons/make-icons.swift -o "$TMPDIR/make-icons" && "$TMPDIR/make-icons" <repository folder>
 //
-// The masters are scripts/app-icons/t-agent.svg, t-browser.svg and t-input.svg: 1024 x 1024, a rounded square (rx 224) of one flat colour
-// with the art on it. Pictures are drawn by AppKit; Android gets vector drawables with the same shapes (only the elements these files use:
+// The masters are scripts/app-icons/t-agent.svg, t-browser.svg and t-input.svg: 1024 x 1024, a rounded square (rx 224) as the background,
+// flat or a corner-to-corner gradient, with the art on it. Pictures are drawn by AppKit; Android gets vector drawables with the same shapes (only the elements these files use:
 // anything else stops the tool). The Mac apps and the iPhone app draw their icons from t-agent.png and t-input.png, written here as full
 // squares, so that building them does not depend on the SVG support of the macOS that builds.
 import AppKit
 import ImageIO
 
 let space = CGColorSpace(name: CGColorSpace.sRGB)!
-let backgroundColor = "#0B1324"
 
 func fail(_ text: String) -> Never {
     FileHandle.standardError.write("make-icons: \(text)\n".data(using: .utf8)!)
@@ -26,23 +25,47 @@ func save(_ data: Data, _ path: String) {
     } catch { fail("cannot write \(path): \(error.localizedDescription)") }
 }
 
-// A square of `size` pixels; the SVG is drawn over its middle `part`. `fill` colours the rest (and makes the picture opaque).
-func render(_ svg: String, size: Int, part: Double = 1, fill: Bool = false) -> CGImage {
-    guard let picture = NSImage(data: Data(svg.utf8)) else { fail("AppKit cannot read an SVG") }
-    let info = fill ? CGImageAlphaInfo.noneSkipLast : CGImageAlphaInfo.premultipliedLast
+// A square of `size` pixels with the SVGs drawn one over the other, each over its middle `part`. `opaque`: no alpha channel.
+func render(_ layers: [(svg: String, part: Double)], size: Int, opaque: Bool = false) -> CGImage {
+    let info = opaque ? CGImageAlphaInfo.noneSkipLast : CGImageAlphaInfo.premultipliedLast
     guard let cg = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: info.rawValue) else {
         fail("cannot make a bitmap")
     }
-    if fill {
-        let rgb = Int(backgroundColor.dropFirst(), radix: 16)!
-        cg.setFillColor(CGColor(srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 0xff) / 255, blue: CGFloat(rgb & 0xff) / 255, alpha: 1))
-        cg.fill(CGRect(x: 0, y: 0, width: size, height: size))
-    }
     NSGraphicsContext.current = NSGraphicsContext(cgContext: cg, flipped: false)
-    let side = Double(size) * part, at = (Double(size) - side) / 2
-    picture.draw(in: NSRect(x: at, y: at, width: side, height: side))
+    for layer in layers {
+        guard let picture = NSImage(data: Data(layer.svg.utf8)) else { fail("AppKit cannot read an SVG") }
+        let side = Double(size) * layer.part, at = (Double(size) - side) / 2
+        picture.draw(in: NSRect(x: at, y: at, width: side, height: side))
+    }
     NSGraphicsContext.current = nil
     return cg.makeImage()!
+}
+
+func render(_ svg: String, size: Int, opaque: Bool = false) -> CGImage { render([(svg, 1)], size: size, opaque: opaque) }
+
+// The full-size rectangle of a master.
+func isBackground(_ element: XMLElement) -> Bool {
+    element.name == "rect" && element.attribute(forName: "width")?.stringValue == "1024" && element.attribute(forName: "height")?.stringValue == "1024"
+        && element.attribute(forName: "fill") != nil
+}
+
+// A master as two pictures: its background alone and its art alone.
+func split(_ svg: String) -> (background: String, art: String) {
+    func keep(background: Bool) -> String {
+        guard let document = try? XMLDocument(xmlString: svg), let root = document.rootElement() else { fail("cannot read an SVG") }
+        var found = 0
+        func walk(_ node: XMLElement) {
+            for case let element as XMLElement in node.children ?? [] where element.name != "defs" {
+                if isBackground(element) { found += 1; if !background { element.detach() } }
+                else if element.name == "g" { walk(element) }
+                else if background { element.detach() }
+            }
+        }
+        walk(root)
+        if found != 1 { fail("a master needs exactly one background rectangle") }
+        return document.xmlString
+    }
+    return (keep(background: true), keep(background: false))
 }
 
 func png(_ image: CGImage) -> Data {
@@ -174,15 +197,15 @@ struct Converter {
         return lines + ["\(indent)        </gradient>", "\(indent)    </aapt:attr>"]
     }
 
-    // The elements of `node` as <path> and <group> lines. The full-size background rectangle is left out: it is its own layer.
-    func shapes(_ node: XMLElement, _ style: [String: String], indent: String) -> [String] {
+    // The elements of `node` as <path> and <group> lines. `background`: with the full-size rectangle; else it is left out, as its own layer.
+    func shapes(_ node: XMLElement, _ style: [String: String], indent: String, background: Bool) -> [String] {
         var lines = [String]()
         for case let element as XMLElement in node.children ?? [] {
             let all = attributes(of: element)
             var mine = style
             for name in inherited { if let value = all[name] { mine[name] = value } }
             if element.name == "defs" { continue }
-            if element.name == "rect" && all["width"] == "1024" && all["height"] == "1024" { continue }
+            if isBackground(element) && !background { continue }
             // A group's opacity goes to each of its shapes: right as long as they do not overlap, as in the masters.
             let turned = all["transform"].map { group($0) }
             var clip: String? = nil
@@ -193,7 +216,7 @@ struct Converter {
             }
             let inside = indent + (turned != nil || clip != nil ? "    " : "")
             var drawn: [String]
-            if element.name == "g" { drawn = shapes(element, mine, indent: inside) }
+            if element.name == "g" { drawn = shapes(element, mine, indent: inside, background: background) }
             else { drawn = path(element, mine, indent: inside) }
             if turned != nil || clip != nil {
                 lines.append("\(indent)<group\(turned ?? "")>")
@@ -227,9 +250,12 @@ struct Converter {
         return paints.isEmpty ? [open + " />"] : [open + ">"] + paints + ["\(indent)</path>"]
     }
 
-    // A vector drawable of `dp` x `dp` whose viewport is the same; the art's 1024 grid covers the middle `side` of it. `rounded` adds the
-    // background's rounded square (the logo); without it the drawable is transparent around the art (an adaptive icon's foreground).
-    mutating func vector(_ svg: String, comment: String, dp: Double, side: Double, rounded: Bool) -> Data {
+    // What a drawable takes from a master: only its background rectangle (an adaptive icon's background layer, over the whole canvas),
+    // only its art (the foreground), or both (the logo, with the rounded corners).
+    enum Part { case background, art, all }
+
+    // A vector drawable of `dp` x `dp` whose viewport is the same; the master's 1024 grid covers the middle `side` of it.
+    mutating func vector(_ svg: String, comment: String, dp: Double, side: Double, part: Part) -> Data {
         guard let document = try? XMLDocument(xmlString: svg), let root = document.rootElement() else { fail("cannot read an SVG") }
         gradients = [:]
         clips = [:]
@@ -259,8 +285,20 @@ struct Converter {
                      "<vector xmlns:android=\"http://schemas.android.com/apk/res/android\"" + (gradients.isEmpty ? "" : " xmlns:aapt=\"http://schemas.android.com/aapt\""),
                      "    android:width=\"\(number(dp))dp\" android:height=\"\(number(dp))dp\" android:viewportWidth=\"\(number(dp))\" android:viewportHeight=\"\(number(dp))\">",
                      "    <group android:translateX=\"\(number(at))\" android:translateY=\"\(number(at))\" android:scaleX=\"\(side / 1024)\" android:scaleY=\"\(side / 1024)\">"]
-        if rounded { lines.append("        <path android:pathData=\"\(roundedRect(0, 0, 1024, 1024, 224))\" android:fillColor=\"\(backgroundColor)\" />") }
-        lines += shapes(root, [:], indent: "        ")
+        if part == .background {
+            guard let rect = all("rect").first(where: isBackground) else { fail("no background rectangle") }
+            // The rectangle reaches past the canvas; its gradient still runs from corner to corner of the 1024 square.
+            let reach = (dp / side) * 1024, edge = (reach - 1024) / 2
+            let data = "M\(number(-edge)),\(number(-edge))h\(number(reach))v\(number(reach))h\(number(-reach))z"
+            let fill = rect.attribute(forName: "fill")!.stringValue!
+            if fill.hasPrefix("url(#") {
+                lines.append("        <path android:pathData=\"\(data)\">")
+                lines += gradientLines("fillColor", reference(fill), roundedRect(0, 0, 1024, 1024, 0), indent: "        ")
+                lines.append("        </path>")
+            } else { lines.append("        <path android:pathData=\"\(data)\" android:fillColor=\"\(fill)\" />") }
+        } else {
+            lines += shapes(root, [:], indent: "        ", background: part == .all)
+        }
         lines += ["    </group>", "</vector>", ""]
         return Data(lines.joined(separator: "\n").utf8)
     }
@@ -274,7 +312,6 @@ let root = arguments[1]
 
 func master(_ name: String) -> String {
     guard let text = try? String(contentsOfFile: "\(root)/scripts/app-icons/\(name).svg", encoding: .utf8) else { fail("cannot read \(name).svg") }
-    if !text.contains("fill=\"\(backgroundColor)\"") { fail("\(name).svg has another background colour") }
     return text
 }
 // The same picture without rounded corners.
@@ -283,7 +320,7 @@ func square(_ svg: String) -> String { svg.replacingOccurrences(of: " rx=\"224\"
 let agent = master("t-agent"), browser = master("t-browser"), input = master("t-input")
 
 // The full squares the Mac and iPhone icon tools read.
-for (name, svg) in [("t-agent", agent), ("t-input", input)] { save(png(render(square(svg), size: 1024, fill: true)), "\(root)/scripts/app-icons/\(name).png") }
+for (name, svg) in [("t-agent", agent), ("t-input", input)] { save(png(render(square(svg), size: 1024, opaque: true)), "\(root)/scripts/app-icons/\(name).png") }
 
 // The web page: favicons, the installed web app ("any" and "maskable") and the iPhone's Home Screen (opaque, the system rounds it).
 save(Data(agent.utf8), "\(root)/public/favicon.svg")
@@ -292,25 +329,21 @@ save(favicon32, "\(root)/public/favicon.png")
 save(favicon32, "\(root)/public/favicon32.png")
 save(ico([16, 32, 48].map { ($0, png(render(agent, size: $0))) }), "\(root)/public/favicon.ico")
 for size in [192, 512] { save(png(render(agent, size: size)), "\(root)/public/icons/icon-\(size).png") }
-// The art reaches 0.45 of the side from the middle; a maskable icon keeps 0.4.
-save(png(render(square(agent), size: 512, part: 0.86, fill: true)), "\(root)/public/icons/icon-maskable-512.png")
-save(png(render(square(agent), size: 180, fill: true)), "\(root)/public/icons/apple-touch-icon.png")
+// The art (the sparkle) reaches 0.49 of the side from the middle; a maskable icon keeps 0.4. The background fills the whole square.
+let layers = split(square(agent))
+save(png(render([(layers.background, 1), (layers.art, 0.82)], size: 512, opaque: true)), "\(root)/public/icons/icon-maskable-512.png")
+save(png(render(square(agent), size: 180, opaque: true)), "\(root)/public/icons/apple-touch-icon.png")
 for size in [16, 32, 48, 128] { save(png(render(agent, size: size)), "\(root)/extensions/chrome/icons/\(size).png") }
 
-// Android: adaptive icons of a flat background and a vector foreground. The art's 1024 grid covers the 72 of 108 dp that a launcher shows, so
-// each icon looks as drawn, and its farthest point stays within 33 dp of the middle (the safe zone of every launcher mask).
+// Android: adaptive icons of the master's background and its art as vectors. `side`: how many of the 108 dp the 1024 grid covers. 72 is what a
+// launcher shows, so the icon looks as drawn; T-Agent's is smaller so that its sparkle stays within 33 dp of the middle (the safe zone of every
+// launcher mask).
 var converter = Converter()
-let shape = """
-<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="\(backgroundColor)" />
-</shape>
-
-"""
-for (folder, prefix, svg, what) in [("app", "", agent, "T-Agent"), ("browser", "browser_", browser, "The browser"), ("keyboard", "input_", input, "T-Input")] {
+for (folder, prefix, svg, side, what) in [("app", "", agent, 67.0, "T-Agent"), ("browser", "browser_", browser, 72.0, "The browser"),
+                                          ("keyboard", "input_", input, 72.0, "T-Input")] {
     let res = "\(root)/apps/android/\(folder)/src/main/res/drawable"
-    save(Data(shape.utf8), "\(res)/\(prefix)ic_launcher_background.xml")
-    save(converter.vector(svg, comment: "\(what)'s icon, the adaptive icon's foreground.", dp: 108, side: 72, rounded: false), "\(res)/\(prefix)ic_launcher_foreground.xml")
+    save(converter.vector(svg, comment: "\(what)'s icon, the adaptive icon's background.", dp: 108, side: 72, part: .background), "\(res)/\(prefix)ic_launcher_background.xml")
+    save(converter.vector(svg, comment: "\(what)'s icon, the adaptive icon's foreground.", dp: 108, side: side, part: .art), "\(res)/\(prefix)ic_launcher_foreground.xml")
 }
-save(converter.vector(agent, comment: "The app icon as a rounded square, for the Connect, lock and call screens.", dp: 72, side: 72, rounded: true),
+save(converter.vector(agent, comment: "The app icon as a rounded square, for the Connect, lock and call screens.", dp: 72, side: 72, part: .all),
      "\(root)/apps/android/app/src/main/res/drawable/ic_logo.xml")

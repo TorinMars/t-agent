@@ -145,7 +145,7 @@ test('AndroidManifest.xml: the pairing link, cleartext traffic, permissions, no 
   assert.ok(fs.existsSync(path.join(MAIN, 'res', 'mipmap', 'ic_launcher.xml')), 'the adaptive icon');
   const icon = read(path.join(MAIN, 'res', 'mipmap', 'ic_launcher.xml'));
   assert.match(icon, /<adaptive-icon/);
-  assert.match(read(path.join(MAIN, 'res', 'drawable', 'ic_launcher_background.xml')), /#0B1324/);
+  assert.match(read(path.join(MAIN, 'res', 'drawable', 'ic_launcher_background.xml')), /#FFF5EE[\s\S]*#FFE6D5/);
   assert.match(read(path.join(MAIN, 'res', 'drawable', 'ic_launcher_foreground.xml')), /<vector[\s\S]*#FF7452/);
   assert.match(read(path.join(MAIN, 'res', 'drawable', 'ic_launcher_monochrome.xml')), /#FFFFFF/);
   assert.ok(!fs.readdirSync(path.join(MAIN, 'res')).some(name => fs.readdirSync(path.join(MAIN, 'res', name)).some(file => /\.(png|jpe?g|webp)$/.test(file))), 'no binary pictures');

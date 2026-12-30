@@ -4,11 +4,11 @@
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
     <group android:translateX="18" android:translateY="18" android:scaleX="0.0703125" android:scaleY="0.0703125">
         <group android:translateX="512" android:translateY="512" android:rotation="-22">
-            <path android:pathData="M -390 0 A 390 112 0 0 1 390 0" android:strokeWidth="26" android:strokeLineCap="round" android:strokeColor="#1E60E8" />
+            <path android:pathData="M -452 0 A 452 132 0 0 1 452 0" android:strokeWidth="28" android:strokeLineCap="round" android:strokeColor="#1E60E8" />
         </group>
-        <path android:pathData="M234,512a278,278 0 1 0 556,0a278,278 0 1 0 -556,0z">
+        <path android:pathData="M170,512a342,342 0 1 0 684,0a342,342 0 1 0 -684,0z">
             <aapt:attr name="android:fillColor">
-                <gradient android:type="radial" android:centerX="445.28" android:centerY="411.92" android:gradientRadius="400.32">
+                <gradient android:type="radial" android:centerX="429.92" android:centerY="388.88" android:gradientRadius="492.48">
                     <item android:offset="0" android:color="#1E6FD9" />
                     <item android:offset="0.58" android:color="#1247A8" />
                     <item android:offset="1" android:color="#0A2766" />
@@ -16,13 +16,13 @@
             </aapt:attr>
         </path>
         <group>
-            <clip-path android:pathData="M234,512a278,278 0 1 0 556,0a278,278 0 1 0 -556,0z" />
-            <path android:pathData="M 270 315 C 325 275, 425 290, 445 345 C 460 390, 415 435, 385 455 C 365 468, 395 500, 425 520 C 460 542, 480 595, 450 655 C 420 715, 365 735, 345 695 C 330 665, 355 615, 335 565 C 315 515, 250 470, 245 415 C 240 365, 245 335, 270 315 Z" android:fillColor="#18C2DC" />
-            <path android:pathData="M 555 295 C 625 265, 735 305, 760 375 C 780 435, 735 495, 690 515 C 655 530, 685 595, 665 660 C 645 720, 585 745, 555 705 C 525 665, 545 595, 525 545 C 505 495, 535 445, 575 415 C 605 390, 520 340, 555 295 Z" android:fillColor="#18C2DC" />
-            <path android:pathData="M443,272a42,20 0 1 0 84,0a42,20 0 1 0 -84,0z" android:fillColor="#18C2DC" />
+            <clip-path android:pathData="M170,512a342,342 0 1 0 684,0a342,342 0 1 0 -684,0z" />
+            <path android:pathData="M 214 270 C 282 220, 405 240, 430 306 C 448 362, 392 418, 356 442 C 330 458, 368 498, 405 522 C 448 548, 472 614, 436 688 C 398 762, 330 786, 306 738 C 288 700, 318 638, 294 578 C 270 516, 190 460, 184 392 C 178 330, 184 294, 214 270 Z" android:fillColor="#18C2DC" />
+            <path android:pathData="M 564 245 C 652 208, 786 258, 818 344 C 842 418, 786 492, 730 516 C 688 534, 724 614, 700 694 C 676 768, 602 798, 564 750 C 528 700, 552 614, 528 552 C 504 492, 540 430, 590 392 C 626 362, 522 300, 564 245 Z" android:fillColor="#18C2DC" />
+            <path android:pathData="M426,218a52,24 0 1 0 104,0a52,24 0 1 0 -104,0z" android:fillColor="#18C2DC" />
         </group>
         <group android:translateX="512" android:translateY="512" android:rotation="-22">
-            <path android:pathData="M 390 0 A 390 112 0 0 1 -390 0" android:strokeWidth="26" android:strokeLineCap="round" android:strokeColor="#2D7DFF" />
+            <path android:pathData="M 452 0 A 452 132 0 0 1 -452 0" android:strokeWidth="28" android:strokeLineCap="round" android:strokeColor="#2D7DFF" />
         </group>
     </group>
 </vector>

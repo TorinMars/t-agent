@@ -22,18 +22,15 @@ func draw(_ cg: CGContext, art: CGImage, scale: CGFloat) {
     let shape = CGRect(x: 100, y: 100, width: 824, height: 824)
     let outline = CGPath(roundedRect: shape, cornerWidth: 185, cornerHeight: 185, transform: nil)
 
-    // The body with its drop shadow (a little below the shape, as in the system icons).
+    // The clipped art casts the drop shadow itself (a little below the shape, as in the system icons): no shape of another colour lies under
+    // it, which would show as a rim around a light picture.
     cg.saveGState()
     cg.setShadow(offset: CGSize(width: 0, height: -10 * scale), blur: 28 * scale, color: color(0x000000, 0.35))
-    cg.addPath(outline)
-    cg.setFillColor(color(0x14161c))
-    cg.fillPath()
-    cg.restoreGState()
-
-    cg.saveGState()
+    cg.beginTransparencyLayer(auxiliaryInfo: nil)
     cg.addPath(outline)
     cg.clip()
     cg.draw(art, in: shape)
+    cg.endTransparencyLayer()
     cg.restoreGState()
 }
 

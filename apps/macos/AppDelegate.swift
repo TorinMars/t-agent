@@ -85,6 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MainMenuActions, NSMen
     private(set) var window: MainWindowController?
     private var statusMenu: StatusMenuController?
     private var snipTools: SnipTools?
+    private var inputLink: InputLink?
     /// A page path from a t-agent://open link, loaded when the page shows.
     private(set) var pendingPath: String?
     /// Another linked engine while this Mac's server is down (Failover.swift).
@@ -123,8 +124,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MainMenuActions, NSMen
         statusMenu = StatusMenuController(entries: { [weak self] in
             guard let self = self else { return [] }
             return statusMenuEntries(self.monitor.state, config: self.monitor.config, autoStart: self.preferences.startServiceOnLaunch,
-                                     screenshot: self.snipTools.map { snipMenuEntries($0.controller.menuState) } ?? [])
+                                     screenshot: self.snipTools.map { snipMenuEntries($0.controller.menuState) } ?? [],
+                                     input: inputMenuEntries(self.inputLink?.state))
         }, perform: { [weak self] command in self?.perform(command) })
+        let inputLink = InputLink(transport: liveInputTransport())
+        inputLink.onChange = { [weak self, weak inputLink] in self?.statusMenu?.setInputMode(inputModeMark(inputLink?.state)) }
+        self.inputLink = inputLink
+        inputLink.start()
         monitor.onChange = { [weak self] in self?.stateChanged() }
         monitor.onEffect = { [weak self] effect in self?.handle(effect) }
         window.showPlaceholder(placeholderContent(monitor.state, config: monitor.config))
@@ -232,6 +238,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MainMenuActions, NSMen
         case .service(let action): request(action)
         case .toggleAutoStart: toggleAutoStart(nil)
         case .snip(let command): snipTools?.controller.perform(command)
+        case .input(let command): inputLink?.send(command)
         case .quit: NSApp.terminate(nil)
         }
     }

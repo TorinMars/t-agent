@@ -35,6 +35,7 @@ final class AppContext {
             // No engine: the input method still passes every key through.
             NSLog("T-Input: the engine could not start")
         }
+        indicator.connect()
     }
 
     func makeEngine() -> InputEngine { rime?.makeSession() ?? NoEngine() }

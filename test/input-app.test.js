@@ -95,3 +95,20 @@ test('the Mac input menu icon is a template, so macOS colours it for a dark and 
   const drawing = read('apps/input-macos/Sources/TInput/ModeIndicator.swift').match(/static func icon\([\s\S]*?\n    }/)[0];
   assert.deepEqual([...new Set(drawing.match(/NSColor\.\w+/g))], ['NSColor.black']);
 });
+
+test('T-Input and the Mac app use the same notification names, keys and identifiers for the one menu bar item', () => {
+  const input = read('apps/input-macos/Sources/TInputKit/AgentLink.swift');
+  const app = read('apps/macos/InputLink.swift');
+  const constants = source => new Map([...source.matchAll(/static let (\w+) = "([^"]*)"/g)].map(m => [m[1], m[2]]));
+  const ours = constants(input);
+  const theirs = constants(app);
+  for (const key of ['stateName', 'queryName', 'shownName', 'commandName', 'jsonKey', 'pidKey', 'commandKey']) {
+    assert.ok(ours.get(key), key);
+    assert.equal(theirs.get(key), ours.get(key), key);
+  }
+  assert.match(read('apps/input-macos/Resources/Info.plist'), new RegExp(`<string>${theirs.get('inputBundleID').replaceAll('.', '\\.')}</string>`));
+  assert.ok(read('scripts/build-mac-app.js').includes(`'${ours.get('appBundleID')}'`));
+  // The app sends back the ids it was given and knows none of its own; T-Input's list is the only one.
+  const ids = [...input.matchAll(/case \w+ = "([^"]+)"/g)].map(m => m[1]);
+  assert.equal(new Set(ids).size, 10);
+});

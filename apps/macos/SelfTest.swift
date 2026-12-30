@@ -603,6 +603,74 @@ func runSelfTest() -> Never {
     let icon = statusItemImage()
     check("menu: the icon is an 18 pt template", icon.isTemplate && icon.size == NSSize(width: 18, height: 18))
 
+    // T-Input in the menu bar item.
+    final class FakeLink {
+        var posts: [(String, [String: Any])] = []
+        var listen: [String: ([AnyHashable: Any]) -> Void] = [:]
+        var alive: Set<Int32> = [501, 502]
+        var watched: [Int32: () -> Void] = [:]
+        var yields = 0
+        var transport: InputTransport {
+            InputTransport(ownPid: 77,
+                           post: { [unowned self] name, info in self.posts.append((name, info)) },
+                           observe: { [unowned self] name, block in self.listen[name] = block },
+                           alive: { [unowned self] in self.alive.contains($0) },
+                           watch: { [unowned self] pid, ended in
+                               self.watched[pid] = ended
+                               return FakeTimer(0, {})
+                           },
+                           yieldActivation: { [unowned self] in self.yields += 1 })
+        }
+        func say(_ text: String) { listen[InputLink.stateName]?([InputLink.jsonKey: text]) }
+    }
+    func inputJSON(pid: Int, inUse: Bool, label: String = "A") -> String {
+        """
+        {"pid":\(pid),"inUse":\(inUse),"label":"\(label)","mode":"English","menu":[
+         {"title":"Pinyin","command":"mode.pinyin","enabled":true,"checked":false,"badge":"Shift"},
+         {"title":"English","command":"mode.english","enabled":true,"checked":true},
+         {"title":"Words","enabled":true,"checked":false,"children":[
+          {"title":"Never synced","enabled":false,"checked":false}]}]}
+        """
+    }
+    let fakeLink = FakeLink()
+    let link = InputLink(transport: fakeLink.transport)
+    var linkChanges = 0
+    link.onChange = { linkChanges += 1 }
+    link.start()
+    check("input: the app asks for the state when it starts", fakeLink.posts.count == 1 && fakeLink.posts[0].0 == InputLink.queryName
+          && inputMenuEntries(link.state).isEmpty && inputModeMark(link.state) == nil)
+    fakeLink.say(inputJSON(pid: 501, inUse: true, label: "\u{4E2D}"))
+    check("input: the state is answered with the app's process id", fakeLink.posts.last?.0 == InputLink.shownName
+          && fakeLink.posts.last?.1[InputLink.pidKey] as? Int == 77)
+    check("input: the mark is the label T-Input sent", inputModeMark(link.state) == InputModeMark(label: "\u{4E2D}", name: "English") && linkChanges == 1)
+    let inputEntries = inputMenuEntries(link.state)
+    check("input: a T-Input section with checked mode and command ids", inputEntries.map { $0.title } == ["T-Input", "Pinyin", "English", "Words"]
+          && inputEntries[0].enabled == false && inputEntries[2].checked && !inputEntries[1].checked
+          && inputEntries[1].command == .input("mode.pinyin") && inputEntries[1].badge == "Shift")
+    check("input: the Words submenu keeps its disabled lines", inputEntries[3].children.map { $0.title } == ["Never synced"]
+          && inputEntries[3].children[0].enabled == false && inputEntries[3].children[0].command == .none)
+    let merged = statusMenuEntries(running, config: menuConfig, autoStart: true, input: inputEntries)
+    check("input: the section is under the status lines", merged[3].title == "T-Input" && merged[7].separator && merged[8].title == "Open T-Agent")
+    check("input: without T-Input the menu is unchanged", statusMenuEntries(running, config: menuConfig, autoStart: true, input: inputMenuEntries(nil)) == entries)
+    link.send("mode.pinyin")
+    check("input: a chosen entry goes back by its id", fakeLink.posts.last?.0 == InputLink.commandName
+          && fakeLink.posts.last?.1[InputLink.commandKey] as? String == "mode.pinyin" && fakeLink.yields == 1)
+    fakeLink.say(inputJSON(pid: 501, inUse: false))
+    check("input: not in use leaves the icon alone and no section", inputModeMark(link.state) == nil && inputMenuEntries(link.state).isEmpty
+          && fakeLink.posts.last?.0 == InputLink.shownName)
+    fakeLink.say(inputJSON(pid: 501, inUse: true))
+    let postsBefore = fakeLink.posts.count
+    fakeLink.say("not json")
+    fakeLink.say(inputJSON(pid: 999, inUse: true))
+    fakeLink.say(inputJSON(pid: 501, inUse: true, label: "far too long"))
+    fakeLink.say(String(repeating: " ", count: 70000) + inputJSON(pid: 501, inUse: true))
+    check("input: a broken, oversized or ownerless state is ignored", fakeLink.posts.count == postsBefore && link.state?.pid == 501)
+    fakeLink.say(inputJSON(pid: 502, inUse: true))
+    fakeLink.watched[501]?()
+    check("input: the late end of an earlier T-Input changes nothing", link.state?.pid == 502)
+    fakeLink.watched[502]?()
+    check("input: T-Input ending removes the mark and the section", link.state == nil && inputModeMark(link.state) == nil)
+
     // Main menu.
     final class MenuTarget: NSObject, MainMenuActions {
         func showAbout(_ sender: Any?) {}

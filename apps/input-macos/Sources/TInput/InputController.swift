@@ -133,7 +133,10 @@ final class TInputController: IMKInputController {
 
     @objc private func choosePinyin(_ sender: Any?) { switchMode(to: .chinese) }
     @objc private func chooseEnglish(_ sender: Any?) { switchMode(to: .english) }
-    @objc private func toggleVoice(_ sender: Any?) { VoiceInput.isEnabled.toggle() }
+    @objc private func toggleVoice(_ sender: Any?) {
+        VoiceInput.isEnabled.toggle()
+        AppContext.shared.indicator.changed()
+    }
     @objc private func toggleWordSync(_ sender: Any?) { AppContext.shared.words.toggleSync() }
     @objc private func syncWords(_ sender: Any?) { AppContext.shared.words.syncNow() }
     @objc private func exportWords(_ sender: Any?) { AppContext.shared.words.exportFile() }

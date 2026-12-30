@@ -6,7 +6,7 @@ The macOS input method (InputMethodKit, Swift). Design: [../../docs/design/input
 |---|---|
 | `Sources/TInputKit/` | Key handling and the Chinese/English mode; no engine, no window. |
 | `Sources/TInputRime/`, `Sources/CRime/` | The librime wrapper. |
-| `Sources/TInput/` | The app: input controller, candidate window, menu bar item. |
+| `Sources/TInput/` | The app: input controller, candidate window, menu bar item (merged into T-Agent.app's while it runs). |
 | `Sources/rime-check/` | Command-line check of the engine with the shipped data (spike S1). |
 | `Tests/TInputKitTests/` | Unit tests of the key handling. |
 | `Resources/` | `Info.plist` and the English and Chinese texts. |

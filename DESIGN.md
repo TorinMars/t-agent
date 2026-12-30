@@ -222,7 +222,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.395.0 Claude's suggested next message is a line above the input box: tap to edit, send it directly, or close it.
 > v2.396.0 Agents can edit and reorder a task's links with tcli task link edit and move
 > v2.396.1 A tap on the suggested message sends it, a stopped chat turn says Interrupted, and Mac screenshots take several texts and can be moved after annotating
 > v2.397.0 A new Mail inbox: clear unread marks, read on open, an unread count with Mark all as read and Undo, date headings and previews without style code
@@ -242,3 +241,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.405.1 Android: music that was playing starts again after an app update or restart, not after a pause or when the headphones are gone.
 > v2.405.2 Chat: selecting text in WebKit paints no bars between rows; a script for a nightly full test run (scripts/nightly-test.js)
 > v2.406.0 T-Input: hold the space bar for voice input (the mic key is gone), and a refused request shows the speech service's own code and reason.
+> v2.406.1 The nightly full test run is started by a T-Attention scheduled script and cleans up when stopped

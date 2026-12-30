@@ -25,6 +25,7 @@ fun Context.voiceWords(problem: VoiceProblem?, failure: SpeechFailure?, detail: 
     val kind = failure?.kind ?: return getString(R.string.input_voice_failed, detail)
     val words = when (kind) {
         SpeechFailure.Kind.CONNECT, SpeechFailure.Kind.CLOSED -> getString(R.string.input_voice_no_provider)
+        SpeechFailure.Kind.REFUSED -> getString(R.string.input_voice_refused)
         SpeechFailure.Kind.TIMEOUT -> getString(R.string.input_voice_timeout)
         SpeechFailure.Kind.KEY -> getString(R.string.input_voice_key)
         SpeechFailure.Kind.PERMISSION -> getString(R.string.input_voice_key_permission)
@@ -33,6 +34,6 @@ fun Context.voiceWords(problem: VoiceProblem?, failure: SpeechFailure?, detail: 
         SpeechFailure.Kind.BUSY -> getString(R.string.input_voice_busy)
         SpeechFailure.Kind.SERVICE -> return getString(R.string.input_voice_failed, failure.detail)
     }
-    // The service's own code and reason, after our sentence.
+    // The service's own code and reason, or what went wrong with the connection, after our sentence.
     return if (failure.detail.isEmpty()) words else "$words (${failure.detail})"
 }

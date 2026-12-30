@@ -15,6 +15,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -30,6 +31,7 @@ import (
 	"tagent-core/control"
 	"tagent-core/launch"
 	"tagent-core/protect"
+	"tagent-core/routes"
 	"tagent-core/tunhook"
 	"tagent-core/uid"
 
@@ -37,6 +39,7 @@ import (
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/hub/executor"
 	"github.com/metacubex/mihomo/log"
+	"github.com/metacubex/mihomo/tunnel"
 )
 
 // Version is set at build time (scripts/android-app/build-core.js).
@@ -51,6 +54,7 @@ func main() {
 	uidPath := flag.String("uid", "", "the unix socket of the app that tells the UID of a connection")
 	captureDir := flag.String("capture-dir", "", "the folder of the capture CA and settings (app-private)")
 	routing := flag.String("routing", "", `the routing of a tunnel widened for capture: {"mode":"AcceptSelected"|"DenySelected","uids":[...]}`)
+	noRoutes := flag.Bool("no-routes", false, "do not record connections for the route log until the app asks")
 	version := flag.Bool("v", false, "print the version")
 	flag.Parse()
 	if *version {
@@ -73,7 +77,11 @@ func main() {
 			os.Exit(protect.ExitCode)
 		}
 	}
-	err := run(*home, *configFile, *controlPath, *uidPath, *captureDir, *routing)
+	recorder := routes.New()
+	if *noRoutes {
+		recorder.Record(false)
+	}
+	err := run(*home, *configFile, *controlPath, *uidPath, *captureDir, *routing, recorder)
 	if protector != nil {
 		logLine("info")("%s", protector.Summary())
 	}
@@ -95,7 +103,7 @@ func logLine(level string) protect.Logger {
 	}
 }
 
-func run(home, configFile, controlPath, uidPath, captureDir, routing string) error {
+func run(home, configFile, controlPath, uidPath, captureDir, routing string, recorder *routes.Recorder) error {
 	home, _ = filepath.Abs(home)
 	C.SetHomeDir(home)
 	C.SetConfig(configFile)
@@ -125,19 +133,21 @@ func run(home, configFile, controlPath, uidPath, captureDir, routing string) err
 	// The tun is opened below with the capturing tunnel, so mihomo itself does not open it.
 	tun := cfg.General.Tun
 	cfg.General.Tun.Enable = false
+	// The route log reads mihomo's log events; subscribed before the config is applied so that the first connections are not lost.
+	recordRoutes(recorder)
 	// mihomo's own hub.ApplyConfig, in an order without a data race on the log level (package launch).
 	launch.Apply(cfg)
 	defer executor.Shutdown()
 
 	if controlPath != "" {
-		listener, err := control.Serve(controlPath, manager.Command)
+		listener, err := control.Serve(controlPath, routesCommand(recorder, manager.Command))
 		if err != nil {
 			return fmt.Errorf("control socket: %w", err)
 		}
 		defer listener.Close()
 	}
 	if tun.Enable {
-		closer, err := tunhook.Start(tun, manager, uid.New(uidPath))
+		closer, err := tunhook.Start(tun, manager, uid.New(uidPath), recorder)
 		if err != nil {
 			return fmt.Errorf("start TUN listening error: %w", err)
 		}
@@ -150,4 +160,54 @@ func run(home, configFile, controlPath, uidPath, captureDir, routing string) err
 	<-signals
 	manager.Stop()
 	return nil
+}
+
+// recordRoutes feeds the recorder with mihomo's log events, and tells it the node a group is on.
+func recordRoutes(recorder *routes.Recorder) {
+	recorder.Leaf = func(name string) string {
+		proxy, ok := tunnel.Proxies()[name]
+		if !ok {
+			return name
+		}
+		var adapter C.Proxy = proxy
+		for i := 0; i < 8; i++ {
+			next := adapter.Unwrap(&C.Metadata{}, false)
+			if next == nil {
+				break
+			}
+			adapter = next
+		}
+		return adapter.Name()
+	}
+	events := log.Subscribe()
+	go func() {
+		for event := range events {
+			recorder.Line(event.Payload)
+		}
+	}()
+}
+
+// routesCommand answers the control socket's "routes": {"record":bool,"all":bool} in, {"ok":true,"entries":[...]} out (the entries are then forgotten).
+// Every other command goes to the capture.
+func routesCommand(recorder *routes.Recorder, next control.Handler) control.Handler {
+	return func(command, payload string) string {
+		if command != "routes" {
+			return next(command, payload)
+		}
+		var ask struct {
+			Record *bool `json:"record"`
+			All    bool  `json:"all"`
+		}
+		if payload != "" && json.Unmarshal([]byte(payload), &ask) != nil {
+			return `{"error":"bad payload"}`
+		}
+		if ask.Record != nil {
+			recorder.Record(*ask.Record)
+		}
+		answer, err := json.Marshal(map[string]any{"ok": true, "entries": recorder.Take(ask.All)})
+		if err != nil {
+			return `{"error":"JSON encoding failed"}`
+		}
+		return string(answer)
+	}
 }

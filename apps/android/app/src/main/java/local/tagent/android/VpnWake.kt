@@ -20,6 +20,7 @@ object VpnWake {
 
     fun wake(context: Context) {
         VpnLog.wake(context)
+        RouteStore.wake(context)
         if (VpnRuntime.status != VpnRuntime.Status.ON) return
         val app = context.applicationContext
         Live.background { try { ProfilePickupRunner.onWake(app) } catch (e: Throwable) { /* the VPN goes on */ } }

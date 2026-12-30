@@ -49,11 +49,25 @@ function createVpnRouter({ service = defaultService, requireAuth = require('../m
   router.put('/subscriptions/:id', (req, res) => respond(res, () => vpn().updateSubscription(owner(req), String(req.params.id), req.body)));
   router.delete('/subscriptions/:id', (req, res) => respond(res, () => vpn().removeSubscription(owner(req), String(req.params.id))));
   router.post('/subscriptions/:id/refresh', (req, res) => respond(res, () => vpn().refreshSubscription(owner(req), String(req.params.id))));
+  ruleRoutes(router, { vpn, owner, respond });
   router.use((error, req, res, next) => { // a body the JSON parser refused
     if (error && error.type) return sendError(res, new VpnError('VPN_INVALID_REQUEST', 'Invalid JSON body'));
     return next(error);
   });
   return router;
+}
+
+// The person's own routing rules ("Own rules" in docs/design/android-vpn.md), on both routers:
+//   GET    /rules        { rules: [{ id, type: 'host' | 'suffix' | 'ip', value, target, at, applied }], groups: [name of the profile in use], max }
+//   POST   /rules        { type, value, target } (target DIRECT, REJECT or a group) -> the same plus `id`; a rule for the same match is replaced
+//   POST   /rules/:id    { target } (PUT too) -> the same;   DELETE /rules/:id -> the list
+function ruleRoutes(router, { vpn, owner, respond }) {
+  router.get('/rules', (req, res) => respond(res, () => vpn().rulesView(owner(req))));
+  router.post('/rules', (req, res) => respond(res, () => vpn().addRule(owner(req), req.body)));
+  const change = (req, res) => respond(res, () => vpn().updateRule(owner(req), String(req.params.id), req.body));
+  router.post('/rules/:id', change);
+  router.put('/rules/:id', change);
+  router.delete('/rules/:id', (req, res) => respond(res, () => vpn().removeRule(owner(req), String(req.params.id))));
 }
 
 // The apps the VPN carries, mounted at /api/android-app/vpn-apps behind the login (the cookie of the Android app, or of the page):
@@ -121,6 +135,7 @@ function createVpnAppConfigRouter({ service = defaultService, requireAuth = requ
     return current(owner(req));
   }));
   router.post('/use', (req, res) => respond(res, async () => { await vpn().useSubscription(owner(req), req.body && req.body.id); return current(owner(req)); }));
+  ruleRoutes(router, { vpn, owner, respond });
   router.use((error, req, res, next) => { // a body the JSON parser refused
     if (error && error.type) return sendError(res, new VpnError('VPN_INVALID_REQUEST', error.type === 'entity.too.large' ? 'The request is too large' : 'Invalid JSON body'));
     return next(error);

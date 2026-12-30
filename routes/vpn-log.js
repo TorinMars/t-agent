@@ -12,10 +12,17 @@ const express = require('express');
 const { parseSince, createUploadLimiter, LIMITS, ENGINE_KINDS, OLD_ENGINE_KINDS, PHONE_KINDS } = require('../services/vpn-log');
 
 const defaultLog = () => require('../services/vpn-log').sharedVpnLog();
+const routeLimits = require('../services/vpn-route-log');
+const defaultRoutes = () => routeLimits.sharedVpnRouteLog();
+const defaultRules = () => require('../services/vpn').getVpn();
+const rules = require('../services/vpn-rules');
+const notMain = servesApps => (servesApps() ? null : ['APP_MAIN_ENGINE_ONLY', 'The VPN log is on the main engine: run this on it']);
+const appsMain = () => !require('../middleware/phone-apps-main-only').appsMain();
 const resolve = value => (typeof value === 'function' ? value() : value);
 const fail = (res, status, error, message) => res.status(status).set('Cache-Control', 'no-store').json({ error, message });
 
-function createVpnLogUploadRouter({ log = defaultLog, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin'), now = Date.now, perMinute = LIMITS.uploadsPerMinute } = {}) {
+//     POST /routes { routes: [...] } (at most 500): the connections of the route log (services/vpn-route-log.js); DELETE /routes clears the engine's copy.
+function createVpnLogUploadRouter({ log = defaultLog, routes = defaultRoutes, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin'), now = Date.now, perMinute = LIMITS.uploadsPerMinute } = {}) {
   const router = express.Router();
   const allow = createUploadLimiter({ now, perMinute });
   router.use(clientOrigin, requireAuth, express.json({ limit: `${LIMITS.uploadBytes}b` }));
@@ -33,6 +40,19 @@ function createVpnLogUploadRouter({ log = defaultLog, requireAuth = require('../
       return fail(res, 500, 'VPN_LOG_FAILED', 'The request failed');
     }
   });
+  router.post('/routes', (req, res) => {
+    try {
+      const list = req.body && Array.isArray(req.body.routes) ? req.body.routes : null;
+      const device = String(req.get('X-T-Agent-Device') || '').replace(/[\u0000-\u001f]/g, '').slice(0, 64);
+      if (!list || list.length > routeLimits.LIMITS.uploadEntries) return fail(res, 400, 'VPN_LOG_INVALID', `routes must be a list of at most ${routeLimits.LIMITS.uploadEntries} entries`);
+      if (!allow(`${req.session && req.session.user ? req.session.user.login : 'phone'}\u0000${device}`)) return fail(res, 429, 'VPN_LOG_RATE', 'Too many uploads in a minute');
+      return res.status(200).set('Cache-Control', 'no-store').json(resolve(routes).add(list, device));
+    } catch (error) {
+      console.warn(`VPN route log: ${error && error.message}`);
+      return fail(res, 500, 'VPN_LOG_FAILED', 'The request failed');
+    }
+  });
+  router.delete('/routes', (req, res) => res.set('Cache-Control', 'no-store').json({ removed: resolve(routes).clear() }));
   router.use((error, req, res, next) => {
     if (error && error.type === 'entity.too.large') return fail(res, 413, 'VPN_LOG_TOO_LARGE', 'The upload is larger than 256 KB');
     if (error && error.type) return fail(res, 400, 'VPN_LOG_INVALID', 'Invalid JSON body');
@@ -62,10 +82,67 @@ function readHandler({ log = defaultLog, servesApps = () => !require('../middlew
   };
 }
 
+// GET /routes ?since=&host=&app=&route=direct|proxy|reject&failed=1&limit=  -> { entries (newest first), count, since }
+function routesHandler({ routes = defaultRoutes, servesApps = appsMain, now = Date.now } = {}) {
+  return (req, res) => {
+    try {
+      const refused = notMain(servesApps);
+      if (refused) return fail(res, 409, ...refused);
+      const q = req.query || {};
+      const since = parseSince(q.since, now());
+      if (Number.isNaN(since)) return fail(res, 400, 'VPN_LOG_INVALID', 'since is a time like 24h, 7d or 30m, or an ISO date');
+      if (q.route !== undefined && !routeLimits.ROUTES.includes(q.route)) return fail(res, 400, 'VPN_LOG_INVALID', 'route is direct, proxy or reject');
+      const limit = q.limit === undefined ? routeLimits.LIMITS.readLimit : Number(q.limit);
+      if (!Number.isInteger(limit) || limit < 1) return fail(res, 400, 'VPN_LOG_INVALID', 'limit is a whole number of 1 or more');
+      const entries = resolve(routes).read({ since, host: String(q.host || ''), app: String(q.app || ''), route: q.route || '', failed: q.failed === '1', limit });
+      return res.status(200).set('Cache-Control', 'no-store').json({ entries, count: entries.length, since: since === null ? null : new Date(since).toISOString() });
+    } catch (error) {
+      console.warn(`VPN route log: ${error && error.message}`);
+      return fail(res, 500, 'VPN_LOG_FAILED', 'The request failed');
+    }
+  };
+}
+
+// GET /rules ?match=<host>&target=&type=&limit=  -> the whole rule set of the phone's profile with the own rules, with names, types and values only:
+// { own: [...], rules: [{ index, type, value, target, source, noResolve }], total, groups: [{ name, type, members, providers }], skipped, match? }.
+function rulesHandler({ vpn = defaultRules, servesApps = appsMain } = {}) {
+  return (req, res) => {
+    try {
+      const refused = notMain(servesApps);
+      if (refused) return fail(res, 409, ...refused);
+      const q = req.query || {};
+      const service = resolve(vpn);
+      const owner = service.owner();
+      const set = service.ruleSet(owner);
+      if (!set) return fail(res, 404, 'VPN_PROFILE_UNAVAILABLE', 'There is no profile on this engine yet');
+      const shown = row => (row.hidden ? { ...row, value: '(a node server)' } : row);
+      const limit = q.limit === undefined ? 200 : Number(q.limit);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100000) return fail(res, 400, 'VPN_LOG_INVALID', 'limit is a whole number of 1 or more');
+      let rows = set.rows;
+      if (q.target !== undefined) rows = rows.filter(row => row.target === String(q.target));
+      if (q.type !== undefined) rows = rows.filter(row => row.type === String(q.type).toUpperCase());
+      let match;
+      if (q.match !== undefined) {
+        const found = rules.matchHost(set.rows, String(q.match));
+        if (!found) return fail(res, 400, 'VPN_LOG_INVALID', 'match is a host name or an address');
+        match = { host: found.host, rule: found.rule && shown(found.rule), unknown: found.unknown.slice(0, 50).map(shown), unknown_total: found.unknown.length };
+      }
+      return res.status(200).set('Cache-Control', 'no-store').json({
+        own: service.rulesView(owner).rules, rules: rows.slice(0, limit).map(shown), total: rows.length, groups: set.groups,
+        skipped: set.skipped.map(rule => ({ type: rule.type, value: rule.value, target: rule.target })), ...(match ? { match } : {}),
+      });
+    } catch (error) {
+      console.warn(`VPN rules: ${error && error.message}`);
+      return fail(res, 500, 'VPN_LOG_FAILED', 'The request failed');
+    }
+  };
+}
+
 function createVpnLogReadRouter({ requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin'), ...options } = {}) {
   const router = express.Router();
   router.use(clientOrigin, requireAuth);
   router.get('/', readHandler(options));
+  router.get('/routes', routesHandler(options));
   return router;
 }
 
@@ -89,6 +166,9 @@ function createVpnLogRelayRouter({
     return next();
   };
   router.get('/vpn/log', gate, readHandler(options));
+  router.get('/vpn/routes', gate, routesHandler(options));
+  router.delete('/vpn/routes', gate, (req, res) => res.set('Cache-Control', 'no-store').json({ removed: resolve(options.routes || defaultRoutes).clear() }));
+  router.get('/vpn/rules', gate, rulesHandler(options));
   return router;
 }
 

@@ -21,7 +21,7 @@ function goRun(args, extraEnv, timeout) {
 
 test('go test -race passes for the capture, the control socket, the UID client, the protect hook and the trust store', { skip, timeout: 540000 }, () => {
   // Tests run on this machine: its own OS and architecture, with cgo for the race detector.
-  const run = goRun(['test', '-race', '-count=1', '-timeout', '240s', './capture', './control', './uid', './protect', './certs', './reload'], { GOOS: '', GOARCH: '', CGO_ENABLED: '1' }, 480000);
+  const run = goRun(['test', '-race', '-count=1', '-timeout', '240s', './capture', './control', './uid', './protect', './certs', './reload', './routes'], { GOOS: '', GOARCH: '', CGO_ENABLED: '1' }, 480000);
   assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
 });
 

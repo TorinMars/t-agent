@@ -230,6 +230,49 @@ function SubscriptionsDialog({ list, max, reload, onClose, ui, held }) {
   );
 }
 
+// The person's own routing rules ("Own rules" in docs/design/android-vpn.md), made on the phone from a recent connection and shared by all engines: change the route or
+// delete (with Undo). Nothing is drawn while there is none, or on an engine without the route.
+const RULES_URL = '/api/vpn/rules';
+const RULE_KIND = { host: 'Host', suffix: 'Whole domain', ip: 'Address' };
+function OwnRules({ ui, active }) {
+  const [view, setView] = useState(null); // { rules, groups } once read
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const send = useCallback(async (method, url, body) => {
+    const answer = await api(method, url, body);
+    if (alive.current) setView(answer);
+    return answer;
+  }, []);
+  useEffect(() => { if (active) void send('GET', RULES_URL).catch(() => {}); }, [active, send]);
+  if (!view || !view.rules.length) return null;
+  const run = (work, failure) => work().catch(error => ui.notify(`${t(failure)}: ${errorText(error)}`, 'error'));
+  const targets = ['DIRECT', 'REJECT', ...view.groups];
+  const remove = rule => run(async () => {
+    await send('DELETE', `${RULES_URL}/${rule.id}`);
+    ui.notify(t('The rule was deleted'), 'info', { action: { label: 'Undo', run: () => { void run(() => send('POST', RULES_URL, { type: rule.type, value: rule.value, target: rule.target }), 'Could not undo'); } } });
+  }, 'Could not delete the rule');
+  return (
+    <Box id="h5-vpn-rules" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+      <Typography variant="subtitle2" component="div">{t('Your routing rules')}</Typography>
+      <Typography variant="caption" color="text.secondary">{t('They come before all rules of the subscription, on your phones and engines.')}</Typography>
+      <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+        {view.rules.map(rule => (
+          <Box component="li" key={rule.id} className="h5-vpn-rule" data-id={rule.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 44, borderTop: 1, borderColor: 'divider', flexWrap: 'wrap' }}>
+            <Box sx={{ flex: '1 1 140px', minWidth: 0 }}>
+              <Typography variant="body2" translate="no" sx={{ overflowWrap: 'anywhere' }}>{rule.value}</Typography>
+              <Typography variant="caption" component="p" color={rule.applied ? 'text.secondary' : 'error'}>{rule.applied ? t(RULE_KIND[rule.type]) : t('Not applied: the profile has no such group')}</Typography>
+            </Box>
+            <TextField select size="small" value={rule.target} onChange={event => void run(() => send('POST', `${RULES_URL}/${rule.id}`, { target: event.target.value }), 'Could not save the rule')} slotProps={{ select: { native: true }, htmlInput: { 'aria-label': t('Route') } }} sx={{ minWidth: 120 }}>
+              {(targets.includes(rule.target) ? targets : [...targets, rule.target]).map(target => <option key={target} value={target}>{target}</option>)}
+            </TextField>
+            <IconButton className="h5-vpn-rule-delete" onClick={() => void remove(rule)} {...named(t('Delete'))}><Icon name="delete" size={20} /></IconButton>
+          </Box>
+        ))}
+      </Box>
+    </Box>
+  );
+}
+
 // The choice of the subscription this engine's proxy starts with, and the door to the list. Not drawn on an engine that has no proxy.
 function SubscriptionChoice({ proxy, busy, change, ui, active }) {
   const { list, max, reload } = useSubscriptions(active, proxy);
@@ -269,6 +312,7 @@ export function EngineProxyPanel({ ui, active }) {
         ) : (!proxy ? <Typography component="span" variant="body2" color="text.secondary">{t(unreadable ? UNREADABLE_TEXT : 'Loading…')}</Typography> : null)}
       </Box>
       {proxy && !isUnavailable(proxy) ? <SubscriptionChoice proxy={proxy} busy={busy} change={change} ui={ui} active={active} /> : null}
+      <OwnRules ui={ui} active={active} />
       {proxy && showModes(proxy) ? <ModeChoice proxy={proxy} busy={busy} change={change} /> : null}
       {proxy && unreadable ? <Hint id="h5-engine-proxy-unreadable">{t(UNREADABLE_TEXT)}</Hint> : null}
       <Hint id="h5-engine-proxy-about">{t(EXPLANATION)}</Hint>

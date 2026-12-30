@@ -105,6 +105,11 @@ class VpnStore(context: Context) {
      * "Detailed log" on the VPN screen ("The core's settings for power" in docs/design/android-vpn.md): the core logs at the profile's own level (a line per
      * connection) instead of warning. Per phone: it is about this phone's core and its log, turned on for a while to look into a problem here.
      */
+    /** "Record routes" of the Recent connections screen; on unless the person switched it off. */
+    var recordRoutes: Boolean
+        get() = prefs.getString("record_routes") != "0"
+        set(value) = prefs.putString("record_routes", if (value) "1" else "0")
+
     var detailedLog: Boolean
         get() = prefs.getBoolean(DETAILED_LOG, false)
         set(value) = prefs.putBoolean(DETAILED_LOG, value)

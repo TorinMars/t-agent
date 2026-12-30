@@ -4,7 +4,7 @@
 // services/settings-sync.js (group `vpn`, encrypted in transit). Each engine fetches the profile itself from that address and keeps its own copy (`vpn_profile_v1:<owner>`,
 // a cache, never synced); the Android app, and any other Clash app that is given the profile address, fetch the profile from their engine.
 //
-// - The stored value: { subscription_url, update_hours?, hours_set?, apps, subscriptions?, subscriptions_gone?, app_subscription? } (subscription_url is the DEFAULT
+// - The stored value: { subscription_url, update_hours?, hours_set?, apps, subscriptions?, subscriptions_gone?, app_subscription?, rules?, rules_gone? } (subscription_url is the DEFAULT
 //   subscription; `app_subscription` { id, at, by } is the one the person's phones use, absent = the default;
 //   `subscriptions` are the added ones and `subscriptions_gone` the tombstones of deleted ones, merged per id by the sync: "Several subscriptions" in docs/design/android-vpn.md;update_hours: 0 = manual, 1 (default), 6, 12, 24 or 48, kept only
 //   once the person chose one, so a person who never chose follows the default; hours_set: true marks a chosen 24, which older engines wrote as the default; apps: { mode: 'all' | 'allow' |
@@ -25,6 +25,7 @@ const http = require('node:http');
 const https = require('node:https');
 const zlib = require('node:zlib');
 const YAML = require('yaml');
+const ownRules = require('./vpn-rules');
 const { encryptToken, decryptToken } = require('../lib/token-crypto');
 const syncStore = require('./settings-sync-store');
 
@@ -477,9 +478,12 @@ function createVpn({
   // The stored value, with defaults: { subscription_url ('' when none), update_hours, apps, subscriptions, subscriptions_gone }. The row exists while there is an address, an apps choice or a subscription.
   const readValue = owner => {
     const value = syncStore.readState(db, stateKey(owner), sessionSecret);
-    if (!isObject(value)) return { subscription_url: '', ...hoursOf(null), apps: appsOf(null), subscriptions: [], gone: {}, choice: undefined };
+    if (!isObject(value)) return { subscription_url: '', ...hoursOf(null), apps: appsOf(null), subscriptions: [], gone: {}, choice: undefined, rules: [], rulesGone: {} };
     const lists = cleanSubscriptions(value.subscriptions, value.subscriptions_gone, { limit: Infinity }) || { subscriptions: [], gone: {} };
+    const own = ownRules.cleanRules(value.rules, value.rules_gone, { limit: Infinity }) || { rules: [], gone: {} };
     return {
+      rules: own.rules,
+      rulesGone: own.gone,
       subscription_url: typeof value.subscription_url === 'string' ? value.subscription_url : '',
       ...hoursOf(value),
       apps: appsOf(value.apps),
@@ -496,8 +500,10 @@ function createVpn({
     ...(value.subscriptions.length ? { subscriptions: value.subscriptions } : {}),
     ...(Object.keys(value.gone).length ? { subscriptions_gone: value.gone } : {}),
     ...(value.choice ? { app_subscription: value.choice } : {}),
+    ...(value.rules.length ? { rules: value.rules } : {}),
+    ...(Object.keys(value.rulesGone).length ? { rules_gone: value.rulesGone } : {}),
   });
-  const isEmpty = value => !value.subscription_url && isDefaultApps(value.apps) && !value.subscriptions.length && !Object.keys(value.gone).length && !value.choice;
+  const isEmpty = value => !value.subscription_url && isDefaultApps(value.apps) && !value.subscriptions.length && !Object.keys(value.gone).length && !value.choice && !value.rules.length && !Object.keys(value.rulesGone).length;
   const writeValue = (owner, value) => {
     const empty = isEmpty(value);
     syncStore.writeState(db, stateKey(owner), empty ? null : stored(value), sessionSecret);
@@ -850,6 +856,103 @@ function createVpn({
     return getApps(owner);
   }
 
+  // ---- The own rules ("Own rules" in docs/design/android-vpn.md) ----
+  // The profile text as served: the cached copy with the person's own rules before all of its rules. Kept per subscription until the copy or the rules change.
+  const served = new Map();
+  function withRules(owner, id, cache) {
+    const { rules } = readValue(owner);
+    if (!rules.length) return { text: cache.text, sha256: cache.sha256, changed: false };
+    const mark = `${cache.sha256}\0${JSON.stringify(rules)}`;
+    const slot = `${owner}\0${id}`;
+    let kept = served.get(slot);
+    if (!kept || kept.mark !== mark) {
+      const made = ownRules.applyRules(cache.text, rules);
+      const changed = made.text !== cache.text;
+      kept = { mark, value: { text: made.text, sha256: changed ? sha256(made.text) : cache.sha256, changed, ...(changed ? { content_key: contentKeyOf(made.text) } : {}) } };
+      served.set(slot, kept);
+    }
+    return kept.value;
+  }
+  // The groups of the profile the phones use (none without a copy): what a rule may name besides DIRECT and REJECT.
+  const phoneGroups = owner => {
+    const cache = readCache(owner, appId(owner));
+    return cache && cache.text && Array.isArray(cache.groups) ? cache.groups.filter(ownRules.groupNameOk) : [];
+  };
+  // The list as the screens show it: one row per (type, value), newest first; `applied` is false when the profile in use has no such group.
+  function rulesView(owner) {
+    const groups = phoneGroups(owner);
+    const rows = ownRules.effective(readValue(owner).rules).sort((a, b) => b.at - a.at)
+      .map(({ by: _by, ...rule }) => ({ ...rule, applied: ownRules.applies(rule, groups) }));
+    return { rules: rows, groups, max: ownRules.LIMITS.max };
+  }
+  const invalid = (code, message) => new VpnError(code, message);
+  function checkTarget(owner, target) {
+    if (typeof target !== 'string' || !ownRules.groupNameOk(target) || !(ownRules.BUILT_IN.includes(target) || phoneGroups(owner).includes(target))) {
+      throw invalid('VPN_RULE_TARGET_UNKNOWN', 'The profile has no such group');
+    }
+    return target;
+  }
+  function commitRules(owner, value, next) {
+    const before = appliedText(owner);
+    writeValue(owner, { ...value, rules: next.rules, rulesGone: next.gone });
+    settingChanged(GROUP);
+    if (appliedText(owner) !== before) tell(owner, 'vpn-profile');
+  }
+  // The hash of what the phones get now, to know whether a change of the rules changes it.
+  const appliedText = owner => {
+    const id = appId(owner);
+    const cache = readCache(owner, id);
+    return cache && cache.text ? withRules(owner, id, cache).sha256 : '';
+  };
+  // { type: 'host' | 'suffix' | 'ip', value, target }: a rule for the same match is replaced.
+  function addRule(owner, body) {
+    const input = isObject(body) ? body : {};
+    if (!ownRules.TYPES.includes(input.type)) throw invalid('VPN_RULE_INVALID', 'Choose what the rule matches');
+    const match = ownRules.cleanValue(input.type, input.value);
+    if (!match) {
+      throw invalid('VPN_RULE_VALUE_INVALID', input.type === 'ip' ? 'Enter a valid IP address' : input.type === 'suffix' ? 'This domain is shared by many owners and cannot be a whole-domain rule' : 'Enter a valid host name');
+    }
+    const target = checkTarget(owner, input.target);
+    const value = readValue(owner);
+    const same = value.rules.filter(rule => rule.type === input.type && rule.value === match);
+    if (!same.length && ownRules.effective(value.rules).length >= ownRules.LIMITS.max) throw new VpnError('VPN_RULE_LIMIT', 'There are too many own rules: delete some first', 409);
+    const newest = same.reduce((best, rule) => (!best || rule.at > best.at ? rule : best), null);
+    const rule = { id: newest ? newest.id : newId(), type: input.type, value: match, target, at: stampOf(newest), by: selfId() };
+    const gone = { ...value.rulesGone };
+    delete gone[rule.id];
+    commitRules(owner, value, { rules: [...value.rules.filter(item => !same.includes(item)), rule].sort((a, b) => (a.id < b.id ? -1 : 1)), gone: withGone(gone, same.filter(item => item.id !== rule.id), now()) });
+    return { ...rulesView(owner), id: rule.id };
+  }
+  const withGone = (gone, rules, at) => {
+    const next = { ...gone };
+    for (const rule of rules) next[rule.id] = { at: Math.max(at, rule.at + 1), by: selfId() };
+    return next;
+  };
+  const ruleById = (value, id) => {
+    const rule = value.rules.find(item => item.id === id);
+    if (!rule) throw new VpnError('VPN_RULE_NOT_FOUND', 'No such rule', 404);
+    return rule;
+  };
+  // { target }: another route for the same match.
+  function updateRule(owner, id, body) {
+    const value = readValue(owner);
+    const old = ruleById(value, id);
+    return addRule(owner, { type: old.type, value: old.value, target: isObject(body) ? body.target : undefined });
+  }
+  // Deletes every entry of the rule's match (two devices may each have added one).
+  function removeRule(owner, id) {
+    const value = readValue(owner);
+    const old = ruleById(value, id);
+    const same = value.rules.filter(rule => rule.type === old.type && rule.value === old.value);
+    commitRules(owner, value, { rules: value.rules.filter(rule => !same.includes(rule)), gone: withGone(value.rulesGone, same, now()) });
+    return rulesView(owner);
+  }
+  // The whole rule set of the profile in use, for tcli (names, types and values only).
+  function ruleSet(owner) {
+    const cache = readCache(owner, appId(owner));
+    return cache && cache.text ? ownRules.ruleRows(cache.text, readValue(owner).rules) : null;
+  }
+
   // The engine's copy of the profile of subscription `id` (the default unless told), { text, sha256, content_key }, or null: never fetches (the engine proxy follows the
   // content the phone gets: it restarts when the key changes, not for a changed comment). A copy cached before the key existed gets its key from its text (kept
   // for the last text of each subscription, so a tick does not parse again).
@@ -865,7 +968,9 @@ function createVpn({
     }
     // `quiet`: the last change of the content was a quiet one (the engine proxy's core then takes it in place, "Lifecycle" in docs/design/vpn-engine-core.md); `quiet_since`: ms, or null.
     const last = Array.isArray(cache.changes) && cache.changes.length ? cache.changes[cache.changes.length - 1] : null;
-    return { text: cache.text, sha256: cache.sha256, content_key: key, quiet: Boolean(last && last.quiet === true), quiet_since: Number.isFinite(cache.quiet_since) ? cache.quiet_since : null };
+    const made = withRules(owner, id, cache);
+    if (made.changed) key = made.content_key;
+    return { text: made.text, sha256: made.sha256, content_key: key, quiet: Boolean(last && last.quiet === true), quiet_since: Number.isFinite(cache.quiet_since) ? cache.quiet_since : null };
   }
 
   // The refresh of the page's "Update now" and of the app's "Update": the answer is the view; a failure is in `profile.error`.
@@ -887,7 +992,8 @@ function createVpn({
       throw new VpnError('VPN_PROFILE_UNAVAILABLE', cache && cache.error ? cache.error.message : 'The subscription could not be fetched', 502);
     }
     if (taken && cache.quiet_since) { const { quiet_since: _gone, ...rest } = cache; writeCache(owner, id, rest); }
-    return { text: cache.text, sha256: cache.sha256, subscription: id };
+    const made = withRules(owner, id, cache);
+    return { text: made.text, sha256: made.sha256, subscription: id };
   }
 
   // ---- The profile address for another app ----
@@ -968,7 +1074,7 @@ function createVpn({
     const refused = () => Object.assign(new Error('INVALID_SYNC_VALUE'), { statusCode: 400 });
     const mine = readValue(name);
     if (value === null || value === undefined) {
-      writeValue(name, { subscription_url: '', ...hoursOf(null), apps: appsOf(null), ...listsOf(mine), choice: mine.choice });
+      writeValue(name, { subscription_url: '', ...hoursOf(null), apps: appsOf(null), ...listsOf(mine), choice: mine.choice, rules: mine.rules, rulesGone: mine.rulesGone });
       writeCache(name, DEFAULT_ID, null);
       if (mine.subscription_url && appId(name) === DEFAULT_ID) tell(name, 'vpn-profile');
       if (!isDefaultApps(mine.apps)) tell(name, 'vpn-apps');
@@ -982,20 +1088,24 @@ function createVpn({
     const hours = hoursOf(value);
     const incoming = cleanSubscriptions(value.subscriptions, value.subscriptions_gone);
     const theirs = cleanChoice(value.app_subscription);
-    if (!incoming || theirs === null) throw refused();
+    const theirRules = ownRules.cleanRules(value.rules, value.rules_gone);
+    if (!incoming || theirs === null || !theirRules) throw refused();
+    const rules = ownRules.mergeRules({ rules: mine.rules, gone: mine.rulesGone }, theirRules, { now: now() });
+    const textBefore = appliedText(name);
     const merged = mergeSubscriptions(listsOf(mine), incoming, { now: now() });
     const inUse = appIdOf(name, mine);
     const inUseBefore = targetOf(name, inUse);
     const old = readConfig(name);
     const oldApps = mine.apps;
-    writeValue(name, { subscription_url: address, ...hours, apps, ...merged, choice: mergeChoice(mine.choice, theirs) });
+    writeValue(name, { subscription_url: address, ...hours, apps, ...merged, choice: mergeChoice(mine.choice, theirs), rules: rules.rules, rulesGone: rules.gone });
+    const rulesChanged = textBefore && appliedText(name) !== textBefore;
     for (const entry of mine.subscriptions) if (!merged.subscriptions.some(item => item.id === entry.id)) writeCache(name, entry.id, null); // deleted elsewhere
     if (JSON.stringify(oldApps) !== JSON.stringify(apps)) tell(name, 'vpn-apps');
     if (!address) writeCache(name, DEFAULT_ID, null);
     // A new address: the fetch tells the app when it brings the profile.
     else if (!old || old.subscription_url !== address) setImmediate(() => { refresh(name).catch(() => {}); });
     const now_ = appId(name);
-    if (now_ !== inUse || (now_ === DEFAULT_ID && !address && old)) tell(name, 'vpn-profile'); // another subscription for the phones, or none
+    if (now_ !== inUse || (now_ === DEFAULT_ID && !address && old) || rulesChanged) tell(name, 'vpn-profile'); // another subscription for the phones, none, or other rules
     // The phones' subscription has no copy here (chosen or edited elsewhere): fetched now; the fetch tells the app.
     const target = targetOf(name, now_);
     if (now_ !== DEFAULT_ID && target && !readCache(name, now_) && (now_ !== inUse || !inUseBefore || inUseBefore.url !== target.url)) {
@@ -1010,7 +1120,9 @@ function createVpn({
     const mine = readValue(name);
     const theirs = isObject(value) ? cleanChoice(value.app_subscription) : undefined;
     const newer = Boolean(mine.choice && theirs !== null && (!theirs || subNewer(mine.choice, theirs)));
-    return newer || !sameSubscriptions(incoming, mergeSubscriptions(listsOf(mine), incoming, { now: now() }));
+    const theirRules = isObject(value) ? ownRules.cleanRules(value.rules, value.rules_gone) : { rules: [], gone: {} };
+    const rulesAhead = Boolean(theirRules) && JSON.stringify(theirRules) !== JSON.stringify(ownRules.mergeRules({ rules: mine.rules, gone: mine.rulesGone }, theirRules, { now: now() }));
+    return newer || rulesAhead || !sameSubscriptions(incoming, mergeSubscriptions(listsOf(mine), incoming, { now: now() }));
   }
 
   return {
@@ -1018,6 +1130,7 @@ function createVpn({
     exportForSync, importFromSync, aheadOfSync, owner: ownerOf,
     list, addSubscription, updateSubscription, removeSubscription, refreshSubscription, subscriptionState, ensureProfile,
     appId, appList, useSubscription, subscriptionDetail,
+    rulesView, addRule, updateRule, removeRule, ruleSet,
   };
 }
 

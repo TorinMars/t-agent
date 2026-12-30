@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	"tagent-core/capture"
+	"tagent-core/routes"
 	"tagent-core/uid"
 
 	"github.com/metacubex/mihomo/common/utils"
@@ -24,9 +25,9 @@ import (
 )
 
 // Start opens the tun listener with `options` (the `tun` block of the config, with its file descriptor) and the capturing tunnel.
-func Start(options LC.Tun, manager *capture.Manager, uids *uid.Client) (io.Closer, error) {
+func Start(options LC.Tun, manager *capture.Manager, uids *uid.Client, record *routes.Recorder) (io.Closer, error) {
 	options.Enable = true
-	return sing_tun.New(options, &captureTunnel{Tunnel: tunnel.Tunnel, providers: tunnel.Tunnel, manager: manager, uids: uids})
+	return sing_tun.New(options, &captureTunnel{Tunnel: tunnel.Tunnel, providers: tunnel.Tunnel, manager: manager, uids: uids, record: record})
 }
 
 type captureTunnel struct {
@@ -34,6 +35,18 @@ type captureTunnel struct {
 	providers P.Tunnel
 	manager   *capture.Manager
 	uids      *uid.Client
+	record    *routes.Recorder
+}
+
+// noteSource keeps the app of a connection for the route log. Asked once per source address, and only while connections are recorded.
+func (t *captureTunnel) noteSource(metadata *C.Metadata) {
+	if !t.record.Recording() || !metadata.SourceValid() {
+		return
+	}
+	source := metadata.SourceAddress()
+	if !t.record.Seen(source) {
+		t.record.Source(source, t.uidOf(metadata))
+	}
 }
 
 func (t *captureTunnel) uidOf(metadata *C.Metadata) int {
@@ -61,6 +74,7 @@ func (t *captureTunnel) RuleUpdateCallback() *utils.Callback[P.RuleProvider] {
 }
 
 func (t *captureTunnel) HandleUDPPacket(packet C.UDPPacket, metadata *C.Metadata) {
+	t.noteSource(metadata)
 	if t.manager.Routing().Mode != "" {
 		metadata, _ = t.routed(metadata)
 	}
@@ -71,6 +85,7 @@ func (t *captureTunnel) HandleUDPPacket(packet C.UDPPacket, metadata *C.Metadata
 }
 
 func (t *captureTunnel) HandleTCPConn(conn net.Conn, metadata *C.Metadata) {
+	t.noteSource(metadata)
 	id := -1
 	if t.manager.Enabled() || t.manager.Routing().Mode != "" {
 		metadata, id = t.routed(metadata)

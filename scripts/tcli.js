@@ -83,9 +83,9 @@ Groups
            get, set, clear
            (tcli clip help)
 
-  vpn      read the phone VPN's log (engine and
-           phone events) and a summary of how it
-           works (tcli vpn help)
+  vpn      the phone VPN's log, recent connections
+           and routing rules (read only), and a
+           summary (tcli vpn help)
 
   crash    crashes of the Android app, grouped
            and read back to source names, from

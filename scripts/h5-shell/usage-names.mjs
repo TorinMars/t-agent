@@ -187,7 +187,7 @@ const LABELS = {
   'h5-start-command-recent': 'Recent', 'h5-start-command-toggle': 'Command', 'h5-study-another': 'Another round', 'h5-study-backspace': 'Backspace', 'h5-study-close': 'Close',
   'h5-study-close-empty': 'Close', 'h5-study-done': 'Done', 'h5-study-error-close': 'Close', 'h5-study-first': 'First try', 'h5-study-grade': 'Grade the word', 'h5-study-hint': 'Hint',
   'h5-study-idk': 'I don\'t know', 'h5-study-more': '5 more new words', 'h5-study-next-word': 'Next word', 'h5-study-retry': 'Try again', 'h5-study-speak': 'Tap to play',
-  'h5-study-tag': 'New word', 'h5-study-tile': 'Letter tile', 'h5-subscription-add': 'Add subscription', 'h5-subscription-cancel': 'Cancel', 'h5-subscription-delete': 'Delete',
+  'h5-study-tag': 'New word', 'h5-study-tile': 'Letter tile', 'h5-subscription-add': 'Add subscription', 'h5-vpn-rule-delete': 'Delete', 'h5-subscription-cancel': 'Cancel', 'h5-subscription-delete': 'Delete',
   'h5-subscription-edit': 'Edit', 'h5-subscription-refresh': 'Update now', 'h5-subscription-save': 'Add', 'h5-subscriptions-close': 'Close', 'h5-switcher-clear': 'Clear list',
   'h5-task-add': 'New session', 'h5-task-dialog-cancel': 'Close', 'h5-task-dialog-ok': 'Move', 'h5-task-item': 'Open a task', 'h5-task-list-more': 'List options', 'h5-task-more': 'Task actions',
   'h5-task-rename-close': 'Close terminals and rename', 'h5-task-rename-folder-show': 'Rename the folder too', 'h5-task-search-clear': 'Clear search', 'h5-term-menu-cancel': 'Cancel',

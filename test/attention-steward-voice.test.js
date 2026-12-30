@@ -404,3 +404,44 @@ test('a reading elsewhere on the page stops the cloud one', async () => {
   claimReading('learn');
   assert.equal(rig.ended, 1);
 });
+
+test('a voice conversation holds other sound back from its start to its end', () => {
+  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '../scripts/h5-shell/steward-voice.mjs'), 'utf8');
+  assert.match(source, /const unhush = win\.VoiceInput\.holdSound \? win\.VoiceInput\.holdSound\(\) : \(\) => \{\};/);
+  assert.match(source, /onEnd: reason => \{\s+unhush\(\);/);
+});
+
+test('in the Android app an answer plays through Web Audio and pauses other sound only while it plays', async () => {
+  const { webAudioElement } = await cloudModule();
+  const log = [];
+  let node = null;
+  class Context {
+    constructor() { this.destination = {}; }
+    resume() { return Promise.resolve(); }
+    decodeAudioData(bytes) { return Promise.resolve({ bytes }); }
+    createBufferSource() { node = { connect() {}, start: () => log.push('start'), stop: () => log.push('stop') }; return node; }
+  }
+  const element = webAudioElement({ Context, hold: () => { log.push('hold'); return () => log.push('release'); } });
+  element.onplaying = () => log.push('playing');
+  element.onended = () => log.push('ended');
+
+  element.src = 'data:audio/wav;base64,AAAA'; // the priming silence
+  await element.play();
+  assert.deepEqual(log, []);
+
+  element.src = { arrayBuffer: async () => new ArrayBuffer(4) };
+  await element.play();
+  assert.deepEqual(log.splice(0), ['hold', 'start', 'playing']);
+  node.onended();
+  assert.deepEqual(log.splice(0), ['stop', 'release', 'ended']);
+
+  await element.play();
+  element.pause();
+  element.pause();
+  assert.deepEqual(log.splice(0), ['hold', 'start', 'playing', 'stop', 'release']);
+
+  const late = element.play(); // stopped before the audio is decoded: nothing sounds
+  element.pause();
+  await late;
+  assert.deepEqual(log, []);
+});

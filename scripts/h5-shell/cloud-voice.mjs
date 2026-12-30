@@ -211,14 +211,63 @@ export function createCloudVoice({
   };
 }
 
+// The "audio element" of the Android app. A WebView's <audio> takes the phone's audio focus for good with a sound of more than a few seconds, so music
+// would never come back after an answer. Web Audio takes none: `hold()` pauses other sound while the answer plays and returns what lets it go on
+// ("Other sound while the microphone records" in docs/design/input.md). It takes the reading's Blob as `src`, with the surface `read` and `prime` use.
+export function webAudioElement({ Context, hold }) {
+  let context = null;
+  let source = null;
+  let unhold = null;
+  let turn = 0;
+  const halt = () => {
+    turn += 1;
+    if (source) {
+      source.onended = null;
+      try { source.stop(); } catch { /* over */ }
+      source = null;
+    }
+    if (unhold) { unhold(); unhold = null; }
+  };
+  const element = {
+    src: '', onplaying: null, onended: null, onerror: null,
+    pause: halt,
+    async play() {
+      halt();
+      const mine = turn;
+      const data = element.src;
+      if (!context) context = new Context();
+      void context.resume();
+      if (!data || typeof data.arrayBuffer !== 'function') return; // the silence of `prime`: the context is running now
+      const buffer = await context.decodeAudioData(await data.arrayBuffer());
+      if (mine !== turn) return;
+      source = context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(context.destination);
+      source.onended = () => {
+        if (mine !== turn) return;
+        halt();
+        if (element.onended) element.onended();
+      };
+      unhold = hold();
+      source.start();
+      if (element.onplaying) element.onplaying();
+    },
+  };
+  return element;
+}
+
 // The page's one.
 let shared = null;
 export function cloudVoice() {
   if (shared) return shared;
   const able = typeof window !== 'undefined' && typeof window.Audio === 'function' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function';
+  // The Android app (it has the `tagentMic` listener): see webAudioElement.
+  const inApp = typeof window !== 'undefined' && Boolean(window.tagentMic && window.VoiceInput && window.AudioContext);
+  const player = inApp
+    ? { makeAudio: () => webAudioElement({ Context: window.AudioContext, hold: window.VoiceInput.holdSound }), createUrl: blob => blob, revokeUrl: () => {} }
+    : { makeAudio: able ? () => new window.Audio() : null, createUrl: blob => URL.createObjectURL(blob), revokeUrl: url => URL.revokeObjectURL(url) };
   shared = createCloudVoice({
-    fetchImpl: (...args) => window.fetch(...args), makeAudio: able ? () => new window.Audio() : null,
-    createUrl: blob => URL.createObjectURL(blob), revokeUrl: url => URL.revokeObjectURL(url),
+    fetchImpl: (...args) => window.fetch(...args), ...player,
     silenceDevice: () => {
       const speech = synth();
       try { if (speech) speech.cancel(); else nativeVoice().stop(); } catch { /* nothing to stop */ }

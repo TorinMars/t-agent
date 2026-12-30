@@ -168,6 +168,7 @@ On `/api/tasks`, `/v1/tasks` (token scope `terminal:execute`, the token's own ta
 | `GET /history?before=<uuid>&limit=<n>&fill=1` | `{ messages: [{ uuid, type, message, parent_tool_use_id, timestamp, tool_use_result? }], next }`, limit 100 (at most 500), `fill` optional ("History"); no picture data, the sizes of the person's pictures; compressed |
 | `GET /pictures/<message id>/<index>` | The bytes of one picture of the person's message ("Pictures of the person's messages"); 404 `CHAT_PICTURE_NOT_FOUND` |
 | `POST /messages` | `{ id, text, images?: [{ media_type, data }], files?: [{ name, media_type, data } \| { path }], priority?: 'next' \| 'later' }` -> 202 `{ id, queued }`; 200,000 characters, "Attachments", 50 queued and 64 MiB of attachments in the queue |
+| `POST /rewind/edit` | `{ message_id }` -> `{ ok, count, stopped }`, "Edit" of a sent message ([claude-chat-history.md](claude-chat-history.md)); capability `terminal:claude-chat-edit`; 409 `CHAT_SESSION_BUSY` (with `message`), `CHAT_REWIND_MID_TURN`, `CHAT_REWIND_COMPACTED`, 404 `CHAT_REWIND_NOT_FOUND` |
 | `DELETE /queue/<id>` | `{ ok: true }`, 409 `MESSAGE_NOT_QUEUED` |
 | `POST /queue/<id>/now` | `{ ok: true }`, "Send now"; 409 `MESSAGE_NOT_QUEUED` or `CHAT_NOTHING_TO_MOVE` (with `message`) |
 | `POST /interrupt` | `{ ok: true }`; the queue stays |

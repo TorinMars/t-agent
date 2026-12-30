@@ -382,7 +382,7 @@ test('Recording starts on a page that has no API helper or Modal (the page has n
 
 // The page's shell takes the presses of the session's microphone (scripts/h5-shell/voice-hold.mjs: hold to talk with the choice bubbles). voice-input.js
 // offers each press as the event `voice-press` and leaves a taken one alone; the controller does the rest.
-function pressHarness() {
+function pressHarness(extra = {}) {
   const vm = require('vm');
   const fs = require('fs');
   const path = require('path');
@@ -419,14 +419,60 @@ function pressHarness() {
     CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init.detail; } },
     crypto: require('crypto').webcrypto, console, setTimeout, clearTimeout,
     notify() {},
+    ...extra,
   };
   sandbox.window = sandbox;
   sandbox.AudioContext = FakeContext;
   vm.runInNewContext(source, sandbox);
   const control = sandbox.VoiceInput.attach({ textarea, button, refocus: false });
   const ticks = async () => { for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve)); };
-  return { handlers, classes, state, button, textarea, control, ticks };
+  return { handlers, classes, state, button, textarea, control, ticks, sandbox };
 }
+
+test('Other sound is held back while the microphone records, in the Android app only', async () => {
+  const told = [];
+  const listeners = {};
+  const doc = { hidden: false, getElementById: () => null, addEventListener: (type, fn) => { listeners[type] = fn; } };
+  const h = pressHarness({ document: doc, tagentMic: { postMessage: text => told.push(text) }, addEventListener() {} });
+  const show = hidden => { doc.hidden = hidden; listeners.visibilitychange(); };
+
+  // From the press on, and given back once however the recording ends.
+  for (const end of [() => h.control.stop(), () => h.control.cancel()]) {
+    told.length = 0;
+    void h.control.start();
+    assert.deepEqual(told, ['hold'], 'asked at the press, before the microphone is live');
+    await h.ticks();
+    end();
+    assert.deepEqual(told, ['hold', 'release']);
+    h.control.cancel();
+    await h.ticks();
+    assert.deepEqual(told, ['hold', 'release']);
+  }
+
+  // A conversation holds over several recordings; a hidden page holds nothing.
+  told.length = 0;
+  const release = h.sandbox.VoiceInput.holdSound();
+  for (let turn = 0; turn < 2; turn += 1) {
+    void h.control.start();
+    await h.ticks();
+    h.control.cancel();
+  }
+  assert.deepEqual(told, ['hold'], 'not given back between turns');
+  show(true);
+  assert.deepEqual(told, ['hold', 'release']);
+  show(false);
+  assert.deepEqual(told, ['hold', 'release', 'hold']);
+  release();
+  release();
+  assert.deepEqual(told, ['hold', 'release', 'hold', 'release']);
+
+  // A browser has no listener: nothing happens, and recording still works.
+  const plain = pressHarness();
+  void plain.control.start();
+  await plain.ticks();
+  plain.control.cancel();
+  plain.sandbox.VoiceInput.holdSound()();
+});
 
 test('A press is offered first: taken, the button does nothing for it and its click; not taken, it starts and its click says nothing new', async () => {
   const h = pressHarness();

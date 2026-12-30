@@ -3,7 +3,7 @@
 
 Usage: python3 -I apps/input-shared/fetch.py [name ...]      (no name: every pin)
 
-Each pin of apps/input-shared/pins.json ends up in <vendor>/<name>/<version>/. An archive is
+Each pin of apps/input-shared/pins.json ends up in <vendor>/<name>/<version>/ (a .txt pin as that one file). An archive is
 downloaded into its own new folder, checked against its SHA-256 before anything
 reads it, unpacked into a new folder with every member checked, and only then
 moved into place. Nothing inside a download is ever run. A git pin is fetched at
@@ -91,7 +91,10 @@ def fetch_archive(pin, staging):
         archive = os.path.join(downloads, posixpath.basename(pin["url"]))
         print("  downloading " + pin["url"], flush=True)
         download(pin["url"], archive, pin["sha256"])
-        (unpack_zip if archive.endswith(".zip") else unpack_tar)(archive, staging)
+        if archive.endswith(".txt"):
+            shutil.move(archive, os.path.join(staging, posixpath.basename(archive)))
+        else:
+            (unpack_zip if archive.endswith(".zip") else unpack_tar)(archive, staging)
     finally:
         shutil.rmtree(downloads, ignore_errors=True)
 

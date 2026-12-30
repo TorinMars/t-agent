@@ -15,6 +15,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.switchmaterial.SwitchMaterial
 import local.tagent.android.core.ImeBridge
 import local.tagent.android.keyboard.core.FetchState
@@ -26,6 +27,7 @@ import local.tagent.android.keyboard.ime.label
 import local.tagent.android.rime.Dictionary
 import local.tagent.android.rime.DictionaryDownload
 import local.tagent.android.rime.RimeHost
+import local.tagent.android.rime.WordFrequency
 
 /** The settings: turning the keyboard on, and what it does with what is typed. */
 class KeyboardSettingsActivity : AppCompatActivity() {
@@ -59,12 +61,14 @@ class KeyboardSettingsActivity : AppCompatActivity() {
     // The switches live in the app's main process (ImeBridgeProvider): tcli phone reads and changes them there.
     private var voiceOn = true
     private var clipOn = true
+    private var startIn = STARTS.first().first
 
     private fun readSwitches() = Thread {
-        val (voice, clip) = BridgeClient.settings(applicationContext)
+        val settings = BridgeClient.settings(applicationContext)
         runOnUiThread {
-            voiceOn = voice
-            clipOn = clip
+            voiceOn = settings.voice
+            clipOn = settings.clipSend
+            startIn = settings.start ?: startIn
             show()
         }
     }.start()
@@ -119,8 +123,12 @@ class KeyboardSettingsActivity : AppCompatActivity() {
                 R.string.input_choose_title, if (current) R.string.input_choose_done else R.string.input_choose_hint, R.string.input_choose_action, enabled && !current,
             ) { manager.showInputMethodPicker() },
         )
+        rows.addView(
+            row(R.string.input_start_title, STARTS.first { it.first == startIn }.second, R.string.input_start_action) { chooseStart() },
+        )
         rows.addView(section(R.string.input_section_dictionary))
         rows.addView(dictionaryRow())
+        rows.addView(wordsRow())
         rows.addView(
             row(R.string.input_notices_title, R.string.input_notices_hint, R.string.input_notices_action) {
                 startActivity(Intent(this, NoticesActivity::class.java))
@@ -143,6 +151,38 @@ class KeyboardSettingsActivity : AppCompatActivity() {
         }
         setContentView(scroll)
         ViewCompat.requestApplyInsets(scroll)
+    }
+
+    private fun chooseStart() {
+        val names = STARTS.map { getString(it.second) }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.input_start_title)
+            .setSingleChoiceItems(names, STARTS.indexOfFirst { it.first == startIn }) { dialog, chosen ->
+                startIn = STARTS[chosen].first
+                Thread { BridgeClient.setStart(applicationContext, startIn) }.start()
+                dialog.dismiss()
+                show()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** The English word frequency list (FrequencyWords, CC BY-SA 4.0): what orders the suggestions. */
+    private fun wordsRow(): View {
+        val root = RimeHost.root(this)
+        val installed = WordFrequency.installed(root, DictionaryDownload.WORDS_SHA256)
+        val dictionary = Dictionary.installed(root, DictionaryDownload.SHA256)
+        val busy = DictionaryFetch.state is FetchState.Downloading || DictionaryFetch.state is FetchState.Installing
+        val hint = when {
+            installed -> R.string.input_frequency_installed
+            busy -> R.string.input_dictionary_downloading
+            DictionaryFetch.wordsFailed -> R.string.input_dictionary_failed
+            dictionary -> R.string.input_frequency_missing
+            else -> R.string.input_frequency_with_dictionary
+        }
+        // Without the dictionary its button fetches both.
+        val action = if (installed || !dictionary) null else R.string.input_dictionary_action
+        return row(R.string.input_frequency_title, hint, action, !busy) { DictionaryFetch.start(this) }
     }
 
     /** The dictionary (rime-ice, GPL-3.0): where it comes from and what it is, before the person downloads it. */
@@ -212,5 +252,10 @@ class KeyboardSettingsActivity : AppCompatActivity() {
             addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(View(context).apply { setBackgroundColor(color(R.color.input_line)) }, LinearLayout.LayoutParams(MATCH_PARENT, dp(1)))
         }
+    }
+
+    private companion object {
+        // The values of the app's setting (KeyboardSettings.STARTS) with their names.
+        val STARTS = listOf("english" to R.string.input_mode_english, "chinese" to R.string.input_start_chinese, "last" to R.string.input_start_last)
     }
 }

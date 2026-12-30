@@ -91,4 +91,14 @@
     <string name="input_bar_dictionary_offer">中文输入需要词库（约 16 MB，GPL-3.0）</string>
     <string name="input_bar_dictionary_failed">下载未完成。</string>
     <string name="input_bar_dictionary_retry">重试</string>
+    <string name="input_bar_words_offer">英文联想需要一个小下载（约 0.6 MB，CC BY-SA 4.0）</string>
+    <string name="input_start_title">启动语言</string>
+    <string name="input_start_chinese">中文</string>
+    <string name="input_start_last">上次使用</string>
+    <string name="input_start_action">选择</string>
+    <string name="input_frequency_title">英文联想：FrequencyWords（CC BY-SA 4.0）</string>
+    <string name="input_frequency_installed">已安装。词语顺序来自 Hermit Dave 的 FrequencyWords。</string>
+    <string name="input_frequency_missing">约 0.6 MB，先从你的 T-Agent 下载，不行则从 github.com/hermitdave/FrequencyWords 下载。</string>
+    <string name="input_frequency_with_dictionary">随词库一起下载（约 0.6 MB）。</string>
+    <string name="input_notices_frequency">英文联想：词语顺序来自 Hermit Dave 的 FrequencyWords（https://github.com/hermitdave/FrequencyWords），由 OpenSubtitles 2018 生成。内容以 CC BY-SA 4.0 许可发布（https://creativecommons.org/licenses/by-sa/4.0/）。该文件原样使用，仅用于给词库中的词语排序。它不在应用内，而是下载到本机。</string>
 </resources>

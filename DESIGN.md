@@ -221,7 +221,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.386.0 English learning mode in Claude chats (words marked in replies, your English checked, an English coach to ask); Whole translation shows without Reading help; releases run targeted tests only. The database schema is new: older versions cannot open it afterwards.
 > v2.387.0 Long background tasks in a Claude chat show a progress bar (count, failures, time left); tests report by themselves, other commands with tcli progress.
 > v2.387.1 The progress bar finds the task of a redirected command on Linux too.
 > v2.388.0 A background result in a Claude chat is one line that does not move the view; reading help and translation stay on your reply; no more stray rows for commands.
@@ -241,3 +240,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.399.0 The Android app includes the T-Input keyboard for Chinese pinyin and English (dictionary downloaded on first use), and T-Input's code, Mac input method included, lives in this repository
 > v2.400.0 Voice input in T-Input (mic key on Android, right Option on the Mac) and automatic sending of phone copies to the shared clipboard; fixes the app list tests
 > v2.400.1 T-Input offers its dictionary right on the keyboard and gets it from your own T-Agent first, so Chinese typing no longer needs a hidden setup step
+> v2.400.2 A swipe up on the Recent row opens the recent sessions list on phones and tablets

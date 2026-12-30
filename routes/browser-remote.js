@@ -1,6 +1,6 @@
 // The routes of "another computer's browser" under /v1/browser-remote ("Another computer's browser" in docs/design/browser-app-remote.md). Link
 // tokens only: who is calling is the service link of the token (its instance id and name), never a value of the body.
-//  The browser computer (the one with T-Agent Browser; services/browser-bridge.js runs the command):
+//  The browser computer (the one with T-Browser; services/browser-bridge.js runs the command):
 //   GET  /info                       { exists, allowed, browsers? }: with the switch off only whether there is a browser
 //   POST /cmd                        { method, params, timeout_ms, session: { task_id, terminal_id, grant_id?, name, task_title, agent } }
 //   GET  /cmd/:wait_id?wait_ms=&task_id=&terminal_id=

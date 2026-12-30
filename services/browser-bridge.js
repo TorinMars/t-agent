@@ -53,7 +53,7 @@ const RELOAD_EVERY_MS = 10 * 60_000;
 const RELOAD_TRIES = 3;
 
 const KEY = 'browser_ext_v1';
-// 2.6 (T-Agent Browser, docs/design/browser-app-engine-connection.md): a paired browser is of one kind. Rows written before the field existed
+// 2.6 (T-Browser, docs/design/browser-app-engine-connection.md): a paired browser is of one kind. Rows written before the field existed
 // are `extension`. The app's socket sends this fixed Origin (a custom scheme no web page can claim); the extension's starts with chrome-extension://.
 const KINDS = ['extension', 'app'];
 const APP_ORIGIN = 't-agent-browser://app';
@@ -198,6 +198,9 @@ function validName(value) {
   if (!name || /[\r\n\u0000-\u001f\u007f]/.test(name) || [...name].length > 60) return null;
   return name;
 }
+
+// A pairing keeps the name it was made with. The app's old default name is shown as its new one; a name the person typed stays.
+const shownName = entry => (normalizeKind(entry.kind) === 'app' && entry.name === 'T-Agent Browser' ? 'T-Browser' : entry.name);
 
 function createBrowserBridge({
   db,
@@ -353,17 +356,17 @@ function createBrowserBridge({
     const browserId = `br_${randomBytes(6).toString('hex')}`;
     const at = new Date(now()).toISOString();
     list.push({
-      browser_id: browserId, kind: entryKind, name: validName(name) || (entryKind === 'app' ? 'T-Agent Browser' : 'Chrome'), token_hash: hashToken(token), created_at: at, last_seen_at: null,
+      browser_id: browserId, kind: entryKind, name: validName(name) || (entryKind === 'app' ? 'T-Browser' : 'Chrome'), token_hash: hashToken(token), created_at: at, last_seen_at: null,
       version: cleanText(version, 32) || null, user_agent: cleanText(userAgent, 300) || null,
     });
     writeStore(list);
-    log(`Browser ${entryKind} paired: ${validName(name) || (entryKind === 'app' ? 'T-Agent Browser' : 'Chrome')} (${browserId})`);
+    log(`Browser ${entryKind} paired: ${validName(name) || (entryKind === 'app' ? 'T-Browser' : 'Chrome')} (${browserId})`);
     return { token, browser_id: browserId, server_name: serverName() };
   }
 
   // ── Browsers ──
   // The default kind (browser_default_v1): when a browser of that kind is connected, the newest of them; else the newest of all. The choice can also
-  // be the T-Agent Browser of a linked computer (`computer`: { instance_id, name }): then no browser of this computer is the default.
+  // be the T-Browser of a linked computer (`computer`: { instance_id, name }): then no browser of this computer is the default.
   function readDefault() {
     try {
       const row = db.prepare('SELECT value FROM system_state WHERE key = ?').get(DEFAULT_KEY);
@@ -400,7 +403,7 @@ function createBrowserBridge({
   function describe(entry, active) {
     const conn = connections.get(entry.browser_id);
     return {
-      browser_id: entry.browser_id, kind: normalizeKind(entry.kind), name: entry.name, version: (conn && conn.version) || entry.version || null,
+      browser_id: entry.browser_id, kind: normalizeKind(entry.kind), name: shownName(entry), version: (conn && conn.version) || entry.version || null,
       created_at: entry.created_at || null, last_seen_at: conn ? new Date(conn.lastMessageAt).toISOString() : entry.last_seen_at || null,
       online: Boolean(conn), active: Boolean(conn && active && conn === active),
       connected_at: conn ? new Date(conn.connectedAt).toISOString() : null,
@@ -828,15 +831,15 @@ function createBrowserBridge({
     const remote = context && context.remote;
     // A terminal of this computer whose choice is a linked computer's browser never falls back to one here (the relay sends it there).
     if (!remote && wanted === undefined && context && context.terminal_id && defaultComputer()) {
-      return Promise.reject(new BridgeError('REMOTE_UNSUPPORTED', `This is not available with another computer’s browser yet (T-Agent Browser on ${defaultComputer().name}). Nothing was sent. For this, use a browser of this computer with --browser.`, 400));
+      return Promise.reject(new BridgeError('REMOTE_UNSUPPORTED', `This is not available with another computer’s browser yet (T-Browser on ${defaultComputer().name}). Nothing was sent. For this, use a browser of this computer with --browser.`, 400));
     }
     if (remote) {
-      // Another computer only ever gets T-Agent Browser, never the Chrome extension.
+      // Another computer only ever gets T-Browser, never the Chrome extension.
       const apps = [...connections.values()].filter(item => item.kind === 'app');
       conn = wanted === undefined ? apps.sort((a, b) => b.connectedAt - a.connectedAt)[0] || null : apps.find(item => item.browserId === wanted) || null;
-      if (!conn) return Promise.reject(ERRORS.BROWSER_NOT_CONNECTED('T-Agent Browser is not connected on the browser computer: open it there.'));
+      if (!conn) return Promise.reject(ERRORS.BROWSER_NOT_CONNECTED('T-Browser is not connected on the browser computer: open it there.'));
       if (!conn.features.has(FEATURE.SESSION_BIND) || !conn.features.has(FEATURE.APPROVAL)) {
-        return Promise.reject(new BridgeError('REMOTE_OLDER', 'T-Agent Browser on the browser computer is too old for this: update it there.', 409));
+        return Promise.reject(new BridgeError('REMOTE_OLDER', 'T-Browser on the browser computer is too old for this: update it there.', 409));
       }
     } else if (wanted !== undefined) {
       conn = typeof wanted === 'string' ? connections.get(wanted) : null;

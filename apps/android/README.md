@@ -179,7 +179,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/ClipboardTile.kt` | The Quick Settings tile "Send clipboard" |
 | `app/src/main/java/local/tagent/android/ImeBridgeProvider.kt` | The keyboard's door to the main process (not exported): a speech token, copied text for the shared clipboard, the switches, the sync of the learned words |
 | `app/src/main/java/local/tagent/android/UserWordsBridge.kt` | The requests of the word sync to the main engine, with the app's login; the words pass through a file of the app |
-| `app/src/main/java/local/tagent/android/BrowserSettingsActivity.kt` | The Browser screen of App settings: turn T-Agent Browser on, open it, make it the default browser |
+| `app/src/main/java/local/tagent/android/BrowserSettingsActivity.kt` | The Browser screen of App settings: turn T-Browser on, open it, make it the default browser |
 | `app/src/main/java/local/tagent/android/BrowserSyncProvider.kt` | The browser's door to the main process for bookmark sync (not exported): asks the engine for a bookmark-sync token with the app's login and leaves it, with the engine's address, in a private file |
 | `app/src/main/java/local/tagent/android/core/BrowserSyncLink.kt` | Pure. That file, when a token is kept or asked for again, and what an answer without a token means |
 | `app/src/main/java/local/tagent/android/ClipboardActivity.kt` | The Shared clipboard screen of App settings |
@@ -332,7 +332,7 @@ The resources are in `app/src/main/res` (strings, T-Music's strings in `strings_
 
 ## The keyboard
 
-`browser/` (T-Agent Browser, in the process `:browser`, its resources named `browser_`) is a library module of the same APK ("The phone browser joins the app" in `docs/design/app-merge.md`; how it works: `docs/design/browser-app-android.md`). It is off until the person turns it on under App settings, Browser.
+`browser/` (T-Browser, in the process `:browser`, its resources named `browser_`) is a library module of the same APK ("The phone browser joins the app" in `docs/design/app-merge.md`; how it works: `docs/design/browser-app-android.md`). It is off until the person turns it on under App settings, Browser.
 
 `keyboard/` (the input method T-Input, in the process `:ime`) and `rime/` (librime through JNI and the dictionary download) are library modules of the same APK ("T-Input" in `docs/design/input.md`). Gradle builds librime from pinned sources (`rime/native/build.py`; the pins are in `../input-shared/pins.json`), so a build also needs Python 3, NDK 27.2.12479018 and CMake 3.31.6; the sources are fetched once into `~/.local/share/t-agent/input-vendor` (about 1 GB). `./gradlew ... -PnoNative` skips the native code for JVM tests only.
 

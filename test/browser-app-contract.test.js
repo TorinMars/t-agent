@@ -1,4 +1,4 @@
-// The files the server and T-Agent Browser must agree on: copies in lib/browser-app-contract/, kept by scripts/sync-browser-app-contract.js.
+// The files the server and T-Browser must agree on: copies in lib/browser-app-contract/, kept by scripts/sync-browser-app-contract.js.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

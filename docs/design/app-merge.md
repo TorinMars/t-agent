@@ -37,7 +37,7 @@ docs/design/             browser-app-*.md, input-*.md
 - **Recommendation:** keyboard and browser are Android library modules. Their manifests declare the service and the activities with their own `android:process`; `:app` only depends on them. The rule "`core/` is plain Kotlin without Android imports, with unit tests" applies to each.
 - `apps/browser` keeps its own `package.json`. Electron must never become a dependency of the root `package.json`: every engine runs `npm ci` there.
 - The copies go away. The browser imports `lib/browser-shared/`, the Chrome extension's recorder and the page's theme, icons and dictionary from their real paths, and its build packs what it needs. The four files of `lib/browser-app-contract/` move to `lib/` and have one copy. `sync-from-t-agent.js`, `sync-browser-app-contract.js` and their tests are removed.
-- The section "T-Agent Browser lives in t-browser" of `AGENTS.md` is removed.
+- The section "T-Browser lives in t-browser" of `AGENTS.md` is removed.
 
 ## Bringing the history over
 
@@ -74,7 +74,7 @@ t-agent's `test/i18n.test.js` will fail on the imported code: Chinese in `zh-Han
 
 - One package: `local.tagent.android`. `local.tinput.android` and `local.tagent.browser` are dropped.
 - The keyboard appears in Android's keyboard list as "T-Input" from the T-Agent app.
-- The browser has its own launcher entry, label and icon ("T-Agent Browser"), its own `taskAffinity`, and the `VIEW http/https` filters for the default-browser role.
+- The browser has its own launcher entry, label and icon ("T-Browser"), its own `taskAffinity`, and the `VIEW http/https` filters for the default-browser role.
 - The browser needs Android 10 (the browser role); the app supports Android 8. **Recommendation:** disable the browser's components by a resource flag below API 29.
 - Signing: unchanged. There is no `signing.properties`, so releases are signed with the building machine's debug key. Keep that key: an update must have the same one. Back it up; with a keyboard and a browser inside, losing it means reinstalling and losing app data. The APK is public, the key is not.
 - Who has the old apps: the emulator has `local.tagent.browser` (a test build) and not `local.tinput.android`. The owner says T-Input is installed by nobody, and t-browser's Android app was never released. The owner's phone was not checked.
@@ -223,7 +223,7 @@ The phone browser's version is the app's (`VERSION.json`), no longer t-browser's
 By "The gate for new features" in [apps-and-navigation.md](apps-and-navigation.md):
 
 - **New app `input`** ("Keyboard"). App, not core. Not pinned by code. Its own page `app:input`: the Mac install and update state, and the door to the phone's native screen (`openApp:input`). Platforms web, android, macos. Default off.
-- **T-Agent Browser:** **recommendation:** extend the existing `browser` entry ("Browser extension", retitled "Browser") with the android platform, not a second entry. The phone's browser settings are a part of that page and a native screen. Agent control on the phone is off by default and switched only by the person.
+- **T-Browser:** **recommendation:** extend the existing `browser` entry ("Browser extension", retitled "Browser") with the android platform, not a second entry. The phone's browser settings are a part of that page and a native screen. Agent control on the phone is off by default and switched only by the person.
 - **Shared clipboard:** "Send what I copy" is a device setting of the existing `clipboard` app.
 - **Voice:** the existing voice settings. No new Settings group.
 - Every new setting goes into `lib/settings-registry.js` or is listed there with its reason; keyboard and microphone switches are for the person only. New server keys into `lib/server-state-keys.js`. Text in English and Chinese, Android strings in `values` and `values-zh`.

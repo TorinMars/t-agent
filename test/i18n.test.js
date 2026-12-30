@@ -203,7 +203,7 @@ test('h5 shell: every text the Material UI shell shows has a Chinese translation
     for (const match of attention.matchAll(/\b(?:\w+|label):\s*'([A-Z][^']*)'/g)) found.add(unescape(match[1]));
     for (const match of attention.matchAll(/\bt\('([^']*)'\)/g)) found.add(unescape(match[1]));
   }
-  const SAME = /^(Tasks|T-Attention|Esc|Tab|Ctrl|Alt|Shift|Enter|Paste|Image|English|\^C|Anthropic|DeepSeek|GLM|VS Code|Claude|Claude Code|Telegram|App ID)$/; // product names are the same in Chinese
+  const SAME = /^(Tasks|T-Attention|Esc|Tab|Ctrl|Alt|Shift|Enter|Paste|Image|English|\^C|Anthropic|DeepSeek|GLM|VS Code|Claude|Claude Code|Telegram|App ID|T-Browser)$/; // product names are the same in Chinese
   const missing = [...found].filter(text => /[A-Za-z]{3}/.test(text) && !text.includes('${') && !SAME.test(text) && I18n.t(text) === text);
   assert.ok(found.size > 60, `found ${found.size} texts to look at`);
   assert.deepEqual(missing, []);
@@ -326,7 +326,7 @@ test('android: every string, plural and array has its Chinese, with the same pla
       count++;
       if (!zh.has(key)) { problems.push(`${file}: ${key} has no Chinese`); continue; }
       if (JSON.stringify(placeholders(texts)) !== JSON.stringify(placeholders(zh.get(key)))) problems.push(`${file}: ${key} placeholders ${placeholders(texts)} vs ${placeholders(zh.get(key))}`);
-      if (!zh.get(key).every(text => HAN.test(text) || !/[A-Za-z]{3}/.test(text.replace(/%\d+\$[a-z]|T-Agent|T-Music|VPN|mihomo|Clash/g, '')))) problems.push(`${file}: ${key} is not Chinese`);
+      if (!zh.get(key).every(text => HAN.test(text) || !/[A-Za-z]{3}/.test(text.replace(/%\d+\$[a-z]|T-Agent|T-Browser|T-Music|VPN|mihomo|Clash/g, '')))) problems.push(`${file}: ${key} is not Chinese`);
     }
     for (const key of zh.keys()) if (!en.has(key)) problems.push(`${file}: ${key} is only in Chinese`);
   }

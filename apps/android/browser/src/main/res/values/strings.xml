@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="browser_app_name">T-Agent Browser</string>
+    <string name="browser_app_name">T-Browser</string>
     <string name="browser_address_hint">Search or type an address</string>
     <string name="browser_reload">Reload</string>
     <string name="browser_stop">Stop</string>

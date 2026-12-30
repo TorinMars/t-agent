@@ -1,4 +1,4 @@
-// The session computer's side of "another computer's browser" (docs/design/browser-app-remote.md): it finds the T-Agent Browsers of linked computers,
+// The session computer's side of "another computer's browser" (docs/design/browser-app-remote.md): it finds the T-Browsers of linked computers,
 // sends a session's command to one over its service link, and shows the browser's questions on this computer's pages. routes/browser-remote.js of
 // the other computer answers.
 //  - a chosen computer that cannot be reached or does not allow it is an error, never another browser;
@@ -66,7 +66,7 @@ function createBrowserRemoteClient({
     return entry;
   }
 
-  // The linked computers for the settings page and `tcli browser status`: those with a T-Agent Browser (now, or when last seen) and those
+  // The linked computers for the settings page and `tcli browser status`: those with a T-Browser (now, or when last seen) and those
   // too old to say. { instance_id, computer, state: 'online' | 'offline' | 'not_allowed' | 'older', browsers }
   async function linked({ fresh = false } = {}) {
     const seen = access.read().seen;

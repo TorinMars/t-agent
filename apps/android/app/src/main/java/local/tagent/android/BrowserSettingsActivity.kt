@@ -4,7 +4,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import local.tagent.android.browser.BrowserComponent
 
 /**
- * App settings › Browser ("The phone browser joins the app" in docs/design/app-merge.md): the switch that turns T-Agent Browser on (its launcher icon and the
+ * App settings › Browser ("The phone browser joins the app" in docs/design/app-merge.md): the switch that turns T-Browser on (its launcher icon and the
  * link filters; off until then), a button that opens it, and Android's question about the default browser. Android 10 or later.
  */
 class BrowserSettingsActivity : SettingsScreen() {

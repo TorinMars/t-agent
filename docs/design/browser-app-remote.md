@@ -2,13 +2,13 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-A session on one linked computer (the **session computer**) uses T-Agent Browser on another (the **browser computer**) with `tcli browser`. The person answers the browser's questions on the session computer's pages or in that browser.
+A session on one linked computer (the **session computer**) uses T-Browser on another (the **browser computer**) with `tcli browser`. The person answers the browser's questions on the session computer's pages or in that browser.
 
 Code: `services/browser-remote-client.js` (session computer), `routes/browser-remote.js` (`/v1/browser-remote`, both directions), `services/browser-remote-access.js` (the state), `lib/browser-remote-rules.js` (capability, methods, messages), and the parts of `services/browser-bridge.js`, `browser-approvals.js`, `browser-sessions.js`, `browser-tab-care.js` and `routes/browser-ext.js` named below. Test: `test/browser-remote.test.js`. Nothing in the app or the extension changed.
 
 ## The switch
 
-"Let my other computers use this browser" (Settings → Apps and plugins → Browser → Other computers), off by default, `system_state` `browser_remote_v1` (device scope, never synced). It covers T-Agent Browser only (paired browsers of kind `app`), never the Chrome extension. With it off a linked computer learns only `{ exists: true, allowed: false }`, and commands, waits and answers are refused (`REMOTE_NOT_ALLOWED`).
+"Let my other computers use this browser" (Settings → Apps and plugins → Browser → Other computers), off by default, `system_state` `browser_remote_v1` (device scope, never synced). It covers T-Browser only (paired browsers of kind `app`), never the Chrome extension. With it off a linked computer learns only `{ exists: true, allowed: false }`, and commands, waits and answers are refused (`REMOTE_NOT_ALLOWED`).
 
 **Guard.** `PUT /api/browser-ext/remote-access` is behind the page's login and same-origin gate like every setting. It also refuses a route run in-process for an agent (`lib/internal-request.js`, so `tcli settings`) and a request with terminal headers (`PERSON_ONLY`). No linked engine has a way to it: it is not on the list of `routes/device-settings.js`, and `/v1` has no route for it. In the registry of `tcli settings` it is `browser.remote-access`, level `page`. As with every page setting, in the access mode "local access only" a program on the computer can call the page's API.
 

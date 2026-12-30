@@ -14,7 +14,7 @@ import { agoText } from './browser-ext-model.mjs';
 import { say } from './BrowserExtSettings.jsx';
 import { inAndroidApp } from './android-apps.mjs';
 
-// T-Agent Browser of the Android app, on the Browser app's page (`app:browser`, "The phone browser joins the app" in docs/design/app-merge.md). It is turned on,
+// T-Browser of the Android app, on the Browser app's page (`app:browser`, "The phone browser joins the app" in docs/design/app-merge.md). It is turned on,
 // opened and made the default browser on the phone, on its own native screen. The phones that sync their bookmarks with this engine are listed here
 // ("Bookmark sync of the phone browser" in docs/design/browser-app-data.md).
 const PHONES = '/api/browser-ext/phones';
@@ -65,7 +65,7 @@ function Phones({ opened }) {
 export function BrowserPhoneSettings({ ui, opened }) {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-      <Section id="browser-phone" title="T-Agent Browser on Android">
+      <Section id="browser-phone" title="T-Browser on Android">
         <Hint>{t('The Android app has its own web browser, off until you turn it on in the app. It does not read the sign-in of the T-Agent page, but a serious flaw in the browser engine could reach the app’s data.')}</Hint>
         <Hint>{t('Its bookmarks sync with your T-Agent. Cookies, history and saved logins stay on the phone.')}</Hint>
         {inAndroidApp() ? (

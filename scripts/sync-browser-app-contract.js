@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Copy the files that the server and the T-Agent Browser app must agree on into lib/browser-app-contract/ (lib/browser-app-contract/README.md).
+// Copy the files that the server and the T-Browser app must agree on into lib/browser-app-contract/ (lib/browser-app-contract/README.md).
 // They belong to the t-browser repository (main/<name>); the copies here are byte-identical and are never edited by hand.
 //
 //   node scripts/sync-browser-app-contract.js [--from <dir>]          write the copies

@@ -49,9 +49,9 @@ test('every error code tcli browser can meet has a hint', () => {
   assert.deepEqual(missing, [], `add a hint to lib/browser-error-hints.js for: ${missing.join(', ')}`);
 });
 
-// T-Agent Browser lives in t-browser: its commands fail('CODE', ...) like the extension's.
+// T-Browser lives in t-browser: its commands fail('CODE', ...) like the extension's.
 const BROWSER = process.env.T_BROWSER_DIR;
-test('every error code of the commands of T-Agent Browser has a hint', { skip: !BROWSER && 'set T_BROWSER_DIR to a t-browser checkout' }, () => {
+test('every error code of the commands of T-Browser has a hint', { skip: !BROWSER && 'set T_BROWSER_DIR to a t-browser checkout' }, () => {
   const codes = all(fs.readFileSync(path.join(BROWSER, 'main', 'bridge-commands.js'), 'utf8'), /\bfail\('([A-Z][A-Z0-9_]+)'/g);
   assert.ok(codes.length > 0);
   assert.deepEqual([...new Set(codes)].filter(code => !hintFor(code)), []);

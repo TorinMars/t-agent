@@ -1,4 +1,4 @@
-# The contract between T-Agent Browser and the server
+# The contract between T-Browser and the server
 
 `bookmarks.js`, `tab-model.js`, `search-engines.js` and `diag-scrub.js` belong to the t-browser repository (`TorinMars/t-browser`, `main/<name>`). They define what the app and the server must agree on: the shape of a bookmark record with its merge rule, and the cleaning of a diagnostics event. `services/browser-bookmarks.js` and `services/browser-diag.js` load them from here.
 

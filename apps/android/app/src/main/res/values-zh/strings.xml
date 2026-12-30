@@ -938,16 +938,16 @@
 
     <!-- The shared clipboard (ClipboardActivity.kt and the one-tap send). -->
     <string name="settings_browser">浏览器</string>
-    <string name="settings_browser_off">T-Agent 浏览器未启用</string>
-    <string name="settings_browser_on">T-Agent 浏览器已启用</string>
-    <string name="settings_browser_default">T-Agent 浏览器是默认浏览器</string>
+    <string name="settings_browser_off">T-Browser未启用</string>
+    <string name="settings_browser_on">T-Browser已启用</string>
+    <string name="settings_browser_default">T-Browser是默认浏览器</string>
     <string name="settings_browser_unsupported">需要 Android 10 或更高版本</string>
-    <string name="settings_browser_switch">T-Agent 浏览器</string>
+    <string name="settings_browser_switch">T-Browser</string>
     <string name="settings_browser_switch_detail">网页浏览器，在主屏幕有自己的图标</string>
     <string name="settings_browser_open">打开浏览器</string>
     <string name="settings_browser_open_action">打开</string>
     <string name="settings_browser_default_title">默认浏览器</string>
-    <string name="settings_browser_is_default">其他应用的链接用 T-Agent 浏览器打开</string>
+    <string name="settings_browser_is_default">其他应用的链接用 T-Browser打开</string>
     <string name="settings_browser_not_default">不是默认浏览器，点按后选择</string>
     <string name="settings_browser_note">浏览器与 T-Agent 页面分开运行，不读取页面的登录信息。它们仍属于同一个应用，因此网页引擎的严重漏洞可能接触到应用的数据。</string>
     <string name="settings_keyboard">键盘</string>

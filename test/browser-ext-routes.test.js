@@ -229,7 +229,8 @@ test('appFacts: the app is found in ~/Applications or /Applications on macOS onl
   const home = '/Users/x';
   const has = list => path => list.includes(path);
   assert.deepEqual(appFacts({ home, platform: 'darwin', exists: has([]) }), { app_installed: false, app_profile_dir: '' });
-  assert.deepEqual(appFacts({ home, platform: 'darwin', exists: has(['/Users/x/Applications/T-Agent Browser.app']) }), { app_installed: true, app_profile_dir: '/Users/x/Library/Application Support/T-Agent Browser/Default' });
-  assert.equal(appFacts({ home, platform: 'darwin', exists: has(['/Applications/T-Agent Browser.app']) }).app_installed, true);
+  assert.deepEqual(appFacts({ home, platform: 'darwin', exists: has(['/Users/x/Applications/T-Browser.app']) }), { app_installed: true, app_profile_dir: '/Users/x/Library/Application Support/T-Agent Browser/Default' });
+  assert.equal(appFacts({ home, platform: 'darwin', exists: has(['/Applications/T-Browser.app']) }).app_installed, true);
+  assert.equal(appFacts({ home, platform: 'darwin', exists: has(['/Applications/T-Agent Browser.app']) }).app_installed, true, 'the app under its old name');
   assert.equal(appFacts({ home, platform: 'linux', exists: () => true }).app_installed, false);
 });

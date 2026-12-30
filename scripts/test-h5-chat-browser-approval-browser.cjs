@@ -107,7 +107,7 @@ async function run(browser, base, chat, wide, lang = 'en') {
     assert.equal(await card.locator('.h5-ask-title').textContent(), 'Claude wants to click “Submit for approval” in the browser');
     assert.match(await card.locator('.h5-ask-left').textContent(), /^4:\d\d left to answer$/);
     assert.equal(await card.locator('.h5-ask-element').textContent(), 'ButtonSubmit for approval');
-    assert.match(unmarked(await card.locator('.h5-ask-site').textContent()), /^expense\.example\.com · T-Agent Browser/);
+    assert.match(unmarked(await card.locator('.h5-ask-site').textContent()), /^expense\.example\.com · T-Browser/);
     assert.equal(await page.locator('.h5-chat-waiting-you').count(), 1);
   } else {
     assert.deepEqual(await card.locator('.h5-ask-button').allTextContents(), ['\u62d2\u7edd', '\u603b\u662f\u5141\u8bb8\u5728\u6b64\u7f51\u7ad9', '\u5141\u8bb8\u4e00\u6b21']);

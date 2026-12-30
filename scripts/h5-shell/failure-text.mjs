@@ -13,7 +13,7 @@ export const CODE_SENTENCES = Object.freeze({
   REMOTE_TIMEOUT: 'That device did not answer in time. Try again.',
   REMOTE_TUNNEL_BUSY: 'The link to that device is busy. Try again in a moment.',
   REMOTE_UNSUPPORTED: 'That is not available with another computer’s browser yet. Use a browser of this computer.',
-  REMOTE_OLDER: 'That computer runs an older version. Update T-Agent and T-Agent Browser there.',
+  REMOTE_OLDER: 'That computer runs an older version. Update T-Agent and T-Browser there.',
   REMOTE_UNREACHABLE: 'That computer’s browser cannot be reached. Check that the computer is on and linked.',
   REMOTE_LOST: 'The connection dropped while the command ran. It may still have run: check the page.',
   REMOTE_UNKNOWN_COMPUTER: 'The link does not say which computer it is. Unlink and link the two computers again.',

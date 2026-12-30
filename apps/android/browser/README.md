@@ -1,4 +1,4 @@
-# T-Agent Browser for Android
+# T-Browser for Android
 
 The phone browser, a library module of the T-Agent app (`:browser`, one APK, package `local.tagent.android`), in the process `:browser`. How it works, what the first phase has and what is left out: [docs/design/browser-app-android.md](../../../docs/design/browser-app-android.md); how it sits in the app: "The phone browser joins the app" in [docs/design/app-merge.md](../../../docs/design/app-merge.md). Its bookmarks sync with T-Agent ("Bookmarks and sync" in that document); nothing else does: `core/BookmarkSync.kt` is the pure logic, `data/EngineTransport.kt` the network and the link the app's main process writes.
 

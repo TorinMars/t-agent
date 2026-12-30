@@ -45,7 +45,7 @@ data class SettingsState(
     /** The keyboard (T-Input): turned on in Android's list, and the one in use. */
     val keyboardOn: Boolean = false,
     val keyboardChosen: Boolean = false,
-    /** T-Agent Browser: possible on this Android version, turned on, and the default browser. */
+    /** T-Browser: possible on this Android version, turned on, and the default browser. */
     val browserSupported: Boolean = true,
     val browserOn: Boolean = false,
     val browserDefault: Boolean = false,

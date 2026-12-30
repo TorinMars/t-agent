@@ -242,7 +242,7 @@ const REVIEWED_ROUTES = new Set([
 // assets by their fixed names, and held browser app source archives by their SHA-256; no task or terminal ids. Link tokens only with scope `files:read`, and only while this engine is the main one.
 // /setting-requests: the person's answer from a linked engine's page to a waiting request (routes/setting-requests.js): link tokens only, and the route
 // itself refuses a request of a task hidden from the link.
-// /browser-bookmarks: the bookmarks of T-Agent Browser between linked engines (routes/bookmark-sync.js): the person's own bookmarks, sealed; no
+// /browser-bookmarks: the bookmarks of T-Browser between linked engines (routes/bookmark-sync.js): the person's own bookmarks, sealed; no
 // task or terminal ids, and link tokens only.
 // /browser-remote: names no task of this engine (a linked computer's own session ids, and interrupting one of its sessions only reaches a session that used
 // that link's browser).

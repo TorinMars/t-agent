@@ -175,7 +175,7 @@ const browserBridge = require('./services/browser-bridge').getBrowserBridge();
 const browserRecordings = require('./services/browser-recordings').getBrowserRecordings();
 const browserExtRoutes = require('./routes/browser-ext');
 app.use('/api/browser-ext/pair', browserExtRoutes.createBrowserPairRouter({ bridge: () => browserBridge }));
-// The bookmark sync of T-Agent Browser: the app's pairing token is the credential, this machine only.
+// The bookmark sync of T-Browser: the app's pairing token is the credential, this machine only.
 app.use('/api/browser-ext/bookmarks', browserExtRoutes.createBrowserBookmarksRouter({ bridge: () => browserBridge, bookmarks: () => require('./services/browser-bookmarks').getBrowserBookmarks() }));
 // The bookmark sync of the phone browser (routes/phone-bookmarks.js): reachable over the network, a per-phone token is the credential; before the session.
 app.use('/api/phone-bookmarks', require('./routes/phone-bookmarks').createPhoneBookmarksSyncRouter({
@@ -184,7 +184,7 @@ app.use('/api/phone-bookmarks', require('./routes/phone-bookmarks').createPhoneB
   allowed: req => getClientAuth().accessMode() === 'remote' || require('./services/client-auth').isLocalInitialization(req),
   addressOf: req => require('./lib/client-ip').clientIp(req, { trusted: trustedProxy() }),
 }));
-// `tcli browser diag` (routes/browser-diag.js): what T-Agent Browser recorded, read from the main engine; before the relay of `tcli browser`.
+// `tcli browser diag` (routes/browser-diag.js): what T-Browser recorded, read from the main engine; before the relay of `tcli browser`.
 app.use('/api/tcli', require('./routes/browser-diag').createBrowserDiagRelayRouter());
 // Another computer's browser (docs/design/browser-app-remote.md): the switch's state, and the client of linked computers' browsers.
 const browserRemote = {
@@ -1052,7 +1052,7 @@ server.listen(config.port, config.host, () => {
   require('./services/task-order').getTaskOrder().start();
   // The settings linked devices keep as one set follow the links from here on (services/settings-sync.js).
   if (config.settingsSyncEnabled) require('./services/settings-sync').getSettingsSync().start();
-  // The bookmarks of T-Agent Browser between linked engines (services/bookmark-chunk-sync.js).
+  // The bookmarks of T-Browser between linked engines (services/bookmark-chunk-sync.js).
   if (config.settingsSyncEnabled) require('./services/bookmark-chunk-sync').getBookmarkChunkSync().start();
   // The daily refresh of the rule sets that were imported from an address (services/android-skip-rules.js).
   require('./services/android-skip-rules').getAndroidSkipRules().start();
@@ -1086,7 +1086,7 @@ server.listen(config.port, config.host, () => {
   // The answers and new cards that wait for the main engine (its outbox) are made before the helper starts, so a restart sends them at once.
   require('./services/learn-main').getLearnMain().outbox();
   require('./services/personal-home').getPersonalHome().start();
-  // The diagnostics of T-Agent Browser are kept on the main engine; the other engines hand theirs over (services/browser-diag.js).
+  // The diagnostics of T-Browser are kept on the main engine; the other engines hand theirs over (services/browser-diag.js).
   require('./services/personal-home').getPersonalHome().register('browser-diag', { allow: require('./services/browser-diag').allowsHomeRequest });
   // The T-Attention tasks follow the main engine from here on (services/attention-main.js): a task of this engine from before moves there, and a session of
   // another engine can get the prompt of a schedule.

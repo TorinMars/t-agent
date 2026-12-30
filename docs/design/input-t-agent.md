@@ -11,7 +11,7 @@
   T-Agent and the real key never leaves it (`services/speech.js`, `public/js/voice-input.js`). An engine with no settings borrows them from a linked
   one. The route needs the page's login cookie and same-origin proof, so **a native app cannot call it today**.
 - **Pairing.** Phone apps scan a `t-agent://pair?d=...` QR code and get the full login cookie in a web view (`services/app-pairing.js`).
-  T-Agent Browser trades an 8-character one-time code for its own bearer token, stored hashed, revocable (`services/browser-bridge.js`).
+  T-Browser trades an 8-character one-time code for its own bearer token, stored hashed, revocable (`services/browser-bridge.js`).
 - **Bookmark sync** (t-browser). App to engine: its bearer token, this computer only, records split into buckets, only differing buckets sent. Engine
   to engine: sealed requests between linked engines, merged per record with tombstones.
 - **Settings sync.** One value per setting group, the newest wins. Good for settings, wrong for word lists (a whole list would replace another).

@@ -3,7 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// The phone browser (T-Agent Browser): its activity and WebViews, in the process :browser ("The phone browser joins the app" in docs/design/app-merge.md). Its
+// The phone browser (T-Browser): its activity and WebViews, in the process :browser ("The phone browser joins the app" in docs/design/app-merge.md). Its
 // resources start with browser_ so that they cannot be replaced by the app's of the same name. The app keeps its classes (proguard-rules.pro of :app).
 android {
     namespace = "local.tagent.android.browser"

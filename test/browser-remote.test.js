@@ -1,5 +1,5 @@
 // Another computer's browser ("Another computer's browser" in docs/design/browser-app-remote.md) with two stand-in computers in one process: K01 has
-// the T-Agent Browser (a fake app on the real bridge, the real /v1/browser-remote router and approvals), TM1 runs the session (the real tcli relay,
+// the T-Browser (a fake app on the real bridge, the real /v1/browser-remote router and approvals), TM1 runs the session (the real tcli relay,
 // page routes, client and approvals), and they talk over HTTP with a link token. Checks the switch, a command's round trip, the held wait, an answer
 // from the session computer and from the browser first, no other browser when it cannot be reached, what does not cross computers, the guard of
 // the switch, and the tab keys of two computers.
@@ -61,7 +61,7 @@ async function setup({ allowed = true, capable = true } = {}) {
     request, access: k.access, approvals: () => k.approvals, log,
   });
   const code = k.bridge.createPairCode().code;
-  const paired = k.bridge.pair({ code, name: 'T-Agent Browser', version: '0.9.4', kind: 'app' });
+  const paired = k.bridge.pair({ code, name: 'T-Browser', version: '0.9.4', kind: 'app' });
   const app = { handler: () => ({}) };
   const browser = await fakeExtension(kEnv.wsUrl, paired.token, { origin: APP_ORIGIN, features: APP_FEATURES, handler: (method, params, cmd) => app.handler(method, params, cmd) });
 
@@ -180,7 +180,7 @@ test('chosen but unreachable, or too old: a clear error and never another browse
     env.flags.online = false;
     const offline = await env.cmd('tabs.list');
     assert.equal(offline.body.error, 'REMOTE_UNREACHABLE');
-    assert.equal(offline.body.message, 'T-Agent Browser on K01 cannot be reached (K01 is offline). Nothing was sent to another browser.');
+    assert.equal(offline.body.message, 'T-Browser on K01 cannot be reached (K01 is offline). Nothing was sent to another browser.');
     env.flags.online = true;
     await env.kEnv.close();
     const gone = await env.cmd('tabs.list');

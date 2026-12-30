@@ -1,4 +1,4 @@
-// Bookmarks as the server and T-Agent Browser share them: the store and its merge rule (lib/browser-app-contract/bookmarks.js, a copy of
+// Bookmarks as the server and T-Browser share them: the store and its merge rule (lib/browser-app-contract/bookmarks.js, a copy of
 // t-browser's), the engine's set (services/browser-bookmarks.js) and the app's sync route. "Bookmark sync" in docs/design/browser-app-data.md.
 const test = require('node:test');
 const assert = require('node:assert/strict');

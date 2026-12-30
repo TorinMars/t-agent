@@ -30,7 +30,7 @@ Sections (`pageSections`), top to bottom:
 
 | Page | Settings | This device |
 | --- | --- | --- |
-| Browser extension (`feature:browser`) | skill switch (`browser-skill`), workflows (`browser-workflows`), site library (`browser-sites`), T-Agent Browser (`browser-app`, `browser-app-default`, `browser-app-profile`) | pairing (`browser-ext`) |
+| Browser extension (`feature:browser`) | skill switch (`browser-skill`), workflows (`browser-workflows`), site library (`browser-sites`), T-Browser (`browser-app`, `browser-app-default`, `browser-app-profile`) | pairing (`browser-ext`) |
 | T-Attention (`feature:attention`) | notifiers list (`notifier-plugins`, each opens its page), "When to tell me" (`notify-rules`), "Staying calm" (`attention-calm`), AI summary (`attention-summary`), setup guide (`attention-guide`); see "T-Attention's page" in [settings-rows.md](settings-rows.md) | — |
 | Mail (`feature:mail`, built in, has a switch) | the mailboxes, the switch and "Open inbox" (`mail-accounts`; see [mail.md](mail.md)) | — |
 | English learning (`feature:learn`, removable) | the switch (`learn-enabled`) and the line that opens the Learn settings (`learn-settings`) | — |

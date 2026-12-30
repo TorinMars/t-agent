@@ -270,11 +270,6 @@ Commands
   note <id|ref:R> "<text>"
                           a note on the task's
                           timeline
-  allow <ref>             steward only: allow once a
-                          permission request offered
-                          to it
-  leave <ref> "<why>"     steward only: leave that
-                          request to the user
   join <id|ref:R> <into>  a task made by a command of
                           the user becomes an
                           instruction on another task
@@ -954,9 +949,6 @@ async function run(argv, { env = process.env, print, printError, ask = defaultAs
       ...entry.tasks.map(task => `    #${task.id} ${STATUS_LABELS[task.status] || task.status}: ${oneLine(task.title)}`),
     ]);
     if (!lines.length) lines.push('No assignees.');
-    // What the daily brief counts: the permission requests the steward decided since midnight.
-    const today = answer.approvals_today;
-    if (today) lines.push(`Permission requests today: allowed ${today.allowed}, left to the person ${today.left}`);
     show(answer, lines.join('\n'));
     return EXIT.ok;
   }
@@ -983,16 +975,8 @@ async function run(argv, { env = process.env, print, printError, ask = defaultAs
     return EXIT.ok;
   }
 
-  if (command === 'allow' || command === 'leave') {
-    only(flags, [], command);
-    if (args.length < 1 || args.length > (command === 'allow' ? 1 : 2) || !/^[A-Za-z0-9]{1,64}$/.test(args[0])) {
-      throw new UsageError(command === 'allow' ? 'allow needs the ref of the request: t-attention allow <ref>' : 'leave needs the ref and why, in quotes: t-attention leave <ref> "<why>"');
-    }
-    const api = connect(flags, env);
-    const answer = command === 'allow' ? await api.stewardAllow(args[0]) : await api.stewardLeave(args[0], args[1] || '');
-    show(answer, command === 'allow' ? `Allowed (task #${answer.item})` : `Left to the user (task #${answer.item})`);
-    return EXIT.ok;
-  }
+  // A steward session from before approving was removed may still run these: it is told, and nothing is asked of the server.
+  if (command === 'allow' || command === 'leave') throw new UsageError(`${command} is gone: the steward no longer approves permission requests. They go to the person; do nothing about this one.`);
 
   if (command === 'note') {
     only(flags, [], command);

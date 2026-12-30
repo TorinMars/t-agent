@@ -1275,17 +1275,6 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     emit(change);
     return { item: change.item, event: change.activity.id };
   }
-  // A decision on a permission request of the task's session ("Approving for the person" in docs/design/attention-steward.md): a line of the
-  // timeline that only T-Agent writes. It changes no status and notifies nobody.
-  function addApproval(id, { decision, tool, command, reason = null }, { actor } = {}) {
-    const words = { allow: 'allowed', leave: 'left to you', timeout: 'not decided in time' }[decision];
-    if (!words) throw invalid('decision is allow, leave or timeout');
-    const text = `${words}: ${String(tool).slice(0, 200)} ${String(command || '').replace(/\s+/g, ' ').trim()}`.slice(0, LIMITS.activityText);
-    const entry = { kind: 'approval', by: 'steward', decision, tool: String(tool).slice(0, 200), command: String(command || '').slice(0, 1000), ...(reason ? { reason: String(reason).slice(0, 300) } : {}), text };
-    const change = db.transaction(() => updateRow(needItem(id), { fields: {}, context: undefined, activity: entry, tagent: null }, actor))();
-    emit(change);
-    return { item: change.item, event: change.activity.id };
-  }
   // A step of a stored report, ticked or not.
   function setReportCheck(id, body, { actor } = {}) {
     const given = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
@@ -2661,7 +2650,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   const setSessions = adapter => { promptSessions = adapter || null; };
   const setRemotePrompts = value => { remotePrompts = value || null; };
 
-  return { addSaid, addNote, addApproval, setReportCheck, handout, undoHandout, addInstruction, setInstructionSent, removeInstruction, joinCommand, splitInstruction, list, get, sourceStats, getByRef, events, detail, detailByRef, create, update, upsertByRef, remove, removeUndoable, restoreDeleted, move, onChange, onChangeInternal, listTokens, createToken, revokeToken, verifyToken, tokenActive,
+  return { addSaid, addNote, setReportCheck, handout, undoHandout, addInstruction, setInstructionSent, removeInstruction, joinCommand, splitInstruction, list, get, sourceStats, getByRef, events, detail, detailByRef, create, update, upsertByRef, remove, removeUndoable, restoreDeleted, move, onChange, onChangeInternal, listTokens, createToken, revokeToken, verifyToken, tokenActive,
     fireDue, nextDueAt, snooze, restore, runNow, runNowRecord, runs, runLog, finishScript, recoverScripts, recoverPrompts, pause, resume, stopWaiting, bound, sessionDeleted, warningsOf, preview, setSessions, setRemotePrompts, setGrants, settleGrants, grantInfo, revokeGrant, reissueGrant, timeZone: zone,
     issueTerminalToken, revokeTerminalToken, terminalTokenCount, createPairing, pairingStatus, cancelPairing, claimPairing, getGuide: guide.get, saveGuide: guide.save };
 }

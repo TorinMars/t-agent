@@ -233,7 +233,7 @@ function createClaudeChatHost({
       state: 'none', error: null, opened: false, turnStartedAt: null, turnActive: false, stateEvents: false,
       stderr: createStderrTail(), pending: new Map(), queue: [], sent: new Set(), sentQueue: '[]', calls: new Map(), sendNow: false, sendNowTimer: null, moving: null, background: new Map(), info: null, costBase: 0, resumable: false,
       records: new Set(), recycleTimer: null, delta: null, deltaTimer: null, messageIds: new Map(), lastActive: now(),
-      shells: new Map(), quiet: 0, usage: null, todos: null, reportedWaiting: false, tasks: createTasks(now), commandInfo: { terminal: [], skills: [] }, commandList: null, child: null, leaf: null, leafTimer: null,
+      shells: new Map(), quiet: 0, usage: null, todos: null, tasks: createTasks(now), commandInfo: { terminal: [], skills: [] }, commandList: null, child: null, leaf: null, leafTimer: null,
     };
     // Messages that still waited when the server stopped.
     for (const item of adapter.loadQueue?.(entry.taskId, entry.terminalId) || []) { entry.queue.push(item); entry.sent.add(item.id); }
@@ -934,23 +934,18 @@ function createClaudeChatHost({
   }
 
   // ---- requests ----
-  // `by`: who answered, when it was not the person ('steward').
-  function settle(entry, id, outcome, result, by = null) {
+  function settle(entry, id, outcome, result) {
     const pending = entry.pending.get(id);
     if (!pending) return;
     entry.pending.delete(id);
     if (pending.signal) pending.signal.removeEventListener('abort', pending.onAbort);
-    if (pending.offer) pending.offer.settled();
-    emit(entry, { type: 'request_resolved', id, outcome, ...(by ? { by } : {}) });
+    emit(entry, { type: 'request_resolved', id, outcome });
     refreshSendNow(entry);
     pending.resolve(result);
     if (entry.pending.size) return;
     if (entry.turnActive) { entry.tracker.report('start'); note(entry, 'running'); }
     else if (entry.query) { entry.tracker.report('stop'); note(entry, null); }
-    // A request that was held for the steward and settled before the person was told leaves the T-Attention task as it is.
-    const reported = entry.reportedWaiting;
-    entry.reportedWaiting = false;
-    if (reported || !pending.offer) adapter.attention({ sessionId: entry.info.session_id, state: outcome === 'cancelled' ? 'review' : 'working', request: pending.request });
+    adapter.attention({ sessionId: entry.info.session_id, state: outcome === 'cancelled' ? 'review' : 'working', request: pending.request });
     // With no turn running, no tool result and no end of a turn would take what waited for the answer.
     flushQueue(entry, 'idle');
   }
@@ -976,36 +971,13 @@ function createClaudeChatHost({
       note(entry, 'waiting');
       entry.tracker.report('attention', { kind: kind === 'question' ? 'select' : 'accept', tool: kind !== 'permission' });
       // The PreToolUse hooks of rules/claude/settings.json report a question and a plan to T-Attention themselves.
-      if (kind === 'permission') reportOrOffer(entry, pending);
-      else entry.reportedWaiting = true;
+      if (kind === 'permission') adapter.attention({ sessionId: entry.info.session_id, state: 'waiting', request });
       if (pending.signal) {
         pending.onAbort = () => { settle(entry, request.id, 'cancelled', { behavior: 'deny', message: 'The request was cancelled.' }); setState(entry); };
         if (pending.signal.aborted) pending.onAbort();
         else pending.signal.addEventListener('abort', pending.onAbort, { once: true });
       }
     });
-  }
-
-  // The person is told about a permission request at once, or the T-Attention steward is asked first ("Approving for the person" in
-  // docs/design/attention-steward.md): then `release` tells the person later, once, and only while the request still waits.
-  function reportOrOffer(entry, pending) {
-    const { request } = pending;
-    let told = false;
-    const report = () => {
-      if (told || !entry.pending.has(request.id)) return;
-      told = true;
-      entry.reportedWaiting = true;
-      adapter.attention({ sessionId: entry.info.session_id, state: 'waiting', request });
-    };
-    try {
-      pending.offer = adapter.offerPermission?.({
-        taskId: entry.taskId, terminalId: entry.terminalId, sessionId: entry.info.session_id, cwd: entry.info.cwd, request, release: report,
-        allow: () => answer(entry.taskId, entry.terminalId, request.id, { decision: 'allow' }, { actor: 'steward' }),
-      }) || null;
-    } catch (error) {
-      log.warn(`[claude-chat] a permission request was not offered: ${cleanMessage(error)}`);
-    }
-    if (!pending.offer) report();
   }
 
   function answerOf(request, body) {
@@ -1741,16 +1713,15 @@ function createClaudeChatHost({
     return { ok: true };
   }
 
-  // `actor`: set by a service of this server that answers instead of the person; a route never passes it.
-  function answer(taskId, terminalId, requestId, body, { actor = null } = {}) {
+  function answer(taskId, terminalId, requestId, body) {
     rowOf(taskId, terminalId);
     const entry = known(taskId, terminalId);
     const pending = entry && entry.pending.get(requestId);
     if (!pending) throw fail('REQUEST_GONE', 409);
     const { outcome, result, modeAfter } = answerOf(pending.request, body);
     // Only what the person does counts as their input.
-    if (!actor) adapter.input(entry.taskId, entry.terminalId);
-    settle(entry, requestId, outcome, result, actor);
+    adapter.input(entry.taskId, entry.terminalId);
+    settle(entry, requestId, outcome, result);
     if (modeAfter) {
       setInfo(entry, { permission_mode: modeAfter });
       adapter.saveSettings(entry.taskId, entry.terminalId, chosen(entry));

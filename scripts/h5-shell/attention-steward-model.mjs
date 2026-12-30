@@ -9,15 +9,8 @@ export const PERMISSIONS = Object.freeze([['default', 'Default'], ['acceptEdits'
 export const FULL = 'bypassPermissions';
 export const BLOCKED_WORDS = Object.freeze({ root: 'Claude Code does not skip permissions when it runs as root', disabled: 'Skipping permissions is turned off in this computer\u2019s Claude settings' });
 
-// What the steward may approve for the person ("Approving for the person" in docs/design/attention-steward.md): the server's levels, and what each
-// does in one sentence.
-export const APPROVAL_LEVELS = Object.freeze([['off', 'Off'], ['safe', 'Reading and tests'], ['most', 'All but what always asks me']]);
-export const APPROVAL_WORDS = Object.freeze({
-  off: 'The steward approves nothing: every request asks you.',
-  safe: 'It may allow reading in the session\u2019s folder and commands that read, test or build.',
-  most: 'It may allow anything that is not on the list of what always asks you, on its own judgement.',
-});
-// The line of a decision: { words, detail, raw }. `raw`: the detail is the request's or the steward's own words.
+// The line of a past decision on a permission request ("Permission requests of other sessions" in docs/design/attention-steward.md; none is written any more):
+// { words, detail, raw }. `raw`: the detail is the request's or the steward's own words.
 export function approvalWords({ decision, tool, command, reason } = {}) {
   if (decision === 'allow') return { words: 'The steward allowed:', detail: [tool, command].filter(Boolean).join(' '), raw: true };
   if (decision === 'leave') return reason ? { words: 'The steward left it to you:', detail: reason, raw: false } : { words: 'The steward left it to you', detail: '', raw: false };

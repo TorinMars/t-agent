@@ -8,7 +8,7 @@
 // - Speaking ("Voice conversation" in the doc), with stand-ins for window.VoiceInput and speechSynthesis: hold the tile and the box's microphone; the
 //   spoken turn's answer read once in its language, a typed one not; Stop and the setting; the conversation's loop, its ends and its keys; on a
 //   computer and, in Chinese, on a phone in touch input mode; without a way to read aloud.
-// - Approving for the person: the row "Approve for me", its confirmation, "What always asks me", and the three decisions as lines of a task's thread; on a
+// - Permission requests: the lines of past decisions (approving was removed) still drawn in a task's thread, and no row for it in the settings; on a
 //   computer and a phone, in Chinese.
 // H5_SHOT_DIR=<dir> saves screenshots.
 'use strict';
@@ -20,7 +20,6 @@ const express = require('express');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
 const { settled } = require('./browser-test-wait.cjs');
 const fx = require('../test-support/claude-chat-fixtures');
-const { ALWAYS_ASK } = require('../lib/approval-rules');
 
 const root = path.resolve(__dirname, '..');
 const SHOTS = process.env.H5_SHOT_DIR || '';
@@ -81,7 +80,7 @@ function createServer({ steward, offline = false, assignees = ASSIGNEES, items =
     res.json({ steward: state.steward });
   });
   app.patch('/api/attention/steward', json, (req, res) => { note(req);
-    state.steward = { ...state.steward, ...req.body, ...(req.body.approvals ? { approvals: { ...state.steward.approvals, ...req.body.approvals } } : {}) };
+    state.steward = { ...state.steward, ...req.body };
     res.json({ steward: state.steward });
     // As the server does: the mode goes to the session, which tells its pages.
     if (req.body.permission_mode) { chat.info.permission_mode = req.body.permission_mode; chat.push({ type: 'info', info: chat.info }); }
@@ -642,10 +641,10 @@ async function mute(browser) {
   await t.close();
 }
 
-// ── Approving for the person ──
-async function approving(browser, { phone = false, lang = 'en' } = {}) {
+// ── Past decisions on permission requests ──
+async function pastApprovals(browser, { phone = false, lang = 'en' } = {}) {
   const zh = lang === 'zh';
-  const engine = createServer({ steward: { set_up: true, session: SESSION, enabled: true, tidy: true, brief: { enabled: true, time: '09:00' }, model: null, voice: { read: true }, permission_mode: 'default', bypass_blocked: null, approvals: { level: 'off', always_ask: ALWAYS_ASK }, state: 'idle' } });
+  const engine = createServer({ steward: { set_up: true, session: SESSION, enabled: true, tidy: true, brief: { enabled: true, time: '09:00' }, model: null, voice: { read: true }, permission_mode: 'default', bypass_blocked: null, state: 'idle' } });
   const line = (id, minutes, data) => ({ id, item_id: 1, at: ago(minutes), type: 'activity', data: { kind: 'approval', by: 'steward', tool: 'Bash', command: 'npm run test:quick -- test/login.test.js', ...data } });
   engine.state.events[1] = [
     line(4, 2, { decision: 'timeout' }),
@@ -670,42 +669,16 @@ async function approving(browser, { phone = false, lang = 'en' } = {}) {
   assert.equal(words[2], zh ? '\u603b\u7ba1\u6ca1\u6709\u53ca\u65f6\u51b3\u5b9a' : 'The steward did not decide in time');
   await shot(page, `${tag}-approval-lines.png`);
   if (phone) await page.locator('#h5-desk-back').tap();
-  // The row, its confirmation and the list.
+  // The settings offer nothing to approve.
   await press(page.locator('#h5-steward'));
   await page.locator('#h5-steward-more').waitFor(WAIT);
   await press(page.locator('#h5-steward-more'));
   await press(page.locator('#h5-steward-menu [data-action="settings"]'));
-  const row = page.locator('#h5-steward-approve');
-  await row.scrollIntoViewIfNeeded();
-  assert.match(await row.textContent(), zh ? /\u5173\u95ed/ : /Off/);
-  if (phone) assert.ok(await height(page.locator('#h5-steward-always')) >= 43.99);
-  await shot(page, `${tag}-approve-row.png`);
-  await press(row);
-  await press(option(page, 'safe'));
-  await page.locator('#h5-confirm', { hasText: zh ? '\u8ba9\u603b\u7ba1\u66ff\u4f60\u5ba1\u6279\uff1f' : 'Let the steward approve for you?' }).waitFor(WAIT);
-  await shot(page, `${tag}-approve-confirm.png`);
-  await press(page.locator('#h5-confirm-cancel'));
-  await page.locator('#h5-confirm').waitFor({ state: 'detached', timeout: 10000 });
+  await page.locator('#h5-steward-mode').waitFor(WAIT);
+  assert.equal(await page.locator('#h5-steward-approve, #h5-steward-always').count(), 0);
+  await page.locator('#h5-steward-mode').scrollIntoViewIfNeeded();
+  await shot(page, `${tag}-steward-permissions.png`);
   assert.deepEqual(patched(engine), []);
-  await press(row);
-  await press(option(page, 'most'));
-  await press(page.locator('#h5-confirm-accept'));
-  await until(() => patched(engine).length === 1, 'the level is saved');
-  assert.deepEqual(patched(engine)[0], { approvals: { level: 'most' } });
-  await until(async () => (await row.textContent()).includes(zh ? '\u9664\u201c\u6c38\u8fdc\u95ee\u6211\u201d\u4ee5\u5916' : 'All but what always asks me'), 'the row says it');
-  await press(page.locator('#h5-steward-always'));
-  const list = page.locator('#h5-steward-always-list');
-  await list.waitFor(WAIT);
-  assert.equal(await list.locator('li').count(), ALWAYS_ASK.length);
-  if (zh) for (const [at, sentence] of (await list.locator('li').allTextContents()).entries()) assert.notEqual(sentence, ALWAYS_ASK[at], `untranslated: ${sentence}`);
-  await list.scrollIntoViewIfNeeded();
-  await shot(page, `${tag}-always-asks.png`);
-  // Off needs no confirmation.
-  await row.scrollIntoViewIfNeeded();
-  await press(row);
-  await press(option(page, 'off'));
-  await until(() => patched(engine).length === 2, 'off is saved');
-  assert.deepEqual(patched(engine)[1], { approvals: { level: 'off' } });
   await t.close();
 }
 
@@ -1092,9 +1065,9 @@ async function whoPhone(browser, lang) {
     await cloudNoKey(browser, 'zh', { phone: true });
     await silence(browser);
     await mute(browser);
-    await approving(browser);
-    await approving(browser, { lang: 'zh' });
-    await approving(browser, { phone: true, lang: 'zh' });
+    await pastApprovals(browser);
+    await pastApprovals(browser, { lang: 'zh' });
+    await pastApprovals(browser, { phone: true, lang: 'zh' });
     await permissions(browser, 'en');
     await permissions(browser, 'zh');
     await who(browser, 'en');

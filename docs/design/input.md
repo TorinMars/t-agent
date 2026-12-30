@@ -58,6 +58,14 @@ On the letters page a swipe up on a letter types its symbol; a tap types the let
 - A swipe is 18dp up or more, and more up than sideways. A letter is typed when the finger lifts, or as soon as another key goes down, so fast typing keeps its order.
 - Password fields: the same; nothing is learned.
 
+## Shift, caps lock and the comma (Android)
+
+The owner's request (2026-12-30).
+
+- **Shift** (`Shift` in `core/KeyboardController.kt`) is off, once or locked. A tap when off is "once", which ends after one letter. A second tap within 300 ms is "locked": caps lock, also across the ?123 page and back. A tap while locked, or a later tap while "once", turns it off. A new field or another language turns it off. The arrow is in the primary colour when on; locked has a bar under it and says so to a screen reader.
+- **In Chinese mode** the same key is there. With shift on, a letter goes straight into the field as a capital, without the pinyin engine and without suggestions, and the key caps show capitals. While pinyin is composed the key is the "'" syllable break instead; only its face changes (`relabel()` in `ime/KeyboardView.kt`), no key is replaced under a finger.
+- **The bottom row** of every page is ?123, CN/EN, comma, space, full stop, Enter. Comma and full stop are full-width in Chinese mode.
+
 ## On the Mac
 
 `npm run build:mac-input` builds `apps/input-macos/dist/T-Input.app`; installing is done by the person ([apps/input-macos/README.md](../../apps/input-macos/README.md)). Building, installing and updating it from T-Agent's page is not built yet.

@@ -7,6 +7,9 @@ enum class Language { CHINESE, ENGLISH }
 
 enum class Page { LETTERS, NUMBERS, SYMBOLS }
 
+/** The shift key: [ONCE] ends after one letter, [LOCKED] is caps lock. */
+enum class Shift { OFF, ONCE, LOCKED }
+
 /** What the keyboard does to the text field. */
 interface Host {
     fun commit(text: String)
@@ -37,13 +40,20 @@ fun opensAnew(shownOn: String?, field: String): Boolean = shownOn != field
  * The keyboard's behaviour, without any view: which page and language, the composing text and its candidates, and what each key does.
  * In a password field the engine is never touched. [engine] returns null while the dictionary is being prepared; letters then go straight through.
  */
-class KeyboardController(private val host: Host, private val words: () -> EnglishWords? = { null }, private val engine: () -> InputEngine?) {
+class KeyboardController(
+    private val host: Host,
+    private val words: () -> EnglishWords? = { null },
+    /** Milliseconds that only go forward, for the double tap on shift. */
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val engine: () -> InputEngine?,
+) {
     var language = Language.CHINESE
         private set
     var page = Page.LETTERS
         private set
-    var shift = false
+    var shift = Shift.OFF
         private set
+    private var shiftTapped = 0L
     var grid = false
         private set
     var field = Field()
@@ -104,7 +114,7 @@ class KeyboardController(private val host: Host, private val words: () -> Englis
         endWord()
         if (composing) commitRaw()
         language = start
-        shift = false
+        shift = Shift.OFF
         onChange()
     }
 
@@ -116,7 +126,7 @@ class KeyboardController(private val host: Host, private val words: () -> Englis
         if (!field.secure) engine()?.clear()
         field = next
         page = if (next.numeric) Page.NUMBERS else Page.LETTERS
-        shift = false
+        shift = Shift.OFF
         grid = false
         preedit = ""
         candidates = emptyList()
@@ -126,9 +136,12 @@ class KeyboardController(private val host: Host, private val words: () -> Englis
 
     fun letter(letter: Char) {
         touched = true
-        val engine = if (pinyin) engine() else null
+        // A capital in Chinese mode goes straight into the field, after what is composed.
+        val capital = shift != Shift.OFF
+        if (capital && composing) flush()
+        val engine = if (pinyin && !capital) engine() else null
         if (engine == null) {
-            val typed = if (shift) letter.uppercase() else letter.toString()
+            val typed = if (capital) letter.uppercase() else letter.toString()
             val words = if (suggests && page == Page.LETTERS) words() else null
             if (words == null) host.commit(typed) else {
                 if (word.isEmpty()) regionSeen = false
@@ -136,7 +149,7 @@ class KeyboardController(private val host: Host, private val words: () -> Englis
                 host.compose(word)
                 candidates = listOf(word) + words.complete(word, ENGLISH_CANDIDATES)
             }
-            shift = false
+            if (shift == Shift.ONCE) shift = Shift.OFF
         } else {
             engine.processKey(letter.code)
             read(engine)
@@ -144,14 +157,28 @@ class KeyboardController(private val host: Host, private val words: () -> Englis
         onChange()
     }
 
-    /** The key left of z: a capital in English, a syllable break while pinyin is composed. */
+    /** The key left of z is a syllable break, not shift: pinyin is being composed. */
+    val breaks get() = pinyin && composing
+
+    /** The key left of z: shift, or a syllable break while pinyin is composed. */
     fun shiftOrBreak() {
-        if (!pinyin) shift = !shift
-        else if (composing) engine()?.let {
+        if (!breaks) tapShift()
+        else engine()?.let {
             it.processKey('\''.code)
             read(it)
         }
         onChange()
+    }
+
+    // A second tap soon after the first locks; any other tap on a shift that is on turns it off.
+    private fun tapShift() {
+        val now = clock()
+        shift = when {
+            shift == Shift.OFF -> Shift.ONCE
+            shift == Shift.ONCE && now - shiftTapped <= DOUBLE_TAP_MS -> Shift.LOCKED
+            else -> Shift.OFF
+        }
+        shiftTapped = now
     }
 
     fun delete() {
@@ -196,7 +223,7 @@ class KeyboardController(private val host: Host, private val words: () -> Englis
         endWord()
         if (composing) commitRaw()
         language = if (language == Language.CHINESE) Language.ENGLISH else Language.CHINESE
-        shift = false
+        shift = Shift.OFF
         onChange()
     }
 
@@ -299,6 +326,7 @@ class KeyboardController(private val host: Host, private val words: () -> Englis
         const val BAR_CANDIDATES = 40
         const val GRID_CANDIDATES = 200
         const val ENGLISH_CANDIDATES = 20
+        const val DOUBLE_TAP_MS = 300L
         private const val MAX_PARTS = 50
     }
 }

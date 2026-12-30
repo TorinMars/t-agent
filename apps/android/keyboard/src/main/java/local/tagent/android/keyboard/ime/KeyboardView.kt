@@ -34,6 +34,7 @@ import local.tagent.android.keyboard.core.Key
 import local.tagent.android.keyboard.core.KeyboardController
 import local.tagent.android.keyboard.core.Language
 import local.tagent.android.keyboard.core.Page
+import local.tagent.android.keyboard.core.Shift
 import local.tagent.android.keyboard.core.packGrid
 import local.tagent.android.keyboard.core.rows
 import local.tagent.android.rime.RimeHost
@@ -63,11 +64,13 @@ class KeyboardView(
     private var barShown: Any? = null
     // The letter keys as drawn: a change of shift or of the next quote relabels them without rebuilding the keys under a finger.
     private val letters = mutableListOf<LetterFace>()
-    private var shiftIcon: android.widget.ImageView? = null
+    // The key left of z has two faces, the arrow and the syllable break: composing swaps them without a new key.
+    private var shiftKey: ShiftFace? = null
     // The space bar and its mic mark.
     private var space: Pair<KeyView, View>? = null
 
     private class LetterFace(val letter: Char, val key: KeyView, val face: TextView, val hint: TextView)
+    private class ShiftFace(val key: KeyView, val arrow: android.widget.ImageView, val mark: TextView)
     private var notice: String? = null
 
     init {
@@ -252,7 +255,7 @@ class KeyboardView(
         keysShown = state
         keys.removeAllViews()
         letters.clear()
-        shiftIcon = null
+        shiftKey = null
         space = null
         keys.addView(if (controller.grid) grid() else board())
         relabel()
@@ -260,13 +263,35 @@ class KeyboardView(
 
     private fun relabel() {
         for (it in letters) {
-            val shown = if (controller.shift && !controller.pinyin) it.letter.uppercase() else it.letter.toString()
+            val shown = if (controller.shift != Shift.OFF) it.letter.uppercase() else it.letter.toString()
             it.face.text = shown
             it.key.contentDescription = shown
             it.hint.text = controller.swipeText(it.letter)
         }
-        shiftIcon?.setColorFilter(context.color(if (controller.shift) R.color.input_primary else R.color.input_text_fn))
+        shiftKey?.let(::showShift)
         space?.let { (key, mark) -> offerVoice(key, mark) }
+    }
+
+    private fun showShift(face: ShiftFace) {
+        val breaks = controller.breaks
+        val locked = controller.shift == Shift.LOCKED
+        face.mark.visibility = if (breaks) View.VISIBLE else View.GONE
+        face.arrow.visibility = if (breaks) View.GONE else View.VISIBLE
+        face.arrow.setImageResource(if (locked) R.drawable.input_ic_shift_lock else R.drawable.input_ic_shift)
+        face.arrow.setColorFilter(context.color(if (controller.shift != Shift.OFF) R.color.input_primary else R.color.input_text_fn))
+        face.key.contentDescription = context.getString(
+            if (breaks) R.string.input_key_break else if (locked) R.string.input_key_shift_locked else R.string.input_key_shift,
+        )
+    }
+
+    private fun shiftKey(): KeyView {
+        val key = key(R.color.input_key_fn, context.getString(R.string.input_key_shift)) { controller.shiftOrBreak() }
+        val arrow = context.icon(R.drawable.input_ic_shift, R.color.input_text_fn)
+        val mark = context.label("'", 13f, R.color.input_text_fn)
+        key.face(arrow)
+        key.face(mark)
+        shiftKey = ShiftFace(key, arrow, mark)
+        return key
     }
 
     private fun letterKey(letter: Char): KeyView {
@@ -324,7 +349,7 @@ class KeyboardView(
 
     private fun view(key: Key): KeyView = when (key) {
         is Key.Letter -> letterKey(key.letter)
-        is Key.Symbol -> textKey(key.text, 20f, R.color.input_text, if (key.text == "\u3002" || key.text == ".") R.color.input_key_fn else R.color.input_key, key.text) {
+        is Key.Symbol -> textKey(key.text, 20f, R.color.input_text, if (key.fn || key.text == "\u3002" || key.text == ".") R.color.input_key_fn else R.color.input_key, key.text) {
             controller.symbol(key.text)
         }
         is Key.Space -> spaceKey()
@@ -385,15 +410,7 @@ class KeyboardView(
         key(background, context.getString(label), repeats, onPress).apply { face(context.icon(icon, color)) }
 
     private fun actionKey(kind: Key.Kind): KeyView = when (kind) {
-        Key.Kind.SHIFT -> if (controller.pinyin) {
-            textKey("'", 13f, R.color.input_text_fn, R.color.input_key_fn, context.getString(R.string.input_key_break)) { controller.shiftOrBreak() }
-        } else {
-            key(R.color.input_key_fn, context.getString(R.string.input_key_shift)) { controller.shiftOrBreak() }.apply {
-                val icon = context.icon(R.drawable.input_ic_shift, R.color.input_text_fn)
-                face(icon)
-                shiftIcon = icon
-            }
-        }
+        Key.Kind.SHIFT -> shiftKey()
         Key.Kind.DELETE -> iconKey(R.drawable.input_ic_delete, R.color.input_text_fn, R.color.input_key_fn, R.string.input_key_delete, repeats = true) { controller.delete() }
         Key.Kind.ENTER -> iconKey(R.drawable.input_ic_enter, R.color.input_on_primary, R.color.input_primary, R.string.input_key_enter) { controller.enter() }
         Key.Kind.SYMBOLS -> {
@@ -408,9 +425,21 @@ class KeyboardView(
                 controller.toggleMore()
             }
         }
-        Key.Kind.LANGUAGE -> textKey(languageFace(), 13f, R.color.input_dim, R.color.input_key_fn, context.getString(R.string.input_key_language)) {
-            controller.toggleLanguage()
-        }.apply { if (controller.secure) alpha = DIMMED }
+        Key.Kind.LANGUAGE -> languageKey()
+    }
+
+    private fun languageKey(): KeyView {
+        val key = key(R.color.input_key_fn, context.getString(R.string.input_key_language)) { controller.toggleLanguage() }
+        val face = context.label(languageFace(), 12f, R.color.input_dim).apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
+        }
+        key.face(face)
+        // One line on the narrowest phones too: it takes the whole cap and gets smaller instead of breaking.
+        face.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
+        TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(face, 9, 12, 1, TypedValue.COMPLEX_UNIT_SP)
+        if (controller.secure) key.alpha = DIMMED
+        return key
     }
 
     /** "CN/EN" with the current one marked; only "EN" in a password field. */

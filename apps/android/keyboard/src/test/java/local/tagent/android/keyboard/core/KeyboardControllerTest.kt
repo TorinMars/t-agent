@@ -158,7 +158,7 @@ class KeyboardControllerTest {
         controller.shiftOrBreak()
         type("an")
         assertEquals("xi'an", controller.preedit)
-        assertFalse(controller.shift)
+        assertEquals(Shift.OFF, controller.shift)
     }
 
     @Test
@@ -218,14 +218,132 @@ class KeyboardControllerTest {
 
     @Test
     fun rowsMatchTheScreens() {
-        assertEquals(listOf(10, 11, 9, 5), rows(Page.LETTERS, true).map { it.size })
-        assertEquals(listOf(10, 10, 9, 5), rows(Page.NUMBERS, true).map { it.size })
-        assertEquals("\u3002", (rows(Page.LETTERS, true).last()[3] as Key.Symbol).text)
-        assertEquals(".", (rows(Page.LETTERS, false).last()[3] as Key.Symbol).text)
-        // The space bar has the width the mic key had; the row stays as wide as it was.
-        val bottom = rows(Page.LETTERS, true).last()
-        assertEquals(4.8f, (bottom[2] as Key.Space).weight, 0.001f)
-        assertEquals(10f, bottom.map { it.weight }.sum(), 0.001f)
+        assertEquals(listOf(10, 11, 9, 6), rows(Page.LETTERS, true).map { it.size })
+        assertEquals(listOf(10, 10, 9, 6), rows(Page.NUMBERS, true).map { it.size })
+    }
+
+    @Test
+    fun theBottomRowHasACommaAndAFullStopOnEveryPage() {
+        for (page in Page.entries) for ((pinyin, comma, stop) in listOf(Triple(true, "\uff0c", "\u3002"), Triple(false, ",", "."))) {
+            val bottom = rows(page, pinyin).last()
+            assertEquals(listOf(1.3f, 1.2f, 1f, 4f, 1f, 1.5f), bottom.map { it.weight })
+            assertEquals(10f, bottom.map { it.weight }.sum(), 0.001f)
+            assertEquals(comma, (bottom[2] as Key.Symbol).text)
+            assertTrue(bottom[3] is Key.Space)
+            assertEquals(stop, (bottom[4] as Key.Symbol).text)
+            assertTrue((bottom[2] as Key.Symbol).fn && (bottom[4] as Key.Symbol).fn)
+        }
+    }
+
+    // ---- Shift and caps lock ----
+
+    private var now = 1000L
+    private val timed = KeyboardController(host, clock = { now }) { engine }
+
+    private fun tapShift(after: Long = 0) {
+        now += after
+        timed.shiftOrBreak()
+    }
+
+    @Test
+    fun aSecondTapWithinTheDoubleTapTimeLocksAndATapThenTurnsItOff() {
+        tapShift()
+        assertEquals(Shift.ONCE, timed.shift)
+        tapShift(after = 300)
+        assertEquals(Shift.LOCKED, timed.shift)
+        tapShift(after = 50)
+        assertEquals(Shift.OFF, timed.shift)
+        tapShift(after = 50)
+        assertEquals(Shift.ONCE, timed.shift)
+        tapShift(after = 301)
+        assertEquals(Shift.OFF, timed.shift)
+    }
+
+    @Test
+    fun onceEndsAfterALetterSoTheNextTapIsNotADoubleTap() {
+        timed.toggleLanguage()
+        tapShift()
+        timed.letter('a')
+        assertEquals(Shift.OFF, timed.shift)
+        tapShift(after = 100)
+        assertEquals(Shift.ONCE, timed.shift)
+    }
+
+    @Test
+    fun lockedStaysForEveryLetterAndAcrossTheSymbolPages() {
+        timed.toggleLanguage()
+        tapShift()
+        tapShift(after = 100)
+        "ab".forEach(timed::letter)
+        timed.toggleSymbols()
+        timed.symbol("1")
+        timed.toggleSymbols()
+        timed.letter('c')
+        assertEquals("AB1C", host.text)
+        assertEquals(Shift.LOCKED, timed.shift)
+    }
+
+    @Test
+    fun aNewFieldOrAnotherLanguageTurnsShiftOff() {
+        fun lock() {
+            tapShift(after = 1000)
+            tapShift(after = 100)
+            assertEquals(Shift.LOCKED, timed.shift)
+        }
+        lock()
+        timed.start(Field())
+        assertEquals(Shift.OFF, timed.shift)
+        lock()
+        timed.toggleLanguage()
+        assertEquals(Shift.OFF, timed.shift)
+        lock()
+        timed.open(Language.ENGLISH)
+        assertEquals(Shift.LOCKED, timed.shift)
+        timed.open(Language.CHINESE)
+        assertEquals(Shift.OFF, timed.shift)
+    }
+
+    @Test
+    fun capitalsInChineseModeGoStraightInWithoutTheEngine() {
+        tapShift()
+        engine.touched = 0
+        timed.letter('a')
+        assertEquals("A", host.text)
+        assertEquals(0, engine.touched)
+        assertEquals(Shift.OFF, timed.shift)
+        tapShift(after = 1000)
+        tapShift(after = 100)
+        "bc".forEach(timed::letter)
+        assertEquals("ABC", host.text)
+        assertEquals(0, engine.touched)
+        assertFalse(timed.composing)
+        assertTrue(timed.candidates.isEmpty())
+        tapShift(after = 1000)
+        "ni".forEach(timed::letter)
+        assertEquals("ni", timed.preedit)
+    }
+
+    @Test
+    fun theKeyIsABreakOnlyWhilePinyinIsComposed() {
+        assertFalse(timed.breaks)
+        "xi".forEach(timed::letter)
+        assertTrue(timed.breaks)
+        tapShift()
+        assertEquals("xi'", timed.preedit)
+        assertEquals(Shift.OFF, timed.shift)
+        timed.enter()
+        assertFalse(timed.breaks)
+    }
+
+    @Test
+    fun aPasswordFieldTakesCapitalsAndNeverTheEngine() {
+        timed.start(Field(secure = true))
+        engine.touched = 0
+        tapShift()
+        tapShift(after = 100)
+        "pw".forEach(timed::letter)
+        assertEquals("PW", host.text)
+        assertEquals(0, engine.touched)
     }
 
     @Test

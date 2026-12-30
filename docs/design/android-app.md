@@ -173,7 +173,7 @@ Kotlin, Android Views (no Compose), Material Components for Android in an MD2 th
 
 ## The page and the app
 
-The app registers seven web message listeners (`WebViewCompat.addWebMessageListener`) with the server's origin as the only allowed origin; WebView puts each on the window under its name. The page finds a handler by name in WebKit's message handlers or on the window (`OpenLink.appHandler` in `public/js/open-link.js`, `appHaptic` in `key-haptics.mjs`), so one page serves the Mac, iPhone and Android apps.
+The app registers eight web message listeners (`WebViewCompat.addWebMessageListener`) with the server's origin as the only allowed origin; WebView puts each on the window under its name. The page finds a handler by name in WebKit's message handlers or on the window (`OpenLink.appHandler` in `public/js/open-link.js`, `appHaptic` in `key-haptics.mjs`), so one page serves the Mac, iPhone and Android apps.
 
 | Listener | Body | The app |
 | --- | --- | --- |
@@ -187,6 +187,7 @@ The app registers seven web message listeners (`WebViewCompat.addWebMessageListe
 | `tagentApp` | `edge:ready` | the page's shell takes the left edge's drawer calls. The other way, the app runs fixed scripts in the page: `window.tagentEdge={on,keyboard}`, `window.h5EdgeDrawer(step, x, y, progress)` and `window.h5PageBack()` ([android-edge-drawer.md](android-edge-drawer.md)) |
 | `tagentShot` | a 32-character hex id | the page asks for the ball's picture (Send to T-Agent; the page side comes in a later version), answered with its data address |
 | `tagentSpeech` | `{type:'status', lang?}` / `{type:'speak', id, text, lang, rate}` / `{type:'stop'}` / `{type:'settings'}` | the phone's own text-to-speech; answers `{type:'status', ...}` and `{type:'event', id, event, code}` on the window ("The phone's own text-to-speech" below) |
+| `tagentMic` | `hold`, `release` | pauses other sound while the page records, and lets it go on ("Other sound while the microphone records" in [input.md](input.md)); the app lets go by itself at a new page, a page whose process ended and in the background |
 
 The app takes a message only from the main frame of the server's origin and only with these bodies (`UrlPolicy.pageMessage`; for `tagentGesture` the body must parse with `GestureRect.parse`: four whole numbers, each side 1 to 400; for `tagentSpeech` with `SpeechMessages.parse`). Only the picture of `tagentShot` and the answers of `tagentSpeech` go the other way, back to the page, over the listener's reply proxy; every other listener is one-way, page to app. The page side: `hapticKind` is `app` (checked before the Vibration API), a send that closes the keyboard posts `hide`, the client kind is `android` ("Android app") for drafts and "Last viewed on" ([continue-and-drafts.md](continue-and-drafts.md)), the access log names the device "T-Agent Android App" and the login history "Signed in by the Android app with a pairing code".
 

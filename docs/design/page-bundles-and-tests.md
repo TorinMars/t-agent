@@ -145,13 +145,15 @@ One runner, `scripts/run-tests.js`, runs the tests for `npm test` (everything), 
 
 ## Nightly full run
 
-The owner's request (2026-12-30): releases run targeted tests, so the whole suite runs every night at 04:30 as the safety net. Code: `scripts/nightly-test.js`, `ecosystem.nightly-test.config.js`, `test/nightly-test.test.js`.
+The owner's request (2026-12-30): releases run targeted tests, so the whole suite runs every night at 04:30 as the safety net. Code: `scripts/nightly-test.js`, `test/nightly-test.test.js`.
 
-- **What it does.** Takes `/tmp/tagent-release.lock` and `/tmp/tagent-android-build.lock` (waits up to 2 h, never removes another's), fetches, resets its own detached worktree `<main>-worktrees/nightly-test-run` (locked, so pruning keeps it) to `origin/main`, runs `npm ci` there when `package-lock.json` or Node changed, then `npm test -- --all --quiet` with a 3 h limit on the whole process group. The tests get no `TA_*` variable.
-- **PM2.** `pm2 start ecosystem.nightly-test.config.js && pm2 save`, from the main checkout. PM2 also starts the script when it is registered or restored, so it runs only when started between 04:30 and 04:40 (`--now` overrides). `filter_env` keeps the registering shell's tokens out of PM2's saved list.
-- **State and logs.** `~/.local/state/t-agent/nightly-test/`: one dated `.log` a run, kept 14 days, and `state.json`.
-- **Notice.** Only when the run fails or cannot run: one urgent `tcli notify` to the desktop window and the Android app, no email. `tcli notify` needs a terminal's hook token or a schedule grant ("Schedule grants" in [attention-schedule-runs.md](attention-schedule-runs.md)), and a PM2 process has neither and must store none, so its notice waits in `state.json`. A T-Attention scheduled script that the person makes on the page (daily, for example 08:00: `<node> <main checkout>/scripts/nightly-test.js --report`, permission `notify`) sends it, and also says when no run happened for 26 hours. The same script can instead run everything from T-Attention (`--now`), without PM2; a T-Agent restart then ends the run.
-- **A trial** (`--now --files a,b`, with `--force-failure` for the notice) runs only those files and leaves `state.json` alone.
+- **Started by** one T-Attention scheduled script that the person makes on the page (the owner's decision, 2026-12-30): every day at 04:30, `<node> <main checkout>/scripts/nightly-test.js --now`, the permission `notify`, "Stop after" 360 minutes (the default of 30 would stop every run). A start with no argument does the same.
+- **What it does.** Takes `/tmp/tagent-release.lock` and `/tmp/tagent-android-build.lock` (waits up to 2 h, never removes another's), fetches, resets its own detached worktree `<main>-worktrees/nightly-test-run` (locked, so pruning keeps it) to `origin/main`, runs `npm ci` there when `package-lock.json` or Node changed, then `npm test -- --all --quiet` with a 3 h limit. The tests get no `TA_*` variable.
+- **Time.** The whole run ends within 345 minutes: every phase gets at most what is left, so the notice still fits in the 360 of the schedule.
+- **Stopping.** On SIGTERM (the schedule's time limit, a restart of T-Agent), SIGHUP or SIGINT it first gives the locks back, then ends every process below it, the test groups included, within a fraction of a second. A stopped run sends no notice of its own: T-Attention records the run and marks the task Needs you. A SIGKILL or a power cut leaves the locks; remove the two folders by hand (their `owner` file names the run).
+- **Logs.** `~/.local/state/t-agent/nightly-test/`: one dated `.log` a run, kept 14 days.
+- **Notice.** Only when the run fails or cannot run: one urgent `tcli notify` to the desktop window and the Android app, no email, with the schedule's grant ("Schedule grants" in [attention-schedule-runs.md](attention-schedule-runs.md)). The exit status is then 1, so the task also goes to Needs you.
+- **A trial** (`--files a,b`, with `--force-failure` for the notice) runs only those files; its notice says it is a test.
 
 ## Pruning task worktrees
 

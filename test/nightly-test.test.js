@@ -1,11 +1,21 @@
 'use strict';
-// The logic of the nightly full run (scripts/nightly-test.js): the schedule window, what the tests get, the notice and the locks.
+// The logic of the nightly full run (scripts/nightly-test.js): what the tests get, the notice and the locks.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { spawn } = require('node:child_process');
 const nightly = require('../scripts/nightly-test');
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function gone(pid) {
+  for (let i = 0; i < 50; i += 1) {
+    try { process.kill(pid, 0); } catch { return; }
+    await sleep(100);
+  }
+  assert.fail(`process ${pid} is still running`);
+}
 
 const tempDir = t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-nightly-'));
@@ -13,13 +23,13 @@ const tempDir = t => {
   return dir;
 };
 
-test('a start runs only in the window of the schedule', () => {
-  const at = (hour, minute) => nightly.inWindow(new Date(2026, 11, 30, hour, minute));
-  assert.equal(at(4, 30), true);
-  assert.equal(at(4, 39), true);
-  assert.equal(at(4, 29), false);
-  assert.equal(at(4, 40), false);
-  assert.equal(at(16, 30), false);
+test('every start runs: without arguments and with --now', () => {
+  assert.deepEqual(nightly.parseArgs([]), nightly.parseArgs(['--now']));
+  assert.throws(() => nightly.parseArgs(['--report']), /Unknown argument/);
+});
+
+test('the whole run ends before a script limit of 360 minutes', () => {
+  assert.ok(nightly.LIMITS.totalMs <= 350 * 60 * 1000);
 });
 
 test('the tests get no T-Agent credential, and a PATH with the tools', () => {
@@ -49,24 +59,6 @@ test('without a credential nothing is sent', () => {
   assert.equal(called, 1);
 });
 
-test('--report sends a waiting notice once, and says when no run happened', t => {
-  const dir = tempDir(t);
-  const sent = [];
-  const options = { send: text => { sent.push(text); return true; }, say: () => {} };
-  nightly.writeState(dir, { lastRun: { at: new Date().toISOString() }, notice: { text: 'failed', sent: false } });
-  assert.equal(nightly.report(dir, options), 0);
-  assert.equal(nightly.report(dir, options), 0);
-  assert.deepEqual(sent, ['failed']);
-
-  const now = Date.parse('2026-12-30T08:00:00Z');
-  const hours = n => new Date(now - n * 3600000).toISOString();
-  assert.equal(nightly.reportOf({ lastRun: { at: hours(3) } }, { now }), null);
-  assert.match(nightly.reportOf({ lastRun: { at: hours(30) } }, { now }).text, /No run since/);
-  assert.equal(nightly.reportOf({ lastRun: { at: hours(30) }, toldMissing: hours(1) }, { now }), null);
-  assert.equal(nightly.reportOf({ running: { at: hours(3), pid: 1 } }, { now, alive: () => true }), null);
-  assert.match(nightly.reportOf({ lastRun: { at: hours(27) }, running: { at: hours(3), pid: 1 } }, { now, alive: () => false }).text, /without a result/);
-});
-
 test('a held lock is waited for with a limit and left in place; our own locks are removed', async t => {
   const dir = tempDir(t);
   const [first, second] = [path.join(dir, 'a.lock'), path.join(dir, 'b.lock')];
@@ -89,11 +81,7 @@ test('the time limit ends the whole process group', { skip: process.platform ===
   assert.equal(result.timedOut, true);
   const pid = Number(fs.readFileSync(path.join(dir, 'log'), 'utf8'));
   assert.ok(pid > 0);
-  for (let i = 0; i < 50; i += 1) {
-    try { process.kill(pid, 0); } catch { return; }
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
-  assert.fail('the grandchild is still running');
+  await gone(pid);
 });
 
 test('logs older than 14 days go', t => {
@@ -105,10 +93,28 @@ test('logs older than 14 days go', t => {
   assert.deepEqual(fs.readdirSync(dir).sort(), ['new.log', 'state.json']);
 });
 
-test('the PM2 file runs the script at 04:30 only, and keeps tokens out of the saved environment', () => {
-  const [app] = require('../ecosystem.nightly-test.config.js').apps;
-  assert.equal(app.cron_restart, '30 4 * * *');
-  assert.equal(app.autorestart, false);
-  assert.equal(app.script, path.join(__dirname, '..', 'scripts', 'nightly-test.js'));
-  for (const part of ['TA_', 'TOKEN', 'SECRET']) assert.ok(app.filter_env.includes(part), part);
+// As T-Agent stops a script at its time limit: SIGTERM to the script's process group. The tests run in groups of their own.
+test('a stopped run gives its locks back and ends the groups below it', { skip: process.platform === 'win32' }, async t => {
+  const dir = tempDir(t);
+  const lock = path.join(dir, 'a.lock');
+  const child = path.join(dir, 'run.js');
+  fs.writeFileSync(child, `
+    const fs = require('node:fs');
+    const nightly = require(${JSON.stringify(require.resolve('../scripts/nightly-test'))});
+    const held = [];
+    process.on('SIGTERM', () => { nightly.stopRun(held); process.exit(143); });
+    const inner = "const c=require('node:child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{detached:true,stdio:'ignore'});require('node:fs').writeFileSync('pid',String(c.pid));setInterval(()=>{},1000)";
+    nightly.takeLocks([${JSON.stringify(lock)}], held, { waitMs: 100, pollMs: 10, owner: 'me' })
+      .then(() => nightly.runGroup(process.execPath, ['-e', inner], { cwd: ${JSON.stringify(dir)}, env: process.env, fd: 2, limitMs: 20000 }));
+  `);
+  const run = spawn(process.execPath, [child], { detached: true, stdio: 'ignore' });
+  const ended = new Promise(resolve => run.on('exit', resolve));
+  t.after(() => { try { process.kill(-run.pid, 'SIGKILL'); } catch { /* gone */ } });
+  const pidFile = path.join(dir, 'pid');
+  for (let i = 0; i < 100 && !(fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8')); i += 1) await sleep(100);
+  const grandchild = Number(fs.readFileSync(pidFile, 'utf8'));
+  process.kill(-run.pid, 'SIGTERM');
+  assert.equal(await ended, 143);
+  assert.equal(fs.existsSync(lock), false);
+  await gone(grandchild);
 });

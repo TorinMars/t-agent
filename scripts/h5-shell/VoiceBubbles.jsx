@@ -1,4 +1,4 @@
-// The choice bubbles of a held microphone and their listening line ("The choice bubbles of the microphone" in docs/design/page-terminal-and-bottom-bar.md):
+// The choice bubbles of a held microphone (every outcome but the one the microphone itself does) and their listening line ("The choice bubbles of the microphone" in docs/design/page-terminal-and-bottom-bar.md):
 // separate pills that come out of the microphone, a short fan up and away from it (voice-bubbles.mjs `bubbleLayout`), with no surface behind them. While the
 // microphone is held they only show (it keeps the pointer; voice-hold.mjs picks from their places); in a hands-free recording they are buttons. Drawn once
 // for the page (App.jsx), at whichever microphone was pressed.
@@ -98,17 +98,14 @@ export function VoiceHold({ ui }) {
   return (
     <Portal>
       <Box ref={setNode} className="h5-voice-choices" data-phase={shown ? view.phase : 'closing'} data-pick={view.pick} sx={ROOT}>
-        {view.bubbles.map((bubble, index) => {
+        {view.bubbles.map(bubble => {
           const chosen = view.pick === bubble.id;
-          // What letting go on the microphone does: outlined, and lit while the pointer rests there.
-          const plain = index === 0;
-          const lit = plain && view.pick === 'mic';
           return (
             <Chip
               key={bubble.id} label={t(bubble.label)} title={t(bubble.label)} color={chosen ? 'primary' : 'default'} className="h5-voice-bubble"
-              data-voice-bubble={bubble.id} data-chosen={chosen ? '' : undefined} data-default={plain ? '' : undefined} data-lit={lit ? '' : undefined} aria-hidden={held ? 'true' : undefined}
+              data-voice-bubble={bubble.id} data-chosen={chosen ? '' : undefined} aria-hidden={held ? 'true' : undefined}
               {...(clickable ? { onClick: () => chooseBubble(bubble.id), onMouseDown: event => event.preventDefault() } : { component: 'div' })}
-              sx={[...PILL, clickable && { pointerEvents: 'auto' }, plain && PLAIN, lit && LIT, chosen && CHOSEN, cancel && { color: 'text.disabled' }]}
+              sx={[...PILL, clickable && { pointerEvents: 'auto' }, chosen && CHOSEN, cancel && { color: 'text.disabled' }]}
             />
           );
         })}
@@ -133,9 +130,6 @@ const PILL = [SURFACE, {
   // A pill that is a button (a hands-free recording) keeps its place in touch input mode: the theme's 44px hit area would make it `relative` (`HIT_44`).
   [TOUCH]: { height: 36, borderRadius: '18px', typography: 'body2', '&.MuiChip-clickable': { position: 'absolute' } },
 }];
-// The first pill is what a plain release does: a primary outline, and primary text while the pointer rests on the microphone.
-const PLAIN = { boxSizing: 'border-box', border: '1px solid', borderColor: 'primary.main' };
-const LIT = { color: 'primary.main' };
 const CHOSEN = { bgcolor: 'primary.main', backgroundImage: 'none', color: 'primary.contrastText', transform: 'scale(1.08)' };
 const STATUS = [SURFACE, {
   position: 'absolute', top: 0, display: 'block', boxSizing: 'border-box', height: 24, px: 1.25, borderRadius: '12px', typography: 'caption', lineHeight: '24px', color: 'text.secondary',

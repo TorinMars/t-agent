@@ -10,7 +10,7 @@ import Paper from '@mui/material/Paper';
 import Portal from '@mui/material/Portal';
 import Typography from '@mui/material/Typography';
 import { useTheme } from '@mui/material/styles';
-import { Reveal, api, errorText, keep, t, tfill } from './common.jsx';
+import { Reveal, api, errorText, keep, t, tfill, confirmAsk } from './common.jsx';
 import { createRecorder } from './assignee-voice.mjs';
 import { blockEnabled, blockOpen, foldOf } from './input-block-state.mjs';
 import { recentRows } from './recent-rows.mjs';
@@ -19,6 +19,7 @@ import { recentKey } from './recent-sessions.mjs';
 import { swipeUp, tileLabels, voiceTarget } from './recent-row.mjs';
 import { useRowMotion } from './row-motion.mjs';
 import { sendSpoken } from './recent-voice.mjs';
+import { spokenForSending } from './send-first.mjs';
 import { velocityOf } from './sheet-drag.mjs';
 import { columnStatus } from './session-state.mjs';
 import { openIn, quietWord, sessionLook } from './session-look.mjs';
@@ -284,7 +285,11 @@ export function RecentStrip({ ui }) {
       if (!text) { ui.notify(t('Nothing heard'), 'info'); return; }
       const target = voiceTarget(held.row, ui.get().sources);
       if (!target) { ui.notify(tfill('Not sent to {1}', keep(nameOf(held.row))), 'error'); return; }
-      void sendSpoken({ api, ui, say: { t, tfill, keep, errorText }, target, name: nameOf(held.row), text });
+      const say = { t, tfill, keep, errorText };
+      const name = nameOf(held.row);
+      void spokenForSending({ api, ui, say, name, text, title: held.row.taskTitle, confirm: confirmAsk }).then(words => {
+        if (words !== null) void sendSpoken({ api, ui, say, target, name, text: words });
+      });
     });
   };
   const away = (held, event) => {

@@ -7,7 +7,7 @@ import { useSyncExternalStore } from 'react';
 import { api, t } from './common.jsx';
 import { voiceTranslation } from './input-block.mjs';
 import { keyTick } from './Osk.jsx';
-import { PLAIN_OUTCOME, VOICE, bubbleList, pickNext, releaseAction } from './voice-bubbles.mjs';
+import { PLAIN_OUTCOME, VOICE, bubbleList, micTitle, pickNext, releaseAction } from './voice-bubbles.mjs';
 
 // phase: 'idle', 'hold' (a microphone is held down) or 'tap' (a hands-free recording: the bubbles stay and are clicked). mic: the element the bubbles are
 // drawn at. shown: the bubbles and the listening line are drawn. pick: 'mic', 'cancel' or the id of the bubble the held pointer is on. rec: the state of
@@ -51,6 +51,7 @@ function readTranslation() {
   const asked = state.mic;
   void api('GET', '/api/translate/config').then(voiceTranslation, () => null).then(value => {
     known = value;
+    if (value && ui && ui.actions.refreshSendFirst) void ui.actions.refreshSendFirst();
     if (state.phase !== 'idle' && state.mic === asked) set({ translation: value });
   });
 }
@@ -60,7 +61,7 @@ function mark() {
   const button = mainButton();
   if (!button) return;
   button.toggleAttribute('data-voice-choices', state.phase !== 'idle');
-  const title = !pointer() ? 'Voice input: hold to speak, release to send' : state.rec === 'idle' ? 'Voice input: click or hold to speak' : 'Voice input: click to send';
+  const title = micTitle(ui && ui.get().voiceRelease, pointer(), state.rec !== 'idle');
   if (button.title !== t(title)) button.title = t(title);
 }
 
@@ -84,13 +85,22 @@ function drop() {
 }
 const rest = () => { rects = []; awayRect = null; set({ phase: 'idle', shown: false, pick: 'mic' }); mark(); };
 
+// What a release on the microphone does ("When you release the mic"): a voice outcome.
+const chosen = () => (ui && ui.get().voiceRelease) || 'spoken-send';
+// 'plain' (the release or click on the microphone) is that choice. 'enter' sends and translates as the choice does; 'other' (Option/Alt+Enter) sends with
+// the opposite. A bubble's id is itself. -> { outcome, follow }: `follow` leaves a translated send to "Review before sending"; `auto`
+// (the translation comes from the setting, not from a press that asked for it): text with nothing to translate goes as it is.
+function resolve(outcome) {
+  if (outcome === 'plain') return { outcome: chosen(), follow: true, auto: true };
+  if (outcome !== 'enter' && outcome !== 'other') return { outcome, follow: false };
+  return { outcome: `${chosen().startsWith('translate') !== (outcome === 'other') ? 'translate' : 'spoken'}-send`, follow: true, auto: outcome === 'enter' };
+}
 // Does `outcome` with the box as it is.
-function run(outcome) {
+function run({ outcome, follow, auto = false }) {
   if (outcome === 'spoken-box') { focusBox(); return; } // the recognised text is in the box
-  if (outcome === 'spoken-send') { const form = document.getElementById('h5-translate'); if (form && form.requestSubmit) form.requestSubmit(); return; }
-  if (!ui || !ui.actions.translateDraft) return;
-  if (outcome === 'translate') ui.actions.translateDraft(); // Option/Alt+Enter: the Translate action as it is set up
-  else ui.actions.translateDraft(outcome === 'translate-box');
+  if (!ui || !ui.actions.sendSpoken) return;
+  if (outcome === 'spoken-send') ui.actions.sendSpoken(false);
+  else ui.actions.sendSpoken(true, outcome === 'translate-box' ? true : follow ? undefined : false, auto);
 }
 
 // Ends the recording, waits for the last words and does `outcome`. Nothing is done after a failure, in another session, or when a guard says no.
@@ -98,17 +108,18 @@ export function finishVoice(outcome) {
   const control = recording();
   const mine = (pending += 1);
   const from = shownSession();
+  const what = resolve(outcome);
   drop();
   rects = [];
   set({ phase: 'idle', shown: false, pick: 'mic', sending: true });
   mark();
   // "To input box": the focus goes there now, inside the press, so a phone's keyboard may open.
-  if (outcome.endsWith('-box')) focusBox();
+  if (what.outcome.endsWith('-box')) focusBox();
   void (control ? control.finish() : Promise.resolve(true)).then(kept => {
     if (mine !== pending) return;
     set({ sending: false });
     if (!kept || shownSession() !== from || [...guards].some(guard => !guard())) return;
-    run(outcome);
+    run(what);
   });
 }
 // The outcome that is waited for is given up: nothing will be sent.
@@ -121,7 +132,10 @@ function lose() {
   rest();
   recording()?.stop();
 }
-const pickAt = event => pickNext({ x: event.clientX, y: event.clientY }, rectOf(hold.mic), state.shown ? rects : [], state.pick, state.shown ? awayRect : null);
+// A pointer that has not moved since it went down is on the microphone, also when the row has moved the microphone away from under it (the caption
+// that comes, a draft that grows): no bubble does what the microphone does, so a bubble must be slid to.
+const pickAt = event => (Math.hypot(event.clientX - hold.x, event.clientY - hold.y) <= VOICE.STILL ? 'mic'
+  : pickNext({ x: event.clientX, y: event.clientY }, rectOf(hold.mic), state.shown ? rects : [], state.pick, state.shown ? awayRect : null));
 
 function release(event) {
   if (!hold || event.pointerId !== hold.pointerId) return;
@@ -147,7 +161,7 @@ export function pressMic(event, mic = event.currentTarget) {
   if (state.phase === 'tap' && control.state === 'listening') { finishVoice(PLAIN_OUTCOME); return; }
   if (control.state !== 'idle') { control.stop(); return; }
   const tap = pointer();
-  const mine = { mic, control, pointerId: event.pointerId, at: Date.now(), target: shownSession(), tap, timer: 0, off: [] };
+  const mine = { mic, control, pointerId: event.pointerId, x: event.clientX, y: event.clientY, at: Date.now(), target: shownSession(), tap, timer: 0, off: [] };
   hold = mine;
   try { mic.setPointerCapture(event.pointerId); } catch { /* the pointer is gone */ }
   mine.off = [['pointermove', moved => { if (hold === mine && moved.pointerId === mine.pointerId) setPick(pickAt(moved)); }], ['pointerup', release], ['pointercancel', lose], ['lostpointercapture', lose]];

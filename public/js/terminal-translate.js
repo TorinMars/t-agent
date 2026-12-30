@@ -62,6 +62,25 @@ const TerminalTranslate = (() => {
   // Does the text contain Chinese (a CJK ideograph)? A reviewed translation that has some again must be translated again, one without is sent as it is.
   const CJK = new RegExp('[\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff]');
   const hasChinese = value => CJK.test(String(value));
-  return { sanitize, looksSecret, tail, context, hasChinese, RECENT_CHARS };
+  // "When you press Send" (`typed`: 'typed', 'translated' or 'box') and "When you release the mic" (`release`, a voice outcome
+  // '<translate|spoken>-<send|box>'), as they act: while no translator is there (this engine's, or a linked one) nothing is translated, and a translated
+  // release is its as-spoken form.
+  const RELEASES = { send_translated: 'translate-send', send_spoken: 'spoken-send', box_translated: 'translate-box', box_spoken: 'spoken-box' };
+  const sendFirst = config => {
+    const there = Boolean(config && (config.shared_from || (config.enabled && config.hasApiKey)));
+    const typed = there && (config.typed_send === 'translated' || config.typed_send === 'box') ? config.typed_send : 'typed';
+    const release = (config && RELEASES[config.voice_release]) || 'spoken-send';
+    return { typed, release: there ? release : release.replace('translate-', 'spoken-') };
+  };
+  // Is there something a send translates on its own: Chinese, and not a command ("/...", "!...")?
+  const translatable = text => hasChinese(text) && !/^\s*[/!]/.test(text);
+  // What a typed send does under the choice. `other`: the second control (the EN button, Option/Alt+Enter): as typed while the choice translates, else
+  // translate and send. -> { translate, toBox } (`toBox` true: into the box, nothing sent; undefined: "Review before sending" decides).
+  const typedPlan = (choice, other, text) => {
+    const translating = choice === 'translated' || choice === 'box';
+    if (other) return { translate: !translating };
+    return { translate: translating && translatable(text), ...(choice === 'box' && translatable(text) ? { toBox: true } : {}) };
+  };
+  return { sanitize, looksSecret, tail, context, hasChinese, sendFirst, translatable, typedPlan, RECENT_CHARS };
 })();
 if (typeof window !== 'undefined') window.TerminalTranslate = TerminalTranslate;

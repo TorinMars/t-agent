@@ -58,6 +58,7 @@ async function openPage(browser, wide, zh, variant = 'set') {
       glm: { label: 'GLM', has_key: false, hasApiKey: false, baseUrl: 'https://glm.example/v4', model: 'glm-4' },
     },
   };
+  if (variant === 'sends') Object.assign(translate, { enabled: true, hasApiKey: true, typed_send: 'typed', voice_release: 'send_spoken', providers: { ...translate.providers, deepseek: { ...translate.providers.deepseek, has_key: true, hasApiKey: true } } });
   const speech = {
     provider: variant === 'none' ? '' : 'bailian', providers: { bailian: 'Alibaba Cloud Bailian', tencent: 'Tencent Cloud' }, keySource: variant === 'set' ? 'saved' : 'none', has_key: variant === 'set', key_from: variant === 'set' ? 'bailian' : null,
     region: 'beijing', regions: { beijing: { label: 'China (Beijing)', endpoint: 'wss://dashscope.example/ws' } }, language: 'zh', languages: { zh: 'Chinese' },
@@ -74,7 +75,10 @@ async function openPage(browser, wide, zh, variant = 'set') {
     if (method !== 'GET') calls.push({ method, pathname, body: route.request().postDataJSON() });
     if (pathname === '/auth/me') return json({ effective_work_dir: '/home/t/tasks' });
     if (pathname === '/api/translate/config') {
-      if (method === 'PUT') { const body = route.request().postDataJSON(); translate.provider = body.provider; translate.providers[body.provider].model = body.model; }
+      if (method === 'PUT') {
+        const body = route.request().postDataJSON();
+        if (body.provider) { translate.provider = body.provider; translate.providers[body.provider].model = body.model; } else Object.assign(translate, body); // a send setting is saved alone
+      }
       return json(translate);
     }
     if (pathname === '/api/speech/config') return json(speech);
@@ -224,6 +228,27 @@ async function checkStates(browser, wide) {
   }
 }
 
+// "When you press Send" and "When you release the mic": two rows that save what is chosen at once, and only for an engine that has them.
+async function checkSends(browser, wide) {
+  const size = wide ? 'computer' : 'phone';
+  const old = await openPage(browser, wide, false);
+  assert.equal(await old.page.locator('#h5-tr-typed-send').count(), 0, `${size}: an engine without the settings draws no row`);
+  await old.context.close();
+  const t = await openPage(browser, wide, false, 'sends');
+  const { page } = t;
+  await page.evaluate(() => window.H5UI.actions.openSettings('translation'));
+  for (const [id, value, body] of [['h5-tr-typed-send', 'box', { typed_send: 'box' }], ['h5-tr-voice-release', 'box_translated', { voice_release: 'box_translated' }]]) {
+    await page.locator(`#${id}`).click();
+    await page.locator(`[role="option"][data-value="${value}"]`).click();
+    await page.waitForFunction(target => document.getElementById(`${target}-saved`)?.textContent, id, SHORT);
+    assert.deepEqual(t.calls.filter(call => call.method === 'PUT').at(-1).body, body, `${size}: ${id} is saved alone`);
+  }
+  assert.equal((await page.locator('#h5-tr-typed-send').textContent()).trim(), 'Translate into the box, not sent');
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `send-settings-${size}.png`) });
+  assert.deepEqual(t.pageErrors, []);
+  await t.context.close();
+}
+
 (async () => {
   if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
   const browser = await chromium.launch();
@@ -231,6 +256,7 @@ async function checkStates(browser, wide) {
     for (const wide of [true, false]) {
       for (const zh of [false, true]) await check(browser, wide, zh);
       await checkStates(browser, wide);
+      await checkSends(browser, wide);
     }
     console.log('h5 settings translation browser test passed');
   } finally {

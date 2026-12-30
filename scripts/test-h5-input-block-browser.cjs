@@ -688,9 +688,9 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await page.mouse.down();
       await page.locator('[data-voice-bubble]').first().waitFor({ timeout: 8000 });
       await page.waitForTimeout(400);
-      const to = centre(await rect(page, '[data-voice-bubble="spoken-send"]'));
+      const to = centre(await rect(page, '[data-voice-bubble="spoken-box"]'));
       await page.mouse.move(to.x, to.y, { steps: 5 });
-      await page.locator('[data-voice-bubble="spoken-send"][data-chosen]').waitFor({ timeout: 3000 });
+      await page.locator('[data-voice-bubble="spoken-box"][data-chosen]').waitFor({ timeout: 3000 });
       await page.evaluate(() => [...document.querySelectorAll('#h5-tasks .h5-terminal-main')].find(node => node.textContent.includes('Shell 1')).click());
       await page.locator('.h5-voice-choices').waitFor({ state: 'detached', timeout: 5000 });
       await page.mouse.move(at.x, at.y);

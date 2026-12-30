@@ -208,10 +208,15 @@ test('the recording clock and what the bubbles need of the Translation settings'
   assert.equal(clockText(7400), '0:07');
   assert.equal(clockText(65000), '1:05');
   assert.equal(voiceTranslation(null), null);
-  assert.deepEqual(voiceTranslation({ enabled: true, hasApiKey: true }), { translate: true, review: false });
-  assert.deepEqual(voiceTranslation({ enabled: false, hasApiKey: true, review_before_send: true }), { translate: false, review: true });
+  assert.deepEqual(voiceTranslation({ enabled: true, hasApiKey: true }), { translate: true, review: false, release: 'spoken-send' });
+  assert.deepEqual(voiceTranslation({ enabled: false, hasApiKey: true, review_before_send: true }), { translate: false, review: true, release: 'spoken-send' });
   assert.equal(voiceTranslation({ enabled: true, hasApiKey: false }).translate, false);
   assert.equal(voiceTranslation({ enabled: false, shared_from: 'K01' }).translate, true, 'a linked engine translates');
+  const releases = [['send_translated', 'translate-send', 'spoken-send'], ['send_spoken', 'spoken-send', 'spoken-send'], ['box_translated', 'translate-box', 'spoken-box'], ['box_spoken', 'spoken-box', 'spoken-box']];
+  for (const [stored, on, off] of releases) {
+    assert.equal(voiceTranslation({ enabled: true, hasApiKey: true, voice_release: stored }).release, on);
+    assert.equal(voiceTranslation({ enabled: false, voice_release: stored }).release, off, 'without a translator: the as-spoken form');
+  }
 });
 
 test('a line the question folded comes back only when nothing else happened', async () => {

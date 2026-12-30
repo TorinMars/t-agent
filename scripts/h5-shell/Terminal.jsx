@@ -294,7 +294,7 @@ const CLIPBOARD_CANCEL = { color: 'notice.contrastText', px: 1.5, '&:hover': { b
 // draft row sits flush on the keyboard and the freed height goes to the terminal ("Draft box" in docs/design/page-terminal-and-bottom-bar.md).
 const TYPING_HIDES_ROWS = { '&[data-typing] #h5-keys, &[data-typing] #h5-actions': { display: 'none' } };
 const BOTTOM = state => ({
-  input: state.input, terminalAgent: state.terminalAgent, terminalCell: state.terminalCell, terminalPromptRow: state.terminalPromptRow, terminalPromptKind: state.terminalPromptKind, terminalPromptLeft: state.terminalPromptLeft, terminalPromptCell: state.terminalPromptCell, terminalPromptLines: state.terminalPromptLines, terminalPromptGone: state.terminalPromptGone, terminalPromptHad: Boolean(state.terminalPromptHad), promptAway: Boolean(state.promptAway), translating: state.translating, osk: state.osk, mods: state.mods, keyboard: state.keyboard,
+  input: state.input, terminalAgent: state.terminalAgent, terminalCell: state.terminalCell, terminalPromptRow: state.terminalPromptRow, terminalPromptKind: state.terminalPromptKind, terminalPromptLeft: state.terminalPromptLeft, terminalPromptCell: state.terminalPromptCell, terminalPromptLines: state.terminalPromptLines, terminalPromptGone: state.terminalPromptGone, terminalPromptHad: Boolean(state.terminalPromptHad), promptAway: Boolean(state.promptAway), translating: state.translating, typedSend: state.typedSend || 'typed', voiceRelease: state.voiceRelease || 'spoken-send', osk: state.osk, mods: state.mods, keyboard: state.keyboard,
   idle: Boolean(state.empty && state.emptyCreate && !state.taskName), // nothing is chosen: the bar is not shown (a task without a terminal keeps it)
   softKeyboard: Boolean(state.softKeyboard), draftHeld: Boolean(state.draftHeld), draftChinese: Boolean(state.draftChinese), terminalLook: state.terminalLook, promptText: Boolean(state.terminalPromptText),
   shown: state.shownTarget ? [state.shownTarget.sourceKey, state.shownTarget.taskId, state.shownTarget.terminalId].join('/') : '',
@@ -930,7 +930,7 @@ export function BottomArea({ ui }) {
           elements h5.js and voice-input.js hold are never remounted. */}
       <Box ref={composer} className="h5-composer" sx={state.chat && !block ? CHAT_BOX : chatRow ? CHAT_CARD : { display: 'contents' }} {...(chatRow ? CARD_EVENTS : null)}>
         {state.chat ? <PartBoundary ui={ui} inline resetKey={state.chatImages} sx={block ? { flex: '0 0 auto', bgcolor: 'transparent' } : { order: -2, flex: '1 0 100%', bgcolor: 'transparent' }}><ChatImages row={block} images={state.chatImages} ui={ui} /></PartBoundary> : null}
-        <TranslateBar state={state} pointer={pointer} single={rowTree} line={block} ui={ui} end={lineOn ? <LineEnd ui={ui} chat={chatRow} two={twoRows} voice={voice} pointer={pointer} translating={state.translating} draft={state.draftHeld || Boolean(chatRow && state.chatImages && state.chatImages.length)} chinese={state.draftChinese} tools={rowTools} upload={chatRow}
+        <TranslateBar state={state} pointer={pointer} single={rowTree} line={block} ui={ui} end={lineOn ? <LineEnd ui={ui} chat={chatRow} two={twoRows} voice={voice} pointer={pointer} translating={state.translating} draft={state.draftHeld || Boolean(chatRow && state.chatImages && state.chatImages.length)} chinese={state.draftChinese} typedSend={state.typedSend} voiceRelease={state.voiceRelease} tools={rowTools} upload={chatRow}
           before={chatRow && state.chatRunning ? <RowStop chat two={twoRows} onStop={() => ui.actions.chatStop()} /> : null} /> : null} />
         {rowTree || state.chat ? null : <KeyBar state={state} ui={ui} />}
         <CompactTools state={state} ui={ui} onMenu={onMenu} menu={menu} pointer={pointer} mode={rowTree ? 'single' : 'phone'} narrowBy={block ? false : null}
@@ -1203,10 +1203,10 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
   menuItems.push(
     <Divider key="divider" />,
     <MenuItem
-      key="send" {...(line ? lineItem : item)} id="h5-translate-button" disabled={state.translating} title={t('Translate and send') + TRANSLATE_KEYS}
+      key="send" {...(line ? lineItem : item)} id="h5-translate-button" disabled={state.translating} title={otherName(state) + TRANSLATE_KEYS}
       onClick={choose(() => { if (ui.actions.translateDraft) ui.actions.translateDraft(); })}
     >
-      <ListItemIcon><Icon name="send" size={20} /></ListItemIcon><ListItemText>{t('Translate and send')}</ListItemText>
+      <ListItemIcon><Icon name="send" size={20} /></ListItemIcon><ListItemText>{otherName(state)}</ListItemText>
       {line ? null : <Box component="span" aria-hidden="true" sx={{ ml: 3, color: 'text.secondary', typography: 'body2' }}>{TRANSLATE_KEYS.trim().replace(/^\(|\)$/g, '')}</Box>}
     </MenuItem>,
   );
@@ -1254,7 +1254,7 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
       )}
       {phone || state.chat || line ? null : (
         <Button
-          id="h5-translate-send" type="button" variant="contained" disabled={state.translating} title={t('Send') + SEND_KEYS} aria-label={t('Send')} onClick={submitDraft}
+          id="h5-translate-send" type="button" variant="contained" disabled={state.translating} title={sendName(state) + SEND_KEYS} aria-label={sendName(state)} onClick={submitDraft}
           startIcon={<Icon name="send" size={16} />}
           sx={{ flex: '0 0 auto', height: 40, minWidth: 0, px: 2.5, ml: 0.5, [TOUCH]: { height: 44 } }}
         >{t('Send')}</Button>
@@ -1287,7 +1287,7 @@ function ChatSend({ state, ui, onMenu }) {
           <Icon name="stopSquare" size={12} />
         </IconButton>
       ) : null}
-      <IconButton id="h5-translate-send" type="button" disabled={state.translating || !ready} title={t('Send') + SEND_KEYS} aria-label={t('Send')} onClick={submitDraft}
+      <IconButton id="h5-translate-send" type="button" disabled={state.translating || !ready} title={sendName(state) + SEND_KEYS} aria-label={sendName(state)} onClick={submitDraft}
         sx={[{ order: 9 }, ROUND, markSx('primary.main', 'primary.contrastText'), { '&.Mui-disabled': { bgcolor: theme => theme.chat.raised, color: 'text.disabled', [TOUCH]: { bgcolor: 'transparent', '&::before': { bgcolor: theme => theme.chat.raised } } } }, stop && !ready ? { display: 'none' } : {}]}>
         <Icon name="arrowUp" size={18} />
       </IconButton>
@@ -1429,7 +1429,10 @@ export function TranslateBar({ state, pointer = false, single = false, line = fa
   // With a request open: a reply; while a turn runs: what sending does now. The suggested next message has its own line over the box.
   // What the empty box says: the keys on a computer, the arrow's hold on the input row of a touch screen; the classic touch draft box keeps its own words (its
   // primary Send translates). An idle chat names what can be typed besides a message.
-  const plain = t(pointer ? (APPLE ? 'Enter sends, Option+Enter translates' : 'Enter sends, Alt+Enter translates') : line ? 'Hold Send: new line' : 'Chinese → English, then send');
+  const keys = state.typedSend === 'translated' ? (APPLE ? 'Enter translates, Option+Enter as typed' : 'Enter translates, Alt+Enter as typed')
+    : state.typedSend === 'box' ? (APPLE ? 'Enter: into the box, Option+Enter as typed' : 'Enter: into the box, Alt+Enter as typed')
+      : (APPLE ? 'Enter sends, Option+Enter translates' : 'Enter sends, Alt+Enter translates');
+  const plain = t(pointer ? keys : line ? 'Hold Send: new line' : 'Chinese → English, then send');
   const words = !state.chat ? plain
     : chat.request ? t(line && !pointer ? 'Reply to Claude' : 'You can also reply to Claude directly…')
       : chat.running ? t(pointer ? 'Enter to queue' : 'Add to the queue')
@@ -1437,7 +1440,7 @@ export function TranslateBar({ state, pointer = false, single = false, line = fa
   // In a chat's one-line box every placeholder is cut to what it shows.
   const own = state.chat && words !== plain;
   const fitted = useFitted(own ? words : '');
-  const draftWords = useShortIfCut(own ? '' : words, t(pointer ? 'Enter sends' : 'Chinese → English'));
+  const draftWords = useShortIfCut(own ? '' : words, t(pointer ? (state.typedSend === 'typed' ? 'Enter sends' : 'Enter translates') : 'Chinese → English'));
   const placeholder = own ? fitted || words : draftWords;
   const input = (
     <OutlinedInput
@@ -1470,13 +1473,13 @@ function DraftRow({ state, input, row }) {
     <Box className="h5-draft-row" sx={row ? { display: 'contents' } : { display: 'flex', alignItems: 'flex-end', gap: 1 }}>
       {input}
       {row ? null : <Box className="h5-draft-actions" sx={{ display: 'none', flex: '0 0 auto', alignItems: 'center', gap: 1 }}>
-        <IconButton type="submit" id="h5-translate-send" className="h5-translate-send" disabled={state.translating} {...named(t('Send as is'))} sx={{ width: 44, height: 44 }}>
+        <IconButton type="submit" id="h5-translate-send" className="h5-translate-send" disabled={state.translating} {...named(state.typedSend === 'typed' ? t('Send as is') : sendName(state))} sx={{ width: 44, height: 44 }}>
           <Icon name="keyEnter" size={22} />
         </IconButton>
         <Button
-          id="h5-translate-button" type="button" variant="contained" disabled={state.translating} title={t('Translate to English and send') + TRANSLATE_KEYS} aria-label={t('Translate and send')}
+          id="h5-translate-button" type="button" variant="contained" disabled={state.translating} title={t(state.typedSend === 'typed' ? 'Translate to English and send' : 'Send as typed') + TRANSLATE_KEYS} aria-label={otherName(state)}
           startIcon={<Icon name="send" size={18} />} sx={PHONE_SEND}
-        ><span className="h5-send-label">{t('Send')}</span></Button>
+        ><span className="h5-send-label">{t(state.typedSend === 'typed' ? 'Send' : 'As typed')}</span></Button>
       </Box>}
     </Box>
   );
@@ -1582,6 +1585,9 @@ export function KeyBar({ state, ui }) {
 
 // The hardware keyboard shortcuts of the draft box (keydown on #h5-translate-input in h5.js), shown after the tooltips: Apple systems (iPadOS reports MacIntel) use Cmd / Option.
 const APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '');
+// The names of the two sends, which follow "When you press Send" ("Send rules").
+const sendName = state => t(state.typedSend === 'translated' ? 'Translate and send' : state.typedSend === 'box' && state.draftChinese ? 'Translate into the box' : 'Send');
+const otherName = state => t(state.typedSend === 'typed' ? 'Translate and send' : 'Send as typed');
 const SEND_KEYS = APPLE ? ' (↩)' : ' (Enter)';
 const TRANSLATE_KEYS = APPLE ? ' (⌥↩)' : ' (Alt+Enter)';
 // The plain send buttons outside the draft box: the form's submit, so the text goes as typed.

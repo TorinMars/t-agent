@@ -15,6 +15,7 @@ import { DURATION, EASING, play } from './motion.mjs';
 import { TOUCH } from './theme.mjs';
 import { keyTick } from './Osk.jsx';
 import { useVoiceStatus } from './VoiceBubbles.jsx';
+import { micTitle } from './voice-bubbles.mjs';
 import { addVoiceGuard, finishVoice, giveUpVoice, pressMic, useVoiceHold, voiceHold } from './voice-hold.mjs';
 
 const BLOCKED = 'Microphone blocked. Allow it in the browser\'s site settings.';
@@ -124,7 +125,7 @@ export function useLineVoice(ui, { block, open, question, target, fixed = false 
       if (control.state === 'idle' && !now.current.sending) return;
       take(event);
       if (event.repeat || now.current.sending) return;
-      finishAndSend(event.altKey ? 'translate' : 'spoken-send'); // Enter: as spoken; Option/Alt+Enter: translate, then send
+      finishAndSend(event.altKey ? 'other' : 'enter'); // Enter: send, translated as "When you release the mic" says; Option/Alt+Enter: the opposite
     };
     // The on-screen keyboard that gives no usable keydown for Return (keyCode 229, or Shift with its capitals on): the same as that Enter above.
     const lineBreak = event => {
@@ -133,7 +134,7 @@ export function useLineVoice(ui, { block, open, question, target, fixed = false 
       const control = recording();
       if (!control || (control.state === 'idle' && !now.current.sending)) return;
       take(event);
-      if (!now.current.sending) finishAndSend('spoken-send');
+      if (!now.current.sending) finishAndSend('enter');
     };
     window.addEventListener('keydown', key, true);
     window.addEventListener('beforeinput', lineBreak, true);
@@ -199,7 +200,7 @@ function useHoldLine(ui, on) {
 // floating window of keys and tools), null for no "+". `upload`: a chat's "+", which opens the file picker at once, in the place of `tools` (the owner's
 // decision, 2026-12-28); with a pointer the press also puts the caret into the box, so what is chosen can be sent with Enter. `before`: a control a host puts
 // left of the send arrow (a chat's Stop).
-export function LineEnd({ ui, voice, translating, pointer = true, draft = false, chinese = false, tools = null, upload = false, before = null, chat = false, two = false }) {
+export function LineEnd({ ui, voice, translating, pointer = true, draft = false, chinese = false, typedSend = 'typed', voiceRelease = 'spoken-send', tools = null, upload = false, before = null, chat = false, two = false }) {
   const listening = voice.state === 'listening';
   const [since, setSince] = useState(0);
   const [at, setAt] = useState(0);
@@ -230,9 +231,12 @@ export function LineEnd({ ui, voice, translating, pointer = true, draft = false,
   const sendShown = draft && !kind;
   const translateShown = !pointer && sendShown && chinese;
   useLayoutEffect(() => { if (ui.actions.refitDraft) ui.actions.refitDraft(); }, [ui, kind, words.length, sendShown, translateShown]);
-  const title = t(!pointer ? 'Voice input: hold to speak, release to send' : listening && voice.mode === 'free' ? 'Voice input: click to send' : 'Voice input: click or hold to speak');
+  const title = t(micTitle(voiceRelease, pointer, listening && voice.mode === 'free'));
   const holdLine = useHoldLine(ui, !pointer);
-  const sendName = t(pointer ? 'Send' : 'Send. Hold: new line');
+  const sends = typedSend === 'translated' ? ['Translate and send', 'Translate and send. Hold: new line']
+    : typedSend === 'box' && chinese ? ['Translate into the box', 'Translate into the box. Hold: new line'] : ['Send', 'Send. Hold: new line'];
+  const sendName = t(sends[pointer ? 0 : 1]);
+  const otherName = t(typedSend === 'typed' ? 'Translate and send' : 'Send as typed');
   // In a chat's two-row box the send mark always has its place, a dim ring while there is nothing to send.
   const empty = two && !sendShown;
   // A finger on a control of the row leaves the focus in the field, so the on-screen keyboard stays. Cancelling `mousedown` (each control does, for a
@@ -263,9 +267,9 @@ export function LineEnd({ ui, voice, translating, pointer = true, draft = false,
       ><Icon name="voice" size={14} /></ButtonBase>
       {before}
       {translateShown ? (
-        <ButtonBase id="h5-line-translate" className="h5-ib-translate" type="button" disabled={translating} aria-label={t('Translate and send')} title={t('Translate and send')}
+        <ButtonBase id="h5-line-translate" className="h5-ib-translate" type="button" disabled={translating} aria-label={otherName} title={otherName}
           onClick={() => { if (ui.actions.translateDraft) ui.actions.translateDraft(); }} onMouseDown={event => event.preventDefault()} sx={chat ? [...TRANSLATE_SX, CHAT_CONTROL, CHAT_TRANSLATE, two && { order: -2 }] : TRANSLATE_SX}
-        >{t('EN')}</ButtonBase>
+        >{t(typedSend === 'typed' ? 'EN' : 'Raw')}</ButtonBase>
       ) : null}
       <ButtonBase
         id="h5-translate-send" className="h5-ib-send" type="button" disabled={translating} aria-label={sendName} title={sendName} {...(empty ? null : holdLine)}

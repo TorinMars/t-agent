@@ -21,6 +21,7 @@ const requests = []; // the bodies of POST /api/translate
 const cards = []; // the bodies of POST /api/learn/cards
 let reviewSwitch = false;
 let configFails = false;
+let typedSend = 'typed'; // "When you press Send"
 
 const TASKS = [{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fix-login' }];
 const TERMINALS = { 1: [{ terminal_id: 'h5-default', title: 'Terminal 1' }] };
@@ -49,7 +50,7 @@ async function openPage(browser, device = DESKTOP) {
     const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (url.pathname === '/h5') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8') });
     if (/^\/(js|css|vendor)\//.test(url.pathname)) return route.fulfill({ contentType: TYPES[path.extname(url.pathname)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', url.pathname)) });
-    if (url.pathname === '/api/translate/config' && method === 'GET') return configFails ? json({ error: 'down' }, 500) : json({ provider: 'deepseek', providers: {}, review_before_send: reviewSwitch });
+    if (url.pathname === '/api/translate/config' && method === 'GET') return configFails ? json({ error: 'down' }, 500) : json({ provider: 'deepseek', providers: {}, enabled: true, hasApiKey: true, typed_send: typedSend, review_before_send: reviewSwitch });
     if (url.pathname === '/api/translate' && method === 'POST') {
       const body = route.request().postDataJSON();
       requests.push(body);
@@ -231,6 +232,78 @@ const activeId = page => page.evaluate(() => document.activeElement && document.
     assert.deepEqual((await typedToTerminal(page)).slice(afterFail), ['Fix this window', '\r']);
 
     await context.close();
+
+    // "Send translated": Enter and the arrow translate Chinese, Option/Alt+Enter sends as typed; commands and text without Chinese go unchanged.
+    {
+      configFails = false;
+      reviewSwitch = false;
+      typedSend = 'translated';
+      const swapped = await openPage(browser);
+      await draw(swapped.page, SCREEN);
+      await swapped.page.waitForFunction(() => window.H5UI.get().typedSend === 'translated');
+      TRANSLATIONS[CJK_WORD] = 'Now';
+      const asked = requests.length;
+      for (const [send, text, expected, translates] of [
+        [() => swapped.input.press('Enter'), CJK_WORD, 'Now', 1],
+        [() => pressSendArrow(swapped.page), CJK_WORD, 'Now', 1],
+        [() => pressTranslate(swapped.page), CJK_WORD, CJK_WORD, 0],
+        [() => swapped.input.press('Enter'), 'git status', 'git status', 0],
+        [() => swapped.input.press('Enter'), `/compact ${CJK_WORD}`, `/compact ${CJK_WORD}`, 0],
+      ]) {
+        const mark = (await typedToTerminal(swapped.page)).length;
+        const before = requests.length;
+        await fill(swapped.input, text);
+        await send();
+        await waitFor(async () => (await typedToTerminal(swapped.page)).length >= mark + 2, `sent: ${expected}`);
+        assert.deepEqual((await typedToTerminal(swapped.page)).slice(mark), [expected, '\r']);
+        assert.equal(requests.length, before + translates, `requests for ${expected}`);
+      }
+      assert.equal(requests.length, asked + 2);
+      assert.equal(await swapped.page.locator('#h5-translate-send').first().getAttribute('aria-label'), 'Translate and send');
+      await swapped.context.close();
+      typedSend = 'typed';
+    }
+
+    // "Translate into the box, not sent": the first press translates, the second sends the box, never translating again; Undo and Escape bring the text back.
+    {
+      typedSend = 'box';
+      reviewSwitch = false;
+      const boxed = await openPage(browser);
+      await draw(boxed.page, SCREEN);
+      await boxed.page.waitForFunction(() => window.H5UI.get().typedSend === 'box');
+      const mark = () => typedToTerminal(boxed.page).then(list => list.length);
+      const start = await mark();
+      const asked = requests.length;
+      await fill(boxed.input, CJK_WORD);
+      await boxed.input.press('Enter');
+      await waitFor(async () => (await boxed.input.inputValue()) === 'Now', 'the English is in the box');
+      assert.equal(await mark(), start, 'nothing was sent');
+      await boxed.page.locator('.h5-notice-capsule button', { hasText: 'Undo' }).click();
+      await waitFor(async () => (await boxed.input.inputValue()) === CJK_WORD, 'Undo brings the text back');
+      await boxed.input.press('Enter');
+      await waitFor(async () => (await boxed.input.inputValue()) === 'Now', 'translated again');
+      await boxed.input.press('Escape');
+      await waitFor(async () => (await boxed.input.inputValue()) === CJK_WORD, 'Escape brings the text back');
+      await fill(boxed.input, CJK_WORD);
+      await pressSendArrow(boxed.page);
+      await waitFor(async () => (await boxed.input.inputValue()) === 'Now', 'the arrow translates into the box');
+      await boxed.input.press('Enter');
+      await waitFor(async () => (await mark()) >= start + 2, 'the second press sends');
+      assert.deepEqual((await typedToTerminal(boxed.page)).slice(start), ['Now', '\r']);
+      assert.equal(requests.length, asked + 3, 'one request a translation, none for the send');
+      // The other send goes as typed; a command and text without Chinese are sent at once.
+      for (const [key, text] of [['Alt+Enter', CJK_WORD], ['Enter', `/compact ${CJK_WORD}`], ['Enter', 'git status']]) {
+        const from = await mark();
+        await fill(boxed.input, text);
+        await boxed.input.press(key);
+        await waitFor(async () => (await mark()) >= from + 2, `sent: ${text}`);
+        assert.deepEqual((await typedToTerminal(boxed.page)).slice(from), [text, '\r']);
+      }
+      assert.equal(requests.length, asked + 3);
+      await boxed.context.close();
+      typedSend = 'typed';
+      reviewSwitch = true;
+    }
 
     // A touch screen has no Escape key: the capsule names Send, and tapping it sends the reviewed English without a new request.
     {

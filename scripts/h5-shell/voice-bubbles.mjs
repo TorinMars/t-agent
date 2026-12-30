@@ -6,6 +6,7 @@
 
 export const VOICE = Object.freeze({
   HOLD_MS: 350, // a press on the microphone shorter than this is a tap: with a pointer it starts a hands-free recording, on a touch screen it records nothing
+  STILL: 8, // a pointer that has moved no farther than this from where it went down is on the microphone
   SHOW_MS: 150, // the bubbles come when the press has lasted this long, so a tap does not flash them
   PICK: 20, // a bubble is chosen while the pointer is on it or this near (px)
   KEEP: 28, // the chosen bubble stays chosen up to this far
@@ -25,19 +26,29 @@ export const OUTCOMES = Object.freeze(['spoken-send', 'spoken-box', 'translate-s
 const LABELS = { 'translate-send': 'Translate · Send', 'translate-box': 'Translate · To input box', 'spoken-send': 'As spoken · Send', 'spoken-box': 'As spoken · To input box' };
 const PLAIN_LABELS = { 'spoken-send': 'Send', 'spoken-box': 'To input box' };
 
-// The bubbles, the one nearest to the microphone first. `translation`: what input-block.mjs `voiceTranslation` made of the Translation settings. With a
-// translator the four; without one only "Send" and "To input box" (as spoken); while the settings are not known (null: still asked, or the read failed) none.
+// What a release on the microphone itself does ("When you release the mic", `translation.release`); unknown or not told: send as spoken.
+export const releaseOf = translation => (translation && translation.release) || 'spoken-send';
+// The microphone's name, which says what letting go (or the next click) does. `clicking`: a hands-free recording that a click ends.
+export function micTitle(release, pointer, clicking) {
+  const plain = (release || 'spoken-send') === 'spoken-send';
+  if (!pointer) return plain ? 'Voice input: hold to speak, release to send' : 'Voice input: hold to speak';
+  if (!clicking) return 'Voice input: click or hold to speak';
+  return plain ? 'Voice input: click to send' : 'Voice input: click to finish';
+}
+
+// The bubbles, the one nearest to the microphone first: every outcome but the one the microphone itself does. `translation`: what input-block.mjs
+// `voiceTranslation` made of the Translation settings. Without a translator only the spoken pair; while the settings are not known (null: still asked,
+// or the read failed) none.
 export function bubbleList(translation) {
   if (!translation) return [];
-  if (!translation.translate) return ['spoken-send', 'spoken-box'].map(id => ({ id, label: PLAIN_LABELS[id] }));
-  return OUTCOMES.map(id => ({ id, label: LABELS[id] }));
+  const ids = (translation.translate ? OUTCOMES : OUTCOMES.slice(0, 2)).filter(id => id !== releaseOf(translation));
+  return ids.map(id => ({ id, label: (translation.translate ? LABELS : PLAIN_LABELS)[id] }));
 }
 
 export const AWAY_LABEL = 'Slide away: not sent';
 
-// What letting go on the microphone itself does, and a click that ends a hands-free recording: send as spoken, whatever the Translation settings say (the
-// owner's decision, 2026-12-24: translating is a bubble or Option/Alt+Enter).
-export const PLAIN_OUTCOME = 'spoken-send';
+// What letting go on the microphone itself does, and a click that ends a hands-free recording: voice-hold.mjs makes it the chosen outcome.
+export const PLAIN_OUTCOME = 'plain';
 
 const inside = (value, low, high) => Math.max(low, Math.min(Math.max(low, high), value));
 
@@ -134,6 +145,13 @@ export function releaseAction({ pick, heldMs, heard = false, tap = false }) {
   return { kind: 'outcome', outcome: PLAIN_OUTCOME };
 }
 
+// What the listening line says while a release (or a click) on the microphone is what would happen: [held, hands-free].
+const MIC_WORDS = {
+  'spoken-send': ['Listening {1} · release to send', 'Listening {1} · click the microphone to send'],
+  'translate-send': ['Listening {1} · release to translate and send', 'Listening {1} · click the microphone to translate and send'],
+  'spoken-box': ['Listening {1} · release for the input box', 'Listening {1} · click the microphone for the input box'],
+  'translate-box': ['Listening {1} · release to translate into the box', 'Listening {1} · click the microphone to translate into the box'],
+};
 // The listening line: what a release (or, hands-free, a click) does now. -> [text, value?]: an English sentence of the dictionaries and what fills its {1}.
 // `phase` 'hold' or 'tap', `live`: the microphone records, `pick` as above, `clock`: the recording's time as text.
 const RELEASE = {
@@ -146,6 +164,6 @@ export function statusText({ phase, live, pick = 'mic', translation = null, cloc
   const translate = Boolean(translation && translation.translate);
   if (phase === 'hold' && pick !== 'mic') return [(translate ? RELEASE : PLAIN_RELEASE)[pick] || RELEASE[pick]];
   if (!live) return ['Starting…'];
-  if (phase === 'hold') return ['Listening {1} · release to send', clock];
-  return ['Listening {1} · click the microphone to send', clock];
+  const words = MIC_WORDS[releaseOf(translation)];
+  return [phase === 'hold' ? words[0] : words[1], clock];
 }

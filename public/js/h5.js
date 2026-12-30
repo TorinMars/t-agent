@@ -5978,7 +5978,9 @@
           const english = String(outgoing).replace(/\r\n?/g, '\n').trim();
           review = { chinese: typed, english };
           setBox(english);
-          tell(hardwareEnter() ? 'Translated: check it, then press Enter to send. Esc puts your text back.' : 'Translated: check it, then tap Send', 'success');
+          // Undo (and Escape) put the text back while the box holds the unchanged translation.
+          const back = () => { if (review && translateInput.value === review.english) { const chinese = review.chinese; review = null; setBox(chinese); } };
+          ui.notify(hardwareEnter() ? 'Translated: check it, then press Enter to send. Esc puts your text back.' : 'Translated: check it, then tap Send', 'success', { action: { label: 'Undo', run: back } });
           return;
         }
       } else if (!mine && !typedText(typed).trim()) throw new Error('Nothing to send');
@@ -6024,8 +6026,41 @@
       ui.set({ translating: false });
     }
   }
-  translateForm.addEventListener('submit', event => { event.preventDefault(); void submitBox(false); }); // the plain send: as typed
-  ui.actions.translateDraft = toBox => void submitBox(true, toBox);
+  // "When you press Send" and "When you release the mic" (the Translation settings, "Send rules" in the same document). Read at start, when the page
+  // or the box comes back and at each voice press; the labels follow `typedSend` and `voiceRelease`. A change made elsewhere is seen at the next read.
+  let sendPrefs = null; // null until the first answer
+  let prefsReadAt = 0;
+  function publishSendFirst(config) {
+    if (!window.TerminalTranslate) return;
+    sendPrefs = TerminalTranslate.sendFirst(config);
+    ui.set({ typedSend: sendPrefs.typed, voiceRelease: sendPrefs.release });
+  }
+  const refreshSendFirst = () => { prefsReadAt = Date.now(); return api('GET', '/api/translate/config').then(publishSendFirst, () => {}); };
+  const firstPrefs = refreshSendFirst();
+  const PREFS_AGE_MS = 10000;
+  const prefsAgain = () => { if (Date.now() - prefsReadAt > PREFS_AGE_MS) void refreshSendFirst(); };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') prefsAgain(); });
+  translateForm.addEventListener('focusin', prefsAgain);
+  ui.actions.refreshSendFirst = refreshSendFirst;
+  // A typed send; `other`: the second control. Only Chinese sent by the plain send before the first read waits for it.
+  let deciding = false;
+  async function sendTypedBox(other) {
+    if (deciding) return;
+    if (!sendPrefs && !other && window.TerminalTranslate && TerminalTranslate.hasChinese(translateInput.value)) {
+      deciding = true;
+      try { await firstPrefs; } finally { deciding = false; }
+    }
+    const value = translateInput.value;
+    // The unchanged translation that lies in the box is sent, never translated again, also when it keeps some Chinese.
+    const reviewed = !other && review && value === review.english;
+    const plan = window.TerminalTranslate ? TerminalTranslate.typedPlan(sendPrefs && sendPrefs.typed, other, value.trim()) : { translate: other };
+    await submitBox(reviewed ? false : plan.translate, plan.toBox);
+  }
+  translateForm.addEventListener('submit', event => { event.preventDefault(); void sendTypedBox(false); }); // the plain send
+  ui.actions.translateDraft = () => void sendTypedBox(true); // the second control: translate and send, or as typed while "When you press Send" translates
+  // What voice input does with the box: `translate` it first or not; `toBox` as in submitBox; `auto`: the translation comes from the setting, so text with
+  // nothing to translate goes as it is.
+  ui.actions.sendSpoken = (translate, toBox, auto) => void submitBox(translate && (!auto || !window.TerminalTranslate || TerminalTranslate.translatable(translateInput.value)), toBox);
   ui.actions.refitDraft = () => { autosize(); relayoutBar(); }; // the input line: its font, row height or width changed
   // The keys of the box (the user's rule; there is one box for the phone and the computer layouts):
   // - Enter sends the text as typed (the same submitBox, so an empty box or a running translation does nothing). It never adds a line. That is a hardware
@@ -6114,14 +6149,14 @@
     if (event.metaKey || event.ctrlKey) { event.preventDefault(); insertNewline(); return; }
     event.preventDefault();
     returnAt = performance.now();
-    if (!event.repeat) void submitBox(event.altKey); // a held key sends once
+    if (!event.repeat) void sendTypedBox(event.altKey); // a held key sends once
   });
   translateInput.addEventListener('beforeinput', event => {
     if (event.inputType !== 'insertLineBreak' || event.isComposing || addingLine || hardwareEnter()) return;
     event.preventDefault();
     if (performance.now() - returnAt < RETURN_ECHO_MS) return;
     returnAt = performance.now();
-    void submitBox(false);
+    void sendTypedBox(false);
   });
   // An image copied and pasted (or dropped) into the box is uploaded like "Upload image or file" and its link is put into the box at the caret, so text can
   // be added around it before sending ("Images in the text box" in docs/design/page-terminal-and-bottom-bar.md). Text paste is not touched. A failed
@@ -6206,7 +6241,7 @@
   }
   // The draft box's own Send (translate, then send) is remounted when the input mode changes, so its click is heard on the bottom area, which stays. The plain
   // send buttons (`#h5-translate-send`) submit the form; the menu rows, drawn outside this area, call `translateDraft` themselves.
-  bottomArea.addEventListener('click', event => { if (event.target.closest && event.target.closest('#h5-translate-button')) void submitBox(true); });
+  bottomArea.addEventListener('click', event => { if (event.target.closest && event.target.closest('#h5-translate-button')) void sendTypedBox(true); });
   // The draft box is hidden (no height) until it has the focus, a button is pressed, voice is recording or a translation runs (CSS only, see TranslateBar). It covers the terminal:
   // the page layout reserves nothing for it (`--h5-bar-extra` is a negative top margin of `#h5-bottom`), so no fit and no PTY resize happens. The terminal is moved up by the
   // covered height with one transform (holdTerminalSize), and that move and the bar's own growth or shrink animate over the same time (nothing at all with prefers-reduced-motion).

@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- For themed icons: the keyboard glyph in the middle of the 108dp canvas. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/input_ic_keyboard" android:inset="30dp" />

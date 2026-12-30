@@ -304,6 +304,108 @@ struct Converter {
     }
 }
 
+// MARK: Themed icons
+
+// One-colour versions of the planets, for Android's themed icons: the launcher uses only the shape and tints it. Drawn here on the masters'
+// 1024 grid with fewer, larger details than in colour, cut into each other so that they read at small size; kept in step with the masters by hand.
+func oval(_ x: Double, _ y: Double, _ rx: Double, _ ry: Double, turned: Double = 0) -> CGPath {
+    var transform = CGAffineTransform(translationX: x, y: y).rotated(by: turned * .pi / 180)
+    return CGPath(ellipseIn: CGRect(x: -rx, y: -ry, width: 2 * rx, height: 2 * ry), transform: &transform)
+}
+
+func line(_ path: CGPath, _ width: Double) -> CGPath { path.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 4) }
+
+func polygon(_ points: [(Double, Double)], _ transform: CGAffineTransform = .identity) -> CGPath {
+    let path = CGMutablePath()
+    path.addLines(between: points.map { CGPoint(x: $0.0, y: $0.1) }, transform: transform)
+    path.closeSubpath()
+    return path
+}
+
+// Mars: the planet with four craters, and the sparkle.
+func marsMark() -> CGPath {
+    var mars = oval(486, 542, 356, 356)
+    for crater in [oval(372, 356, 90, 68), oval(606, 490, 94, 78, turned: 12), oval(398, 676, 80, 68), oval(668, 690, 52, 36, turned: -18)] {
+        mars = mars.subtracting(crater)
+    }
+    let sparkle = CGMutablePath()
+    sparkle.move(to: CGPoint(x: 812, y: 114))
+    for (control, end) in [((812.0, 206.0), (904.0, 206.0)), ((812, 206), (812, 298)), ((812, 206), (720, 206)), ((812, 206), (812, 114))] {
+        sparkle.addQuadCurve(to: CGPoint(x: end.0, y: end.1), control: CGPoint(x: control.0, y: control.1))
+    }
+    sparkle.closeSubpath()
+    return mars.union(sparkle)
+}
+
+// The Earth: the continents cut out of the globe, the ring behind it and, with a gap around it, in front of it.
+func earthMark() -> CGPath {
+    func half(_ from: Double, _ to: Double) -> CGPath {
+        let path = CGMutablePath()
+        let transform = CGAffineTransform(translationX: 512, y: 512).rotated(by: -22 * .pi / 180).scaledBy(x: 452, y: 132)
+        path.addArc(center: .zero, radius: 1, startAngle: from, endAngle: to, clockwise: false, transform: transform)
+        return path
+    }
+    let west = CGMutablePath(), east = CGMutablePath()
+    func curves(_ path: CGMutablePath, _ start: (Double, Double), _ all: [[Double]]) {
+        path.move(to: CGPoint(x: start.0, y: start.1))
+        for c in all { path.addCurve(to: CGPoint(x: c[4], y: c[5]), control1: CGPoint(x: c[0], y: c[1]), control2: CGPoint(x: c[2], y: c[3])) }
+        path.closeSubpath()
+    }
+    curves(west, (214, 270), [[282, 220, 405, 240, 430, 306], [448, 362, 392, 418, 356, 442], [330, 458, 368, 498, 405, 522], [448, 548, 472, 614, 436, 688],
+                              [398, 762, 330, 786, 306, 738], [288, 700, 318, 638, 294, 578], [270, 516, 190, 460, 184, 392], [178, 330, 184, 294, 214, 270]])
+    curves(east, (564, 245), [[652, 208, 786, 258, 818, 344], [842, 418, 786, 492, 730, 516], [688, 534, 724, 614, 700, 694], [676, 768, 602, 798, 564, 750],
+                              [528, 700, 552, 614, 528, 552], [504, 492, 540, 430, 590, 392], [626, 362, 522, 300, 564, 245]])
+    let front = half(0, .pi), back = half(.pi, 2 * .pi)
+    // The continents a little inside the globe, so that its rim stays whole.
+    var inward = CGAffineTransform(translationX: 512, y: 512).scaledBy(x: 0.88, y: 0.88).translatedBy(x: -512, y: -512)
+    let globe = oval(512, 512, 342, 342).subtracting(west.copy(using: &inward)!).subtracting(east.copy(using: &inward)!).subtracting(line(front, 104))
+    return globe.union(line(front, 46)).union(line(back, 46).subtracting(oval(512, 512, 374, 374)))
+}
+
+// The Moon: five craters, and the pen with a gap around it, its cap and its nib apart.
+func moonMark() -> CGPath {
+    let turned = CGAffineTransform(translationX: 724, y: 708).rotated(by: 45 * .pi / 180)
+    let outline = polygon([(-38, -150), (38, -150), (38, 110), (0, 188), (-38, 110)], turned)
+    var moon = oval(496, 512, 356, 356).subtracting(outline.union(line(outline, 70)))
+    for crater in [oval(395, 330, 74, 74), oval(594, 378, 92, 92), oval(354, 578, 62, 62), oval(486, 690, 48, 48), oval(690, 530, 52, 52)] {
+        moon = moon.subtracting(crater)
+    }
+    var shift = turned
+    let barrel = CGPath(roundedRect: CGRect(x: -38, y: -150, width: 76, height: 242), cornerWidth: 16, cornerHeight: 16, transform: &shift)
+    let band = polygon([(-60, -100), (60, -100), (60, -68), (-60, -68)], turned)
+    return moon.union(barrel.subtracting(band)).union(polygon([(-38, 118), (38, 118), (0, 192)], turned))
+}
+
+// An adaptive icon's monochrome layer: the mark's 1024 grid over the middle `side` of the 108 dp (the foreground's, the Earth's a little less:
+// its wider ring stays within 33 dp of the middle).
+func monochrome(_ mark: CGPath, comment: String, side: Double) -> Data {
+    var data = ""
+    mark.applyWithBlock { element in
+        let points = element.pointee.points
+        func point(_ i: Int) -> String { "\(number(Double(points[i].x))),\(number(Double(points[i].y)))" }
+        switch element.pointee.type {
+        case .moveToPoint: data += "M\(point(0))"
+        case .addLineToPoint: data += "L\(point(0))"
+        case .addQuadCurveToPoint: data += "Q\(point(0)) \(point(1))"
+        case .addCurveToPoint: data += "C\(point(0)) \(point(1)) \(point(2))"
+        case .closeSubpath: data += "Z"
+        @unknown default: fail("unknown path element")
+        }
+    }
+    let at = (108 - side) / 2
+    return Data("""
+    <?xml version="1.0" encoding="utf-8"?>
+    <!-- \(comment) Written by scripts/app-icons/make-icons.swift. -->
+    <vector xmlns:android="http://schemas.android.com/apk/res/android"
+        android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+        <group android:translateX="\(number(at))" android:translateY="\(number(at))" android:scaleX="\(side / 1024)" android:scaleY="\(side / 1024)">
+            <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="\(data)" />
+        </group>
+    </vector>
+
+    """.utf8)
+}
+
 // MARK: Everything
 
 let arguments = CommandLine.arguments
@@ -339,11 +441,12 @@ for size in [16, 32, 48, 128] { save(png(render(agent, size: size)), "\(root)/ex
 // launcher shows, so the icon looks as drawn; T-Agent's is smaller so that its sparkle stays within 33 dp of the middle (the safe zone of every
 // launcher mask).
 var converter = Converter()
-for (folder, prefix, svg, side, what) in [("app", "", agent, 67.0, "T-Agent"), ("browser", "browser_", browser, 72.0, "The browser"),
-                                          ("keyboard", "input_", input, 72.0, "T-Input")] {
+for (folder, prefix, svg, mark, side, what) in [("app", "", agent, marsMark(), 67.0, "T-Agent"), ("browser", "browser_", browser, earthMark(), 72.0, "The browser"),
+                                                ("keyboard", "input_", input, moonMark(), 72.0, "T-Input")] {
     let res = "\(root)/apps/android/\(folder)/src/main/res/drawable"
     save(converter.vector(svg, comment: "\(what)'s icon, the adaptive icon's background.", dp: 108, side: 72, part: .background), "\(res)/\(prefix)ic_launcher_background.xml")
     save(converter.vector(svg, comment: "\(what)'s icon, the adaptive icon's foreground.", dp: 108, side: side, part: .art), "\(res)/\(prefix)ic_launcher_foreground.xml")
+    save(monochrome(mark, comment: "\(what)'s themed icon, in one colour.", side: folder == "browser" ? 69 : side), "\(res)/\(prefix)ic_launcher_monochrome.xml")
 }
 save(converter.vector(agent, comment: "The app icon as a rounded square, for the Connect, lock and call screens.", dp: 72, side: 72, part: .all),
      "\(root)/apps/android/app/src/main/res/drawable/ic_logo.xml")

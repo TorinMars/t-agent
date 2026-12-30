@@ -1796,6 +1796,7 @@ I18n.add({
 // T-Attention's steward (services/attention-steward.js; docs/design/attention-steward.md)
 I18n.add({
   "The steward is not set up": "总管还没有设置",
+  "The steward no longer approves permission requests. They go to the person.": "总管不再审批权限请求，这些请求都直接问你。",
   "The steward is not woken now. Turn it on in its settings.": "总管现在已停止唤醒。请在它的设置里打开。",
   "model is not a model name": "模型名称不正确",
   "The time of the daily brief is HH:MM": "每日简报的时间格式是 HH:MM",

@@ -89,7 +89,7 @@ const chatRow = (task, terminal) => db.prepare('SELECT * FROM task_terminals WHE
 
 test('set-up: the folder, the session, the state, the brief; twice changes nothing; a gone session is made again', async t => {
   const { call, service, setUp, folder } = await setup(t);
-  assert.deepEqual((await call('GET', '/steward')).body.steward, { set_up: false, session: null, enabled: false, tidy: true, brief: { enabled: true, time: '09:00' }, model: null, voice: { read: true }, permission_mode: 'default', bypass_blocked: null, approvals: { level: 'off', always_ask: require('../lib/approval-rules').ALWAYS_ASK }, state: 'missing', home: 'engine-a' });
+  assert.deepEqual((await call('GET', '/steward')).body.steward, { set_up: false, session: null, enabled: false, tidy: true, brief: { enabled: true, time: '09:00' }, model: null, voice: { read: true }, permission_mode: 'default', bypass_blocked: null, state: 'missing', home: 'engine-a' });
   assert.equal((await call('PATCH', '/steward', { tidy: false })).body.error, 'STEWARD_NOT_SET_UP');
   for (const body of [{ brief_time: '9:00' }, { model: 'a b' }, { tidy: 'yes' }]) assert.equal((await call('POST', '/steward/setup', body)).body.error, 'VALIDATION_FAILED', JSON.stringify(body));
 
@@ -435,6 +435,32 @@ test('tidy: which tasks, one message after the delay, once per entry, the limits
   assert.equal(timers.length, 0);
 });
 
+test('approving is gone: its routes and levels answer why, a stored or synced level is ignored', async t => {
+  const { call, setUp, stewardToken } = await setup(t);
+  const state = await setUp();
+  const token = stewardToken(state);
+  for (const action of ['allow', 'leave']) {
+    const answer = await call('POST', `/steward/approvals/4f2a9c01b7de/${action}`, {}, token);
+    assert.deepEqual([answer.status, answer.body.error], [410, 'STEWARD_APPROVALS_REMOVED'], action);
+  }
+  for (const level of ['safe', 'most']) {
+    const answer = await call('PATCH', '/steward', { tidy: false, approvals: { level } });
+    assert.deepEqual([answer.status, answer.body.error], [410, 'STEWARD_APPROVALS_REMOVED'], level);
+  }
+  assert.equal((await call('GET', '/steward')).body.steward.tidy, true);
+  const off = await call('PATCH', '/steward', { approvals: { level: 'off' } });
+  assert.deepEqual([off.status, 'approvals' in off.body.steward], [200, false]);
+
+  const stored = () => JSON.parse(db.prepare("SELECT value FROM system_state WHERE key = 'attention_steward_v1'").get().value);
+  const older = { ...stored(), approvals: { level: 'most' }, at: stored().at + 1, by: 'engine-b', tidy: false };
+  stewardModule.importFromSync({ db }, null, older);
+  assert.deepEqual([stored().tidy, 'approvals' in stored()], [false, false]);
+  assert.equal(stewardModule.aheadOfSync({ db }, null, older), false);
+  db.prepare("UPDATE system_state SET value = ? WHERE key = 'attention_steward_v1'").run(JSON.stringify(older));
+  assert.equal('approvals' in stewardModule.exportForSync({ db }), false);
+  assert.equal((await call('GET', '/steward')).status, 200);
+});
+
 test('from another engine: the state comes from the main engine, a message leaves from here', async t => {
   const session = { instance: 'engine-main', task: 5, terminal: 't-5' };
   const answers = { offline: false };
@@ -462,7 +488,12 @@ test('the command line', async t => {
   assert.equal(await run(['note', String(made.id), 'On it.']), 0);
   assert.equal(await run(['assignees']), 0);
   assert.match(out.at(-1), /TAGENT \(TAG\) {2}session: missing\n(?: {4}#\d+ Working: .*\n)* {4}#\d+ Working: Fix it/);
-  assert.match(out.at(-1), /\nPermission requests today: allowed 0, left to the person 0$/);
+  assert.doesNotMatch(out.at(-1), /Permission requests/);
+  // A steward session from before approving was removed is told so.
+  for (const args of [['allow', '4f2a9c01b7de'], ['leave', '4f2a9c01b7de', 'why']]) {
+    assert.equal(await run(args), cli.EXIT.usage);
+    assert.match(out.slice(-2).join('\n'), /the steward no longer approves permission requests\. They go to the person/);
+  }
   assert.equal(await run(['send', 'x']), cli.EXIT.usage);
   assert.equal(await run(['note', '1']), cli.EXIT.usage);
 });

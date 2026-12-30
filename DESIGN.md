@@ -222,7 +222,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.389.0 Claude chat gets ! shell commands, an MCP screen, screens for /permissions, /hooks, /memory, /status, /config and /login, Open in terminal view, and copied text reaches your device.
 > v2.389.1 The shell hint keeps a folder's name untranslated.
 > v2.390.0 A browser approval can be answered inside its session, in chat and terminal views, and the session shows Needs you.
 > v2.391.0 All bookmarks of T-Agent Browser sync through T-Agent between computers (up to 200,000).
@@ -242,3 +241,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.401.0 English suggestions, English start language and swipe-up symbols in T-Input, music pauses while voice input records, and Edit on sent chat messages
 > v2.401.1 The T-Attention steward no longer approves permission requests; they always go straight to you
 > v2.402.0 T-Agent Browser is part of the Android app: its own icon once turned on, the default-browser role, bars that hide while scrolling
+> v2.403.0 Settings, Translation: choose what Send does (as typed, translated, or translate into the box) and what releasing the mic does (four choices)

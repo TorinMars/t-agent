@@ -520,3 +520,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.387.0 Long background tasks in a Claude chat show a progress bar (count, failures, time left); tests report by themselves, other commands with tcli progress.
 > v2.387.1 The progress bar finds the task of a redirected command on Linux too.
 > v2.388.0 A background result in a Claude chat is one line that does not move the view; reading help and translation stay on your reply; no more stray rows for commands.
+> v2.389.0 Claude chat gets ! shell commands, an MCP screen, screens for /permissions, /hooks, /memory, /status, /config and /login, Open in terminal view, and copied text reaches your device.

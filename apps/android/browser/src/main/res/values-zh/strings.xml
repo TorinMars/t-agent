@@ -112,4 +112,12 @@
     <string name="browser_new_page">新标签页</string>
     <string name="browser_passkeys">通行密钥</string>
     <string name="browser_passkeys_note">需要信任此浏览器的密码管理器</string>
+    <string name="browser_sync">与 T-Agent 同步书签</string>
+    <string name="browser_sync_off">已关闭</string>
+    <string name="browser_sync_never">尚未同步</string>
+    <string name="browser_sync_done">上次同步：%1$s</string>
+    <string name="browser_sync_signed_out">未同步：请在应用里登录你的 T-Agent 主引擎</string>
+    <string name="browser_sync_unreachable">未同步：无法连接引擎</string>
+    <string name="browser_sync_old">未同步：引擎版本过旧，请更新 T-Agent</string>
+    <string name="browser_sync_removed">已在 T-Agent 中移除。关掉再打开即可重新同步</string>
 </resources>

@@ -9,6 +9,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -43,6 +45,7 @@ import local.tagent.android.browser.Browser
 import local.tagent.android.browser.Downloader
 import local.tagent.android.browser.R
 import local.tagent.android.browser.core.ABOUT_BLANK
+import local.tagent.android.browser.core.BookmarkSync
 import local.tagent.android.browser.core.SiteAnswer
 import local.tagent.android.browser.core.SiteKind
 import local.tagent.android.browser.core.SiteStep
@@ -59,12 +62,17 @@ import local.tagent.android.browser.core.isWebUrl
 import local.tagent.android.browser.core.siteStep
 import local.tagent.android.browser.core.suggest
 import local.tagent.android.browser.core.tileText
+import local.tagent.android.browser.data.EngineTransport
 import local.tagent.android.browser.data.Settings
 import local.tagent.android.browser.data.Store
 import local.tagent.android.browser.engine.EngineTab
 import local.tagent.android.browser.engine.TabHost
 import local.tagent.android.browser.engine.WebViewEngine
 import java.io.File
+import java.util.concurrent.Executors
+
+private const val SYNC_AFTER_CHANGE_MS = 4_000L
+private const val SYNC_EVERY_MS = 5 * 60_000L
 
 /** The one window of the browser: the address bar, the page of the current tab, the bottom bar, and the screens that come over them. */
 @TargetApi(29) // Below Android 10 the activity stays disabled (BrowserComponent).
@@ -73,6 +81,16 @@ class BrowserActivity : AppCompatActivity(), TabHost {
     lateinit var settings: Settings
     lateinit var browser: Browser
     lateinit var downloader: Downloader
+    lateinit var sync: BookmarkSync
+    private val handler = Handler(Looper.getMainLooper())
+    private val syncThread = Executors.newSingleThreadExecutor()
+    private val syncNow = Runnable { sync.sync() }
+    private val syncEvery = object : Runnable {
+        override fun run() {
+            sync.sync()
+            handler.postDelayed(this, SYNC_EVERY_MS)
+        }
+    }
 
     private lateinit var root: FrameLayout
     private lateinit var topBar: LinearLayout
@@ -133,6 +151,20 @@ class BrowserActivity : AppCompatActivity(), TabHost {
         browser = Browser(WebViewEngine(this), this, store, File(filesDir, "browser_session.json")) { page ->
             pages.addView(page.view, 0, FrameLayout.LayoutParams(MATCH, MATCH))
         }
+        sync = BookmarkSync(
+            browser.bookmarks, settings, EngineTransport(applicationContext),
+            worker = { job -> if (!syncThread.isShutdown) syncThread.execute(job) },
+            main = { job -> runOnUiThread { if (!isDestroyed) job() } },
+            changed = { bookmarks ->
+                if (bookmarks) render()
+                refreshScreen()
+            },
+        )
+        // A few seconds after a change here, so that a series of changes is sent once.
+        browser.bookmarks.onLocalChange = {
+            handler.removeCallbacks(syncNow)
+            handler.postDelayed(syncNow, SYNC_AFTER_CHANGE_MS)
+        }
         browser.show()
         if (state == null) open(intent)
         render()
@@ -164,12 +196,27 @@ class BrowserActivity : AppCompatActivity(), TabHost {
         render()
     }
 
+    // Bookmarks sync when the browser comes to the front and every few minutes while it is there; never in the background.
+    override fun onResume() {
+        super.onResume()
+        handler.removeCallbacks(syncEvery)
+        handler.post(syncEvery)
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(syncEvery)
+        super.onPause()
+    }
+
     override fun onStop() {
         browser.save()
         super.onStop()
     }
 
     override fun onDestroy() {
+        handler.removeCallbacks(syncNow)
+        handler.removeCallbacks(syncEvery)
+        syncThread.shutdown()
         browser.save()
         browser.destroy()
         store.close()

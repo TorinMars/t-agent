@@ -75,10 +75,9 @@ It is **not** part of the T-Agent Android app. That app is a shell around the T-
 
 ## Bookmarks and sync
 
-- Records, ids, positions, tombstones (180 days) and the bound of 200,000 are those of `browser-app-data.md` (t-browser). Stored in SQLite on the phone, not one JSON file.
-- Sync is the existing bucket protocol (256 buckets, digests, then only the differing buckets in bounded requests), with the phone as one more client of the main engine. Linked engines already sync bookmarks among themselves.
-- The merge rule's tie break compares JSON text, and digests hash it. The phone must produce the same bytes: it uses the shared JavaScript for this, and a test compares results with the desktop's `test` vectors.
-- It runs when the app opens, a few seconds after a change, and every few minutes while the app is open. No background sync in the first version. On mobile data the first full sync asks before starting.
+**Built** (2026-12-30), differently from the first plan (the bucket protocol with the shared JavaScript, and pairing by QR code): the records, ids, positions, tombstones (180 days) and the bound of 200,000 are those of `browser-app-data.md`, in SQLite on the phone, and the sync sends whole records, so the phone computes no digest and needs no byte-equal JSON. The protocol, the token and the rules are in "Bookmark sync of the phone browser" in [browser-app-data.md](browser-app-data.md).
+
+- The switch **Sync bookmarks with T-Agent** in the browser's settings is on by default, with one line saying when it last synced or why it did not (not signed in, engine unreachable, engine too old, removed in T-Agent). Lists and the star refresh when a sync brings changes.
 - History, open tabs, cookies and downloads are **not** synced. "Send this page to my computer" is a possible later feature, not part of this design.
 
 ## Agent control
@@ -116,6 +115,9 @@ Turning WebView debugging on opens a local socket. Chromium accepts connections 
 
 ## Pairing and the connection
 
+This is for agent control, which is not built. Bookmark sync needs no pairing: the app's login gets it a token of its own (above).
+
+
 1. On the phone: **Pair with T-Agent**, then scan the QR code or type the address and code shown in T-Agent Settings (main engine, signed in).
 2. The code works once and for 5 minutes; only its hash is kept. The phone receives a token of its own (random, only the SHA-256 kept on the engine), stored encrypted with a key in the Android Keystore.
 3. The phone opens a WebSocket to the engine with the token in a header. Requests with a web `Origin` are refused.
@@ -141,7 +143,7 @@ WebView can do passkeys for any website (`WEB_AUTHENTICATION_SUPPORT_FOR_BROWSER
 This repository is public: documents, tests and screenshots carry no private address, host name, account or real data.
 
 1. Cookies, history, downloads, site permissions and private tabs never leave the phone. Android backup and device transfer of them are turned off.
-2. Only bookmarks sync, and only with the person's own T-Agent.
+2. Only bookmarks sync, and only with the person's own T-Agent, with a token that can do nothing else; the browser's process never reads the app's login cookie.
 3. The engine reads from the phone only what a session's command returns, under the gate, redacted with the shared rules. No bulk export of cookies or history exists.
 4. Agent control is **off** after install. It has one switch, and Stop is always one tap away.
 5. A session never gets: private tabs, other tabs, saved permissions changes, certificate warnings, autofill or passkey prompts. While a password manager fills or a passkey sheet is open, commands on that tab wait.

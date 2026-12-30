@@ -112,4 +112,12 @@
     <string name="browser_new_page">New tab</string>
     <string name="browser_passkeys">Passkeys</string>
     <string name="browser_passkeys_note">Need a password manager that trusts this browser</string>
+    <string name="browser_sync">Sync bookmarks with T-Agent</string>
+    <string name="browser_sync_off">Off</string>
+    <string name="browser_sync_never">Not synced yet</string>
+    <string name="browser_sync_done">Last synced %1$s</string>
+    <string name="browser_sync_signed_out">Not synced: sign in to your main T-Agent engine in the app</string>
+    <string name="browser_sync_unreachable">Not synced: the engine cannot be reached</string>
+    <string name="browser_sync_old">Not synced: the engine is too old. Update T-Agent</string>
+    <string name="browser_sync_removed">Removed in T-Agent. Turn this off and on to sync again</string>
 </resources>

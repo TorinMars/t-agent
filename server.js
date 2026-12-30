@@ -177,6 +177,13 @@ const browserExtRoutes = require('./routes/browser-ext');
 app.use('/api/browser-ext/pair', browserExtRoutes.createBrowserPairRouter({ bridge: () => browserBridge }));
 // The bookmark sync of T-Agent Browser: the app's pairing token is the credential, this machine only.
 app.use('/api/browser-ext/bookmarks', browserExtRoutes.createBrowserBookmarksRouter({ bridge: () => browserBridge, bookmarks: () => require('./services/browser-bookmarks').getBrowserBookmarks() }));
+// The bookmark sync of the phone browser (routes/phone-bookmarks.js): reachable over the network, a per-phone token is the credential; before the session.
+app.use('/api/phone-bookmarks', require('./routes/phone-bookmarks').createPhoneBookmarksSyncRouter({
+  phones: () => require('./services/phone-bookmarks').getPhoneBookmarks(),
+  bookmarks: () => require('./services/browser-bookmarks').getBrowserBookmarks(),
+  allowed: req => getClientAuth().accessMode() === 'remote' || require('./services/client-auth').isLocalInitialization(req),
+  addressOf: req => require('./lib/client-ip').clientIp(req, { trusted: trustedProxy() }),
+}));
 // `tcli browser diag` (routes/browser-diag.js): what T-Agent Browser recorded, read from the main engine; before the relay of `tcli browser`.
 app.use('/api/tcli', require('./routes/browser-diag').createBrowserDiagRelayRouter());
 // Another computer's browser (docs/design/browser-app-remote.md): the switch's state, and the client of linked computers' browsers.
@@ -322,6 +329,8 @@ app.use('/api/android-app/clipboard', require('./routes/clipboard').createClipbo
 app.use('/api/android-app/vpn-profile', require('./routes/vpn').createVpnProfileRouter());
 // A short-lived speech token for the Android keyboard (and nothing else of the voice settings; "Voice input" in docs/design/input.md). Behind the main-engine gate above.
 app.use('/api/android-app/speech', require('./routes/speech').createSpeechRouter({ tokenOnly: true }));
+// The token of the phone browser's bookmark sync (routes/phone-bookmarks.js): the app's main process asks with its cookie. Behind the main-engine gate above.
+app.use('/api/android-app/browser-bookmarks', require('./routes/phone-bookmarks').createPhoneBookmarksTokenRouter({ phones: () => require('./services/phone-bookmarks').getPhoneBookmarks() }));
 // The handoff page of app-first links (routes/open.js, "App-first links" in docs/design/open-links.md): GET /open?to=<page path of this engine>. It holds no data and needs
 // no login (the target page asks for it), so it is before the login gate; only a page path of this engine is accepted, anything else is 400.
 app.use('/open', require('./routes/open').createOpenRouter());

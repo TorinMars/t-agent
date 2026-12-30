@@ -254,7 +254,7 @@ function BrowserAppProfilePart({ opened }) {
   return (
     <Section id="browser-app-profile" title="T-Agent Browser data">
       <LocalOnly id="h5-browser-app-profile-remote">
-        <Hint>{t('Cookies, history, bookmarks and saved logins of T-Agent Browser stay on this computer. They are not synced and not sent to other devices.')}</Hint>
+        <Hint>{t('Cookies, history and saved logins of T-Agent Browser stay on this computer. Bookmarks sync with your own T-Agent.')}</Hint>
         <Typography id="h5-browser-app-source" variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
           {t('T-Agent Browser is installed and updated from its own repository:')} <Link href={REPOSITORY} target="_blank" rel="noopener noreferrer" translate="no">{REPOSITORY}</Link>
         </Typography>

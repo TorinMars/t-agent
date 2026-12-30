@@ -25,7 +25,12 @@ data class Bookmark(
     val addedAt: Long,
     var updatedAt: Long,
     var deleted: Boolean = false,
+    /** Changed here and not yet known to T-Agent (BookmarkSync.kt). */
+    var dirty: Boolean = false,
 )
+
+/** How long a deletion is kept, here and on the engine. */
+const val TOMBSTONE_MS = 180L * 24 * 60 * 60 * 1000
 
 private fun cleanTitle(value: String) = value.replace(Regex("[\\u0000-\\u001f\\u007f]"), " ").trim().take(MAX_TITLE)
 private fun bookmarkable(value: String) = value.trim().takeIf { it.length <= MAX_URL && isWebUrl(it) }
@@ -37,7 +42,65 @@ class Bookmarks(
     private val now: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { "bk_" + UUID.randomUUID() },
 ) {
-    private val records = LinkedHashMap<String, Bookmark>().apply { loaded.forEach { put(it.id, it) } }
+    private val records = LinkedHashMap<String, Bookmark>().apply { loaded.filterNot { expired(it) }.forEach { put(it.id, it) } }
+
+    /** Told after a change made here, not after one that came from T-Agent. */
+    var onLocalChange: () -> Unit = {}
+
+    private fun expired(record: Bookmark) = record.deleted && now() - record.updatedAt > TOMBSTONE_MS
+
+    /** Every record, deletions included, in the order to send them: folders after the folders that hold them, then the bookmarks. */
+    fun export(onlyChanged: Boolean): List<Bookmark> {
+        fun depth(record: Bookmark): Int {
+            var n = 0
+            var current = records[record.parentId]
+            while (current != null && n < 1000) { n++; current = records[current.parentId] }
+            return n
+        }
+        val wanted = records.values.filter { !expired(it) && (!onlyChanged || it.dirty) }
+        val (folders, marks) = wanted.partition { it.folder }
+        return (folders.sortedBy { depth(it) } + marks).map { it.copy() }
+    }
+
+    /**
+     * Takes the engine's whole set. The newer `updatedAt` wins and on a tie the engine's record wins, so an edit made here since the set was asked for
+     * (its `updatedAt` is larger) stays, still marked as changed. A record that is not in [remote] is left alone. Then the desktop's rules of the tree.
+     * Answers whether what the person sees changed.
+     */
+    fun applyRemote(remote: List<Bookmark>): Boolean {
+        val before = records.mapValues { it.value.copy() }
+        for (incoming in remote) {
+            if (isRoot(incoming.id) || expired(incoming)) continue
+            val local = records[incoming.id]
+            if (local == null && records.size >= MAX_RECORDS) continue
+            if (local == null || incoming.updatedAt >= local.updatedAt) records[incoming.id] = incoming.copy(dirty = false)
+        }
+        repairTree()
+        var changed = false
+        for ((id, record) in records) {
+            val old = before[id]
+            if (old == record) continue
+            save(record)
+            if (old == null) changed = changed || !record.deleted
+            else if (old.deleted != record.deleted || (!record.deleted && old.copy(dirty = record.dirty, updatedAt = record.updatedAt) != record)) changed = true
+        }
+        return changed
+    }
+
+    // As the desktop's merge: a circle of folders loses the member with the smallest id to "Other bookmarks", and so does a record whose folder is gone.
+    // Neither is an edit: no new updatedAt and nothing to send.
+    private fun repairTree() {
+        for (start in records.values.toList()) {
+            if (start.deleted || !start.folder) continue
+            val seen = mutableListOf<Bookmark>()
+            var current: Bookmark? = start
+            while (current != null && seen.none { it.id == current!!.id }) { seen.add(current); current = records[current.parentId] }
+            val stop = current ?: continue
+            val circle = seen.drop(seen.indexOfFirst { it.id == stop.id })
+            circle.minBy { it.id }.parentId = OTHER
+        }
+        for (record in records.values) if (!record.deleted && !isFolder(record.parentId)) record.parentId = OTHER
+    }
 
     fun get(id: String): Bookmark? = records[id]?.takeIf { !it.deleted }
 
@@ -89,14 +152,18 @@ class Bookmarks(
     private fun endPosition(parentId: String) = (children(parentId).lastOrNull()?.position ?: 0.0) + STEP
 
     private fun insert(record: Bookmark): Bookmark {
+        record.dirty = true
         records[record.id] = record
         save(record)
+        onLocalChange()
         return record
     }
 
     private fun touch(record: Bookmark) {
         record.updatedAt = maxOf(now(), record.updatedAt + 1)
+        record.dirty = true
         save(record)
+        onLocalChange()
     }
 
     fun add(title: String, url: String, parentId: String = BAR): Bookmark? {

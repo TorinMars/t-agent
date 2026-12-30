@@ -84,3 +84,16 @@ test('the web page offers the phone’s browser only inside the Android app, and
   assert.ok(registry.appById('browser').platforms.includes('android'));
   assert.match(read('scripts/h5-shell/BrowserPhoneApp.jsx'), /inAndroidApp\(\) \? \([\s\S]*openNativeApp\('browser'\)/);
 });
+
+test('bookmark sync: the browser has only a token the main process wrote, through a provider that is not exported', () => {
+  const provider = code(path.join(APP_MAIN, 'AndroidManifest.xml')).match(/<provider\s+android:name="\.BrowserSyncProvider"[\s\S]*?\/>/);
+  assert.ok(provider);
+  assert.match(provider[0], /android:exported="false"/);
+  assert.doesNotMatch(provider[0], /android:process/);
+  const transport = code(path.join(BROWSER, 'src/main/java/local/tagent/android/browser/data/EngineTransport.kt'));
+  assert.doesNotMatch(transport, /CookieManager|Cookie/);
+  const file = /FILE = "([^"]+)"/.exec(read('apps/android/app/src/main/java/local/tagent/android/core/BrowserSyncLink.kt'))[1];
+  assert.ok(transport.includes(`"${file}"`), 'both sides name the same file');
+  assert.match(code(path.join(APP_MAIN, 'java/local/tagent/android/MainActivity.kt')), /BrowserSyncProvider\.forget\(this\)/);
+  for (const source of kotlin) assert.doesNotMatch(code(source), /\bLog\.[dewiv]\(/, path.basename(source));
+});

@@ -17,10 +17,12 @@ data class MusicSavedState(
     val playing: Boolean = false,
     /** When the state was written (wall clock, milliseconds); 0 when the file does not say. */
     val savedAtMs: Long = 0,
+    /** Headphones or a headset (wired, USB, Bluetooth) were connected, so the sound was not on the phone's speaker. */
+    val privateOutput: Boolean = false,
 ) {
     override fun equals(other: Any?): Boolean = other is MusicSavedState && ids == other.ids && current == other.current &&
         positionMs == other.positionMs && shuffle == other.shuffle && repeat == other.repeat &&
-        order.contentEquals(other.order) && playing == other.playing && savedAtMs == other.savedAtMs
+        order.contentEquals(other.order) && playing == other.playing && savedAtMs == other.savedAtMs && privateOutput == other.privateOutput
 
     override fun hashCode(): Int = ids.hashCode() * 31 + current
 
@@ -35,9 +37,11 @@ object MusicStateFile {
     /** The most songs a saved queue keeps (a queue of a whole large library stays a small file). */
     const val MAX_SONGS = 20_000
 
-    fun of(queue: MusicQueue, positionMs: Long, playing: Boolean = false, savedAtMs: Long = 0): MusicSavedState = MusicSavedState(
-        queue.items.toList(), queue.current, positionMs.coerceAtLeast(0), queue.shuffle, queue.order, queue.repeat, playing && !queue.isEmpty, savedAtMs,
-    )
+    fun of(queue: MusicQueue, positionMs: Long, playing: Boolean = false, savedAtMs: Long = 0, privateOutput: Boolean = false): MusicSavedState =
+        MusicSavedState(
+            queue.items.toList(), queue.current, positionMs.coerceAtLeast(0), queue.shuffle, queue.order, queue.repeat, playing && !queue.isEmpty, savedAtMs,
+            privateOutput,
+        )
 
     fun encode(state: MusicSavedState): String {
         val ids = state.ids.take(MAX_SONGS)
@@ -53,6 +57,7 @@ object MusicStateFile {
                 "repeat" to state.repeat.name.lowercase(),
                 "playing" to state.playing,
                 "saved_at" to state.savedAtMs,
+                "private_output" to state.privateOutput,
             ),
         )
     }
@@ -76,10 +81,11 @@ object MusicStateFile {
                 else -> RepeatMode.OFF
             }
             if (ids.isEmpty()) return MusicSavedState.EMPTY.copy(shuffle = shuffle, repeat = repeat)
-            // A file of an older version has neither: not playing.
+            // A file of an older version has none of these: not playing, the speaker.
             val playing = root["playing"] as? Boolean ?: false
             val savedAt = (root["saved_at"] as? Double)?.toLong()?.coerceAtLeast(0) ?: 0
-            MusicSavedState(ids, current.coerceIn(0, ids.size - 1), position, shuffle, order, repeat, playing, savedAt)
+            val privateOutput = root["private_output"] as? Boolean ?: false
+            MusicSavedState(ids, current.coerceIn(0, ids.size - 1), position, shuffle, order, repeat, playing, savedAt, privateOutput)
         } catch (e: JsonException) {
             MusicSavedState.EMPTY
         }
@@ -104,7 +110,7 @@ object MusicStateFile {
             val at = playOrder.indexOf(state.current)
             current = (playOrder.drop(at + 1) + playOrder.take(maxOf(at, 0))).map { newIndex[it] }.firstOrNull { it >= 0 } ?: 0
         }
-        return MusicSavedState(keep.map { state.ids[it] }, current, position, state.shuffle, order, state.repeat, state.playing, state.savedAtMs)
+        return MusicSavedState(keep.map { state.ids[it] }, current, position, state.shuffle, order, state.repeat, state.playing, state.savedAtMs, state.privateOutput)
     }
 }
 
@@ -115,10 +121,12 @@ object MusicResumeRule {
 
     /**
      * [nowMs] the wall clock, [sinceBootMs] the time since the phone started: a state saved before the last start of the phone never resumes, and neither does
-     * one from the future (the clock was changed).
+     * one from the future (the clock was changed). Music that was in headphones never starts on the speaker: it needs [privateOutputNow], headphones or a
+     * headset connected now.
      */
-    fun shouldResume(state: MusicSavedState, nowMs: Long, sinceBootMs: Long): Boolean {
+    fun shouldResume(state: MusicSavedState, nowMs: Long, sinceBootMs: Long, privateOutputNow: Boolean): Boolean {
         if (!state.playing || state.current !in state.ids.indices) return false
+        if (state.privateOutput && !privateOutputNow) return false
         val age = nowMs - state.savedAtMs
         return age in 0..MAX_AGE_MS && age <= sinceBootMs
     }

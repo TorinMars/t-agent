@@ -1,6 +1,9 @@
 package local.tagent.android
 
 import android.content.Context
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.util.AtomicFile
@@ -53,8 +56,18 @@ class MusicPlayback(private val context: Context, val player: ExoPlayer) : Playe
     /** The service's idle timer: told when playing starts and stops. */
     var onPlayingChanged: ((Boolean) -> Unit)? = null
 
+    private val audio = context.getSystemService(AudioManager::class.java)
+
+    /** Headphones plugged in while music plays are written down. Unplugging pauses (the player's own rule), and that pause saves. */
+    private val devices = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+            if (wantsToPlay) save()
+        }
+    }
+
     init {
         player.addListener(this)
+        audio?.registerAudioDeviceCallback(devices, main)
     }
 
     fun listen(listener: () -> Unit) {
@@ -348,6 +361,7 @@ class MusicPlayback(private val context: Context, val player: ExoPlayer) : Playe
             if (queue.isEmpty) 0 else player.currentPosition,
             playing = pending != null || wantsToPlay,
             savedAtMs = pending?.savedAtMs ?: System.currentTimeMillis(),
+            privateOutput = pending?.privateOutput ?: MusicResume.privateOutput(context),
         )
         val text = MusicStateFile.encode(state)
         io.execute {
@@ -431,6 +445,7 @@ class MusicPlayback(private val context: Context, val player: ExoPlayer) : Playe
     /** The service stops: the state is saved once more. */
     fun release() {
         save()
+        audio?.unregisterAudioDeviceCallback(devices)
         player.removeListener(this)
         listeners.clear()
         io.shutdown()

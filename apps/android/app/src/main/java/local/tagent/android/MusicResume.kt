@@ -1,7 +1,9 @@
 package local.tagent.android
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
@@ -38,8 +40,20 @@ object MusicResume {
             }
             previous = MusicStateFile.decode(text)
         }
-        return previous?.takeIf { MusicResumeRule.shouldResume(it, System.currentTimeMillis(), SystemClock.elapsedRealtime()) }
+        return previous?.takeIf { MusicResumeRule.shouldResume(it, System.currentTimeMillis(), SystemClock.elapsedRealtime(), privateOutput(context)) }
     }
+
+    /** Headphones or a headset are connected now (wired, USB, Bluetooth, a hearing aid). Needs no permission. */
+    fun privateOutput(context: Context): Boolean =
+        context.getSystemService(AudioManager::class.java)?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.any { it.type in PRIVATE_OUTPUTS } == true
+
+    // The newer types are plain numbers that an older Android never reports.
+    @SuppressLint("InlinedApi")
+    private val PRIVATE_OUTPUTS = setOf(
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_LINE_ANALOG, AudioDeviceInfo.TYPE_LINE_DIGITAL,
+        AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_ACCESSORY, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+        AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER, AudioDeviceInfo.TYPE_HEARING_AID,
+    )
 
     /** Playback started, the person acted, or the resume was tried: nothing is left to resume. */
     @Synchronized

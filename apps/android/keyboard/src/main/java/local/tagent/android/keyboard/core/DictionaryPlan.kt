@@ -31,6 +31,21 @@ sealed class DictionaryBar {
     data object Failed : DictionaryBar()
 }
 
+/** Where the English words of this phone are. */
+enum class EnglishState { IDLE, LOADING, NO_DICTIONARY, NO_LIST, READY, FAILED }
+
+/**
+ * In English mode in a field that takes suggestions ([suggest]), on a phone that has the dictionary but not the frequency list: the offer to download it.
+ * Without the dictionary English types as it always did.
+ */
+fun englishBar(suggest: Boolean, words: EnglishState, fetch: FetchState, failed: Boolean): DictionaryBar? = when {
+    !suggest || words != EnglishState.NO_LIST -> null
+    fetch is FetchState.Downloading -> DictionaryBar.Downloading(fetch.percent)
+    fetch is FetchState.Installing -> DictionaryBar.Preparing
+    failed -> DictionaryBar.Failed
+    else -> DictionaryBar.Offer
+}
+
 /** Only while Chinese is being typed ([pinyin]: never in a password field). A tap starts the download from [DictionaryBar.Offer] and [DictionaryBar.Failed]. */
 fun dictionaryBar(pinyin: Boolean, engine: RimeHost.State, fetch: FetchState): DictionaryBar? = when {
     !pinyin || engine == RimeHost.State.READY || engine == RimeHost.State.FAILED -> null

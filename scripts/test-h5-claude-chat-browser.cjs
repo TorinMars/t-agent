@@ -406,6 +406,37 @@ async function computer(browser, base, engine) {
   await page.locator('.h5-chat-queued').waitFor({ state: 'detached', ...WAIT });
   assert.equal(calls(engine, `/queue/${calls(engine, '/messages')[0].body.id}`, 'DELETE').length, 1);
   assert.equal(await page.getByText('Also update the docs.').count(), 0);
+  // "Edit" of a waiting message takes it back and puts it into the box, before a draft.
+  await send(page, 'Fix teh docs.');
+  await page.locator('.h5-chat-queued', { hasText: 'Fix teh docs.' }).waitFor(WAIT);
+  await page.locator('#h5-translate-input').fill('and more');
+  await page.locator('.h5-chat-edit-queued').click();
+  await page.locator('.h5-chat-queued').waitFor({ state: 'detached', ...WAIT });
+  await page.waitForFunction(() => document.getElementById('h5-translate-input').value === 'Fix teh docs.\n\nand more', null, WAIT);
+  await page.locator('#h5-translate-input').fill('');
+  // With pictures: they are read while the message waits. When they cannot be had it stays queued.
+  engine.chat.setQueue([{ id: 'qp', text: 'With a picture.', images: 1, priority: 'next' }]);
+  await page.locator('.h5-chat-queued', { hasText: 'With a picture.' }).waitFor(WAIT);
+  engine.chat.noPictures = true;
+  await page.locator('.h5-chat-edit-queued').click();
+  await page.getByText('The pictures of this message cannot be put back. It stays queued.').first().waitFor(WAIT);
+  assert.equal(await page.locator('.h5-chat-queued').count(), 1);
+  engine.chat.noPictures = false;
+  await page.locator('.h5-chat-edit-queued').click();
+  await page.locator('.h5-chat-image').waitFor(WAIT);
+  await page.locator('#h5-chat-images button').click();
+  await page.locator('#h5-translate-input').fill('');
+  // Too late: Claude has it, the box stays.
+  await send(page, 'Already gone.');
+  await page.locator('.h5-chat-queued', { hasText: 'Already gone.' }).waitFor(WAIT);
+  const gone = engine.chat.queue.splice(0);
+  await page.locator('#h5-translate-input').fill('my draft');
+  await page.locator('.h5-chat-edit-queued').click();
+  await page.getByText('Claude already has this message.').first().waitFor(WAIT);
+  assert.equal(await page.locator('#h5-translate-input').inputValue(), 'my draft');
+  assert.equal(gone.length, 1);
+  engine.chat.setQueue([]);
+  await page.locator('#h5-translate-input').fill('');
   // Handed to Claude: the queued row becomes a message.
   await send(page, 'Then run the tests.');
   await page.locator('.h5-chat-queued', { hasText: 'Then run the tests.' }).waitFor(WAIT);
@@ -760,8 +791,7 @@ async function parts(browser, base, engine, wide, width = 390) {
   await translation.waitFor(WAIT);
   assert.equal(engine.state.translated.length, asked, 'kept, not asked again');
   await press(translate);
-  // The person's message has no Edit; to touch, its actions are a bottom sheet (rewind, fork and copy: scripts/test-h5-chat-history-browser.cjs).
-  assert.equal(await page.locator('.h5-chat-edit').count(), 0);
+  // To touch, the actions of the person's message are a bottom sheet (edit, rewind, fork and copy: scripts/test-h5-chat-history-browser.cjs).
   if (!wide) {
     await page.locator('.h5-chat-bubble').first().tap();
     await backCloses(page, '.h5-chat-pop', '.h5-chat-bubble');

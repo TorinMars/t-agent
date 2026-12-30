@@ -19,7 +19,7 @@ T-Input types Chinese pinyin and English on Android phones and on Macs, with [Ri
 - One app: the keyboard appears as "T-Input" in Android's list of keyboards, from the T-Agent app. App settings > Keyboard turns it on, chooses it and downloads the dictionary. The page's Keyboard app (`app:input`, off until turned on) leads there.
 - No permission of its own, and no DevTools socket or WebView in its process. `TAgentApp` starts only the language there ("Processes" in [app-merge.md](app-merge.md)).
 - The keyboard's own network use is the dictionary download from GitHub and voice input ([input-privacy.md](input-privacy.md)); `test/input-app.test.js` keeps it that way. Everything else goes through the app's main process ("Voice input" and "Clipboard auto-send" below).
-- The dictionary (rime-ice) is not in the APK: it is downloaded on first use ("The dictionary" below). Without it the keyboard types plain letters.
+- The dictionary (rime-ice) is not in the APK: it is downloaded on first use ("The dictionary" below). Without it the keyboard types plain letters. An English word frequency list comes with it ("English suggestions" below).
 - The dictionaries are compiled again only when the dictionary, our patches or librime change, not after an app update.
 - arm64 only (on another processor the keyboard cannot load librime and types plain letters).
 - Building the APK needs, besides what the app needed: Python 3, CMake 3.31.6 and about 1 GB of sources, fetched once into `~/.local/share/t-agent/input-vendor` (`T_INPUT_VENDOR` overrides it). librime is kept in `apps/android/.cache/rime/` by the hash of its pins. A release without these tools does not attach the app.
@@ -31,6 +31,32 @@ No hidden setup step: while Chinese is selected and the dictionary is missing, t
 - **Bar.** In the primary colour, "Chinese needs a dictionary (about 16 MB, GPL-3.0)" and DOWNLOAD; a tap starts the download from the keyboard. It stays while letters are typed. Then "Downloading the dictionary" with the percentage and a 2dp line, then "Preparing the dictionary...", then normal typing in the same field. A failure says so, in the warning colour, with TRY AGAIN. Not shown in English mode or in password fields. The settings screen keeps its button and shows the same download (`core/DictionaryPlan.kt`, `DictionaryFetch.kt`).
 - **From T-Agent first.** The keyboard asks through the app's main process (`ImeBridgeProvider`), which has the login: `GET /api/android-app/dictionary` for the state and `/file` for the bytes (`routes/input-dictionary.js`). The engine fetches the pinned release once from GitHub, through its local proxy when it has one, checks the SHA-256 and keeps it in `<data home>/input-dictionary/` (`services/input-dictionary.js`). While it fetches, the phone waits up to 90 seconds.
 - **Else from GitHub.** An older engine, another main engine, signed out, a failed fetch, another pinned release or a broken transfer: the phone downloads from the pinned GitHub address itself. Either way the phone checks the SHA-256 before it installs.
+
+## The language it starts in (Android)
+
+The setting "Start in": **English** (the default, also on a phone that last typed Chinese), **Chinese** or **Last used**. With English or Chinese the keyboard starts in that language each time it opens on a field. A switch with the language key holds while the keyboard stays up there; a restart of the same field, as after sending a message, does not switch back. A field is told by its app, id and kind of text, so two inputs of one kind on a web page count as one. It is in the keyboard's settings and in `tcli phone` (`keyboard.start-in`); the app keeps it, and the keyboard remembers the last answer so that opening does not wait.
+
+## English suggestions (Android)
+
+While a word is typed in English mode, the candidate bar completes it (prototype in T-Agent's Prototypes, "T-Input: English suggestions"). No next-word prediction and no correction.
+
+- **Bar.** The word as typed first, then up to 20 completions, most frequent first. The word stands underlined in the field (composing text) and is not shown above the bar.
+- **Tap** a suggestion: it takes the word's place, with a space after it. **Space, Enter and punctuation** keep exactly what was typed. **Backspace** edits the word.
+- **The word ends**, its text unchanged, when the cursor moves, the field changes, the page of digits opens, the language changes or the mic key is held.
+- **Case** follows the typing: a first capital, or all capitals from two letters on. Typed in small letters, a word keeps the dictionary's own spelling (`I'm`, `iPhone`).
+- **Not** in password fields, fields that ask for no suggestions, email and web address fields, or a field that is not text (a terminal app): those type as before.
+- **Words and order** (`core/EnglishWords.kt`): the words are those of rime-ice's `en_dicts`, read directly from the downloaded dictionary (single words only). The order is that of the FrequencyWords list; words it lacks come last, shortest first. The list splits contractions: `don't` ranks as `don`, and one whose letters also spell a word (`he'll`, `hell`) stands just after that word. Nothing typed is stored or learned.
+- **The list** (0.6 MB, CC BY-SA 4.0, pinned in `pins.json`) comes with the dictionary, the same way (T-Agent first, then GitHub, SHA-256 checked). A phone that has the dictionary already is offered it on the bar in English mode and on the settings screen. Without the dictionary or the list, English typing is as before.
+
+## Swipe up for symbols (Android)
+
+On the letters page a swipe up on a letter types its symbol; a tap types the letter. Each letter shows its symbol small and dim at its top; past the threshold the symbol stands large above the key, and sliding back down returns to the letter.
+
+- `q` to `p`: `1` to `0`; `a @`, `s #`, `d $`, `f _`, `g &`, `h -`, `j +`, `k (`, `l )`; `z *`, `x "`, `c '`, `v :`, `b ;`, `n !`, `m ?` (`core/Rows.kt`).
+- Chinese mode types the full-width brackets, colon, semicolon, exclamation and question marks, and curly quotes that open and close in turn (from the opening one in each new field). Digits and the other signs are the same in both.
+- What is composed goes in first, as with the symbols page: pinyin with its first candidate, an English word as typed.
+- A swipe is 18dp up or more, and more up than sideways. A letter is typed when the finger lifts, or as soon as another key goes down, so fast typing keeps its order.
+- Password fields: the same; nothing is learned.
 
 ## On the Mac
 
@@ -45,6 +71,18 @@ Chinese first, English inside it, with the speech service chosen in T-Agent (Ten
 - **Mac.** Hold right Option for 0.3 s, speak, release; Esc cancels, and so does using right Option with another key. A capsule under the caret shows the level and the words. It asks `POST /api/input/speech-token`, which answers only a direct request of this computer that carries the token in `<data home>/input-speech.json` (mode 0600, new at every start of T-Agent; `services/input-local.js`). Off under Secure Event Input and with "Voice input" in the input menu (a setting of that Mac, since it is tied to its microphone).
 - **When it cannot work** it says why on the screen: signed out, no connection, no permission, not set up, the engine is not the main one, or what the provider refused.
 - **Open:** whether macOS lets an input method record (spike S5, [input-phases.md](input-phases.md)). The build is signed ad hoc, so macOS may ask for the microphone again after each rebuild. If an input method cannot record, the fallback of "Mac input method" in [app-merge.md](app-merge.md) (T-Agent.app records) is still to build.
+
+## Other sound while the microphone records
+
+The owner's request (2026-12-30): music stops while voice input records on the phone and starts again when the input is done.
+
+- **What pauses it.** The app asks Android for transient audio focus (`AUDIOFOCUS_GAIN_TRANSIENT`, not "may duck", so players pause instead of getting quieter) when a recording starts, and gives it back when it ends. A player resumes only what it paused itself, so nothing that was silent starts. T-Music pauses and resumes the same way. A player that ignores audio focus keeps playing. A tap on a microphone too short to be a recording may pause the music for a moment.
+- **Ends of a recording.** Released, cancelled, too short, the time limit, an error, voice input turned off; the keyboard hidden or another field; the page closed, reloaded, its process ended, or the app in the background; a process that ends loses its focus by itself. The words that are still being recognised do not keep the music paused.
+- **The keyboard** holds it from the press of the mic key until the recorder stops (`keyboard/voice/SoundHold.kt`: the rules; `SoundFocus.kt`: Android).
+- **The page in the app** (the chat and terminal microphone, the Recent row, the steward and assignee tiles, "Say it") tells the app `hold` and `release` on the `tagentMic` listener ([android-app.md](android-app.md)). `public/js/voice-input.js` counts who holds (`VoiceInput.holdSound()` returns the function that lets go), holds from the press until the microphone is switched off, and never while the page is hidden. A microphone that is only kept ready holds nothing.
+- **A voice conversation** ([attention-steward.md](attention-steward.md)) holds it from its start to its end, so the music does not come back while the steward thinks or speaks.
+- **A spoken cloud answer of the steward** pauses music while it plays and lets it go on after. In the app it plays through Web Audio (`webAudioElement` in `cloud-voice.mjs`): a WebView's `<audio>` takes the audio focus for good with a sound of more than a few seconds (seen on the emulator), and the music would not come back. Other sounds of the page that use `<audio>` (Learn's cloud voice) still do that.
+- **A browser** without the app changes nothing: the page has no way to ask.
 
 ## Clipboard auto-send
 

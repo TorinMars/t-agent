@@ -227,6 +227,7 @@ object PhoneConfigSync {
         val keyboard = KeyboardSettings(PrefsStore(app, KeyboardSettings.PREFS))
         add("keyboard.voice", keyboard.voice)
         add("keyboard.clip-send", keyboard.clipSend)
+        add("keyboard.start-in", keyboard.start)
         val bluetooth = BluetoothBatteryMonitor.isOn(app)
         add("bt-battery.on", bluetooth, needs = if (!bluetooth && !BluetoothBatteryMonitor.permitted(app)) "bluetooth-permission" else null)
         add("bt-battery.threshold", BluetoothBatteryMonitor.threshold(app).toString())
@@ -301,6 +302,10 @@ object PhoneConfigSync {
                 val on = value as? Boolean ?: return bad()
                 if (!BrowserComponent.setOn(app, on)) return needs("android-version")
                 changed(app)
+            }
+            "keyboard.start-in" -> {
+                val start = (value as? String)?.takeIf { it in KeyboardSettings.STARTS } ?: return bad()
+                KeyboardSettings(PrefsStore(app, KeyboardSettings.PREFS)).start = start
             }
             "bt-battery.on" -> {
                 val on = value as? Boolean ?: return bad()

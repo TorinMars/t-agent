@@ -260,15 +260,15 @@ test('the Android-only apps: the registry, the Kotlin doors (core/AppDoors.kt) a
   assert.match(read(path.join(FOLDER, 'README.md')), /core\/AppDoors\.kt`/);
 });
 
-test('the page bridge: exactly seven listeners, named as the page calls them', () => {
+test('the page bridge: exactly eight listeners, named as the page calls them', () => {
   const policy = read(path.join(CORE, 'UrlPolicy.kt'));
-  assert.match(policy, /MESSAGE_NAMES = listOf\(MESSAGE_OPEN, MESSAGE_HAPTIC, MESSAGE_KEYBOARD, MESSAGE_APP, MESSAGE_GESTURE, MESSAGE_SHOT, MESSAGE_SPEECH\)/);
-  for (const [constant, name] of [['MESSAGE_OPEN', 'tagentOpen'], ['MESSAGE_HAPTIC', 'tagentHaptic'], ['MESSAGE_KEYBOARD', 'tagentKeyboard'], ['MESSAGE_APP', 'tagentApp'], ['MESSAGE_GESTURE', 'tagentGesture'], ['MESSAGE_SHOT', 'tagentShot'], ['MESSAGE_SPEECH', 'tagentSpeech']]) {
+  assert.match(policy, /MESSAGE_NAMES = listOf\(MESSAGE_OPEN, MESSAGE_HAPTIC, MESSAGE_KEYBOARD, MESSAGE_APP, MESSAGE_GESTURE, MESSAGE_SHOT, MESSAGE_SPEECH, MESSAGE_MIC\)/);
+  for (const [constant, name] of [['MESSAGE_OPEN', 'tagentOpen'], ['MESSAGE_HAPTIC', 'tagentHaptic'], ['MESSAGE_KEYBOARD', 'tagentKeyboard'], ['MESSAGE_APP', 'tagentApp'], ['MESSAGE_GESTURE', 'tagentGesture'], ['MESSAGE_SHOT', 'tagentShot'], ['MESSAGE_SPEECH', 'tagentSpeech'], ['MESSAGE_MIC', 'tagentMic']]) {
     assert.ok(policy.includes(`const val ${constant} = "${name}"`), `${constant} is not ${name}`);
   }
   // No other tagent* name is defined anywhere in the Kotlin code.
   const all = [...CORE_FILES, ...UI_FILES].map(read).join('\n');
-  assert.deepEqual([...new Set(all.match(/"tagent[A-Z][A-Za-z]*"/g))].sort(), ['"tagentApp"', '"tagentGesture"', '"tagentHaptic"', '"tagentKeyboard"', '"tagentOpen"', '"tagentShot"', '"tagentSpeech"']);
+  assert.deepEqual([...new Set(all.match(/"tagent[A-Z][A-Za-z]*"/g))].sort(), ['"tagentApp"', '"tagentGesture"', '"tagentHaptic"', '"tagentKeyboard"', '"tagentMic"', '"tagentOpen"', '"tagentShot"', '"tagentSpeech"']);
   const page = read(path.join(KOTLIN, 'WebPage.kt'));
   assert.match(page, /WebViewFeature\.WEB_MESSAGE_LISTENER/);
   assert.match(page, /addWebMessageListener\(webView, name, setOf\(rule\)\)/);
@@ -285,6 +285,12 @@ test('the page bridge: exactly seven listeners, named as the page calls them', (
   assert.doesNotMatch(read(path.join(FOLDER, 'README.md')), /\| `tagent(Ball|Copy)` \|/);
   assert.match(read(path.join(FOLDER, 'README.md')), /\| `tagentShot` \|/);
   assert.match(read(path.join(FOLDER, 'README.md')), /\| `tagentSpeech` \|/);
+  assert.match(read(path.join(FOLDER, 'README.md')), /\| `tagentMic` \|/);
+  // Music comes back when the page that recorded is gone or out of sight.
+  for (const at of ['private fun rebuild()', 'fun wentToBackground()', 'fun destroy()', 'override fun onPageStarted']) {
+    const from = page.indexOf(at);
+    assert.match(page.slice(from, from + 700), /sound\.give\(\)/, at);
+  }
   // The handle's place leaves the system's edge swipe (Android 10+), and Back is held back for a touch that began on it.
   assert.match(page, /systemGestureExclusionRects/);
   const activity = read(path.join(KOTLIN, 'MainActivity.kt'));

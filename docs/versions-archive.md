@@ -516,3 +516,5 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.385.1 Fix the VPN (TUN) mode that never started (a syntax error in the start script); a failed start or stop now records its step and macOS error number in the VPN log and shows it on the card
 > v2.385.2 VPN (TUN): the root core gets the geo and provider data files of the normal core, keeps its output in a log, and shows its last error line on the card
 > v2.385.3 VPN (TUN): start the core without nohup, which fails under the administrator script; log every step of start and stop with its time and result
+> v2.386.0 English learning mode in Claude chats (words marked in replies, your English checked, an English coach to ask); Whole translation shows without Reading help; releases run targeted tests only. The database schema is new: older versions cannot open it afterwards.
+> v2.387.0 Long background tasks in a Claude chat show a progress bar (count, failures, time left); tests report by themselves, other commands with tcli progress.

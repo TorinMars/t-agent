@@ -171,7 +171,7 @@ const OPENERS = [
   ['#h5-nav-attention', NeedsScreen],
   ['#h5-design, #h5-commands-docs, #h5-files-design', DesignSheet],
   ['#h5-design-files', FileTreeSheet],
-  ['#h5-cycle', SwitcherScreen],
+  ['#h5-cycle, #h5-recent-row', SwitcherScreen], // the row: a swipe up on it
   ['#h5-search', CommandBarScreen],
   ['#h5-command-all, .h5-command-tile[data-kind="all-apps"], #h5-apps-manage-all, #h5-nav-apps', AllAppsScreen],
   ['#h5-tab-recent', RecentScreen],

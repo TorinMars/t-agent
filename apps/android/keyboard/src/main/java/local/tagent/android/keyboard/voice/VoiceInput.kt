@@ -42,6 +42,8 @@ class VoiceInput(private val context: Context, private val screen: VoiceScreen) 
     private val voice = Handler(thread.looper)
 
     private var run: Run? = null
+    // Music pauses while the microphone records.
+    private val sound = SoundHold(SoundFocus(context))
 
     val active get() = run != null
 
@@ -99,6 +101,7 @@ class VoiceInput(private val context: Context, private val screen: VoiceScreen) 
         private val limit = Runnable { release() }
 
         fun start() {
+            sound.take()
             recorder.start()
             main.postDelayed(limit, VoiceSession.MAX_MS)
             Thread({ connect() }, "tinput-voice-connect").start()
@@ -166,6 +169,7 @@ class VoiceInput(private val context: Context, private val screen: VoiceScreen) 
             released = true
             main.removeCallbacks(limit)
             recorder.stop()
+            sound.give()
             screen.finishing(session)
             // After the last block of the recorder thread has been posted.
             voice.postDelayed({
@@ -179,6 +183,7 @@ class VoiceInput(private val context: Context, private val screen: VoiceScreen) 
             dead = true
             main.removeCallbacks(limit)
             recorder.stop()
+            sound.give()
             voice.post {
                 recognizer?.close()
                 client?.close()

@@ -86,3 +86,23 @@ object Dictionary {
         }
     }
 }
+
+/** The English word frequency list beside the dictionary: `en_50k.txt`, and `frequency-of` names the file it is. */
+object WordFrequency {
+    fun file(root: File) = File(root, "en_50k.txt")
+
+    private fun marker(root: File) = File(root, "frequency-of")
+
+    fun installed(root: File, sha256: String): Boolean = file(root).isFile && runCatching { marker(root).readText() }.getOrNull() == sha256
+
+    /** Puts the downloaded [list] into place. Nothing changes unless its SHA-256 is [sha256]. */
+    fun install(root: File, list: File, sha256: String) {
+        check(list.inputStream().use(Dictionary::sha256) == sha256) { "checksum mismatch" }
+        root.mkdirs()
+        marker(root).delete()
+        val incoming = File(root, "en_50k.new")
+        list.copyTo(incoming, overwrite = true)
+        check(incoming.renameTo(file(root))) { "cannot move the data into place" }
+        marker(root).writeText(sha256)
+    }
+}

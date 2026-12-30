@@ -5,11 +5,13 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
+import android.text.InputType
 import android.inputmethodservice.InputMethodService
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import local.tagent.android.keyboard.DictionaryFetch
+import local.tagent.android.keyboard.EnglishHost
 import local.tagent.android.keyboard.KeyboardSettingsActivity
 import local.tagent.android.keyboard.clip.ClipSender
 import local.tagent.android.keyboard.core.SpeechFailure
@@ -24,6 +26,8 @@ import local.tagent.android.keyboard.core.Field
 import local.tagent.android.keyboard.core.Host
 import local.tagent.android.keyboard.core.KeyboardController
 import local.tagent.android.keyboard.core.Language
+import local.tagent.android.keyboard.core.opensAnew
+import local.tagent.android.keyboard.core.startLanguage
 import local.tagent.android.rime.RimeHost
 import local.tagent.android.rime.RimeSession
 
@@ -34,7 +38,10 @@ import local.tagent.android.rime.RimeSession
 class TInputService : InputMethodService(), Host, VoiceScreen {
     private var session: RimeSession? = null
     private var view: KeyboardView? = null
-    private val controller = KeyboardController(this) { session }
+    private val controller = KeyboardController(this, { EnglishHost.words }) { session }
+
+    // The field the keyboard has been up on since it was last hidden.
+    private var shownOn: String? = null
 
     // The choice of Chinese or English belongs to this device.
     private val preferences by lazy { getSharedPreferences("keyboard", MODE_PRIVATE) }
@@ -104,9 +111,17 @@ class TInputService : InputMethodService(), Host, VoiceScreen {
         view?.say(voiceWords(problem, failure, detail))
     }
 
-    private fun readSettings() = Thread {
-        val on = BridgeClient.settings(this).first
-        main.post { voiceOn = on }
+    // The app's main process keeps the settings; the start language is remembered here so that opening does not wait for it.
+    private fun readSettings(opening: Boolean) = Thread {
+        val settings = BridgeClient.settings(this)
+        main.post {
+            voiceOn = settings.voice
+            val start = settings.start ?: return@post
+            if (start == preferences.getString("start", null)) return@post
+            preferences.edit().putString("start", start).apply()
+            // Changed since the last opening (tcli phone): still applies while nothing has been typed.
+            if (opening && !controller.touched && !controller.composing) controller.open(startLanguage(start))
+        }
     }.start()
 
     override fun onCreate() {
@@ -125,8 +140,11 @@ class TInputService : InputMethodService(), Host, VoiceScreen {
     // A download on the bar or the settings screen moved on: draw it, and once the engine is ready open the session, without leaving the field.
     private val dictionaryChanged: () -> Unit = {
         if (session == null && DictionaryFetch.state == FetchState.Idle) prepare()
+        if (DictionaryFetch.state !is FetchState.Downloading) prepareEnglish()
         view?.render()
     }
+
+    private fun prepareEnglish() = EnglishHost.prepare(this) { view?.render() }
 
     // Also asked at every new field without a session: the dictionary may have been downloaded since (the settings screen runs in this process).
     private fun prepare() = RimeHost.prepare(this) {
@@ -150,7 +168,14 @@ class TInputService : InputMethodService(), Host, VoiceScreen {
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        readSettings()
+        // All inputs of a web page share one id: the kind tells an address field from a text box.
+        val kind = info.inputType and (InputType.TYPE_MASK_CLASS or InputType.TYPE_MASK_VARIATION)
+        val field = "${info.packageName}/${info.fieldId}/$kind"
+        val opening = opensAnew(shownOn, field)
+        shownOn = field
+        if (opening) controller.open(startLanguage(preferences.getString("start", null)))
+        readSettings(opening)
+        prepareEnglish()
         // A copy made while this process was not listening.
         clips?.look(late = true)
     }
@@ -163,6 +188,7 @@ class TInputService : InputMethodService(), Host, VoiceScreen {
     // A keyboard that is not on screen must not record.
     override fun onWindowHidden() {
         super.onWindowHidden()
+        shownOn = null
         voice?.cancel()
     }
 
@@ -181,6 +207,19 @@ class TInputService : InputMethodService(), Host, VoiceScreen {
         super.onFinishInput()
         voice?.cancel()
         controller.start(Field())
+    }
+
+    override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        controller.selectionChanged(newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+    }
+
+    override fun compose(word: String) {
+        currentInputConnection?.setComposingText(word, 1)
+    }
+
+    override fun finishWord() {
+        currentInputConnection?.finishComposingText()
     }
 
     override fun onDestroy() {

@@ -1,5 +1,6 @@
 package local.tagent.android.core
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,5 +15,15 @@ class KeyboardSettingsTest {
         assertFalse(settings.clipSend)
         assertTrue(settings.voice)
         assertFalse(settings.set("other", false))
+    }
+
+    @Test
+    fun itStartsInEnglishUntilAnotherChoiceIsMade() {
+        val settings = KeyboardSettings(MemoryStore())
+        assertEquals("english", settings.start)
+        settings.start = "last"
+        assertEquals("last", settings.start)
+        settings.start = "other"
+        assertEquals("last", settings.start)
     }
 }

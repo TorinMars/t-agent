@@ -32,11 +32,16 @@ class ImeBridgeProvider : ContentProvider() {
                 ImeBridge.METHOD_SETTINGS -> Bundle().apply {
                     putBoolean(ImeBridge.SETTING_VOICE, settings.voice)
                     putBoolean(ImeBridge.SETTING_CLIP_SEND, settings.clipSend)
+                    putString(ImeBridge.SETTING_START, settings.start)
                 }
                 ImeBridge.METHOD_SET_SETTING ->
-                    if (settings.set(extras?.getString(ImeBridge.EXTRA_NAME), extras?.getBoolean(ImeBridge.EXTRA_ON) == true)) Bundle() else null
+                    if (extras?.getString(ImeBridge.EXTRA_NAME) == ImeBridge.SETTING_START) {
+                        settings.start = extras.getString(ImeBridge.EXTRA_VALUE).orEmpty()
+                        Bundle()
+                    } else if (settings.set(extras?.getString(ImeBridge.EXTRA_NAME), extras?.getBoolean(ImeBridge.EXTRA_ON) == true)) Bundle() else null
                 ImeBridge.METHOD_SPEECH_TOKEN -> speechToken(app)
-                ImeBridge.METHOD_DICTIONARY -> dictionary(app)
+                ImeBridge.METHOD_DICTIONARY -> dictionary(dictionaryUrl(app), app)
+                ImeBridge.METHOD_WORDS -> dictionary(wordsUrl(app), app)
                 ImeBridge.METHOD_CLIP -> {
                     val result = if (!settings.clipSend) ClipSend.PAUSED else ClipboardSync.sendCopied(app, extras?.getString(ImeBridge.EXTRA_TEXT).orEmpty())
                     Bundle().apply { putString(ImeBridge.RESULT, result.name) }
@@ -48,8 +53,8 @@ class ImeBridgeProvider : ContentProvider() {
         }
     }
 
-    private fun dictionary(app: android.content.Context): Bundle? {
-        val url = dictionaryUrl(app) ?: return null
+    private fun dictionary(url: String?, app: android.content.Context): Bundle? {
+        if (url == null) return null
         val reply = HttpCall("GET", url, cookie(url), agent(), readTimeoutMs = 15_000, maxBytes = 64 * 1024).execute()
         MainEngineFlag.note(app, reply)
         if (reply?.status != 200) return null
@@ -64,8 +69,13 @@ class ImeBridgeProvider : ContentProvider() {
     /** The dictionary's bytes from the engine, through a pipe: far too large for a call's Bundle. Anything but a 200 is "not found". */
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         val app = context?.applicationContext
-        if (app == null || mode != "r" || uri.path != "/" + ImeBridge.DICTIONARY_PATH) throw FileNotFoundException()
-        val url = dictionaryUrl(app)?.plus("/file") ?: throw FileNotFoundException()
+        if (app == null || mode != "r") throw FileNotFoundException()
+        val base = when (uri.path) {
+            "/" + ImeBridge.DICTIONARY_PATH -> dictionaryUrl(app)
+            "/" + ImeBridge.WORDS_PATH -> wordsUrl(app)
+            else -> null
+        }
+        val url = base?.plus("/file") ?: throw FileNotFoundException()
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = 6_000
         connection.readTimeout = 60_000
@@ -94,6 +104,8 @@ class ImeBridgeProvider : ContentProvider() {
     }
 
     private fun dictionaryUrl(app: android.content.Context) = ClipboardSync.baseOf(app)?.let { it.trimEnd('/') + "/api/android-app/dictionary" }
+
+    private fun wordsUrl(app: android.content.Context) = dictionaryUrl(app)?.plus("/words")
 
     private fun cookie(url: String): String? = try { CookieManager.getInstance().getCookie(url) } catch (e: Exception) { null }
 

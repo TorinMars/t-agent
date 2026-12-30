@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The instrumented tests run in one process and launch the browser from it, so the test APK turns the activity on and keeps it in that process. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <activity
+            android:name="local.tagent.android.browser.ui.BrowserActivity"
+            android:enabled="true"
+            android:process=""
+            tools:replace="android:enabled,android:process" />
+    </application>
+</manifest>

@@ -6,4 +6,7 @@ package local.tagent.android.core
  */
 object ProcessRole {
     fun isMain(processName: String?, packageName: String): Boolean = processName == null || processName == packageName
+
+    /** The phone browser's process (`<package>:browser`): it must set its own WebView data folder before any WebView exists. */
+    fun isBrowser(processName: String?, packageName: String): Boolean = processName == "$packageName:browser"
 }

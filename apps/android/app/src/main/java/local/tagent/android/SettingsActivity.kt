@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
+import local.tagent.android.browser.BrowserComponent
 import local.tagent.android.keyboard.KeyboardSettingsActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import local.tagent.android.core.AppSettings
@@ -21,7 +22,7 @@ import local.tagent.android.core.VpnState
 
 /**
  * App settings, the first level ("The settings tree" in docs/design/android-app-settings.md): one row per item, with its icon, its title and one line that says its
- * state now (core/AppSettings.kt), in this order: VPN (which holds the private network too), Skip ads, Floating ball, Music, Notifications, Account and security, Service settings, About. Each row opens
+ * state now (core/AppSettings.kt), in this order: VPN (which holds the private network too), Skip ads, Floating ball, Browser, Music, Notifications, Account and security, Service settings, About. Each row opens
  * its own screen; "Service settings" closes App settings and opens the page's own Settings in the web view (MainActivity). The page's Settings button and the
  * Not reachable view open this screen. The lines are read again each time the screen comes back ([onResume]).
  */
@@ -105,6 +106,7 @@ class SettingsActivity : SettingsScreen() {
                 SettingsItem.BLUETOOTH_BATTERY -> R.string.bt_battery_title to R.drawable.ic_settings_bluetooth_battery
                 SettingsItem.CLIPBOARD -> R.string.settings_clipboard to R.drawable.ic_clipboard
                 SettingsItem.KEYBOARD -> R.string.settings_keyboard to R.drawable.ic_settings_keyboard
+                SettingsItem.BROWSER -> R.string.settings_browser to R.drawable.ic_settings_browser
                 SettingsItem.MUSIC -> R.string.settings_music to R.drawable.ic_music_note
                 SettingsItem.NOTIFICATIONS -> R.string.settings_notifications to R.drawable.ic_settings_notifications
                 SettingsItem.ACCOUNT -> R.string.settings_account to R.drawable.ic_settings_account
@@ -129,6 +131,7 @@ class SettingsActivity : SettingsScreen() {
             SettingsItem.BLUETOOTH_BATTERY -> startActivity(forward(BluetoothBatteryActivity::class.java))
             SettingsItem.CLIPBOARD -> startActivity(forward(ClipboardActivity::class.java))
             SettingsItem.KEYBOARD -> startActivity(Intent(this, KeyboardSettingsActivity::class.java))
+            SettingsItem.BROWSER -> startActivity(forward(BrowserSettingsActivity::class.java))
             SettingsItem.MUSIC -> {
                 // The person is past the main screen's lock: T-Music's screens do not ask again ("Entry points" in docs/design/android-music.md).
                 MusicLock.markUnlocked()
@@ -207,6 +210,9 @@ class SettingsActivity : SettingsScreen() {
             music = music,
             keyboardOn = getSystemService(InputMethodManager::class.java).enabledInputMethodList.any { it.packageName == packageName },
             keyboardChosen = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.startsWith("$packageName/") == true,
+            browserSupported = BrowserComponent.supported,
+            browserOn = BrowserComponent.isOn(this),
+            browserDefault = BrowserComponent.isDefault(this),
             musicDetail = playing?.title ?: songs?.let { MusicLibrary.filter(it, showShort).size.toString() }.orEmpty(),
         )
     }
@@ -229,6 +235,10 @@ class SettingsActivity : SettingsScreen() {
             SummaryKey.KEYBOARD_OFF -> getString(R.string.settings_keyboard_off)
             SummaryKey.KEYBOARD_ON -> getString(R.string.settings_keyboard_on)
             SummaryKey.KEYBOARD_CHOSEN -> getString(R.string.settings_keyboard_chosen)
+            SummaryKey.BROWSER_OFF -> getString(R.string.settings_browser_off)
+            SummaryKey.BROWSER_ON -> getString(R.string.settings_browser_on)
+            SummaryKey.BROWSER_DEFAULT -> getString(R.string.settings_browser_default)
+            SummaryKey.BROWSER_UNSUPPORTED -> getString(R.string.settings_browser_unsupported)
             SummaryKey.BALL_SHOWN -> getString(R.string.settings_ball_line_shown)
             SummaryKey.BALL_HIDDEN -> getString(R.string.settings_ball_line_hidden)
             SummaryKey.BALL_OFF -> getString(R.string.settings_skip_state_off)

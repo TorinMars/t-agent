@@ -1,2 +1,0 @@
--keep class local.tagent.browser.** { *; }
--dontobfuscate

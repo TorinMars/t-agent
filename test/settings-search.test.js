@@ -61,7 +61,7 @@ test('a result names its group and tab, and opens the tab that holds the part', 
   assert.equal(searchSettings('main engine', options).find(result => result.id === 'main-engine').tabLabel, 'Shared');
   assert.equal(searchSettings('main engine', { ...options, tab: null }).find(result => result.id === 'main-engine').tabLabel, '', 'without tabs there is no tab to name');
   const browser = searchSettings('browser extension', options).find(result => result.id === 'browser-ext');
-  assert.equal(browser.groupTitle, 'Browser extension');
+  assert.equal(browser.groupTitle, 'Browser');
   assert.deepEqual(settingsTarget(browser.id), { group: 'app:browser', section: 'browser-ext', page: 'app:browser' });
   assert.equal(searchSettings('check for updates', options).find(result => result.id === 'version-info').groupTitle, 'Version and updates');
   assert.deepEqual(settingsTarget(found.id), { group: 'account-security', section: 'passkeys' }, 'the result opens through openSettings');

@@ -14,6 +14,7 @@ import { EngineProxySection } from './EngineProxy.jsx';
 import { MeshSection } from './MeshApp.jsx';
 import { ClipboardDevices } from './ClipboardApp.jsx';
 import { EditorSettings } from './EditorSettings.jsx';
+import { BrowserPhoneSettings } from './BrowserPhoneApp.jsx';
 import { KeyboardAppSettings } from './KeyboardApp.jsx';
 import { LearnEnabledSection } from './LearnEnabledSettings.jsx';
 import { LearnModeRow } from './LearnModeRow.jsx';
@@ -47,6 +48,7 @@ export function Part({ part, entry, ctx, onOpen }) {
     case 'engine-proxy': return <EngineProxySection ui={ui} active={Boolean(opened)} />;
     case 'clipboard': return <ClipboardDevices ui={ui} active={Boolean(opened)} />;
     case 'editor': return <EditorSettings />;
+    case 'browser-phone': return <BrowserPhoneSettings ui={ui} />;
     case 'input': return <KeyboardAppSettings ui={ui} />;
     case 'mesh': return <MeshSection ui={ui} active={Boolean(opened)} />;
     case 'learn-enabled': return <InTab part={part}><LearnEnabledSection ui={ui} opened={opened} label={ctx.onLabel} /></InTab>;

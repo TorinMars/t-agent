@@ -4,7 +4,7 @@ package local.tagent.android.core
  * The first level of App settings ("The settings tree" in docs/design/android-app-settings.md): the items in their order and the one line under each, which says the
  * item's current state. Pure: the screen gathers [SettingsState] and turns each [Summary] into its string (SettingsActivity.kt).
  */
-enum class SettingsItem { VPN, SKIP_ADS, FLOAT_BALL, REMOTE_ADB, BLUETOOTH_BATTERY, CLIPBOARD, KEYBOARD, MUSIC, NOTIFICATIONS, ACCOUNT, SERVICE, ABOUT }
+enum class SettingsItem { BROWSER, VPN, SKIP_ADS, FLOAT_BALL, REMOTE_ADB, BLUETOOTH_BATTERY, CLIPBOARD, KEYBOARD, MUSIC, NOTIFICATIONS, ACCOUNT, SERVICE, ABOUT }
 
 /** What T-Music's row says: playing a song, the number of songs, or that the music permission is not given yet. */
 enum class MusicRowState { NOT_ALLOWED, SONGS, PLAYING }
@@ -45,6 +45,10 @@ data class SettingsState(
     /** The keyboard (T-Input): turned on in Android's list, and the one in use. */
     val keyboardOn: Boolean = false,
     val keyboardChosen: Boolean = false,
+    /** T-Agent Browser: possible on this Android version, turned on, and the default browser. */
+    val browserSupported: Boolean = true,
+    val browserOn: Boolean = false,
+    val browserDefault: Boolean = false,
     val music: MusicRowState = MusicRowState.NOT_ALLOWED,
     /** The Bluetooth battery reminder: the switch, the permission, and the threshold in percent. */
     val batteryOn: Boolean = false,
@@ -63,6 +67,7 @@ enum class SummaryKey {
     MESH_ON,
     CLIPBOARD_APP_OFF, CLIPBOARD_PAUSED, CLIPBOARD_ON,
     KEYBOARD_OFF, KEYBOARD_ON, KEYBOARD_CHOSEN,
+    BROWSER_OFF, BROWSER_ON, BROWSER_DEFAULT, BROWSER_UNSUPPORTED,
     MUSIC_NOT_ALLOWED, MUSIC_SONGS, MUSIC_PLAYING,
     NOTIFY_OFF, NOTIFY_BLOCKED, NOTIFY_SIGN_IN, NOTIFY_MAIN_ONLY, NOTIFY_CONNECTED, NOTIFY_CONNECTING, NOTIFY_UNREACHABLE, NOTIFY_TOO_OLD,
     ACCOUNT_LOCKED, ACCOUNT_UNLOCKED, ACCOUNT_NONE,
@@ -76,7 +81,7 @@ data class Summary(val key: SummaryKey, val args: List<String> = emptyList(), va
 object AppSettings {
     /** The items of the first level, in the order of the screen. */
     val ITEMS: List<SettingsItem> = listOf(
-        SettingsItem.VPN, SettingsItem.SKIP_ADS, SettingsItem.FLOAT_BALL, SettingsItem.REMOTE_ADB, SettingsItem.BLUETOOTH_BATTERY, SettingsItem.CLIPBOARD, SettingsItem.KEYBOARD, SettingsItem.MUSIC, SettingsItem.NOTIFICATIONS, SettingsItem.ACCOUNT,
+        SettingsItem.VPN, SettingsItem.SKIP_ADS, SettingsItem.FLOAT_BALL, SettingsItem.REMOTE_ADB, SettingsItem.BLUETOOTH_BATTERY, SettingsItem.CLIPBOARD, SettingsItem.KEYBOARD, SettingsItem.BROWSER, SettingsItem.MUSIC, SettingsItem.NOTIFICATIONS, SettingsItem.ACCOUNT,
         SettingsItem.SERVICE, SettingsItem.ABOUT,
     )
 
@@ -114,6 +119,12 @@ object AppSettings {
             !state.keyboardOn -> Summary(SummaryKey.KEYBOARD_OFF)
             state.keyboardChosen -> Summary(SummaryKey.KEYBOARD_CHOSEN)
             else -> Summary(SummaryKey.KEYBOARD_ON)
+        }
+        SettingsItem.BROWSER -> when {
+            !state.browserSupported -> Summary(SummaryKey.BROWSER_UNSUPPORTED)
+            !state.browserOn -> Summary(SummaryKey.BROWSER_OFF)
+            state.browserDefault -> Summary(SummaryKey.BROWSER_DEFAULT)
+            else -> Summary(SummaryKey.BROWSER_ON)
         }
         SettingsItem.MUSIC -> when (state.music) {
             MusicRowState.NOT_ALLOWED -> Summary(SummaryKey.MUSIC_NOT_ALLOWED)

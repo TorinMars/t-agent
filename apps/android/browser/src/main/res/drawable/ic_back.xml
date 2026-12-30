@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Made by android/icons.js -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="1024" android:viewportHeight="1024">
-    <path android:fillColor="#FFFFFFFF" android:pathData="M 724 218.3 V 141 c 0 -6.7 -7.7 -10.4 -12.9 -6.3 L 260.3 486.8 a 31.86 31.86 0 0 0 0 50.3 l 450.8 352.1 c 5.3 4.1 12.9 .4 12.9 -6.3 v -77.3 c 0 -4.9 -2.3 -9.6 -6.1 -12.6 l -360 -281 360 -281.1 c 3.8 -3 6.1 -7.7 6.1 -12.6 z" />
-</vector>

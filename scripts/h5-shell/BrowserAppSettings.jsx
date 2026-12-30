@@ -208,7 +208,7 @@ function BrowserAppDefaultPart({ opened }) {
         </RadioGroup>
         {chosen && chosen.state === 'offline' ? <Typography id="h5-browser-app-default-unreachable" role="alert" variant="body2" color="error">{tfill('{1} cannot be reached. Browser commands in sessions fail; no other browser is used.', keep(chosen.computer))}</Typography> : null}
         {chosen && chosen.state === 'online' ? <Hint id="h5-browser-app-default-across">{tfill('What needs your OK can be answered here and in the browser on {1}. Uploads, downloads, recordings and workflows do not work across computers.', keep(chosen.computer))}</Hint> : null}
-        {refused.map(item => <Hint key={item.value}>{tfill('To use it, open the settings page of {1} and turn on the switch in “Browser extension”, under “Other computers”.', keep(item.computer))}</Hint>)}
+        {refused.map(item => <Hint key={item.value}>{tfill('To use it, open the settings page of {1} and turn on the switch in “Browser”, under “Other computers”.', keep(item.computer))}</Hint>)}
         {older.map(name => <Hint key={name}>{tfill('{1} runs an older version of T-Agent: update it to use its browser here.', keep(name))}</Hint>)}
         <Feedback id="h5-browser-app-default-feedback" feedback={feedback} />
       </LocalOnly>

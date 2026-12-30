@@ -252,6 +252,10 @@ Platforms: the page on every client; engines with the capability `terminal:claud
 
 Mind map topics bound to sessions (2026-12-23, [mind-map-session-links.md](mind-map-session-links.md)) are part of the Mind maps app: no new app, pinned place or setting; its tcli commands are in the `mindmap` group.
 
+### Phone browser (the gate, answered)
+
+T-Agent Browser in the Android app ([browser-app-android.md](browser-app-android.md); the owner's decision, 2026-12-29). (1) **Core or app?** Part of the app `browser` (retitled "Browser"), now with `platforms: ['web', 'android']`; no second entry. (2) **A pinned place?** No: no page, `screen: 'none'`. (3) **Where are its settings?** The Browser app page (the part `browser-phone`, a line and a button that opens the native screen) and, on the phone, App settings, Browser; `tcli phone config` has `browser.on`. Off until the person turns it on (Android's component state, per phone, nothing on the server). tcli: none of its own. Test: `test/browser-android.test.js`, the module's JVM and instrumented tests.
+
 ### Keyboard (the gate, answered)
 
 T-Input, the input method ([input.md](input.md); the owner's decision, 2026-12-29). (1) **Core or app?** App. Registry entry `input` ("Keyboard"), `platforms: ['web', 'android', 'mac']`, `screen: 'none'`. (2) **A pinned place?** None (`pinnable: false`). (3) **Settings?** Its own app page `app:input` (what the keyboard is and the door to the phone's native screen, `openApp:input`); turning it on, choosing it and the download are the person's, on the phone, so `tcli settings` has no entry. And: default off; no tcli group, no page-time surface, test area `input`; nothing of it is kept on the server; text in English and Chinese.

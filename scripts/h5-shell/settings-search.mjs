@@ -23,6 +23,7 @@ export const PART_INFO = {
   'claude-chat-limit': { title: 'Claude chat processes at once', hint: 'How many chat sessions may keep a Claude process running at once (each takes several hundred MB). Idle ones end first.', keywords: ['Chat sessions', 'Claude', 'Claude chat', 'process', 'limit', 'memory'] },
   'browser-ext': { title: 'Browser extension', keywords: ['Chrome', 'tcli browser', 'extension', 'pair', 'pairing', 'this device'] },
   'agent-config': { title: 'Defaults for new sessions', hint: 'What a new Claude session starts with. A session you resume keeps what it had. \u201cClaude Code\u2019s default\u201d passes nothing, so Claude Code decides.', keywords: ['model', 'Fable', 'Opus', 'Sonnet', 'Haiku', 'Claude Code', 'thinking effort', 'approval level', 'permission mode', 'plan mode', 'new session'] },
+  'browser-phone': { title: 'T-Agent Browser on Android', keywords: ['Android', 'phone', 'browser', 'default browser', 'T-Agent Browser'] },
   'browser-app': { title: 'T-Agent Browser', keywords: ['browser app', 'Electron', 'pair', 'pairing', 'code', 'this computer', 'tcli browser'] },
   'browser-app-default': { title: 'Agent sessions use', keywords: ['default browser', 'extension', 'T-Agent Browser', 'newest', 'tcli browser', 'this computer'] },
   'browser-app-remote': { title: 'Other computers', keywords: ['linked computer', 'remote browser', 'T-Agent Browser', 'Let my other computers use this browser', 'tcli browser', 'this computer'] },
@@ -158,7 +159,7 @@ export function highlight(text, tokens) {
 
 // The results for a query, best first (equal scores keep the order of the page: group by group, as PARTS lists them). `tab`: the tab shown now (null without
 // tabs); `shared`: there is a Shared tab; `devices` and `localName` name the tab of a result ("Shared", this device's engine name). Each result:
-// { id, title (translated), pieces (for the highlight), group, groupTitle (with the plugin's page: "Apps and plugins › Browser extension"), section, page (the
+// { id, title (translated), pieces (for the highlight), group, groupTitle (with the plugin's page: "Apps and plugins › Browser"), section, page (the
 // plugin page it opens, '' for none), tab (the tab it opens, null without tabs), tabLabel ('' without tabs) }.
 export function searchSettings(query, { t = plain, tab = null, shared = true, devices = [], localName = '' } = {}) {
   const tokens = queryTokens(query);

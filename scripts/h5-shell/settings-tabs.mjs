@@ -92,6 +92,8 @@ export const PARTS = {
   'browser-app-default': ['app:browser', 'shared', 'app:browser'], // which kind a session uses when both are connected (browser_default_v1, device scope)
   'browser-app-remote': ['app:browser', 'shared', 'app:browser'], // "Other computers": whether linked computers may use this computer's T-Agent Browser (browser_remote_v1); this computer's own
   'browser-app-profile': ['app:browser', 'shared', 'app:browser'], // the app card: its profile folder, which stays on this computer
+  // T-Agent Browser of the Android app (BrowserPhoneApp.jsx): the same in every tab; nothing of it is kept on the server.
+  'browser-phone': ['app:browser', 'all', 'app:browser'],
   'browser-ext': ['app:browser', 'shared', 'app:browser'], // This device: the browsers paired with the engine that serves the page
   'mail-accounts': ['app:mail', 'shared', 'app:mail'], // the Mail app: the mailboxes, "Open inbox" (MailSettings.jsx); the mailboxes live on the main engine and are shared by every device (they are not a core setting: the mail service forwards them itself)
   'learn-enabled': ['app:learn', 'shared', 'app:learn'], // the switch of English learning (LearnEnabledSettings.jsx), one choice for every linked engine (settings sync group learn-enabled; the same choice as the app's On switch)

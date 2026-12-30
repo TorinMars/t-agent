@@ -8,7 +8,7 @@
 //
 //   node scripts/android-app/build.js            release APK (signed with apps/android/signing.properties, else the debug keystore)
 //   node scripts/android-app/build.js --debug    debug APK
-//   node scripts/android-app/build.js --test     only the unit tests (testDebugUnitTest of :app, :keyboard and :rime)
+//   node scripts/android-app/build.js --test     only the unit tests (testDebugUnitTest of :app, :keyboard, :rime and :browser)
 //
 // The keyboard's librime (apps/android/rime) also needs Python 3, the NDK and CMake 3.31.6; see docs/design/input-engine.md.
 //
@@ -102,7 +102,7 @@ function parseArgs(argv) {
 }
 
 function gradleTasks(options) {
-  if (options.test) return [':app:testDebugUnitTest', ':keyboard:testDebugUnitTest', ':rime:testDebugUnitTest'];
+  if (options.test) return [':app:testDebugUnitTest', ':keyboard:testDebugUnitTest', ':rime:testDebugUnitTest', ':browser:testDebugUnitTest'];
   return [options.debug ? ':app:assembleDebug' : ':app:assembleRelease'];
 }
 
@@ -394,7 +394,7 @@ function main(argv = process.argv.slice(2)) {
         chinese: dump && dump.status === 0 ? apkChinese(dump.stdout) : undefined,
         resDir: path.join(APP_DIR, 'app', 'src', 'main', 'res'),
         javaDir: path.join(APP_DIR, 'app', 'src', 'main', 'java'),
-        libraries: ['keyboard', 'rime'].map(name => ({ resDir: path.join(APP_DIR, name, 'src', 'main', 'res'), javaDir: path.join(APP_DIR, name, 'src', 'main', 'java') })),
+        libraries: ['keyboard', 'rime', 'browser'].map(name => ({ resDir: path.join(APP_DIR, name, 'src', 'main', 'res'), javaDir: path.join(APP_DIR, name, 'src', 'main', 'java') })),
       });
     } catch (error) {
       problems = [`the release build could not be checked: ${error.message}`];

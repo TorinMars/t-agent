@@ -11,5 +11,9 @@ class ProcessRoleTest {
         // A name that cannot be read counts as the main process, so the app never loses its own start-up.
         assertTrue(ProcessRole.isMain(null, "local.tagent.android"))
         assertFalse(ProcessRole.isMain("local.tagent.android:ime", "local.tagent.android"))
+        assertFalse(ProcessRole.isMain("local.tagent.android:browser", "local.tagent.android"))
+        assertTrue(ProcessRole.isBrowser("local.tagent.android:browser", "local.tagent.android"))
+        assertFalse(ProcessRole.isBrowser("local.tagent.android:ime", "local.tagent.android"))
+        assertFalse(ProcessRole.isBrowser("local.tagent.android", "local.tagent.android"))
     }
 }

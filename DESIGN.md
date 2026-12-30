@@ -27,6 +27,7 @@
 | --- | --- | --- |
 | [terminals.md](docs/design/terminals.md) | PTY lifecycle, protocol v2, ending processes, sessions after a service restart (restore, boot id), idle cost, terminal order, restore and history, agent (Claude) terminals, a rename typed into the agent (`/rename`), peer file access (MCP), activity push, file links, clipboard (OSC 52), links opened by programs. | 69 KB |
 | [shared-clipboard.md](docs/design/shared-clipboard.md) | The app Shared clipboard: text and images copied on one device are on the others (history on every engine, the Mac watcher and its helper, merge and echo rules, the sync between engines, the API of the page and the Android app, the Android app's receive and one-tap send, the bubbles at the phone's and the Mac's line, `tcli clip`). | 11 KB |
+| [browser-app-android.md](docs/design/browser-app-android.md) | T-Agent Browser for Android, the browser in the Android app: features, engine, agent control and pairing (not built), phase 0 results, phase 1 as built, bars that hide. | 22 KB |
 | [app-merge.md](docs/design/app-merge.md) | Merging T-Input and T-Browser into T-Agent: one repository, one Android app; layout, processes, licences, phases. | 30 KB |
 | [input.md](docs/design/input.md) | T-Input, the input method: where it is, how it is built and tested, the Android and Mac parts, voice input, clipboard auto-send. | 7 KB |
 | [input-architecture.md](docs/design/input-architecture.md) | T-Input: the parts and how they talk. | 3 KB |

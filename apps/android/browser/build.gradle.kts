@@ -1,71 +1,27 @@
-import java.util.Properties
-
 plugins {
-    id("com.android.application")
+    id("com.android.library")
     id("org.jetbrains.kotlin.android")
 }
 
-// The version is the desktop app's: "version" of ../../package.json.
-val appVersion: String = Regex("\"version\"\\s*:\\s*\"(\\d+\\.\\d+\\.\\d+)\"")
-    .find(rootProject.file("../package.json").readText())?.groupValues?.get(1)
-    ?: throw GradleException("package.json has no version")
-val appVersionCode: Int = appVersion.split(".").map { it.toInt() }.let { (major, minor, patch) -> major * 1_000_000 + minor * 1_000 + patch }
-
-// Release signing: android/signing.properties (git-ignored; storeFile, storePassword, keyAlias, keyPassword), else the machine's debug key,
-// so that every build on one machine installs over the one before it.
-val signingFile = rootProject.file("signing.properties")
-val signingProps = Properties().apply { if (signingFile.exists()) signingFile.inputStream().use { load(it) } }
-
+// The phone browser (T-Agent Browser): its activity and WebViews, in the process :browser ("The phone browser joins the app" in docs/design/app-merge.md). Its
+// resources start with browser_ so that they cannot be replaced by the app's of the same name. The app keeps its classes (proguard-rules.pro of :app).
 android {
-    namespace = "local.tagent.browser"
+    namespace = "local.tagent.android.browser"
     compileSdk = 35
+    resourcePrefix = "browser_"
 
     defaultConfig {
-        applicationId = "local.tagent.browser"
-        minSdk = 29 // Android 10: the browser role
-        targetSdk = 35
-        versionCode = appVersionCode
-        versionName = appVersion
+        // The app's: the browser's components are off below Android 10 (BrowserComponent.kt), where the browser role does not exist.
+        minSdk = 26
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        resourceConfigurations += listOf("en", "zh", "zh-rCN", "zh-rTW", "zh-rHK", "b+zh+Hans", "b+zh+Hant")
     }
-
-    signingConfigs {
-        if (signingFile.exists()) {
-            create("release") {
-                storeFile = rootProject.file(signingProps.getProperty("storeFile"))
-                storePassword = signingProps.getProperty("storePassword")
-                keyAlias = signingProps.getProperty("keyAlias")
-                keyPassword = signingProps.getProperty("keyPassword")
-            }
-        }
-    }
-
-    buildTypes {
-        // Ship this one only. A debuggable build has WebView debugging switched on by WebView itself, and the app cannot turn it off
-        // ("Phase 0 results" in docs/design/android-app.md).
-        release {
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
-        }
-    }
-
+    // A library's test APK would otherwise target minSdk, and Android 14+ covers such an app with a warning that the on-device tests cannot see past.
+    testOptions { targetSdk = 35 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-    buildFeatures {
-        buildConfig = true
-    }
-    lint {
-        abortOnError = true
-        warningsAsErrors = false
-    }
+    kotlinOptions { jvmTarget = "17" }
 }
 
 dependencies {

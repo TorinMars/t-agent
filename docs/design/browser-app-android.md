@@ -1,8 +1,8 @@
 # T-Agent Browser for Android
 
-> Part of the T-Agent Browser design. The index of all parts is [DESIGN.md](../../DESIGN.md).
+> Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-**Status (2026-12-29): approved as recommended. Phase 0 is done and confirms WebView; phase 1 (the browser) is built in `android/` and not released.** The app does not talk to T-Agent yet. Facts about the engines were checked in the sources under "Sources" on that date; anything marked *estimate* was not checked. Where "Phase 0 results" differs from a section above it, the results are right.
+**Status (2026-12-30): approved as recommended. Phase 0 is done and confirms WebView; phase 1 (the browser) is built and is part of the T-Agent Android app (`apps/android/browser/`, "The phone browser joins the app" in [app-merge.md](app-merge.md)).** It does not talk to T-Agent yet. The design was written in `TorinMars/t-browser` for a separate app; where it says "this repository", `android/`, `shared/` or `browser-app-*.md` other than this file, `browser-app-diagnostics.md` and `browser-app-remote.md`, it means that repository until the desktop app moves in (phase 3). Sections that the merge replaced are marked. Facts about the engines were checked in the sources under "Sources" on that date; anything marked *estimate* was not checked. Where "Phase 0 results" differs from a section above it, the results are right.
 
 ## Summary
 
@@ -17,7 +17,7 @@
 | --- | --- | --- |
 | Where T-Agent is | On the same computer (loopback) | Somewhere else (private network or HTTPS) |
 | Pairing | A file on disk, or a typed code, this machine only | A QR code or typed code from a signed-in T-Agent page |
-| Which engine | The computer's own | The main engine only (as the T-Agent Android app). Other linked engines reach the phone through the existing "another computer's browser" path (t-agent `docs/design/browser-app-remote.md`) |
+| Which engine | The computer's own | The main engine only (as the T-Agent Android app). Other linked engines reach the phone through the existing "another computer's browser" path ([browser-app-remote.md](browser-app-remote.md)) |
 | When a session can use it | While the app runs | While the app is open and the screen is on (first version) |
 
 ## What carries over
@@ -65,7 +65,7 @@ Costs of this recommendation, stated plainly:
 
 ## Where the code lives
 
-**In this repository, in `android/`.** The app shares the bookmark rules, the gate, risk, redaction and site modules (`shared/`), the page scripts and the release tooling; a change to them should reach both apps in one commit. A second repository would add a third copy of the t-agent files. Costs: the repository gains a Gradle build and an Android CI job, and the version number is shared (`version` of `package.json` is also the Android `versionName`; a release may change only one of the two apps).
+**Replaced by the merge** (the owner's decision, 2026-12-29): the code is in `apps/android/browser/` of t-agent and is a module of the T-Agent app, one application id, its own process and WebView data folder ("Processes" in [app-merge.md](app-merge.md)). The text of this section is the earlier design: **in this repository, in `android/`.** The app shares the bookmark rules, the gate, risk, redaction and site modules (`shared/`), the page scripts and the release tooling; a change to them should reach both apps in one commit. A second repository would add a third copy of the t-agent files. Costs: the repository gains a Gradle build and an Android CI job, and the version number is shared (`version` of `package.json` is also the Android `versionName`; a release may change only one of the two apps).
 
 It is **not** part of the T-Agent Android app. That app is a shell around the T-Agent page with a VPN, accessibility services and other powerful permissions; a browser that loads any site should not share a process or data folder with them. Same style and pairing habits, separate application id.
 
@@ -75,7 +75,7 @@ It is **not** part of the T-Agent Android app. That app is a shell around the T-
 
 ## Bookmarks and sync
 
-- Records, ids, positions, tombstones (180 days) and the bound of 200,000 are those of [browser-app-data.md](browser-app-data.md). Stored in SQLite on the phone, not one JSON file.
+- Records, ids, positions, tombstones (180 days) and the bound of 200,000 are those of `browser-app-data.md` (t-browser). Stored in SQLite on the phone, not one JSON file.
 - Sync is the existing bucket protocol (256 buckets, digests, then only the differing buckets in bounded requests), with the phone as one more client of the main engine. Linked engines already sync bookmarks among themselves.
 - The merge rule's tie break compares JSON text, and digests hash it. The phone must produce the same bytes: it uses the shared JavaScript for this, and a test compares results with the desktop's `test` vectors.
 - It runs when the app opens, a few seconds after a change, and every few minutes while the app is open. No background sync in the first version. On mobile data the first full sync asks before starting.
@@ -207,9 +207,11 @@ The engine choice stands.
 
 ## Phase 1: what is built
 
-`android/` (Kotlin, application id `local.tagent.browser`, Android 10 or later; how to build and test it: [android/README.md](../../android/README.md)). Tabs (restored at the next start, unloaded past six or when memory is short, recently closed), the address bar with suggestions from bookmarks and history only, four search engines and a custom one, find in page, desktop site, pinch zoom, history, bookmarks and folders with the records of [browser-app-data.md](browser-app-data.md) in SQLite, downloads through MediaStore, site permissions, private tabs, file upload, full-screen video, HTTP sign-in, certificate warnings, links to other apps (asked), the default-browser request, clear browsing data, English and Chinese. Passkeys are switched on for the WebView. Third-party cookies are accepted, as on the desktop.
+`apps/android/browser/` (Kotlin, package `local.tagent.android.browser` in the app `local.tagent.android`, Android 10 or later and off until turned on; how to build and test it: [apps/android/browser/README.md](../../apps/android/browser/README.md)). Tabs (restored at the next start, unloaded past six or when memory is short, recently closed), the address bar with suggestions from bookmarks and history only, four search engines and a custom one, find in page, desktop site, pinch zoom, history, bookmarks and folders with the records of `browser-app-data.md` (t-browser) in SQLite, downloads through MediaStore, site permissions, private tabs, file upload, full-screen video, HTTP sign-in, certificate warnings, links to other apps (asked), the default-browser request, clear browsing data, English and Chinese. Passkeys are switched on for the WebView. Third-party cookies are accepted, as on the desktop.
 
-`core/` holds the pure logic with its JVM tests. Pages are reached only through the `Engine` and `EngineTab` interfaces. CI builds the APK and runs the unit tests and lint; the instrumented tests run on an emulator by hand.
+`core/` holds the pure logic with its JVM tests. Pages are reached only through the `Engine` and `EngineTab` interfaces. CI runs the unit tests (`.github/workflows/android.yml`); the instrumented tests run on an emulator by hand.
+
+In the app: the launcher entry "T-Agent Browser" with its own icon and task (`taskAffinity`), the `VIEW` filters for `http` and `https`, the switch in App settings, Browser (`BrowserSettingsActivity.kt`) and in the phone settings catalog (`browser.on`), the process `:browser` with `WebView.setDataDirectorySuffix("browser")` (`TAgentApp.kt`). The browser never turns WebView debugging on; the app does only in debug builds. On a `userdebug` phone WebView turns it on by itself for every process, the app's page included. Kept apart from the app's data by name: preferences `tagent_browser`, `browser.db`, `browser_session.json`.
 
 Not covered by a test: camera and microphone, the file chooser, full-screen video, the certificate and HTTP sign-in dialogs, links to other apps, the default-browser request, a page process that ends. `blob:` downloads are not supported, and a download ends with the app. Site icons are not shown (a tile with two letters).
 

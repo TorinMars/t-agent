@@ -1,12 +1,12 @@
-// Writes app/src/main/res/drawable/ic_*.xml from the desktop app's icons (vendor/t-agent/scripts/h5-shell/Icons.jsx, the Ant Design library),
-// so both apps draw the same ones. Run it from the repository root after an icon changes: node android/icons.js
+// Writes src/main/res/drawable/browser_ic_*.xml from the page's icons (scripts/h5-shell/Icons.jsx, the Ant Design library), so the browser draws the same
+// ones. Run it from the repository root after an icon changes: node apps/android/browser/icons.js
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
 
-const root = path.join(__dirname, '..');
-const source = fs.readFileSync(path.join(root, 'vendor/t-agent/scripts/h5-shell/Icons.jsx'), 'utf8');
-const out = path.join(__dirname, 'app/src/main/res/drawable');
+const root = path.join(__dirname, '..', '..', '..');
+const source = fs.readFileSync(path.join(root, 'scripts/h5-shell/Icons.jsx'), 'utf8');
+const out = path.join(__dirname, 'src/main/res/drawable');
 
 // name of the drawable -> [icon name in Icons.jsx, extra: 'vertical' turns it by 90 degrees, 'mirror' flips it]
 const ICONS = {
@@ -37,8 +37,8 @@ function spaced(d) {
   return tokens.join(' ');
 }
 
-const vector = (name, size, paths) => fs.writeFileSync(path.join(out, `${name}.xml`), `<?xml version="1.0" encoding="utf-8"?>
-<!-- Made by android/icons.js -->
+const vector = (name, size, paths) => fs.writeFileSync(path.join(out, `browser_${name}.xml`), `<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by apps/android/browser/icons.js -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="${size}" android:viewportHeight="${size}">
 ${paths}
 </vector>

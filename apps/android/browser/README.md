@@ -1,34 +1,29 @@
 # T-Agent Browser for Android
 
-The design, what phase 0 found and what is built: [docs/design/android-app.md](../docs/design/android-app.md). This is phase 1, a browser; it does not talk to T-Agent yet.
+The phone browser, a library module of the T-Agent app (`:browser`, one APK, package `local.tagent.android`), in the process `:browser`. How it works, what the first phase has and what is left out: [docs/design/browser-app-android.md](../../../docs/design/browser-app-android.md); how it sits in the app: "The phone browser joins the app" in [docs/design/app-merge.md](../../../docs/design/app-merge.md). It does not talk to T-Agent yet.
 
-It needs a JDK 17 and the Android SDK (platform 35). The version is `version` of the repository's `package.json`.
+It is off until the person turns it on (App settings, Browser; or `tcli phone config`, `browser.on`), and needs Android 10 or later. Its resources start with `browser_`. The version is the app's (`VERSION.json`).
+
+- `src/main/java/local/tagent/android/browser/core/`: the pure logic, with JVM tests under `src/test`.
+- `BrowserComponent.kt`: the switch (Android's component state), opening, the default-browser role. The app's screen is `BrowserSettingsActivity.kt` of `:app`.
 
 ```sh
-cd android
-export JAVA_HOME=...            # a JDK 17
-echo "sdk.dir=..." > local.properties
-./gradlew testDebugUnitTest     # the pure logic (app/src/main/java/local/tagent/browser/core)
-./gradlew assembleRelease       # app/build/outputs/apk/release/app-release.apk
+cd apps/android
+./gradlew :browser:testDebugUnitTest          # the pure logic
+./gradlew :browser:assembleDebugAndroidTest   # the instrumented tests (-PnoNative is enough)
 ```
-
-Install only the release build on a phone. A debuggable build always has WebView debugging on, and the app cannot switch it off.
-
-`signing.properties` (git-ignored: `storeFile`, `storePassword`, `keyAlias`, `keyPassword`) names the person's own key. Without it the machine's debug key signs.
 
 ## Instrumented tests
 
-On an emulator or a test phone (they clear the app's data):
+On an emulator or a test phone. The test APK is its own app (`local.tagent.android.browser.test`) with the browser turned on, so the T-Agent app is not touched:
 
 ```sh
-./gradlew assembleDebug assembleDebugAndroidTest
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb shell am instrument -w local.tagent.browser.test/androidx.test.runner.AndroidJUnitRunner
+adb install -r browser/build/outputs/apk/androidTest/debug/browser-debug-androidTest.apk
+adb shell am instrument -w local.tagent.android.browser.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-With `-e screenshots true` the run also writes pictures of the screens, with invented data, to `/sdcard/Android/data/local.tagent.browser/files/shots`.
+With `-e screenshots true` the run also writes pictures of the screens, with invented data, to `/sdcard/Android/data/local.tagent.android.browser.test/files/shots`.
 
 ## Icons
 
-`node android/icons.js` (from the repository root) makes the drawables from the desktop app's icons.
+`node apps/android/browser/icons.js` (from the repository root) makes the drawables from the page's icons.

@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="background">#121212</color>
-    <color name="surface">#1E1E1E</color>
-    <color name="surface_raised">#272727</color>
-    <color name="private_surface">#32204A</color>
-    <color name="private_background">#1C122B</color>
-    <color name="primary">#90CAF9</color>
-    <color name="on_primary">#0D1B2A</color>
-    <color name="on_surface">#E6E6E6</color>
-    <color name="on_surface_medium">#A8A8A8</color>
-    <color name="on_surface_disabled">#666666</color>
-    <color name="error">#CF6679</color>
-    <color name="on_error">#000000</color>
+    <color name="browser_background">#121212</color>
+    <color name="browser_surface">#1E1E1E</color>
+    <color name="browser_surface_raised">#272727</color>
+    <color name="browser_private_surface">#32204A</color>
+    <color name="browser_private_background">#1C122B</color>
+    <color name="browser_primary">#90CAF9</color>
+    <color name="browser_on_primary">#0D1B2A</color>
+    <color name="browser_on_surface">#E6E6E6</color>
+    <color name="browser_on_surface_medium">#A8A8A8</color>
+    <color name="browser_on_surface_disabled">#666666</color>
+    <color name="browser_error">#CF6679</color>
+    <color name="browser_on_error">#000000</color>
 </resources>

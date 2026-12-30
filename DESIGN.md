@@ -222,7 +222,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.391.0 All bookmarks of T-Agent Browser sync through T-Agent between computers (up to 200,000).
 > v2.392.0 Claude chat gets rewind (files, conversation or both), fork, find in chat (Cmd/Ctrl+F) and export; the Edit action is replaced by rewind.
 > v2.393.0 Background results in a row fold into one line and the newest reply shows in full.
 > v2.394.0 Tap a word in a Claude reply to translate it, again for the sentence and paragraph; on computers Option/Alt+click and a Translate button for a selection.
@@ -242,3 +241,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.403.0 Settings, Translation: choose what Send does (as typed, translated, or translate into the box) and what releasing the mic does (four choices)
 > v2.404.0 T-Input: export, import and sync of learned words on Android and Mac, off until turned on
 > v2.404.1 The Mac input method's input menu icon is marked as a template, so it is readable on a dark menu bar.
+> v2.405.0 Mac menu bar: T-Input's mode and menu are shown in T-Agent's item, one icon instead of two.

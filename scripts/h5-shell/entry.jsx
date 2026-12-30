@@ -28,6 +28,7 @@ import { arrangeTasks, mergeOrder, moveKey, sameOrder, stepTarget } from './task
 import { orderDevices } from './device-order.mjs';
 import { trackWaiting } from './waiting.mjs';
 import { activeInput, createUploadQueue, imageFilesOf, linkDestination } from './upload-model.mjs';
+import { fitImage } from './chat/chat-image.mjs';
 import { AGENTS, BACKENDS, CHOICES, backendOf, createOptions, failureText, keyMissingBackend, pairRuns, resumeOptions } from './agent-backend.mjs';
 import { defaultSessionName, sessionName, takesDefault } from './session-default-name.mjs';
 import { CHOICE_KEY, choiceOf, choiceStep, rowBackend, rowCaption, rowRuns, resumeRuns, stepChoice } from './new-session-backend.mjs';
@@ -67,6 +68,7 @@ const readCollapsed = () => readShared(SIDEBAR_KEY) === '1';
 
 const ui = createStore({ ...initialState(), wide: wideQuery.matches, input: inputMode(), sidebarCollapsed: readCollapsed() });
 ui.media = { wideQuery, inputMode };
+ui.fitChatImage = fitImage;
 // The Claude chat view is a chunk of its own (chat/chat-mount.jsx), asked for by h5.js `showChat`.
 ui.loadChat = () => import('./chat/chat-mount.jsx');
 // Before a chat is opened (h5.js `prefetchChat`): the view and the chunks of the composer's chat parts and of the header's Terminal | Chat.

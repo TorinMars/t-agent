@@ -354,9 +354,17 @@ usable_in_chat, reason? }], known }`. A command is used by sending `/name argume
 
 Capability `terminal:claude-chat-files`. `images` as before. `files` are `{ name, media_type, data }` (base64) or `{ path }`, a file inside the
 session's working folder (relative or absolute; a link out of it is not followed). The Engine has no upload folder (a terminal's pasted images go to
-object storage), so nothing else is read by path. Images 5 MiB, PDF (`application/pdf`) 10 MiB, text (`text/*`, JSON, XML, or a file by path that
+object storage), so nothing else is read by path. Images 3.75 MiB (5 MiB as base64) and 8000 pixels a side ("Large pictures" below), PDF (`application/pdf`) 10 MiB, text (`text/*`, JSON, XML, or a file by path that
 is UTF-8 text) 1 MiB; 10 attachments and 30 MiB per message. They reach Claude as `image` and `document` blocks. 415 `CHAT_ATTACHMENT_UNSUPPORTED`,
 413 `CHAT_MESSAGE_TOO_LARGE`, 404 `CHAT_ATTACHMENT_NOT_FOUND`.
+
+**Large pictures.** The person may add a picture of up to 20 MB in the page. The model takes less (10 MB as base64 on the Claude API, 5 MB on
+Bedrock and other providers; 8000 pixels a side, and less once a request holds more than 20 pictures; a picture stays in every later request), so
+`fitImage` (`scripts/h5-shell/chat/chat-image.mjs`) sends a file as it is only when it is PNG, JPEG, GIF or WebP, at most 2 MiB and 2000 pixels a
+side. Otherwise it is drawn again in the browser at most 2000 pixels a side: PNG for a lossless source while that fits 2 MiB, else JPEG (quality
+0.92 to 0.75, on white), then smaller. A large GIF becomes a still picture. The original is not kept: the sent picture is what the transcript has
+and the page shows. The host has no image library, so it does not scale: it refuses a picture over its limits (a file by `path`, another client),
+which keeps the API from refusing it and every request after it.
 
 ## Pictures of the person's messages
 

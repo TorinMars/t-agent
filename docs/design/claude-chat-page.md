@@ -274,7 +274,7 @@ A question Claude recorded while it went on working has its own block in the con
 - With only background sub-agents and commands left, the chat is not running: no "Working…", no Stop, and a message is not queued ("State" in
   claude-chat.md). The calls of a background sub-agent stay shown as running until its task ends.
 - A send that fails keeps the text. A sent message is a message at once; when the server queues it, it is a chip above the status line ("Queued", with "Edit" and a button to take it back; "Edit" in [claude-chat-history.md](claude-chat-history.md)) until the `user` event says Claude was handed it. A take-back that comes too late reads the queue again.
-- Images picked, pasted or dropped wait as thumbnails in the composer (per session, on this page only): at most 10, 5 MiB each; types other than PNG, JPEG, GIF and WebP are drawn again as JPEG. Other files are uploaded and their links go into the box.
+- Images picked, pasted or dropped wait as thumbnails in the composer (per session, on this page only): at most 10, 20 MB each; a large one is drawn smaller and types other than PNG, JPEG, GIF and WebP are drawn again ("Large pictures" in `claude-chat.md`). Other files are uploaded and their links go into the box.
 - A saved command is sent as a message; the "Keys" list and "Paste text" are left out.
 - A message sent from this page takes the list to its end, also from further up; otherwise a person who scrolled up stays there.
 

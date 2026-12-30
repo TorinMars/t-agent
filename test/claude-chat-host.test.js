@@ -507,6 +507,13 @@ test('a message is checked: size, images, id', async () => {
   assert.throws(send({ id: 'a', images: [{ media_type: 'image/svg+xml', data: 'AAAA' }] }), { message: 'CHAT_MESSAGE_INVALID' });
   assert.throws(send({ id: 'a', images: Array(11).fill({ media_type: 'image/png', data: 'AAAA' }) }), { message: 'CHAT_MESSAGE_TOO_LARGE' });
   assert.throws(send({ id: 'a', images: [{ media_type: 'image/png', data: 'A'.repeat(7 * 1024 * 1024) }] }), { message: 'CHAT_MESSAGE_TOO_LARGE' });
+  // Over 5 MiB as base64 (what the model takes) and over 8000 pixels a side are refused here, not by the API.
+  assert.throws(send({ id: 'a', images: [{ media_type: 'image/png', data: 'A'.repeat(5 * 1024 * 1024 + 4) }] }), { message: 'CHAT_MESSAGE_TOO_LARGE', detail: /too large for Claude/ });
+  const header = Buffer.alloc(24);
+  header.write('\x89PNG\r\n\x1a\n', 'latin1');
+  header.writeUInt32BE(8001, 16);
+  header.writeUInt32BE(10, 20);
+  assert.throws(send({ id: 'a', images: [{ media_type: 'image/png', data: header.toString('base64') }] }), { message: 'CHAT_MESSAGE_TOO_LARGE', detail: /too large for Claude/ });
   assert.throws(() => t.host.submit(1, 'zz', { id: 'a', text: 'x' }), { message: 'CHAT_NOT_CHAT', statusCode: 409 });
   assert.equal(t.sdk.queries.length, 0);
   await t.say('', 'a', { id: 'img', images: [{ media_type: 'image/png', data: 'AAAA' }] });

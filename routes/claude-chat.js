@@ -8,7 +8,7 @@ const requireAuth = require('../middleware/auth');
 
 const HEARTBEAT_MS = 20000;
 const MAX_UNSENT = 32 * 1024 * 1024;
-// Ten images of 5 MiB each, as base64, and the text.
+// Ten attachments, 30 MiB together (an image at most 5 MiB as base64, lib/chat-attachments.js), as base64, and the text.
 const MESSAGE_BODY_LIMIT = '72mb';
 
 function createClaudeChatRouter({ service = null, terminal = null, authenticate = requireAuth, ownerOf = req => req.session.user.login } = {}) {

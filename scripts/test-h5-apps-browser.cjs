@@ -3,7 +3,7 @@
 // the rules of services/apps-enabled.js: the pins are one list in the order of their pin time, a full list (three) refuses a pin unless `replace` names the pin to drop.
 //   - phone 390x844 (touch, real CDP touches), also with reduced motion: "All apps ›" of the search bar opens the page full screen; the grid holds the apps that are on (no core
 //     tile) with the Pinned mark on the pinned one and the hint; touch and hold opens the tile's menu; Pin to rail adds the app after the pins there are, with an Undo capsule;
-//     Unpin runs at once with Undo; Add or manage opens the Available tab, where Turn on adds its tile; an app with no page (Browser extension) opens its settings; Back closes;
+//     Unpin runs at once with Undo; Add or manage opens the Available tab, where Turn on adds its tile; an app with no page (Browser) opens its settings; Back closes;
 //     in the search bar a result row has a menu (long press) and the empty state has Jump back to and the suggestion;
 //   - computer 1440x900 (mouse): Ctrl+K, "All apps ›", a dialog; right click and the ⋯ button open the menu (Pin to rail); pinning with three pins replaces the oldest with
 //     `replace` and Undo puts the three back; Cmd or Ctrl+P on a selected result opens its menu; Pin and Turn off from a result.
@@ -23,7 +23,7 @@ const TASKS = [{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fi
 const TERMINALS = { 1: [{ terminal_id: 'c1', title: 'Claude: login fix', agent: 'claude' }], 2: [{ terminal_id: 'd1', title: 'Docs shell' }] };
 const WEB_APPS = [
   ['maps', 'Mind maps', 'Outline notes and plans', 'mindmap', true], ['protos', 'Prototypes', 'Screens an agent drew for you to review', 'prototypes', true], ['learn', 'Learn', 'Listen, coach, mistakes and progress for English', 'learn', true],
-  ['mail', 'Mail', 'Read your mailboxes; agents read them with tcli mail', 'mail', true], ['browser', 'Browser extension', 'Lets agent sessions use your Chrome', 'globe', false],
+  ['mail', 'Mail', 'Read your mailboxes; agents read them with tcli mail', 'mail', true], ['browser', 'Browser', 'Chrome for agent sessions, and T-Agent Browser on Android', 'globe', false],
   ['usage-time', 'Usage time', 'Where your time goes', 'clockCircle', false], ['memories', 'Memories', 'Notes to remember and the weekly digest', 'designDoc', false],
   ['engine-proxy', 'Engine proxy', 'Send this engine\u2019s traffic and its terminals through a proxy', 'desktop', true],
 ];
@@ -523,7 +523,7 @@ async function wideChecks(browser) {
   assert.deepEqual(await menuItems(page), ['open', 'off'], 'an app that opens its settings has Open and Turn off');
   await pickItem(page, 'off');
   await page.locator('#h5-command-list [data-group="off"] .h5-command-row[data-id="browser"]').waitFor();
-  await undo(page, 'Browser extension turned off');
+  await undo(page, 'Browser turned off');
   await page.locator('#h5-command-list [data-group="apps"] .h5-command-row[data-id="browser"]').waitFor();
   assert.deepEqual(pageErrors, [], 'no page errors');
   await context.close();
@@ -537,7 +537,7 @@ async function staleChecks(browser) {
   const { context, page, calls, db } = await openPage(browser, { viewport: { width: 390, height: 844 }, usage: summary30({ surfaces: { learn: 900 } }) });
   await openAll(page);
   await page.waitForFunction(() => document.querySelector('#h5-all-apps-grid .h5-all-apps-tile[data-stale="true"]'));
-  assert.deepEqual((await marked(page)).sort(), ['mail', 'maps', 'memories', 'protos'], 'Learn was opened, Browser extension has no screen, Usage time is off');
+  assert.deepEqual((await marked(page)).sort(), ['mail', 'maps', 'memories', 'protos'], 'Learn was opened, Browser has no screen, Usage time is off');
   assert.equal(await page.locator('.h5-all-apps-stale').first().textContent(), 'Not opened in 30 days');
   assert.equal(await page.locator('#h5-all-apps-grid .h5-all-apps-tile[data-id="learn"] .h5-all-apps-stale').count(), 0);
   assert.equal(await page.locator('#h5-all-apps-grid .h5-all-apps-tile[data-id="browser"] .h5-all-apps-stale').count(), 0);

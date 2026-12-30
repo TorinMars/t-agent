@@ -222,7 +222,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.396.1 A tap on the suggested message sends it, a stopped chat turn says Interrupted, and Mac screenshots take several texts and can be moved after annotating
 > v2.397.0 A new Mail inbox: clear unread marks, read on open, an unread count with Mark all as read and Undo, date headings and previews without style code
 > v2.397.1 Chat sessions on DeepSeek and GLM list the provider's own models and let you choose the effort levels they support
 > v2.398.0 Agents can read and change the Android app's settings with tcli phone, with confirmation for sensitive ones and an off switch on the phone
@@ -242,3 +241,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.406.0 T-Input: hold the space bar for voice input (the mic key is gone), and a refused request shows the speech service's own code and reason.
 > v2.406.1 The nightly full test run is started by a T-Attention scheduled script and cleans up when stopped
 > v2.407.0 Agents in T-Agent terminals can create and run scheduled scripts and set their permissions
+> v2.407.1 Fix the desktop browser's bookmark sync, which failed with a server error on every request

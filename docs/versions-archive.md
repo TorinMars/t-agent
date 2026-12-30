@@ -529,3 +529,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.394.0 Tap a word in a Claude reply to translate it, again for the sentence and paragraph; on computers Option/Alt+click and a Translate button for a selection.
 > v2.395.0 Claude's suggested next message is a line above the input box: tap to edit, send it directly, or close it.
 > v2.396.0 Agents can edit and reorder a task's links with tcli task link edit and move
+> v2.396.1 A tap on the suggested message sends it, a stopped chat turn says Interrupted, and Mac screenshots take several texts and can be moved after annotating

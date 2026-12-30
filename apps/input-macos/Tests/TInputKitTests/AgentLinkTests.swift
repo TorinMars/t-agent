@@ -16,4 +16,21 @@ final class AgentLinkTests: XCTestCase {
         XCTAssertEqual(read.label, "", "an older T-Agent.app shows nothing beside its icon")
         XCTAssertEqual(read.menu[0].children?[0].command, "words.syncNow")
     }
+
+    func testTheOwnItemShowsOnlyWhileSelectedAndWithoutTheApp() {
+        var merge = MergeState()
+        XCTAssertFalse(merge.ownItemVisible)
+        merge.selected = true
+        XCTAssertTrue(merge.ownItemVisible)
+        XCTAssertTrue(merge.shown(by: 10))
+        XCTAssertFalse(merge.ownItemVisible)
+        XCTAssertFalse(merge.shown(by: 10))
+        XCTAssertTrue(merge.shown(by: 11))
+        merge.exited(10)
+        XCTAssertFalse(merge.ownItemVisible, "the late end of an earlier app changes nothing")
+        merge.exited(11)
+        XCTAssertTrue(merge.ownItemVisible)
+        merge.selected = false
+        XCTAssertFalse(merge.ownItemVisible)
+    }
 }

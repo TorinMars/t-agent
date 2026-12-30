@@ -1,7 +1,9 @@
 // T-Agent.app: one menu bar item with the T-Input input method. T-Input says its mode and its menu entries; the app shows
-// the entries in its own item's menu (the icon stays as it is: the mode is shown under the text cursor) and sends a chosen command id back ("One menu bar item with T-Agent.app" in docs/design/input.md).
+// the entries in its own item's menu, sends a chosen command id back, and switches its icon to the input mode while T-Input is
+// the selected input source ("The mode in the menu bar" and "One menu bar item with T-Agent.app" in docs/design/input.md).
 // The names are those of apps/input-macos/Sources/TInputKit/AgentLink.swift (test/input-app.test.js). See main.swift.
 import AppKit
+import Carbon
 
 /// What the link needs from the system; --self-test gives fakes.
 struct InputTransport {
@@ -13,6 +15,10 @@ struct InputTransport {
     var watch: (Int32, @escaping () -> Void) -> Cancellable
     /// Lets T-Input bring the dialog of a command to the front.
     var yieldActivation: () -> Void
+    /// T-Input is the selected keyboard input source of the system, whether or not a text field is active.
+    var inputSelected: () -> Bool
+    /// Calls the block at every change of the selected keyboard input source.
+    var observeSelection: (@escaping () -> Void) -> Void
 }
 
 struct InputNode: Decodable, Equatable {
@@ -36,6 +42,12 @@ func parseInputState(_ text: String) -> InputState? {
     guard text.utf8.count <= 65536, let state = try? JSONDecoder().decode(InputState.self, from: Data(text.utf8)),
           state.pid > 0, state.menu.count <= 40 else { return nil }
     return state
+}
+
+/// The mode by the checked entry of the menu, which every version of T-Input sends; nil when none is checked.
+func inputModeIsEnglish(_ state: InputState) -> Bool? {
+    guard let checked = state.menu.first(where: { $0.checked && ($0.command == "mode.pinyin" || $0.command == "mode.english") }) else { return nil }
+    return checked.command == "mode.english"
 }
 
 /// The "T-Input" group of the menu, empty while T-Input is not in use.
@@ -63,6 +75,8 @@ final class InputLink {
     private let transport: InputTransport
     private var watched: (pid: Int32, watch: Cancellable)?
     private(set) var state: InputState?
+    /// The last mode T-Input said. Chinese until it says one, and again when it ends: a new T-Input starts in Chinese.
+    private(set) var english = false
     var onChange: () -> Void = {}
 
     init(transport: InputTransport) {
@@ -72,25 +86,34 @@ final class InputLink {
     /// Listens, and asks a T-Input that already runs for its state.
     func start() {
         transport.observe(Self.stateName) { [weak self] info in self?.received(info) }
+        transport.observeSelection { [weak self] in self?.onChange() }
         transport.post(Self.queryName, [:])
+    }
+
+    /// The icon: by the selected input source only, so it does not change between text fields or apps.
+    var mark: MenuBarMark {
+        guard transport.inputSelected() else { return .app }
+        return english ? .english : .chinese
     }
 
     private func received(_ info: [AnyHashable: Any]) {
         guard let text = info[Self.jsonKey] as? String, let next = parseInputState(text), transport.alive(next.pid) else { return }
         let changed = state != next
         state = next
+        english = inputModeIsEnglish(next) ?? english
         if watched?.pid != next.pid {
             watched?.watch.cancel()
             watched = (next.pid, transport.watch(next.pid) { [weak self] in self?.ended(next.pid) })
         }
         if changed { onChange() }
-        // Every state is answered: an older T-Input has a menu bar item of its own and hides it for this answer.
+        // Every state is answered: T-Input has a menu bar item of its own while no app answers, and hides it for this.
         transport.post(Self.shownName, [Self.pidKey: Int(transport.ownPid)])
     }
 
     private func ended(_ pid: Int32) {
         guard state?.pid == pid else { return }
         state = nil
+        english = false
         watched = nil
         onChange()
     }
@@ -136,5 +159,13 @@ func liveInputTransport() -> InputTransport {
         watch: { pid, ended in ProcessWatch(pid, ended) },
         yieldActivation: {
             if #available(macOS 14.0, *) { NSApp.yieldActivation(toApplicationWithBundleIdentifier: InputLink.inputBundleID) }
+        },
+        inputSelected: {
+            guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+                  let raw = TISGetInputSourceProperty(source, kTISPropertyBundleID) else { return false }
+            return Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String == InputLink.inputBundleID
+        },
+        observeSelection: { block in
+            observers.append(DistributedObserver(kTISNotifySelectedKeyboardInputSourceChanged as String, { _ in block() }))
         })
 }

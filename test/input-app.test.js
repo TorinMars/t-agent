@@ -107,23 +107,29 @@ test('T-Input and the Mac app use the same notification names, keys and identifi
     assert.equal(theirs.get(key), ours.get(key), key);
   }
   assert.match(read('apps/input-macos/Resources/Info.plist'), new RegExp(`<string>${theirs.get('inputBundleID').replaceAll('.', '\\.')}</string>`));
-  // The app still answers each state: an older T-Input hides the menu bar item it had of its own.
-  assert.equal(theirs.get('shownName'), 'local.t-agent.input.shown');
+  assert.ok(ours.get('shownName'));
+  assert.equal(theirs.get('shownName'), ours.get('shownName'));
+  assert.equal(ours.get('appBundleID'), 'local.t-agent.app');
   // The app sends back the ids it was given and knows none of its own; T-Input's list is the only one.
   const ids = [...input.matchAll(/case \w+ = "([^"]+)"/g)].map(m => m[1]);
   assert.equal(new Set(ids).size, 10);
 });
 
-test('the menu bar shows no input mode: T-Input has no item of its own and the app draws its icon alone', () => {
-  const swift = dir => walk(path.join(ROOT, dir)).filter(file => file.endsWith('.swift')).map(file => fs.readFileSync(file, 'utf8')).join('\n');
-  assert.doesNotMatch(swift('apps/input-macos/Sources'), /NSStatusBar|NSStatusItem/);
-  assert.doesNotMatch(swift('apps/macos'), /setInputMode|inputModeMark/);
-});
-
-test('the mode under the cursor has a mark for both modes in both languages', () => {
-  const marks = folder => Object.fromEntries([...read(`apps/input-macos/Resources/${folder}.lproj/Localizable.strings`)
-    .matchAll(/^"(Chinese|English) mode mark" = "([^"]*)";$/gm)]
-    .map(m => [m[1], m[2].replace(/\\U([0-9A-F]{4})/g, (_, code) => String.fromCharCode(parseInt(code, 16)))]));
-  assert.deepEqual(marks('en'), { Chinese: '\u4e2d', English: 'A' });
-  assert.deepEqual(marks('zh-Hans'), { Chinese: '\u4e2d', English: '\u82f1' });
+test('one menu bar icon of one size shows the mode while T-Input is the selected input source', () => {
+  const mark = read('apps/macos/StatusMark.swift');
+  assert.equal(read('apps/input-macos/Sources/TInput/StatusMark.swift'), mark, 'both apps draw the same marks');
+  assert.match(mark, /chinese \? "\\u\{4E2D\}" : "A"/);
+  assert.deepEqual([...new Set(mark.match(/NSColor\.\w+/g))], ['NSColor.black'], 'a template image');
+  for (const file of ['apps/macos/StatusMenu.swift', 'apps/input-macos/Sources/TInput/InputMenu.swift']) {
+    const source = read(file);
+    assert.match(source, /statusItem\(withLength: NSStatusItem\.squareLength\)/, file);
+    assert.doesNotMatch(source, /variableLength|button\??\.title|imageLeading/, file);
+  }
+  // Selected follows the system's input source, not the text field.
+  for (const file of ['apps/macos/InputLink.swift', 'apps/input-macos/Sources/TInput/AgentBridge.swift']) {
+    assert.match(read(file), /TISCopyCurrentKeyboardInputSource/, file);
+    assert.match(read(file), /kTISNotifySelectedKeyboardInputSourceChanged/, file);
+  }
+  // The app reads the mode from the checked entry, by T-Input's command ids.
+  for (const id of ['mode.pinyin', 'mode.english']) assert.ok(read('apps/macos/InputLink.swift').includes(`"${id}"`), id);
 });

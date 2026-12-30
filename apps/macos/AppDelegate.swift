@@ -129,10 +129,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MainMenuActions, NSMen
         }, perform: { [weak self] command in self?.perform(command) })
         let inputLink = InputLink(transport: liveInputTransport())
         self.inputLink = inputLink
+        inputLink.onChange = { [weak self] in self?.showStatusItem() }
         inputLink.start()
         monitor.onChange = { [weak self] in self?.stateChanged() }
         monitor.onEffect = { [weak self] effect in self?.handle(effect) }
         window.showPlaceholder(placeholderContent(monitor.state, config: monitor.config))
+        showStatusItem()
         monitor.start()
         window.showWindow()
     }
@@ -148,9 +150,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MainMenuActions, NSMen
 
     private func stateChanged() {
         if failover.shown == nil { window?.updatePlaceholder(placeholderContent(monitor.state, config: monitor.config)) }
-        statusMenu?.setToolTip(statusLine(monitor.state, config: monitor.config))
+        showStatusItem()
         // A server that stays down: the linked addresses are tried again now and then (stepFailover keeps the pace).
         if monitor.state.phase == .notRunning && failover.shown == nil { failoverStep(.homeDown(byPerson: stoppedByPerson, now: services.now())) }
+    }
+
+    private func showStatusItem() {
+        statusMenu?.show(inputLink?.mark ?? .app, status: statusLine(monitor.state, config: monitor.config))
     }
 
     // MARK: Another engine while this one is down

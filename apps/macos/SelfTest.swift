@@ -602,6 +602,14 @@ func runSelfTest() -> Never {
     check("menu: items carry their command", (items.last?.representedObject as? MenuCommandBox)?.command == .quit)
     let icon = statusItemImage()
     check("menu: the icon is an 18 pt template", icon.isTemplate && icon.size == NSSize(width: 18, height: 18))
+    let marks: [MenuBarMark] = [.app, .chinese, .english]
+    let drawn = marks.map { statusItemImage($0) }
+    check("menu: all three icons are 18 pt templates", drawn.allSatisfy { $0.isTemplate && $0.size == NSSize(width: 18, height: 18) })
+    check("menu: the three icons differ", Set(drawn.compactMap { $0.tiffRepresentation }).count == 3)
+    check("menu: the tooltip and the label say the mode in words", statusToolTip("Up", mark: .app) == "Up"
+          && statusToolTip("Up", mark: .chinese) == "Up\nT-Input: Chinese" && statusToolTip("Up", mark: .english) == "Up\nT-Input: English"
+          && statusLabel(.app) == "T-Agent" && drawn[1].accessibilityDescription == "T-Agent, T-Input Chinese"
+          && drawn[2].accessibilityDescription == "T-Agent, T-Input English")
 
     // T-Input in the menu bar item.
     final class FakeLink {
@@ -610,6 +618,8 @@ func runSelfTest() -> Never {
         var alive: Set<Int32> = [501, 502]
         var watched: [Int32: () -> Void] = [:]
         var yields = 0
+        var selected = false
+        var selectionChanged: () -> Void = {}
         var transport: InputTransport {
             InputTransport(ownPid: 77,
                            post: { [unowned self] name, info in self.posts.append((name, info)) },
@@ -619,7 +629,9 @@ func runSelfTest() -> Never {
                                self.watched[pid] = ended
                                return FakeTimer(0, {})
                            },
-                           yieldActivation: { [unowned self] in self.yields += 1 })
+                           yieldActivation: { [unowned self] in self.yields += 1 },
+                           inputSelected: { [unowned self] in self.selected },
+                           observeSelection: { [unowned self] in self.selectionChanged = $0 })
         }
         func say(_ text: String) { listen[InputLink.stateName]?([InputLink.jsonKey: text]) }
     }
@@ -639,10 +651,19 @@ func runSelfTest() -> Never {
     link.start()
     check("input: the app asks for the state when it starts", fakeLink.posts.count == 1 && fakeLink.posts[0].0 == InputLink.queryName
           && inputMenuEntries(link.state).isEmpty)
+    check("input: another input source shows the app's icon", link.mark == .app)
+    fakeLink.selected = true
+    fakeLink.selectionChanged()
+    check("input: T-Input selected before it said anything shows Chinese, and the change is told", link.mark == .chinese && linkChanges == 1)
+    fakeLink.selected = false
+    linkChanges = 0
     fakeLink.say(inputJSON(pid: 501, inUse: true, label: "\u{4E2D}"))
     check("input: the state is answered with the app's process id", fakeLink.posts.last?.0 == InputLink.shownName
           && fakeLink.posts.last?.1[InputLink.pidKey] as? Int == 77)
     check("input: the mark an older T-Input sends is read past", link.state?.mode == "English" && linkChanges == 1)
+    check("input: the mode alone does not change the icon while another source is selected", link.mark == .app)
+    fakeLink.selected = true
+    check("input: selected shows the checked mode", link.mark == .english)
     let inputEntries = inputMenuEntries(link.state)
     check("input: a T-Input section with checked mode and command ids", inputEntries.map { $0.title } == ["T-Input", "Pinyin", "English", "Words"]
           && inputEntries[0].enabled == false && inputEntries[2].checked && !inputEntries[1].checked
@@ -656,6 +677,7 @@ func runSelfTest() -> Never {
     check("input: a chosen entry goes back by its id", fakeLink.posts.last?.0 == InputLink.commandName
           && fakeLink.posts.last?.1[InputLink.commandKey] as? String == "mode.pinyin" && fakeLink.yields == 1)
     fakeLink.say(inputJSON(pid: 501, inUse: false))
+    check("input: the icon does not change when no text field is active", link.mark == .english)
     check("input: not in use leaves no section", inputMenuEntries(link.state).isEmpty
           && fakeLink.posts.last?.0 == InputLink.shownName)
     fakeLink.say(inputJSON(pid: 501, inUse: true))
@@ -670,6 +692,7 @@ func runSelfTest() -> Never {
     check("input: the late end of an earlier T-Input changes nothing", link.state?.pid == 502)
     fakeLink.watched[502]?()
     check("input: T-Input ending removes the section", link.state == nil && inputMenuEntries(link.state).isEmpty)
+    check("input: a T-Input that ended is shown in Chinese, as a new one starts", link.mark == .chinese)
 
     // Main menu.
     final class MenuTarget: NSObject, MainMenuActions {

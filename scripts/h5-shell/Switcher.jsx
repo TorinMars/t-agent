@@ -1,5 +1,5 @@
-// The Recent sessions sheet ("Session switcher" in docs/design/session-switcher.md): the switch button (`#h5-cycle`, Terminal.jsx) opens the recently
-// shown sessions as a list in a sheet that rises from the bottom of the terminal area: 8px top corners, a drag handle, the title with "Clear list", the
+// The Recent sessions sheet ("Session switcher" in docs/design/session-switcher.md): the switch button (`#h5-cycle`, Terminal.jsx), or a swipe up on the
+// Recent row (RecentStrip.jsx), opens the recently shown sessions as a list in a sheet that rises from the bottom of the terminal area: 8px top corners, a drag handle, the title with "Clear list", the
 // first row "Next session that needs you" when a session waits, then one row per session, most recent first (the rows of the Recent tab, RecentRow.jsx).
 // The current session is first and has no remove button. The row selected when the sheet opens holds the keyboard selection: with a pointer the previous
 // session (the one a second press of the switch button opens); in touch input mode the current session's row, and another press still opens the previous
@@ -36,7 +36,7 @@ const SHEET_WIDE = 560; // the sheet on a computer
 const SHEET_SHARE = 0.6; // at most this part of the screen's height, then the list scrolls
 const NO_TASKS = [];
 // Where the focus goes when the sheet closes: the Recent button of the tools row (a pointer), else the header's title (touch input mode has no button;
-// Cmd/Ctrl+J of a hardware keyboard opens the sheet there, "Session switcher" in docs/design/session-switcher.md). The input row over the prompt keeps the
+// a swipe up on the Recent row and Cmd/Ctrl+J of a hardware keyboard open the sheet there, "Session switcher" in docs/design/session-switcher.md). The input row over the prompt keeps the
 // button in the tree without showing it: then the header's title, or a computer's field.
 const seen = node => (node && node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden' ? node : null);
 const opener = () => seen(document.getElementById('h5-cycle')) || seen(document.getElementById('h5-title-switch')) || seen(document.getElementById('h5-translate-input'));

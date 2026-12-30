@@ -1,6 +1,6 @@
 // The Recent row: the last row of the session page in touch input mode, one small round tile for every recent session ("Recent row" in
 // docs/design/session-switcher.md). A tap shows the session and brings up the keyboard its input normally takes; a hold records speech and sends the words
-// to that session without switching to it. The tiles stand in the order of the Recent list and slide to new places (row-motion.mjs), never under a finger.
+// to that session without switching to it, a swipe up on the row opens the sheet with the names. The tiles stand in the order of the Recent list and slide to new places (row-motion.mjs), never under a finger.
 // The rules of the tiles' text are recent-row.mjs, the delivery recent-voice.mjs.
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -16,9 +16,10 @@ import { blockEnabled, blockOpen, foldOf } from './input-block-state.mjs';
 import { recentRows } from './recent-rows.mjs';
 import { safeFoot } from './theme.mjs';
 import { recentKey } from './recent-sessions.mjs';
-import { tileLabels, voiceTarget } from './recent-row.mjs';
+import { swipeUp, tileLabels, voiceTarget } from './recent-row.mjs';
 import { useRowMotion } from './row-motion.mjs';
 import { sendSpoken } from './recent-voice.mjs';
+import { velocityOf } from './sheet-drag.mjs';
 import { columnStatus } from './session-state.mjs';
 import { openIn, quietWord, sessionLook } from './session-look.mjs';
 import { TileState } from './SessionIndicator.jsx';
@@ -147,6 +148,7 @@ export function RecentStrip({ ui }) {
   const voiceRef = useRef(null);
   const down = useRef(''); // the key of the tile the finger came down on
   const press = useRef(null);
+  const swipe = useRef(null); // a finger that came down on the row and may be swiping up: { id, x, y, samples }
   const suppress = useRef(false); // the click after a hold or a scroll is not a tap
   const recorder = useRef(undefined);
   const settling = useRef(() => {});
@@ -255,6 +257,7 @@ export function RecentStrip({ ui }) {
     const held = press.current;
     if (!held) return;
     suppress.current = true;
+    swipe.current = null; // a hold is under way: moving up is its "slide away", not the swipe
     const { row } = held;
     if (row.agent !== 'claude') { ui.notify(t('Voice goes to agent sessions only'), 'info'); return; }
     const mic = recorderNow();
@@ -290,6 +293,32 @@ export function RecentStrip({ ui }) {
     return Math.hypot(dx, dy) > sizes.away;
   };
 
+  // The swipe up, on the whole row (the tiles' events bubble to it, after their own handlers).
+  const track = (event, lifted) => {
+    const from = swipe.current;
+    if (!from || from.id !== event.pointerId) return;
+    const up = from.y - event.clientY;
+    if (!lifted) from.samples.push({ t: event.timeStamp, offset: up }); // the speed is that of the moves, up to the lift
+    if (from.samples.length > 12) from.samples.shift();
+    const what = swipeUp({ dx: event.clientX - from.x, up, velocity: velocityOf(from.samples, event.timeStamp), lifted, sizes });
+    if (!what) return;
+    swipe.current = null;
+    if (what !== 'open') return;
+    suppress.current = true; // the lift is no tap
+    endPress(false);
+    settling.current();
+    ui.actions.openSwitcher(); // takes the focus from the input and closes the terminal's keyboard (h5.js)
+  };
+  const swipes = {
+    onPointerDown: event => {
+      if (!event.isPrimary || event.button || voiceRef.current) return;
+      swipe.current = { id: event.pointerId, x: event.clientX, y: event.clientY, samples: [{ t: event.timeStamp, offset: 0 }] };
+    },
+    onPointerMove: event => track(event, false),
+    onPointerUp: event => track(event, true),
+    onPointerCancel: () => { swipe.current = null; },
+  };
+
   // Shows the session of a tile and gives it the keyboard. The field is focused inside the tap itself: iOS opens a keyboard only then.
   const open = row => {
     release(); // the person's own switch is seen at once
@@ -307,6 +336,7 @@ export function RecentStrip({ ui }) {
     const hidden = () => {
       if (!document.hidden) return;
       endPress(false);
+      swipe.current = null;
       clearTimeout(busy.current.flingTimer);
       Object.assign(busy.current, { finger: false, scrolled: false, fling: false });
       settle(0);
@@ -358,9 +388,9 @@ export function RecentStrip({ ui }) {
   return (
     <Box
       id="h5-recent-row" role="group" aria-label={t('Recent sessions')}
-      onTouchStart={touched} onTouchEnd={touched} onTouchCancel={touched}
+      onTouchStart={touched} onTouchEnd={touched} onTouchCancel={touched} {...swipes}
       sx={{
-        flex: '0 0 auto', position: 'relative', boxSizing: 'border-box', width: '100%', borderTop: 1, borderColor: 'divider', bgcolor: 'background.default',
+        flex: '0 0 auto', position: 'relative', boxSizing: 'border-box', width: '100%', touchAction: 'pan-x', borderTop: 1, borderColor: 'divider', bgcolor: 'background.default',
         pb: state.softKeyboard ? 0 : safeFoot(theme.recentRow.below), userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none',
         // The terminal's own keyboard over the page, or in the bar above: the row stands directly above it ("Recent row").
         'html[data-osk] &': { pb: 0, zIndex: theme.zIndex.appBar + 1, transform: 'translateY(calc(-1 * var(--h5-osk-h, 0px)))' },
@@ -373,6 +403,7 @@ export function RecentStrip({ ui }) {
           motion.scrolled();
           const held = press.current;
           if (held && !held.recording) { suppress.current = true; endPress(false); }
+          if (busy.current.finger) swipe.current = null; // the finger is scrolling the row
           if (busy.current.finger) busy.current.scrolled = true;
           else if (busy.current.fling) flingOn();
         }}

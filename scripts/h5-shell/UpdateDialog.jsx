@@ -394,10 +394,13 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
         {view.phase === 'error' ? <Typography id="h5-update-state" role="alert" color="error">{t(view.message)}</Typography> : null}
         {view.phase === 'error' && view.kind && shown && shown.last_checked_at ? <Typography id="h5-update-last-good" variant="body2" color="text.secondary">{lastCheckedText(shown.last_checked_at, tfill)}</Typography> : null}
         {admin && shown && shown.background_updates && shown.background_updates.supported && view.phase !== 'updating' ? (
-          <SwitchRow
-            inputId="h5-update-background" label={t('Download updates in the background')} checked={shown.background_updates.enabled}
-            onChange={enabled => void setBackground(enabled)} sx={{ mt: 1 }}
-          />
+          <Box>
+            <SwitchRow
+              inputId="h5-update-background" label={t('Update in the background')} checked={shown.background_updates.enabled}
+              onChange={enabled => void setBackground(enabled)} sx={{ mt: 1 }}
+            />
+            <Typography id="h5-update-background-hint" variant="caption" color="text.secondary" component="p">{t('A version that needs no restart installs by itself. Others download and wait for your restart.')}</Typography>
+          </Box>
         ) : null}
         <LinkedList linked={linked} locked={view.phase === 'updating'} here={here} choose={updateHere} ui={ui} />
         {offerAll ? <Typography id="h5-update-all-hint" variant="body2" color="text.secondary" sx={{ mt: 1 }}>{t(updateHere && linked.selected ? (noRestart ? 'Install now installs it here and on the ticked engines. Update all waits until every online engine has it and is idle, then restarts them together.' : 'Restart all now restarts the ticked engines first and this machine last. Update all waits until every online engine has it and is idle, then restarts them together.') : 'Update all waits until every online engine has it and is idle, then restarts them together.')}{waiting ? <Box component="span" sx={{ display: 'block' }}>{tfill('{1} first, then update this engine.', keep(waiting.name))}</Box> : null}</Typography> : null}

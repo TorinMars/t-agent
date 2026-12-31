@@ -476,8 +476,8 @@ const afterQuiet = async tick => {
 const flush = async () => { for (let i = 0; i < 50; i += 1) await new Promise(resolve => setImmediate(resolve)); };
 const ran = (world, command) => world.commands.some(entry => entry.includes(command));
 
-test('update manager: a version found by a check is never applied by itself', async () => {
-  for (const changed of ['public/js/app.js', 'services/x.js']) {
+test('update manager: a version that needs a restart is never applied by itself', async () => {
+  for (const changed of ['services/x.js']) {
     const world = newWorld(changed);
     const manager = loadManager(world);
     manager.setIdleProbe(() => quietSnapshot());
@@ -495,6 +495,17 @@ test('update manager: a version found by a check is never applied by itself', as
     assert.equal(status.update_when_idle.state, 'idle');
     assert.equal('auto_update' in status, false);
   }
+});
+
+test('update manager: a version that needs no restart is applied by itself, without an exit', async () => {
+  const world = newWorld('public/js/app.js');
+  const manager = loadManager(world);
+  manager.start();
+  await manager.check();
+  await flush();
+  assert.equal(ran(world, 'merge'), true);
+  assert.equal(world.commands.some(entry => entry[0].startsWith('npm')), false);
+  assert.deepEqual(world.timers.filter(delay => delay === 750), [], 'no exit is scheduled');
 });
 
 test('update manager: "Update all" for a frontend-only update applies it without a restart', async () => {

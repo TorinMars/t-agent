@@ -9,6 +9,7 @@
 // rests on, a finger touches, or the focus reaches the button that opens it (`preloadOnIntent`). A chunk that cannot be loaded (the network is gone)
 // closes the screen and says to reload the page: browsers remember a module that failed to load for the life of the page (Chromium answers the same
 // import with the same error at once), so only a reload fetches it again. The next opening still tries (a browser that does not remember it loads it).
+// When a newer version installed itself, the chunk is gone for good: the updater (Update.jsx) then reloads or offers to.
 import { Component, Suspense, lazy, useState } from 'react';
 import Box from '@mui/material/Box';
 import { t } from './common.jsx';
@@ -26,6 +27,15 @@ class LoadBoundary extends Component {
   componentDidCatch(error) { this.props.onError(error); }
   componentDidUpdate(previous) { if (previous.attempt !== this.props.attempt && this.state.failed) this.setState({ failed: null }); }
   render() { return this.state.failed ? null : this.props.children; }
+}
+
+// Says that a chunk could not be loaded, unless the updater knows why: a newer version installed itself, so it reloads or offers that.
+function sayLoadFailed(ui) {
+  if (!ui || !ui.notify) return;
+  const say = () => ui.notify(t(FAILED), 'error');
+  const explain = ui.actions && ui.actions.partLoadFailed;
+  if (explain) explain().then(explained => { if (!explained) say(); }, say);
+  else say();
 }
 
 // `load`: imports the chunk; `name`: its export to draw; `isOpen(state, props)`: whether the screen is open; `close(ui, props)`: closes it after a
@@ -59,7 +69,7 @@ function screen(load, name, isOpen, close, space = null) {
       setGaveUp(true);
       close(props.ui, props);
       if (error !== loadError) { reportPartError(error); noticePartFailed(props.ui, error); return; }
-      if (props.ui && props.ui.notify) props.ui.notify(t(FAILED), 'error');
+      sayLoadFailed(props.ui);
     };
     return (
       <LoadBoundary attempt={attempt} onError={failed}>
@@ -159,7 +169,7 @@ export const showUpdatedNotice = ui => import('./screen-updated.jsx').then(modul
 // id; the session is chosen), `{ session }` (`ui.get().shownTarget`; the workflow is chosen) has no button on the page now. Its own chunk
 // (screen-workflow-run.jsx, loaded the first time it opens); one dialog at a time.
 export function openWorkflowRun(ui, options) {
-  import('./screen-workflow-run.jsx').then(module => module.runWorkflowDialog(ui, options), () => ui.notify(t(FAILED), 'error'));
+  import('./screen-workflow-run.jsx').then(module => module.runWorkflowDialog(ui, options), () => sayLoadFailed(ui));
 }
 
 // The buttons that open each screen (by id, so their components need not know about chunks). `pointerover` covers a mouse resting on it,

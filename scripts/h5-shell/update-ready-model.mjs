@@ -24,6 +24,8 @@ export function readyToTell(status, page) {
   const prepared = status && status.prepared;
   if (!prepared || !prepared.version || !status.is_update_admin) return null;
   if (status.status === 'updating' || status.status === 'blocked' || (status.update_when_idle && status.update_when_idle.requested)) return null;
+  // It needs no restart, so the engine installs it by itself: nothing to ask. A failure shows as the red dot and in the Update dialog.
+  if (prepared.restart_required === false) return null;
   if (page.dialogOpen || page.updatedNotice === 'pending' || !page.known || isLater(page.kept, prepared.version)) return null;
   return prepared;
 }

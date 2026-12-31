@@ -2,7 +2,7 @@
 // background" in docs/design/update-check-and-versions.md). A chunk of its own, loaded by the updater (Update.jsx) only when the update status says
 // something is prepared, or to take the notice back. Restarting is always the person's choice; nothing here runs without a press.
 import { api, t, tfill } from './common.jsx';
-import { KEEPS_RUNNING, LATER_KEY, NOTICE_KEY, RESTART_COST, isLater, readyToTell, withLater } from './update-ready-model.mjs';
+import { LATER_KEY, NOTICE_KEY, RESTART_COST, isLater, readyToTell, withLater } from './update-ready-model.mjs';
 import { listsEngines, restartNotice } from './restart-all-model.mjs';
 
 const VIEW_MS = 4000; // the engines are read again this often while there is something to say about them
@@ -113,11 +113,10 @@ function sync(ui) {
   if (brings === null) return;
   const sign = JSON.stringify([title, brings.map(row => row.version)]);
   if (shown && shown.sign === sign && !shown.rows) return;
-  const restart = prepared.restart_required !== false;
-  const actions = [{ label: restart ? 'Restart now' : 'Install now', tone: 'primary', run: () => ui.actions.openUpdate && ui.actions.openUpdate(null, { apply: true }) }];
-  if (restart && last.update_when_idle && last.update_when_idle.supported) actions.push({ label: 'When idle', run: () => { void whenIdle(ui); } });
+  const actions = [{ label: 'Restart now', tone: 'primary', run: () => ui.actions.openUpdate && ui.actions.openUpdate(null, { apply: true }) }];
+  if (last.update_when_idle && last.update_when_idle.supported) actions.push({ label: 'When idle', run: () => { void whenIdle(ui); } });
   actions.push({ label: 'Later', run: () => later(prepared.version) });
-  const message = tfill(restart ? 'Restart to use it. {1}' : 'Install it to use it. {1}', t(restart ? RESTART_COST : KEEPS_RUNNING));
+  const message = tfill('Restart to use it. {1}', t(RESTART_COST));
   ui.notifyEvent({ title, message, kind: 'update', key: NOTICE_KEY, sticky: true, actions, notes: brings, sign });
 }
 

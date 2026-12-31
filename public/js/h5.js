@@ -3269,7 +3269,12 @@
     };
     // With the code at hand the view is drawn now: a kept conversation is there in the first frame.
     mine.ready = chatModule ? Promise.resolve(make(chatModule))
-      : ui.loadChat().then(make, () => { if (chat === mine) tell('This part of the page could not be loaded. Check the connection and reload the page.', 'error'); return null; });
+      : ui.loadChat().then(make, () => {
+        const say = () => { if (chat === mine) tell('This part of the page could not be loaded. Check the connection and reload the page.', 'error'); };
+        // A newer version that installed itself explains it: the updater reloads or offers to (Update.jsx).
+        if (ui.actions.partLoadFailed) void ui.actions.partLoadFailed().then(explained => { if (!explained) say(); }, say); else say();
+        return null;
+      });
     ackChat();
     if (pointerMode()) translateInput.focus({ preventScroll: true });
     autosize();

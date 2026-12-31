@@ -199,12 +199,60 @@ const SCENARIOS = {
     await first.context.close();
     await other.context.close();
   },
-  async 'a version that needs no restart offers "Install now" and no "When idle"'(browser) {
+  async 'a version that needs no restart asks nothing, installs by itself and then offers Refresh'(browser) {
     const w = world({ status: statusOf({ prepared: prepared('2.0.0', { restart_required: false }), restart_required: false }) });
     const { context, page } = await open(browser, w);
-    await button(page, 'Install now').waitFor();
-    assert.equal(await button(page, 'When idle').count(), 0);
-    assert.match(await page.locator(NOTICE).textContent(), /Running sessions keep running/);
+    await sleep(600);
+    assert.equal(await page.locator(NOTICE).count(), 0, 'nothing to ask: the engine installs it');
+    w.status = statusOf({ status: 'current', local_version: '2.0.0', prepared: null, restart_required: false });
+    await button(page, 'Refresh').waitFor();
+    assert.match(await page.locator('body').textContent(), /New features are ready[\s\S]*Refresh to use version 2\.0\.0\./);
+    assert.equal(w.navigations, 1, 'a page in use is not reloaded by itself');
+    await button(page, 'Later').click();
+    await sleep(600);
+    assert.equal(await button(page, 'Refresh').count(), 0, '"Later" keeps it closed');
+    w.status = statusOf({ status: 'current', local_version: '2.1.0', remote_version: '2.1.0', prepared: null, restart_required: false });
+    await button(page, 'Refresh').click();
+    await waitFor(() => w.navigations === 2, 'Refresh loads the page again');
+    await sleep(600);
+    assert.equal(await button(page, 'Refresh').count(), 0, 'the new page is current');
+    await context.close();
+  },
+  async 'coming back after a while loads the newer version once, unless the page is busy'(browser) {
+    const w = world({ status: statusOf({ status: 'current', local_version: '1.0.0', prepared: null }) });
+    const { context, page } = await open(browser, w);
+    await sleep(400);
+    const away = async ms => page.evaluate(wait => {
+      let hidden = true;
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+      document.dispatchEvent(new Event('visibilitychange'));
+      const real = Date.now;
+      const later = real() + wait;
+      Date.now = () => later + (real() - real());
+      hidden = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+      setTimeout(() => { Date.now = real; }, 0);
+    }, ms);
+    w.status = statusOf({ status: 'current', local_version: '2.0.0', prepared: null, restart_required: false });
+    await away(5000);
+    await sleep(600);
+    assert.equal(w.navigations, 1, 'a short look away reloads nothing');
+    await away(120_000);
+    await waitFor(() => w.navigations === 2, 'the return reloads');
+    await sleep(600);
+    await away(120_000);
+    await sleep(600);
+    assert.equal(w.navigations, 2, 'once');
+    await context.close();
+  },
+  async 'a chunk that is gone after an update loads the newer page'(browser) {
+    const w = world({ status: statusOf({ status: 'current', local_version: '1.0.0', prepared: null }) });
+    const { context, page } = await open(browser, w);
+    await sleep(400);
+    await page.route(/\/js\/chunks\/screen-update\.js/, route => route.fulfill({ status: 404, body: '' }));
+    w.status = statusOf({ status: 'current', local_version: '2.0.0', prepared: null, restart_required: false });
+    await page.locator('#h5-update').click();
+    await waitFor(() => w.navigations === 2, 'the failed chunk reloads the page');
     await context.close();
   },
   async 'the Update dialog: ready, downloading, the switch and the linked engine'(browser) {
@@ -323,7 +371,7 @@ const SCENARIOS = {
       await shot(page, `notice-zh-${phone ? 390 : 1440}`);
       await openDialog(page);
       await page.waitForFunction(() => /v2\.0\.0 \u5df2\u4e0b\u8f7d\u5b8c\u6210\uff0c\u91cd\u542f\u540e\u751f\u6548\u3002/.test((document.getElementById('h5-update-state') || {}).textContent || ''));
-      assert.match(await page.locator('#h5-update-body').textContent(), /\u5728\u540e\u53f0\u4e0b\u8f7d\u66f4\u65b0/);
+      assert.match(await page.locator('#h5-update-body').textContent(), /\u5728\u540e\u53f0\u66f4\u65b0/);
       await context.close();
     }
   },

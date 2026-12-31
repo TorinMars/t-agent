@@ -130,6 +130,7 @@ export function listsEngines(view, page) {
   if (!view || !view.is_update_admin || page.dialogOpen || page.updatedNotice === 'pending') return false;
   if (view.request) return page.hidden !== `${view.request.mode}|${view.request.phase}`;
   if (!view.multi || !view.target || !page.known) return false;
-  const todo = [view.self, ...view.engines].some(row => ['ready', 'downloading', 'dependent'].includes(row.state));
+  // A version that needs no restart installs by itself (services/update-manager.js): nothing to ask for.
+  const todo = [view.self, ...view.engines].some(row => ['ready', 'downloading', 'dependent'].includes(row.state) && row.restart !== false);
   return todo && !page.later(view.target);
 }

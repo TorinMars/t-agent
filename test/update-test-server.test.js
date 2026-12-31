@@ -35,6 +35,7 @@ function standIn() {
   sh(install, 'fetch', '-q', 'origin');
   const manifest = JSON.parse(fs.readFileSync(path.join(remote, 'VERSION.json'), 'utf8'));
   fs.writeFileSync(path.join(remote, 'VERSION.json'), JSON.stringify({ ...manifest, app_version: '9999.0.0' }));
+  fs.writeFileSync(path.join(remote, 'server.js'), `${fs.readFileSync(path.join(remote, 'server.js'), 'utf8')}// newer\n`); // needs a restart, so it stays prepared
   sh(remote, 'commit', '-qam', 'newer');
   fs.symlinkSync(path.join(repository, 'node_modules'), path.join(install, 'node_modules'));
   return { install, remote };

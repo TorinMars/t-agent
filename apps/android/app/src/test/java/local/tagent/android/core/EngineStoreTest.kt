@@ -140,4 +140,15 @@ class EngineStoreTest {
         store.autoInstallUpdates = true
         assertTrue(EngineStore(backing).autoInstallUpdates)
     }
+
+    @Test
+    fun edgeDrawerSwitchIsOffByDefaultAndKeepsAChoice() {
+        val backing = MemoryStore()
+        val store = EngineStore(backing)
+        assertFalse("the left edge is the system's Back", store.edgeDrawer)
+        store.edgeDrawer = true
+        store.save(engine)
+        store.wipe()
+        assertTrue("a setting of this phone, not of the login", EngineStore(backing).edgeDrawer)
+    }
 }

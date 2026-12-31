@@ -174,9 +174,9 @@ Chinese: `public/js/i18n-zh-server.js`, keyed by the exact English text.
 ## The page module
 
 ```js
-BACKENDS = { deepseek: { badge: 'DeepSeek', via: { claude: 'Claude Code through the DeepSeek API' } }, glm: { badge: 'GLM', via: {…} } }
+BACKENDS = { deepseek: { badge: 'DeepSeek', tag: 'DS', via: { claude: 'Claude Code through the DeepSeek API' } }, glm: { badge: 'GLM', tag: 'GLM', via: {…} } }
 CHOICES = ['official', 'deepseek', 'glm']                       // the chips, in order
-backendOf(row) / badgeOf(row)                                   // any agent, any known id; 'official' and unknown -> null / ''
+backendOf(row) / badgeOf(row) / tagOf(row)                      // any agent, any known id; 'official' and unknown -> null / ''
 capabilityOf(agent, backend), SWITCH_CAPABILITY
 pairRuns(from, agent, backend) / switchRuns(from)               // local: true; linked: the capability is listed
 createOptions(agent, choice) -> { agent, backend? }             // official -> no backend field
@@ -201,6 +201,10 @@ Element ids (tests use them): backend segments `#h5-new-backend` (radiogroup) wi
 ## Settings page
 
 `scripts/h5-shell/AgentBackends.jsx` (replaces `ClaudeBackends.jsx`): two form rows of Settings, Keys and storage, part "Model providers" (`#h5-sec-deepseek` and `#h5-sec-glm`, shared scope; [settings-rows.md](settings-rows.md); the part ids `claude-backends` and `agent-backends` open the DeepSeek row through aliases in `settings-target.mjs`; found by Settings search). Official has nothing to set and no row. A row says which key is saved or "No key"; its dim line is GLM's region and host, or DeepSeek's Claude models when the person set them (`keys-rows.mjs`). The forms are `#h5-backend-deepseek` and `#h5-backend-glm` (`data-source` plan, own, translator or none). One GET of `/api/agent-backends/settings` for both; each block has its own draft (`emptyDraft`, `cardState`, `saveBody` of `agent-backend.mjs`), its own Save and Clear key, `useFeedback`, `useUnsavedGuard` and `useSyncAfterSave` (`claude-backends` for DeepSeek, whose key and Claude models still travel with the older group; `agent-backends` for GLM). The region is two side-by-side buttons (`ToggleButtonGroup` `#h5-backend-glm-region`, the host of the chosen one beside them) inside the GLM form, saved with it. Ids: `#h5-backend-<id>-key-line` (the whole sentence about the key: always on DeepSeek, on GLM only without a key), `-key` (labelled "API key" on GLM), `-claude-model`, `-claude-small`, `-note`, `-save`, `-clear`, `-feedback`. The GLM block also has the field `#h5-backend-glm-plan-key` ("Coding Plan key", masked like the API key, helper "Claude sessions use this key first; other features use the API key.") and the button `#h5-backend-glm-plan-clear` (asks first, sends `clear_coding_plan_key`, and says whether the API key takes over or sessions cannot start). The state `plan` is a saved Coding Plan key (the row says "Coding Plan key saved"); `Clear key` stays the API key's. A model field shows the server default as its placeholder; empty is sent as `''`. The key is sent only when typed and is never filled back. A 404 from the route shows one note in the row's block ("older version", `#h5-backend-<id>-older`) and no form. Test: `scripts/test-h5-agent-backends-settings-browser.cjs`.
+
+## Tags
+
+A session on a provider backend wears the small blue tag (`BackendBadge`, `tagOf`): "DS" for DeepSeek, "GLM" for GLM, the same in the session header, the column header, the task list rows, the Recent rows and the Recent sessions sheet. Official has none. Only the drawn text is short: the tooltip and the screen reader text say the full name (`badgeOf`), `data-backend` stays `deepseek` or `glm`, and every dialog, menu, setting and message names the backend in full. Where the tag is the "Switch backend" button, its title and `aria-label` stay "Switch backend". The read-only tag is `role="img"` with the full name as its label when the text is short.
 
 ## New session: the backend
 

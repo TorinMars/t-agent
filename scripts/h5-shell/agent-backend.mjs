@@ -1,10 +1,11 @@
 // The page side of "Agent backends" ("Agent backends" in docs/design/agent-backends.md): Claude sessions on Official, DeepSeek or GLM. Pure
 // functions, so test/h5-agent-backend.test.js can run them. The server is lib/agent-backends.js; the words of its errors are the codes below.
 
-// The backends besides Official. `badge` is the tag drawn on a session of it; `via` the caption of the agent's row in the New session list.
+// The backends besides Official. `badge` is the name the tag of a session of it stands for (tooltip, screen readers,
+// messages), `tag` the short text drawn in it; `via` the caption of the agent's row in the New session list.
 export const BACKENDS = Object.freeze({
-  deepseek: Object.freeze({ badge: 'DeepSeek', via: Object.freeze({ claude: 'Claude Code through the DeepSeek API' }) }),
-  glm: Object.freeze({ badge: 'GLM', via: Object.freeze({ claude: 'Claude Code through the GLM API' }) }),
+  deepseek: Object.freeze({ badge: 'DeepSeek', tag: 'DS', via: Object.freeze({ claude: 'Claude Code through the DeepSeek API' }) }),
+  glm: Object.freeze({ badge: 'GLM', tag: 'GLM', via: Object.freeze({ claude: 'Claude Code through the GLM API' }) }),
 });
 // The choice chips of the New session dialog, in order, and their labels. 'official' is a choice, never a value of `backend` in a request.
 export const CHOICES = Object.freeze(['official', 'deepseek', 'glm']);
@@ -23,6 +24,7 @@ const lists = (from, capability) => Boolean(from && Array.isArray(from.capabilit
 // The backend a terminal row (or a Recent entry, or an agent-sessions row) names, else null (Official, 'official', an unknown id, and every other kind of session).
 export const backendOf = row => (row && typeof row.backend === 'string' && Object.hasOwn(BACKENDS, row.backend) ? row.backend : null);
 export const badgeOf = row => { const backend = backendOf(row); return backend ? BACKENDS[backend].badge : ''; };
+export const tagOf = row => { const backend = backendOf(row); return backend ? BACKENDS[backend].tag : ''; };
 
 // Whether the engine `from` can start `agent` on `backend` (this machine always; a linked one when its `/info` lists the pair's capability). Official always runs.
 export function pairRuns(from, agent, backend) {

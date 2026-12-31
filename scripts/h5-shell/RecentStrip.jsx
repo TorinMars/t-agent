@@ -1,4 +1,4 @@
-// The Recent row: the last row of the session page in touch input mode, one small round tile for every recent session ("Recent row" in
+// The Recent row: the last row of the session page in touch input mode, one flat rounded tile for every recent session ("Recent row" in
 // docs/design/session-switcher.md). A tap shows the session and brings up the keyboard its input normally takes; a hold records speech and sends the words
 // to that session without switching to it, a swipe up on the row opens the sheet with the names. The tiles stand in the order of the Recent list and slide to new places (row-motion.mjs), never under a finger.
 // The rules of the tiles' text are recent-row.mjs, the delivery recent-voice.mjs.
@@ -81,24 +81,31 @@ function Tile({ row, label, held, handlers }) {
     <ButtonBase
       className="h5-recent-tile" data-key={row.key} data-terminal={row.terminalId} data-status={row.status} data-current={row.current ? 'true' : undefined} data-held={held ? 'true' : undefined}
       aria-current={row.current ? 'true' : undefined} aria-label={words} title={words} {...handlers}
-      disableRipple // a ripple fills the 40 x 44px tap area, a square behind the round tile
+      disableRipple // a ripple fills the whole tap area, a taller box than the tile
       sx={theme => ({
-        position: 'relative', flex: '0 0 auto', width: theme.recentRow.tile + theme.recentRow.gap, height: theme.recentRow.height,
-        '&.Mui-focusVisible .h5-recent-circle': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: 2 },
+        position: 'relative', flex: '0 0 auto', px: `${theme.recentRow.gap / 2}px`, height: theme.recentRow.height,
+        '&.Mui-focusVisible .h5-recent-face': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: 2 },
         // Passing over the others on its way to the front (row-motion.mjs): the same colour, but nothing shows through.
-        '&[data-front] > span.h5-recent-circle': { backgroundColor: theme.palette.background.default, backgroundImage: `linear-gradient(${theme.palette.action.selected}, ${theme.palette.action.selected})` },
+        '&[data-front] > span.h5-recent-face': { backgroundColor: theme.palette.background.default, backgroundImage: `linear-gradient(${theme.palette.action.hover}, ${theme.palette.action.hover})` },
         '&::after': row.current ? { content: '""', position: 'absolute', bottom: 0, left: theme.recentRow.gap / 2, right: theme.recentRow.gap / 2, height: theme.recentRow.bar, bgcolor: theme.palette.primary.main } : undefined,
       })}
     >
-      <Box component="span" className="h5-recent-circle" translate="no"
-        sx={theme => ({
-          position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', width: theme.recentRow.tile, height: theme.recentRow.tile, borderRadius: '50%',
-          bgcolor: row.current ? 'action.selected' : 'action.hover', color: row.current ? 'text.primary' : 'text.secondary',
-          fontSize: theme.recentRow.font, fontWeight: theme.recentRow.weight, lineHeight: 1, whiteSpace: 'nowrap',
-          '& .h5-ind': { borderRadius: '50%' },
-          '.h5-recent-tile:active &': { bgcolor: 'action.selected' },
-          ...(held ? { boxShadow: `0 0 0 3px ${theme.palette.primary.main}` } : null),
-        })}
+      <Box component="span" className="h5-recent-face" translate="no"
+        sx={theme => {
+          const { tile, width, inline, radius, line, font, weight } = theme.recentRow;
+          return {
+            position: 'relative', boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'center', height: tile, minWidth: width, px: `${inline}px`,
+            // The border is the divider's while the session has no state to show; a state's border takes its place (`.h5-ind`, public/css/h5.css).
+            border: `${line}px solid`, borderColor: look && look !== 'off' ? 'transparent' : 'divider', borderRadius: radius,
+            bgcolor: row.current ? 'action.hover' : 'transparent', color: row.current ? 'text.primary' : 'text.secondary',
+            fontSize: font, fontWeight: weight, lineHeight: 1, whiteSpace: 'nowrap',
+            '& .h5-ind': { inset: -line, borderRadius: radius },
+            '& .h5-ind[data-look="open"], & .h5-ind[data-look="need"]': { borderWidth: line },
+            '& .h5-ind[data-look="run"]': { padding: `${line}px` },
+            '.h5-recent-tile:active &': { bgcolor: 'action.selected' },
+            ...(held ? { boxShadow: `0 0 0 3px ${theme.palette.primary.main}` } : null),
+          };
+        }}
       >
         <Box component="span" className="h5-recent-label">{label}</Box>
         <TileState look={look} />

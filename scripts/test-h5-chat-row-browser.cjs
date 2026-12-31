@@ -516,7 +516,7 @@ const edgesOf = page => page.evaluate(() => {
   return {
     answer: box(all('.h5-chat-md').at(-1)), message: box(all('.h5-chat-bubble').at(-1)), composer: one('#h5-bottom .h5-composer'), model: one('.h5-chat-model-name'),
     context: box(all('.h5-chat-footer-info > [data-part]').at(-1)), mode: one('.h5-chat-mode-words'), footer: one('#h5-chat-footer'), note: one('#h5-draft-note'), upload: one('#h5-upload-row'), card: one('.h5-chat-request'), strip: one('.h5-chat-strip > div:last-child'),
-    queued: one('.h5-chat-queued'), recent: one('#h5-recent-row'), tiles: one('.h5-recent-strip'), circle: one('.h5-recent-circle'), height: innerHeight, width: innerWidth,
+    queued: one('.h5-chat-queued'), recent: one('#h5-recent-row'), tiles: one('.h5-recent-strip'), face: one('.h5-recent-face'), height: innerHeight, width: innerWidth,
     second: one('.h5-chat-footer-mode'), words: document.querySelector('.h5-chat-context')?.textContent,
   };
 });
@@ -540,7 +540,7 @@ async function edges(browser, base, engine, { width, height }) {
   await page.goto(`${base}/h5?openTerminal=local:1:t1`);
   await rowOn(page);
   await said(page);
-  await page.locator('#h5-recent-row .h5-recent-circle').nth(1).waitFor(WAIT);
+  await page.locator('#h5-recent-row .h5-recent-face').nth(1).waitFor(WAIT);
   setTasks(engine, threeTasks());
   await page.locator('#h5-chat-tasks[data-count="3"]').waitFor(WAIT);
   await settled(page);
@@ -550,7 +550,7 @@ async function edges(browser, base, engine, { width, height }) {
   at(g.model.left, 12, 'the first row'); at(g.context.right, width - 12, 'the context');
   at(g.mode.left, 12, 'the second row');
   assert.match(g.words, /38%/, `${name}: the context is said`);
-  at(g.circle.left, 12, 'the first tile'); at(g.tiles.left, 0, 'the strip scrolls from the edge'); at(g.tiles.right, width, 'the strip scrolls to the edge');
+  at(g.face.left, 12, 'the first tile'); at(g.tiles.left, 0, 'the strip scrolls from the edge'); at(g.tiles.right, width, 'the strip scrolls to the edge');
   at(g.recent.bottom, height, 'the row ends the page'); at(g.tiles.bottom, height - 8, '8px under the Recent row');
   await shot(page, `${name}-rows`);
   // What stands on the box or belongs to it.

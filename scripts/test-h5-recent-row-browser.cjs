@@ -3,7 +3,7 @@
 // sockets are stand-ins. The spoken message goes through the real route (routes/session-voice.js) over a stand-in message service; the page's voice input is
 // a test double. Touches are sent through CDP.
 // The handle's fan without its Recent button is checked in test/recent-row.test.js.
-// - 390x844 (touch, English and Chinese): the row is the last row at the bottom edge, in a chat and a terminal; tile size, pitch, text, rings and the
+// - 390x844 (touch, English and Chinese): the row is the last row at the bottom edge, in a chat and a terminal; tile size, pitch, text, state borders and the
 //   current mark; a tap switches and focuses the input, the current tile only focuses; a hold speaks to that session without switching (the capsule, a busy
 //   one, sliding away, a plain shell); a sideways drag scrolls and records nothing; a swipe up on the row (a tile, beside the tiles, a flick, over a keyboard) opens
 //   the sheet and switches and records nothing, a short one does nothing; no sheet on a swipe up from the composer; the title opens the task list; the terminal keyboard stands below the row; one recent session: no row.
@@ -164,16 +164,18 @@ async function phone(browser, base, { zh, viewport }) {
   await lastRow(t, 'chat');
   await shot(page, `chat-${zh ? 'zh-' : ''}${viewport.width}.png`);
 
-  // The tiles: 32px circles 8px apart, their tap areas side by side, two characters.
+  // The tiles: 28px high rounded rectangles, as wide as their two characters (34px at least), 6px apart, their tap areas side by side.
   const tiles = await page.locator('#h5-recent-row .h5-recent-tile').evaluateAll(nodes => nodes.map(node => {
-    const r = node.getBoundingClientRect(); const c = node.querySelector('.h5-recent-circle').getBoundingClientRect();
-    return { id: node.dataset.terminal, left: r.left, width: r.width, height: r.height, circle: [c.width, c.height, c.left], text: node.textContent, current: node.getAttribute('aria-current'), label: node.getAttribute('aria-label') };
+    const r = node.getBoundingClientRect(); const face = node.querySelector('.h5-recent-face'); const f = face.getBoundingClientRect(); const s = getComputedStyle(face);
+    return { id: node.dataset.terminal, left: r.left, width: r.width, height: r.height, face: { width: f.width, height: f.height, left: f.left }, look: [s.borderRadius, s.borderTopWidth, s.backgroundColor], text: node.textContent, current: node.getAttribute('aria-current'), label: node.getAttribute('aria-label') };
   }));
   for (const item of tiles) {
-    assert.deepEqual([item.width, item.height, item.circle[0], item.circle[1]], [40, 44, 32, 32], `tile ${item.id}`);
+    assert.deepEqual([item.height, item.face.height, item.look[0], item.look[1]], [44, 28, '4px', '1px'], `tile ${item.id}`);
+    assert.ok(item.face.width >= 34 && Math.abs(item.width - item.face.width - 6) < 0.5 && item.width >= 40, `tile ${item.id} is as wide as its text (${item.face.width}, ${item.width})`);
+    if (item.current !== 'true') assert.equal(item.look[2], 'rgba(0, 0, 0, 0)', `tile ${item.id} has no fill`);
   }
-  assert.equal(tiles[0].circle[2], 12, '12px at the row\'s start');
-  assert.deepEqual(tiles.slice(1).map((item, index) => item.left - tiles[index].left), [40, 40, 40], 'no gap between the tap areas');
+  assert.equal(tiles[0].face.left, 12, '12px at the row\'s start');
+  tiles.slice(1).forEach((item, index) => assert.ok(Math.abs(item.left - tiles[index].left - tiles[index].width) < 0.5, 'no gap between the tap areas'));
   assert.deepEqual(tiles.map(item => item.id), ['t1', 't2', 'a1', 's1'], 'most recently shown first');
   // Two sessions named Claude in one task: the task's "SE" for both, then "Ce" for both, then C1 and C2.
   assert.deepEqual(tiles.map(item => item.text), ['Ch', 'C2', 'C1', 'zs']); // the numbers go by the session's key (a1 before t2), not by the place
@@ -181,13 +183,19 @@ async function phone(browser, base, { zh, viewport }) {
   assert.match(tiles[0].label, /^Chat one, SELF-TAGENT, /);
   assert.ok(tiles[0].label.endsWith(zh ? '\u5f53\u524d' : 'Current'), tiles[0].label);
   const bar = await page.locator(tile('t1')).evaluate(node => { const s = getComputedStyle(node, '::after'); return [s.height, s.bottom, s.width]; });
-  assert.deepEqual(bar, ['2px', '0px', '32px'], 'the current bar');
+  assert.deepEqual(bar, ['2px', '0px', `${tiles[0].face.width}px`], 'the current bar, as wide as the tile');
 
-  // The state is the product's own ring.
+  // The state is the product's own border (theme.sessionState), 1px, in the tile's shape.
   await page.evaluate(() => window.H5UI.set({ terminalActivity: { local: { 1: { t2: 'running', a1: 'accept' } } }, terminalLive: { local: { 1: ['t1'] } } }));
   for (const [id, look] of [['t2', 'run'], ['a1', 'need'], ['t1', 'open']]) await page.locator(`${tile(id)} .h5-ind[data-look="${look}"]`).waitFor(WAIT);
   assert.equal(await page.locator(`${tile('s1')} .h5-ind`).evaluate(node => node.dataset.look), 'off');
-  assert.equal(await page.locator(`${tile('a1')} .h5-ind`).evaluate(node => getComputedStyle(node).borderRadius), '50%', 'round rings');
+  const drawn = id => page.locator(`${tile(id)} .h5-recent-face`).evaluate(face => { const ind = face.querySelector('.h5-ind'); const s = getComputedStyle(ind); const f = face.getBoundingClientRect(); const i = ind.getBoundingClientRect(); return { edge: getComputedStyle(face).borderTopColor, line: s.borderTopWidth, pad: s.paddingTop, radius: s.borderRadius, over: [i.left - f.left, i.top - f.top] }; });
+  for (const [id, line, pad] of [['t1', '1px', '0px'], ['a1', '1px', '0px'], ['t2', '0px', '1px']]) {
+    const state = await drawn(id);
+    assert.deepEqual([state.edge, state.radius, state.line, state.pad], ['rgba(0, 0, 0, 0)', '4px', line, pad], `${id}: the state is the border`);
+    if (id !== 'a1') assert.deepEqual(state.over, [0, 0], `${id}: on the tile's edge`); // a1 breathes; the others stand still
+  }
+  assert.notEqual((await drawn('s1')).edge, 'rgba(0, 0, 0, 0)', 'no state: the divider\'s border');
   await shot(page, `states-${zh ? 'zh-' : ''}${viewport.width}.png`);
 
   // A tap switches the session and gives its input the focus; its tile comes to the front.
@@ -406,7 +414,7 @@ async function record(page) {
         bars: tiles.filter(n => getComputedStyle(n, '::after').height === '2px').map(n => n.dataset.terminal),
         moving: document.getAnimations().filter(a => a.id === 'h5-motion:tile-move').length,
         front: tiles.filter(n => n.hasAttribute('data-front')).map(n => n.dataset.terminal),
-        backing: tiles.filter(n => n.hasAttribute('data-front')).map(n => getComputedStyle(n.querySelector('.h5-recent-circle')).backgroundColor),
+        backing: tiles.filter(n => n.hasAttribute('data-front')).map(n => getComputedStyle(n.querySelector('.h5-recent-face')).backgroundColor),
       });
       if (performance.now() - start < 900) requestAnimationFrame(step);
     };

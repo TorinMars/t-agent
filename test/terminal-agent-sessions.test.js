@@ -41,17 +41,22 @@ test('a Claude terminal keeps its session id and follows the session title', () 
   assert.deepEqual(titles().default, [null, 'Terminal 1']);
 });
 
-test('a name given at creation, or by a rename, wins over the Claude session title', () => {
+test('a name given at creation, or by a rename, wins over the Claude session title, until a /rename inside Claude', () => {
   const named = terminal.createTerminal(task.id, { agent: 'claude', title: '\u8bc4\u5ba1 review' });
   assert.equal(named.title, '\u8bc4\u5ba1 review');
   const plain = terminal.createTerminal(task.id, { agent: 'claude' });
   const sessionOf = id => db.prepare('SELECT agent_session_id FROM task_terminals WHERE terminal_id = ?').get(id).agent_session_id;
   fs.mkdirSync(claudeFolder, { recursive: true });
-  for (const row of [named, plain]) {
-    fs.writeFileSync(path.join(claudeFolder, `${sessionOf(row.terminal_id)}.jsonl`),
-      jsonl([{ type: 'user', message: { content: 'first prompt' } }, { type: 'ai-title', aiTitle: 'Generated name' }, { type: 'custom-title', customTitle: 'Renamed in Claude' }]));
+  const fileOf = row => path.join(claudeFolder, `${sessionOf(row.terminal_id)}.jsonl`);
+  // `--name` makes the given name the custom title of the named terminal's file; the other one was renamed inside Claude.
+  for (const [row, custom] of [[named, named.title], [plain, 'Renamed in Claude']]) {
+    fs.writeFileSync(fileOf(row), jsonl([{ type: 'user', message: { content: 'first prompt' } }, { type: 'ai-title', aiTitle: 'Generated name' }, { type: 'custom-title', customTitle: custom }]));
   }
-  assert.deepEqual(titles()[named.terminal_id], ['claude', '\u8bc4\u5ba1 review'], 'the creation name stays');
+  assert.deepEqual(titles()[named.terminal_id], ['claude', '\u8bc4\u5ba1 review'], 'the creation name stays: no generated title, first message or unchanged --name title replaces it');
+  fs.appendFileSync(fileOf(named), jsonl([{ type: 'ai-title', aiTitle: 'Newer generated name' }, { type: 'user', message: { content: 'second prompt' } }]));
+  assert.deepEqual(titles()[named.terminal_id], ['claude', '\u8bc4\u5ba1 review']);
+  fs.appendFileSync(fileOf(named), jsonl([{ type: 'custom-title', customTitle: 'Renamed inside' }]));
+  assert.deepEqual(titles()[named.terminal_id], ['claude', 'Renamed inside'], 'a /rename inside Claude changes a given name');
   assert.deepEqual(titles()[plain.terminal_id], ['claude', 'Renamed in Claude'], 'without a name the session title is followed');
   terminal.renameTerminal(task.id, plain.terminal_id, 'Sidebar name');
   fs.appendFileSync(path.join(claudeFolder, `${sessionOf(plain.terminal_id)}.jsonl`), jsonl([{ type: 'ai-title', aiTitle: 'Newer generated name' }]));

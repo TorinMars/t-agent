@@ -602,7 +602,7 @@ const Locked = ({ on, children }) => (on ? <Box component="fieldset" disabled cl
 // While the form has edits a press outside does nothing, and Escape, Close, Cancel and Back ask "Discard changes?". When the task changes on its engine
 // meanwhile, a notice line offers Reload (the fields the person did not touch take the new values). The history is read when it opens.
 // `owner`: the engine entry of the item's engine; a read copy of an offline engine says since when it is as shown, and that its history is kept there.
-export function EditDialog({ item, items, fields, movable, tag, owner, state, wide, ui, onClose, onLeave, onOpen, onMove, held }) {
+export function EditDialog({ item, items, fields, movable, tag, owner, state, wide, ui, onClose, onLeave, onOpen, onMove, held, unsavedRef }) {
   const key = keyOf(item);
   const readOnly = readOnlyOf(item); // read the task only: no Save, no Delete, nothing else that changes it
   // "When" and "Then" for an engine whose items carry a schedule (an older engine's edit view has neither).
@@ -629,6 +629,8 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
   }, [key, item.updated_at]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = key => event => setForm(current => ({ ...current, [key]: event.target.value }));
   const dirty = isDirty(opened, form, timed);
+  // Whether closing the view now would lose something (Attention.jsx leaves it open then).
+  if (unsavedRef) unsavedRef.current = dirty || busy || confirming || Boolean(subTitle.trim());
   const changed = changedOutside(opened, item, shape);
   const reload = () => { const merged = reloadMerge(opened, item, form, shape); setForm(merged.form); setOpened(merged.opened); };
   // `next` is what follows "Discard" (close, open a sub-task, go to the map).

@@ -56,7 +56,8 @@ async function openPage(browser, viewport, { touch, chinese = false }) {
     if (method !== 'GET' && method !== 'PATCH' && /\/terminals?\b/.test(p) && !/\/terminal\/ack$/.test(p)) writes.push(`${method} ${p}`); // PATCH: the rename above
     if (p === '/h5') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8') });
     if (/^\/(js|css|vendor)\//.test(p)) return route.fulfill({ contentType: TYPES[path.extname(p)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', p)) });
-    if (p === '/api/remote-servers') return json([{ id: 7, name: 'K01', status: 'online', base_url: 'http://10.0.0.7:14002', enabled: true }]);
+    if (p === '/api/remote-servers') return json([{ id: 7, name: 'K01', status: 'online', base_url: 'http://10.0.0.7:14002', enabled: true, instance_id: 'instance-k01' }]);
+    if (p === '/api/system/version') return json({ instance_id: 'instance-t01', engine_name: '' });
     if (p === '/api/tasks' && method === 'GET') return json(TASKS);
     if (p === '/api/remote-servers/7/tasks' && method === 'GET') return json(REMOTE_TASKS);
     if (p === '/api/task-groups' || p === '/api/remote-servers/7/task-groups') return json(GROUPS);
@@ -107,7 +108,7 @@ const tabs = page => page.evaluate(() => [...document.querySelectorAll('#h5-task
 }));
 const rows = page => page.evaluate(() => [...document.querySelectorAll('#h5-recent-list .h5-recent-row')].map(row => ({
   key: row.dataset.key, status: row.dataset.status, current: row.dataset.current === 'true',
-  name: row.querySelector('.h5-recent-name')?.textContent, task: row.querySelector('.h5-recent-task')?.textContent || '',
+  name: row.querySelector('.h5-recent-name')?.textContent, task: row.querySelector('.h5-task-mark')?.title || '', mark: row.querySelector('.h5-task-mark')?.textContent,
   tag: row.querySelector('.h5-device-tag')?.textContent || '', state: row.querySelector('.h5-recent-state')?.textContent,
   when: row.querySelector('.h5-recent-when')?.textContent || '', height: Math.round(row.getBoundingClientRect().height),
   more: Number(getComputedStyle(row.querySelector('.h5-recent-more')).opacity), selectedBg: getComputedStyle(row).boxShadow.includes('inset'),
@@ -204,6 +205,7 @@ async function checkTimes(browser, { touch, chinese }) {
         ['Docs shell', 'Write docs', 'Needs you', 'waiting'],
         ['Terminal 1', 'Fix login', 'Idle', 'idle'],
       ], 'names, tasks, states');
+      assert.deepEqual(seen.map(row => row.mark), ['FL', 'BS', 'WD', 'FL'], 'the task mark in place of the task name');
       assert.deepEqual(seen.map(row => row.tag), ['', 'K01', '', ''], 'only the linked engine is named: a row of this engine has no tag');
       assert.equal(seen[0].when, 'now', 'short times; the shown session says now');
       assert.ok(seen.slice(1).every(row => row.when === 'now'), `the others say when they were used: ${seen.map(row => row.when)}`);
@@ -366,9 +368,15 @@ async function checkTimes(browser, { touch, chinese }) {
       assert.ok(seen.every(row => row.height === 44), `touch rows are one line of 44px: ${seen.map(row => row.height)}`);
       assert.ok(seen.every(row => row.more === 1), 'the "⋯" is always shown on a touch screen');
       assert.deepEqual(seen.map(row => row.tag), ['', 'K01', '', ''], 'only the linked engine is named on a phone too');
-      const local = page.locator('#h5-recent-list .h5-recent-row[data-key="local|1|c1"] .h5-recent-task');
-      assert.ok(await local.isVisible(), 'a row of this engine has room for its task name in the phone drawer');
-      assert.equal(await local.textContent(), 'Fix login');
+      const marks = await page.evaluate(() => [...document.querySelectorAll('#h5-recent-list .h5-recent-row')].map(row => {
+        const mark = row.querySelector('.h5-task-mark');
+        const box = mark.getBoundingClientRect();
+        return { left: Math.round(box.left), width: box.width, height: box.height, color: getComputedStyle(mark).backgroundColor, said: row.querySelector('.h5-recent-task-name')?.textContent, text: mark.textContent };
+      }));
+      assert.ok(marks.every(mark => mark.width === 20 && mark.height === 20 && mark.left === marks[0].left), `20px marks in one column: ${JSON.stringify(marks)}`);
+      assert.equal(marks[0].color, marks[3].color, 'one task, one colour');
+      assert.notEqual(marks[0].color, 'rgb(224, 224, 224)', 'this machine\'s own task has a colour, from its instance id');
+      assert.equal(marks[0].said, 'Fix login, ', 'a screen reader hears the task name');
       const more = await page.locator('#h5-recent-list .h5-recent-more').first().boundingBox();
       assert.ok(more.width >= 44 && more.height >= 44, `the "⋯" is a 44px target: ${JSON.stringify(more)}`);
       if (SHOTS) { await page.waitForTimeout(300); await page.screenshot({ path: path.join(SHOTS, 'phone-drawer-recent-390.png') }); }

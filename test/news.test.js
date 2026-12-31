@@ -10,7 +10,7 @@ const { EventEmitter } = require('node:events');
 const Database = require('better-sqlite3');
 const express = require('express');
 const { parseFeed, decodeBytes, decodeEntities } = require('../services/news-feed');
-const { createNewsService, readFeed, DEFAULT_FEEDS, KEEP_PER_FEED, FRESH_MS, REMOVED_KEEP_MS } = require('../services/news');
+const { createNewsService, readFeed, DEFAULT_FEEDS, KEEP_PER_FEED, FRESH_MS, FAILED_RETRY_MS, SOURCE_BUDGET_MS, REMOVED_KEEP_MS } = require('../services/news');
 const { createNewsBackend, allowsHomeRequest, timeoutMs } = require('../services/news-home');
 const { createNewsRouter } = require('../routes/news');
 const { safeFetch, SafeFetchError } = require('../lib/safe-fetch');
@@ -202,6 +202,73 @@ test('refresh answers pending when the run takes longer than a call may wait', a
   const service = createNewsService({ db: database(), read: async () => { await slow; return feedOf([]); }, waitMs: 20 });
   assert.deepEqual(await service.refresh(), { added: 0, pending: true });
   release();
+});
+
+// A service with one source, a fake clock that the pauses and the reads move, and a read that follows a script.
+function retrying(script, { takes = 0 } = {}) {
+  let at = 10_000_000;
+  const calls = [];
+  const pauses = [];
+  const db = database();
+  const service = createNewsService({
+    db, now: () => at, log: () => {},
+    sleep: async ms => { pauses.push(ms); at += ms; },
+    read: async (url, options) => {
+      calls.push(options.timeoutMs);
+      at += Math.min(takes, options.timeoutMs);
+      const step = script[Math.min(calls.length, script.length) - 1];
+      if (step) throw step;
+      return feedOf([item(1)]);
+    },
+  });
+  for (const feed of service.feeds().feeds.slice(1)) service.removeFeed(feed.id);
+  return { service, calls, pauses, error: () => service.feeds().feeds[0].error, pass: ms => { at += ms; } };
+}
+const unreachable = () => new SafeFetchError('FETCH_FAILED', 'The address could not be reached');
+
+test('a passing failure is tried again: it then succeeds, or gives up after three attempts', async () => {
+  for (const failure of [unreachable(), new SafeFetchError('FETCH_TIMEOUT', 'late'), new SafeFetchError('FETCH_STATUS', 'bad gateway', { status: 502 })]) {
+    const ok = retrying([failure, null]);
+    assert.equal((await ok.service.refresh()).added, 1);
+    assert.deepEqual([ok.calls.length, ok.pauses, ok.error()], [2, [1000], '']);
+  }
+  const never = retrying([unreachable()]);
+  await never.service.refresh();
+  assert.deepEqual([never.calls.length, never.pauses, never.error()], [3, [1000, 3000], 'The address could not be reached']);
+});
+
+test('a refused address, a 4xx, a large file and an answer that is not a feed are not tried again', async () => {
+  const { FeedError } = require('../services/news-feed');
+  const failures = [new SafeFetchError('FETCH_STATUS', 'gone', { status: 404 }), new SafeFetchError('URL_BLOCKED_ADDRESS', 'no'), new SafeFetchError('FETCH_TOO_LARGE', 'big'), new FeedError()];
+  for (const failure of failures) {
+    const run = retrying([failure]);
+    await run.service.refresh();
+    assert.deepEqual([run.calls.length, run.pauses], [1, []], failure.message);
+  }
+});
+
+test('all attempts of a source stay within its time budget', async () => {
+  const slow = retrying([new SafeFetchError('FETCH_TIMEOUT', 'late')], { takes: 60_000 });
+  await slow.service.refresh();
+  assert.deepEqual(slow.calls, [20_000, SOURCE_BUDGET_MS - 21_000]);
+  assert.ok(slow.calls.reduce((a, b) => a + b, 0) + slow.pauses.reduce((a, b) => a + b, 0) <= SOURCE_BUDGET_MS);
+});
+
+test('a source whose last read failed is due again after one minute, a good one after ten', async () => {
+  const failed = retrying([new SafeFetchError('FETCH_STATUS', 'gone', { status: 404 }), null]);
+  await failed.service.refresh();
+  failed.pass(FAILED_RETRY_MS - 1);
+  await failed.service.refresh();
+  assert.equal(failed.calls.length, 1);
+  failed.pass(1);
+  await failed.service.refresh();
+  assert.deepEqual([failed.calls.length, failed.error()], [2, '']);
+  failed.pass(FAILED_RETRY_MS);
+  await failed.service.refresh();
+  assert.equal(failed.calls.length, 2);
+  failed.pass(FRESH_MS);
+  await failed.service.refresh();
+  assert.equal(failed.calls.length, 3);
 });
 
 test('adding a feed reads it first and says why it cannot be read', async () => {

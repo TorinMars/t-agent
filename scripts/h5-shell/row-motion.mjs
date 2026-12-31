@@ -37,7 +37,7 @@ function leave(box, { node, left }) {
   if (node.isConnected || prefersReducedMotion()) return;
   for (const el of [node, ...node.querySelectorAll('*')]) {
     for (const name of el.getAttributeNames()) if (name.startsWith('aria-') || ['id', 'title', 'data-key', 'data-terminal', 'data-current', 'data-status', 'data-held'].includes(name)) el.removeAttribute(name);
-    el.classList.remove('h5-recent-tile', 'h5-recent-circle', 'h5-recent-label');
+    el.classList.remove('h5-recent-tile', 'h5-recent-face', 'h5-recent-label');
   }
   fromFront(node);
   node.setAttribute('data-motion-ghost', '');

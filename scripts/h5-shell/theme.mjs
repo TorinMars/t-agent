@@ -409,11 +409,13 @@ const SETTINGS_FRAME = {
 const ASSIGNEES = Object.freeze({ column: 48, tile: 28, touchTile: 32, target: 44, radius: '4px', label: 10, holdMs: 400, away: 60, box: 360, listening: 280, glyph: 18, stewardGap: 8 });
 
 // The Recent row, the last row of the session page in touch input mode ("Recent row" in docs/design/session-switcher.md; the owner's decision,
-// 2026-12-28, the approved prototype pr-5zs3j4ys2b, version 3, round tiles). Read as `theme.recentRow`: the row's height, a tile's circle, the gap between
-// circles (their pitch is `tile + gap`, the tap area that wide and `height` high, side by side), the room at the row's ends, the free room under the row (on top of the safe area; none while a keyboard or another bar is under it), the tile's text, the bar of
-// the current session, the hold that records, how far the finger goes from the tile to cancel, how far a press moves before it is a scroll, how far up a swipe opens the sheet (and how far a quick flick), and the
-// listening box's width.
-const RECENT_ROW = Object.freeze({ height: 44, tile: 32, gap: 8, pad: 12, below: 8, font: 12, weight: 500, bar: 2, holdMs: 400, away: 60, slop: 8, swipe: 32, flick: 16, box: 280 });
+// 2026-12-28, the approved prototype pr-5zs3j4ys2b; flat tiles by the owner's request, 2026-12-31). Read as `theme.recentRow`: the row's height, a
+// tile's height (`tile`), least width, inner padding and corners (the shape of the kind tile and of T-Attention's assignee tiles, no fill), the width
+// of its border (which draws the session's state, `theme.sessionState`), the gap between tiles (the tap area is the tile and the gap wide and `height`
+// high, side by side), the room at the row's ends, the free room under the row (on top of the safe area; none while a keyboard or another bar is under
+// it), the tile's text, the bar of the current session, the hold that records, how far the finger goes from the tile to cancel, how far a press moves
+// before it is a scroll, how far up a swipe opens the sheet (and how far a quick flick), and the listening box's width.
+const RECENT_ROW = Object.freeze({ height: 44, tile: 28, width: 34, inline: 6, radius: '4px', line: 1, gap: 6, pad: 12, below: 8, font: 12, weight: 500, bar: 2, holdMs: 400, away: 60, slop: 8, swipe: 32, flick: 16, box: 280 });
 
 // The desk of T-Attention ("The desk on the page" in docs/design/attention-desk.md; the owner's request, 2026-12-27, prototypes pr-c5p75quc3u and
 // pr-hg12jcon0h). Read as `theme.desk`: the list column and the reading column of a computer, a row of one line with a pointer and in touch input

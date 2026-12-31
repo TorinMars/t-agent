@@ -19,7 +19,7 @@ async function openPage(browser, { viewport, touch, zh = false }) {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const chunks = []; // the chunk names asked for, in order
-  page.on('request', request => { const match = /\/js\/chunks\/([\w.-]+)-[A-Z0-9]{8}\.js$/.exec(request.url()); if (match) chunks.push(match[1]); });
+  page.on('request', request => { const match = /\/js\/chunks\/([\w.-]+)\.js$/.exec(request.url()); if (match) chunks.push(match[1]); });
   await page.route('http://app.test/', route => route.fulfill({ contentType: 'text/html', body: html }));
   await page.goto('http://app.test/');
   await page.addStyleTag({ content: read('public/css/h5.css') });
@@ -83,7 +83,7 @@ async function openPage(browser, { viewport, touch, zh = false }) {
       const { context, page, errors, chunks } = await openPage(browser, { viewport: { width: 1280, height: 800 }, touch: false });
       assert.ok(!chunks.includes('screen-settings'));
       await page.locator('#h5-nav-settings').hover();
-      await page.waitForFunction(() => performance.getEntriesByType('resource').some(entry => /\/js\/chunks\/screen-settings-/.test(entry.name)));
+      await page.waitForFunction(() => performance.getEntriesByType('resource').some(entry => /\/js\/chunks\/screen-settings\.js/.test(entry.name)));
       assert.equal(await page.locator('#h5-settings').count(), 0, 'only fetched, not drawn');
       await page.locator('#h5-nav-settings').click();
       await page.locator('#h5-settings').waitFor({ state: 'visible' });
@@ -93,7 +93,7 @@ async function openPage(browser, { viewport, touch, zh = false }) {
       // The Update dialog: the rail's button (with its dot and poll) is there at start, the dialog is a chunk asked for on hover and drawn on the click.
       assert.ok(!chunks.includes('screen-update'));
       await page.locator('#h5-update').hover();
-      await page.waitForFunction(() => performance.getEntriesByType('resource').some(entry => /\/js\/chunks\/screen-update-/.test(entry.name)));
+      await page.waitForFunction(() => performance.getEntriesByType('resource').some(entry => /\/js\/chunks\/screen-update\.js/.test(entry.name)));
       assert.equal(await page.locator('#h5-update-dialog').count(), 0, 'only fetched, not drawn');
       await page.locator('#h5-update').click();
       await page.locator('#h5-update-dialog #h5-update-state').waitFor({ state: 'visible' });
@@ -108,7 +108,7 @@ async function openPage(browser, { viewport, touch, zh = false }) {
     // reload it opens. (Chromium remembers the failed module for the life of the page, so the next opening in the same page fails again the same way.)
     {
       const { context, page, errors } = await openPage(browser, { viewport: { width: 390, height: 800 }, touch: true, zh: true });
-      await page.route('**/js/chunks/screen-settings-*.js', route => route.abort('internetdisconnected'));
+      await page.route('**/js/chunks/screen-settings.js', route => route.abort('internetdisconnected'));
       await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
       await page.waitForFunction(() => window.H5UI.get().settingsOpen === false);
       const notice = await page.evaluate(() => window.H5UI.get().notice);

@@ -234,6 +234,10 @@ The user's request (2026-12-21, T-Attention task 440); the design is in [private
 
 And: **default `off`** (it downloads a program and opens a connection to a server; it stays out of All apps' grid until turned on), `tcli` group `mesh`, test area `mesh` (`scripts/test-h5-mesh-browser.cjs`), no page-time surface, English and Chinese text in `public/js/i18n-zh-ui.js` and `i18n-zh-server.js`, its data on the server in `mesh_v1` (device scope, with the reason in `docs/design/server-state-keys.md`).
 
+### News (the gate, answered)
+
+The News reader ([news.md](news.md)): app `news` (not core), no pinned place by code (`pinnable: true`), its settings on its own page `app:news` (the feeds). Platforms web. Default **on**: nothing runs until the person opens it (no timer). No tcli group, test area `news`, surface `news`, data on the main engine (`services/news-home.js`), text in English and Chinese.
+
 ### Shared clipboard (the gate, answered)
 
 The owner's request (2026-12-22, T-Attention task 460); the design and the three answers are in [shared-clipboard.md](shared-clipboard.md): app `clipboard` (not core), no pinned place by code (`pinnable: true`), its settings on its own page `app:clipboard` (the switch of every device). Default off (it reads the clipboard), tcli group `clip`, test area `clipboard`, data on the server (shared history, a device-scope switch per computer).

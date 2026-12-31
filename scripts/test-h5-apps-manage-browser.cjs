@@ -26,6 +26,7 @@ const WEB_APPS = [
   ['attention', 'Attention', 'Tasks that need you', 'core', 'attention'], ['maps', 'Mind maps', 'Outline notes and plans', 'app', 'mindmap'],
   ['protos', 'Prototypes', 'Screens an agent drew for you to review', 'app', 'prototypes'], ['learn', 'Learn', 'Listen, coach, mistakes and progress for English', 'app', 'learn'],
   ['settings', 'Settings', 'Devices, accounts, keys and plugins', 'core', 'setting'], ['mail', 'Mail', 'Read your mailboxes; agents read them with tcli mail', 'app', 'mail'],
+  ['news', 'News', 'Read your news feeds', 'app', 'news'],
   ['browser', 'Browser extension', 'Lets agent sessions use your Chrome', 'app', 'globe'], ['usage-time', 'Usage time', 'Where your time goes', 'app', 'clockCircle'],
   ['memories', 'Memories', 'Notes to remember and the weekly digest', 'app', 'designDoc'],
   ['engine-proxy', 'Engine proxy', 'Send this engine\u2019s traffic and its terminals through a proxy', 'app', 'desktop'],
@@ -33,7 +34,7 @@ const WEB_APPS = [
   ['clipboard', 'Shared clipboard', 'What you copy on one device is on the others', 'app', 'copy'],
   ['editor', 'Editor', "Edit the files of a session's folder", 'app', 'code'],
 ];
-const PINNABLE = new Set(['maps', 'protos', 'learn', 'mail']);
+const PINNABLE = new Set(['maps', 'protos', 'learn', 'mail', 'news']);
 
 async function openPage(browser, { viewport, touch = true, mainLocked = false }) {
   const scale = SHOTS && touch ? { deviceScaleFactor: 3 } : {};
@@ -137,10 +138,10 @@ const overflow = page => page.evaluate(() => [...document.querySelectorAll('#h5-
 
 // The home's row "Apps and plugins": the installed number at the right; both counts in its title and accessible name.
 async function assertPluginsRow(page) {
-  const row = page.locator('#h5-settings-group-plugins[title="10 installed · 5 available"]');
+  const row = page.locator('#h5-settings-group-plugins[title="11 installed · 5 available"]');
   await row.waitFor();
-  assert.equal(await row.locator('.h5-settings-row-count').textContent(), '10');
-  assert.equal(await row.getAttribute('aria-label'), 'Apps and plugins, 10 installed, 5 available');
+  assert.equal(await row.locator('.h5-settings-row-count').textContent(), '11');
+  assert.equal(await row.getAttribute('aria-label'), 'Apps and plugins, 11 installed, 5 available');
 }
 
 (async () => {
@@ -158,8 +159,8 @@ async function assertPluginsRow(page) {
       await openCatalogue(page);
       assert.equal(await page.locator('#h5-settings-page-title').textContent(), 'Apps and plugins');
       // One list by name, apps and plugins together; the core entries are not there.
-      assert.deepEqual(await rows(page), ['browser', 'claude', 'editor', 'learn', 'mail', 'memories', 'maps', 'protos', 'telegram', 'usage-time']);
-      assert.equal(await tabText(page, 'installed'), 'Installed (10)');
+      assert.deepEqual(await rows(page), ['browser', 'claude', 'editor', 'learn', 'mail', 'memories', 'maps', 'news', 'protos', 'telegram', 'usage-time']);
+      assert.equal(await tabText(page, 'installed'), 'Installed (11)');
       assert.equal(await tabText(page, 'available'), 'Available (5)');
       assert.equal((await appRow(page, 'learn').locator('.h5-plugin-chip').textContent()).trim(), 'Pinned app');
       assert.equal(await appRow(page, 'maps').locator('input.h5-app-switch').isChecked(), true);
@@ -170,8 +171,8 @@ async function assertPluginsRow(page) {
       await appRow(page, 'maps').locator('input.h5-app-switch').click();
       await page.waitForFunction(() => document.querySelector('#h5-plugins-installed [data-id="maps"]').dataset.installed === 'false');
       assert.deepEqual(puts(calls), [['/api/apps/maps', { on: false }]]);
-      assert.deepEqual(await rows(page), ['browser', 'claude', 'editor', 'learn', 'mail', 'memories', 'maps', 'protos', 'telegram', 'usage-time']);
-      assert.equal(await tabText(page, 'installed'), 'Installed (9)');
+      assert.deepEqual(await rows(page), ['browser', 'claude', 'editor', 'learn', 'mail', 'memories', 'maps', 'news', 'protos', 'telegram', 'usage-time']);
+      assert.equal(await tabText(page, 'installed'), 'Installed (10)');
       await page.getByRole('button', { name: 'Undo', exact: true }).tap();
       await page.waitForFunction(() => document.querySelector('#h5-plugins-installed [data-id="maps"]').dataset.installed === 'true');
       // Leaving the tab drops the greyed row; Turn on in Available brings it back.
@@ -189,7 +190,7 @@ async function assertPluginsRow(page) {
       await page.locator('#h5-plugins-tab-installed').tap();
       // The Apps chip.
       await page.locator('.h5-market-kind-filter[data-kind="app"]').tap();
-      assert.deepEqual(await rows(page), ['browser', 'editor', 'learn', 'mail', 'memories', 'maps', 'protos', 'usage-time']);
+      assert.deepEqual(await rows(page), ['browser', 'editor', 'learn', 'mail', 'memories', 'maps', 'news', 'protos', 'usage-time']);
       await page.locator('.h5-market-kind-filter[data-kind="vscode"]').tap();
       await page.locator('#h5-catalog-empty').waitFor();
       // Nothing is searched for: the list does not say that a search found nothing.

@@ -23,10 +23,11 @@ const TERMINALS = { 1: [{ terminal_id: 'c1', title: 'Claude: login fix', agent: 
 const WEB_APPS = [
   ['maps', 'Mind maps', 'Outline notes and plans', 'mindmap'], ['protos', 'Prototypes', 'Screens an agent drew for you to review', 'prototypes'],
   ['learn', 'Learn', 'Listen, coach, mistakes and progress for English', 'learn'], ['mail', 'Mail', 'Read your mailboxes; agents read them with tcli mail', 'mail'],
+  ['news', 'News', 'Read your news feeds', 'news'],
   ['memories', 'Memories', 'Notes to remember and the weekly digest', 'designDoc'],
 ];
 // Every app of the registry, of any platform and with or without a screen: what a person who has seen them all has in `h5-apps-known`.
-const REGISTRY_IDS = ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'engine-proxy', 'mesh', 'clipboard', 'input', 'editor', 'music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb', 'bluetooth-battery', 'screenshot'];
+const REGISTRY_IDS = ['maps', 'protos', 'learn', 'mail', 'news', 'browser', 'usage-time', 'memories', 'engine-proxy', 'mesh', 'clipboard', 'input', 'editor', 'music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb', 'bluetooth-battery', 'screenshot'];
 
 async function openPage(browser, { viewport, touch = true, pins = ['learn'], seeded = null, storage = null, context: shared = null, known = null, off = [], android = false, reduced = false }) {
   const context = shared || await browser.newContext({ viewport, ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(SHOTS && touch ? { deviceScaleFactor: 3 } : {}), ...(reduced ? { reducedMotion: 'reduce' } : {}), ...(android ? { userAgent: 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36 T-AgentAndroid/2.257.0 T-AgentSettings/1 T-AgentApps/1' } : {}) });
@@ -319,7 +320,7 @@ async function wideChecks(browser) {
   await page.locator('#h5-columns-nav').waitFor({ state: 'visible' });
   await page.waitForFunction(() => document.getElementById('h5-nav-memories'));
   // Core, a divider, every app that is on (the pins first, in their order; the rest in the registry's order), Apps, then Settings at the bottom.
-  const all = ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-mail', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn', 'h5-nav-memories', 'h5-nav-apps', 'h5-nav-settings'];
+  const all = ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-mail', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn', 'h5-nav-news', 'h5-nav-memories', 'h5-nav-apps', 'h5-nav-settings'];
   await page.waitForFunction(() => !document.getElementById('h5-nav-usage-time'));
   assert.deepEqual(await railItems(page), all);
   assert.equal(await page.locator('#h5-columns-nav .h5-nav-divider').count(), 1, 'one divider, before the apps');

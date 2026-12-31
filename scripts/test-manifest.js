@@ -169,6 +169,11 @@ module.exports = {
       tests: ['scripts/test-h5-mail-browser.cjs', 'scripts/test-h5-dense-lists-browser.cjs'],
     },
     {
+      name: 'news',
+      sources: [H + 'News*.jsx', H + 'news-*.mjs', H + 'screen-news.jsx', 'services/news*.js', 'routes/news.js', 'lib/safe-fetch.js'],
+      tests: ['scripts/test-h5-news-browser.cjs'],
+    },
+    {
       name: 'learn-and-listen',
       sources: [H + 'Learn*.jsx', H + 'learn-*.mjs', H + 'screen-learn*.jsx', H + 'ListenDock.jsx', H + 'listen-dock.mjs', H + 'speech-out.mjs', H + 'key-feedback.mjs', H + 'key-haptics.mjs', 'routes/learn*.js', 'services/learn*.js',
         'services/phonetics.js', 'services/speech.js', 'services/speech-tencent.js', 'routes/speech.js', 'public/js/learn-collect.js', 'public/js/voice-*.js', 'public/js/word-translate.js'],

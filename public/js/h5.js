@@ -1205,6 +1205,9 @@
   // The Shared clipboard app (scripts/h5-shell/ClipboardApp.jsx): the same, a dialog over the page with no target.
   ui.actions.openClipboard = () => openApp('clipboard');
   ui.actions.closeClipboard = () => closeApp('clipboard');
+  // The News app (scripts/h5-shell/NewsApp.jsx): the same, a dialog over the page with no target.
+  ui.actions.openNews = () => openApp('news');
+  ui.actions.closeNews = () => closeApp('news');
   // The Editor app (scripts/h5-shell/EditorApp.jsx): the files of the shown session's folder. `target`: { path, line, column } opens a file (the viewer's Edit button).
   let editorSeq = 0;
   ui.actions.openEditor = target => { syncEditor(); openApp('editor', target && target.path ? { ...target, seq: ++editorSeq } : null); };
@@ -5605,6 +5608,7 @@
     else if (kind === 'mail') ui.actions.openMail(value);
     else if (kind === 'restart') ui.actions.openRestartList();
     else if (kind === 'clipboard') ui.actions.openClipboard();
+    else if (kind === 'news') ui.actions.openNews();
     else if (value === 'service') ui.actions.openServiceSettings();
     else ui.actions.openSettings(value);
   }
@@ -6863,7 +6867,7 @@
     const attentionAsked = 'attention' in asked;
     const mapAsked = 'map' in asked;
     // A link to a destination page. On a phone the drawer lies over every page, so it does not open by itself over one, asked for here or shown already.
-    const pageAsked = attentionAsked || mapAsked || ['proto', 'mail', 'settings', 'learn', 'clipboard'].some(kind => kind in asked);
+    const pageAsked = attentionAsked || mapAsked || ['proto', 'mail', 'settings', 'learn', 'clipboard', 'news'].some(kind => kind in asked);
     const pageShown = () => { const s = ui.get(); return Boolean(s.settingsOpen || s.app || (s.attention && s.attention.open)); };
     // The link of the T-Attention task of a restart (?restartList=<instance id>): the list of interrupted sessions opens.
     if ('restart' in asked) setTimeout(() => ui.actions.openRestartList(), 0);
@@ -6876,6 +6880,7 @@
     if (asked.mail) setTimeout(() => ui.actions.openMail(asked.mail), 0);
     // A link to the Shared clipboard page (?clipboard=1, "Open its page" of the history panel on the Mac).
     if (asked.clipboard) setTimeout(() => ui.actions.openClipboard(), 0);
+    if (asked.news) setTimeout(() => ui.actions.openNews(), 0);
     // A link to a part of Settings (?settings=android-app): the sheet opens on that group or part (an id it does not know shows the sheet as it is).
     // ?settings=service is the phone apps' "Service settings" when they load the page: the sheet as it is, also inside the app.
     if (asked.settings === 'service') setTimeout(() => ui.actions.openServiceSettings(), 0);

@@ -20,6 +20,7 @@ The registry, `apps-screens.jsx` and `test/apps-registry.test.js` are in; `nav-m
 | `maps` | app | script | web | rail top, bar | yes / yes | id `mindmaps` |
 | `protos` | app | lazy (`protos`) | web | rail top, bar (while Learn is off) | yes / yes | id `prototypes`, link `proto` |
 | `learn` | app | lazy (`learn`) | web | rail top, bar | yes / yes | `feature:learn`, link `learn` |
+| `news` | app | lazy (`news`) | web | rail top (while pinned) | yes / yes | link `news`, no tcli group |
 | `mail` | app | lazy (`mail`) | web | none | yes / yes | `feature:mail`, link `mail` |
 | `browser` | app | none | web | none | no / yes | `feature:browser` |
 | `usage-time` | app | none | web | none | no / yes | |

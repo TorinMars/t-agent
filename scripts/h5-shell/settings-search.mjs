@@ -61,6 +61,7 @@ export const PART_INFO = {
   'plugin-market': { title: 'Apps and plugins', hint: 'Turn apps on or off and install plugins, on every device.', keywords: ['Manage apps', 'Plugin market', 'Plugins', 'apps', 'market', 'install', 'turn off', 'turn on', 'remove', 'marketplace', 'VS Code'] },
   'device-plugins': { title: 'Plugins on this device', keywords: ['plugin', 'installed', 'failed', 'market'] },
   'mail-accounts': { title: 'Mailboxes', hint: 'Read your mailboxes in T-Agent and, through tcli mail, in agent sessions.', keywords: ['mail', 'email', 'inbox', 'QQ', '163', 'Gmail', 'IMAP', 'authorization code', 'app password', 'tcli mail'] },
+  'news-feeds': { title: 'Feeds', hint: 'The news feeds you follow.', keywords: ['news', 'RSS', 'Atom', 'feed', 'subscribe', 'reader'] },
   'learn-settings': { title: 'Learn settings', keywords: ['level', 'review plan', 'coach', 'voice', 'English learning', 'study', 'study with the handle', 'spell', 'spelling', 'handle', 'mouse handle', 'bubble', 'wait', 'waiting'] },
   'learn-enabled': { title: 'English learning', hint: 'Show Learn and its reminders on every device. Your progress is kept when it is off.', keywords: ['learn', 'english', 'plugin', 'reminders', 'switch'] },
   'notifier-plugins': { title: 'Notifiers', keywords: ['notify', 'message', 'push', 'plugin'] },

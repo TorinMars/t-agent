@@ -1,0 +1,41 @@
+# News
+
+Part of [DESIGN.md](../../DESIGN.md).
+
+In this file: the News app (an RSS and Atom reader), where its data lives, fetching, parsing, the screen and the API.
+
+## The gate
+
+App `news` (kind app, lazy screen `news`, web, default **on** because nothing runs until it is opened, pinnable, can be turned off, settings `app:news`, no tcli group, surface and test area `news`). No timer and no background work.
+
+## Default feeds
+
+OpenAI News, Google DeepMind Blog, Hugging Face Blog, Hacker News (100+ points), Simon Willison's blog, TechCrunch AI, ITHome (the Chinese UI translates the name of this one while it is the default). Seeded once (`news_seeded_v1`), so a removed default never comes back.
+
+## Where the feeds live
+
+On the main engine, like Mail: `services/news-home.js` (feature `news`, capability `news:home`, an allow list of exact routes) over `services/personal-home.js`. Other engines keep nothing and forward. With no main engine (or an older one without the capability) each engine keeps its own feeds. No replication and no settings-sync group; feeds added on an engine before a main engine was marked are not handed over.
+
+## Storage
+
+`news_feeds` and `news_articles` (schema 36, `db/schema.sql`). The newest 200 articles of each feed by date are kept (all items are parsed first); an article's read state stays with its row; an item without a date gets the time it was first seen. A removed feed stays for an hour for Undo, then goes with its articles.
+
+## Fetching
+
+`lib/safe-fetch.js` (https, public addresses, the checked address pinned) with a 5 MB limit, `User-Agent: T-Agent-News`, a feed `Accept` header and a 20 s limit per feed. Two options were added to `safeFetch` and change nothing for other callers: `raw` (Buffer body and headers) and `proxyAgent` (`githubAgent` of `lib/local-proxy.js`, which follows `HTTPS_PROXY` and `NO_PROXY`; one direct attempt when the proxy cannot connect). Through a proxy the proxy resolves the host name; the name is still resolved and checked here first, so a name that does not resolve here, or resolves to a private address, is refused. One exception: through the proxy a Teredo answer (`2001::/32`, what a polluted DNS gives for some blocked sites, seen for huggingface.co) is left out of the check; it is never connected to. A feed compressed with gzip, Brotli or deflate although identity was asked for (DeepMind) is unpacked, within the same 5 MB.
+
+At most four feeds are read at once. A refresh reads the feeds that are on and older than 10 minutes, or all of them when the person presses Refresh; concurrent refreshes share one run. A request waits 45 s at most and answers `pending` (the call to the main engine allows 60 s). A failing feed keeps its last error and never fails the others.
+
+## Parsing
+
+`services/news-feed.js`, with `fast-xml-parser` (pinned): RSS 2.0, Atom and RDF; charset from the answer's header or the XML declaration. The parser expands no entity (a document type is dropped); the entities feeds use are decoded here, and CDATA is taken literally. Relative links are made absolute.
+
+## The screen
+
+`scripts/h5-shell/NewsApp.jsx`, in the shared frame: the list (all feeds that are on, newest first; chips to filter by source; "Unread only"; "Mark all read" with Undo; "Load more") and the reader, side by side on a computer, a sub-page on a phone. Opening an article marks it read. `?news=1` opens the app. The settings page (`NewsSettings.jsx`) has the feeds with a switch and their last error, "Add feed" (the feed is read first) and Remove with Undo.
+
+Feed content is shown as given (cleaned by `lib/mail-html.js` `sanitize`, drawn by `frameDocument` in a sandboxed frame with the page's colours). Remote images load, so a feed's image server sees that the article was opened.
+
+## The API
+
+`/api/news` (`routes/news.js`): `GET|POST /feeds`, `PATCH|DELETE /feeds/:id`, `POST /feeds/:id/restore`, `POST /articles/list`, `GET /articles/:id`, `POST /articles/:id/mark`, `POST /articles/mark-all`, `POST /articles/mark-many`, `POST /refresh`.

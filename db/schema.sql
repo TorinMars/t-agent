@@ -822,3 +822,32 @@ CREATE TABLE IF NOT EXISTS clipboard_entries (
 );
 CREATE INDEX IF NOT EXISTS idx_clipboard_created ON clipboard_entries (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_clipboard_seq ON clipboard_entries (sync_seq);
+
+-- Schema 36: the news reader ("Storage" in docs/design/news.md; services/news.js). On the main engine only; nothing here is synced.
+CREATE TABLE IF NOT EXISTS news_feeds (
+  id         TEXT    PRIMARY KEY,
+  url        TEXT    NOT NULL UNIQUE,
+  name       TEXT    NOT NULL,
+  enabled    INTEGER NOT NULL DEFAULT 1,
+  position   INTEGER NOT NULL DEFAULT 0,
+  added_at   INTEGER NOT NULL,            -- ms
+  fetched_at INTEGER NOT NULL DEFAULT 0,  -- ms of the last read, whether it worked or not
+  last_error TEXT    NOT NULL DEFAULT '',
+  removed_at INTEGER NOT NULL DEFAULT 0   -- ms; a removed feed stays an hour for Undo
+);
+CREATE TABLE IF NOT EXISTS news_articles (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  feed_id      TEXT    NOT NULL,
+  guid         TEXT    NOT NULL,
+  url          TEXT    NOT NULL DEFAULT '',
+  title        TEXT    NOT NULL,
+  author       TEXT    NOT NULL DEFAULT '',
+  published_at INTEGER NOT NULL,           -- ms
+  summary      TEXT    NOT NULL DEFAULT '', -- HTML, only when the item has no content
+  content      TEXT    NOT NULL DEFAULT '', -- HTML
+  read_at      INTEGER NOT NULL DEFAULT 0,  -- ms, 0: unread
+  added_at     INTEGER NOT NULL,
+  UNIQUE (feed_id, guid)
+);
+CREATE INDEX IF NOT EXISTS idx_news_articles_newest ON news_articles (published_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_news_articles_feed ON news_articles (feed_id, published_at DESC);

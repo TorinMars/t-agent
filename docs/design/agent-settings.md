@@ -153,6 +153,8 @@ The person may work on engine K01 with a session that runs on engine TM1 (the ow
 | `app.learn.pinned` | normal | shared | Learn pinned |
 | `app.mail` | normal or confirm | shared | Mail app (confirm to turn on) |
 | `app.mail.pinned` | normal | shared | Mail pinned |
+| `app.news` | normal | shared | News app |
+| `app.news.pinned` | normal | shared | News pinned |
 | `app.browser` | normal or confirm | shared | Browser extension app (confirm to turn on) |
 | `app.usage-time` | normal | shared | Usage time app |
 | `app.usage-time.pinned` | normal | shared | Usage time pinned |
@@ -178,6 +180,7 @@ The person may work on engine K01 with a session that runs on engine TM1 (the ow
 | `browser.paired` | page | device | Paired browsers (Settings, Browser (pairing code)) |
 | `mail.enabled` | normal or confirm | shared | Mail (confirm to turn on) |
 | `mail.accounts` | page | shared | Mailboxes (Settings, Mail) |
+| `news.feeds` | page | shared | News feeds (Settings, News) |
 | `learn.enabled` | normal | shared | English learning |
 | `learn.collect` | normal | shared | Collect words from translations |
 | `learn.daily-goal` | normal | shared | Daily goal |

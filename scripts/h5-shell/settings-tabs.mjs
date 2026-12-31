@@ -103,6 +103,8 @@ export const PARTS = {
   'usage-time': ['app:usage-time', 'all', 'app:usage-time'],
   'usage-memories': ['app:memories', 'all', 'app:memories'],
   'usage-digest': ['app:memories', 'all', 'app:memories'], // "Write a weekly digest": one choice for every linked engine
+  // The News app (NewsSettings.jsx): the feeds, kept on the main engine and shared by every device.
+  'news-feeds': ['app:news', 'all', 'app:news'],
   // The Engine proxy app (EngineProxy.jsx): the switch of the engine the page is open on, drawn the same in every tab; a page of an app has no tab row, so it always addresses this engine.
   'engine-proxy': ['app:engine-proxy', 'all', 'app:engine-proxy'],
   // The Private network app (MeshApp.jsx): the member of the engine the page is open on, drawn the same in every tab (it is device state of this engine).

@@ -125,6 +125,7 @@
 | [prototypes.md](docs/design/prototypes.md) | The Prototypes page and `tcli proto`: sandboxed UI designs with comments and version history. | 45 KB |
 | [prototype-editing.md](docs/design/prototype-editing.md) | Editing prototypes in the page: edit model, click-to-edit, code editor, canvas, layers. | 36 KB |
 | [mail.md](docs/design/mail.md) | The Mail plugin: reading IMAP mailboxes from an inbox page and `tcli mail`. | 19 KB |
+| [news.md](docs/design/news.md) | The News app: RSS and Atom feeds, the main engine, fetching, parsing, the screen and the API. | 4 KB |
 | [learn-english.md](docs/design/learn-english.md) | Learn English: cards, spaced review, API, meanings, mistakes, level, sync. | 91 KB |
 | [learn-review-fsrs.md](docs/design/learn-review-fsrs.md) | Learn review with FSRS-6: formulas, replay and sync, new-word pace, leeches. | 19 KB |
 | [learn-english-chat.md](docs/design/learn-english-chat.md) | Learn English chat: the person's conversations about English, journal, habits, API, sync. | 23 KB |

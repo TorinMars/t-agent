@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Usage time and memories, the server half: page beats and the session clocks (agent working, waiting for you), the tables `usage_time` and `memories` (schema 26), events, notes and the weekly digest with its privacy rules, the sync across linked devices and the company computer, the `/api/usage-time`, `/api/memories` and `/v1/usage-sync/time` APIs, limits.
+
 ## Usage time and memories
 
 The server half of the Settings group "Usage data" → tabs **Time** and **Memories** (the page half: [usage-time-page.md](usage-time-page.md); the button data of the tab "Buttons": [usage-data.md](usage-data.md)). How long the person used the page and how long the agents of their sessions worked or waited for them, in seconds and never as text; and a timeline of what is worth coming back to (events the server knows, the person's notes, a weekly digest). The same privacy rules as the button data: kept on the person's own machines, one set across the linked normal machines (a company computer hands its rows over and keeps none), one switch per tab, Clear per tab, Export.

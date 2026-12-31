@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Skipping splash ads and pop-ups in the Android app: the accessibility service and its walls, the rule files (our format, the fields and the limits, the sets, storage and sync, the copy on the phone, the routes, the guarded addresses, editing them only in the app, the push of a change by event), the LiTiaotiao format and the converter.
+
 The rest of the Android app is in [android-app.md](android-app.md); the screen that edits all of this, App settings › Skip ads, is in [android-app-settings.md](android-app-settings.md).
 
 ## Skipping splash ads and pop-ups

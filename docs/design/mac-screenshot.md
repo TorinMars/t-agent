@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The screenshot tools of the Mac app: hot keys and the Snipaste rule, the menu, capture and drawing, pinned pictures, text recognition, the permission, what is injected.
+
 > Code: `apps/macos/Snip*.swift` (listed in `apps/macos/README.md`). Checks: the app's `--self-test` (`SnipSelfTest.swift`), run by `test/mac-app-swift.test.js`; pictures of the screens: `T-Agent --snip-preview <dir>`.
 
 The owner's request (2026-12-28): screenshots in the Mac app in the manner of Snipaste, with pictures pinned to the screen and text recognition and selection. The app's text is English; icons are SF Symbols; the look is compact and dark on the 4 and 8px grid; menus, keys and windows behave as macOS does.

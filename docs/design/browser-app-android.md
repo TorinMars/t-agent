@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** T-Browser for Android, the browser in the Android app: features, engine, agent control and pairing (not built), phase 0 results, phase 1 as built, bars that hide.
+
 **Status (2026-12-30): approved as recommended. Phase 0 is done and confirms WebView; phase 1 (the browser) is built and is part of the T-Agent Android app (`apps/android/browser/`, "The phone browser joins the app" in [app-merge.md](app-merge.md)).** It does not talk to T-Agent yet. The design was written in `TorinMars/t-browser` for a separate app; where it says "this repository", `android/`, `shared/` or `browser-app-*.md` other than this file, `browser-app-diagnostics.md` and `browser-app-remote.md`, it means that repository until the desktop app moves in (phase 3). Sections that the merge replaced are marked. Facts about the engines were checked in the sources under "Sources" on that date; anything marked *estimate* was not checked. Where "Phase 0 results" differs from a section above it, the results are right.
 
 ## Summary

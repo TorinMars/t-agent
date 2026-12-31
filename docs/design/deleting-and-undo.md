@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Deleting with Undo: the rule (Undo for what can be put back, a question only for what cannot), every destructive action of the page and what it does now, the one server mechanism (the table `undo_deletes`: delete at once, the exact record kept for 5 minutes, restore as a newer change, the lazy purge), the routes of each kind, syncs, engines and versions, the page helper `undoable-delete.mjs`.
+
 ## The rule
 
 The user's request of 2026-12-10, after a review of Apple's guidance: prefer Undo to a confirmation, and confirm only what cannot be recovered.

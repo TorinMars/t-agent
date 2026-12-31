@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Design only (2026-12-29): merging T-Input and T-Browser into this repository and the one Android app: layout, history, processes, licences, voice input and clipboard auto-send, the desktop apps' updates, phases, retiring the old repositories, the owner's decisions.
+
 **State (2026-12-30): phases 0, 1, 2 and 4 are built, and of phase 5 the bookmark sync** (phase 4, the phone browser: [browser-app-android.md](browser-app-android.md), history hashes in [browser-android-history-map.tsv](browser-android-history-map.tsv); the keyboard is in the repository and the app, with voice input and clipboard auto-send; what it is now: [input.md](input.md); the Mac microphone, spike S5, is not yet tried). Differences from the plan below: the page's Keyboard app has no Mac install button or automatic rebuild yet, and the dictionary is downloaded by the phone only (the engine does not pass it on). Phases 3, 5 and 6 are design.
 
 The owner's decisions (2026-12-29):

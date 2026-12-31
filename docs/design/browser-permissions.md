@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Which session may use which tab and site of the browser extension: the wire (session on a command, `req` / `res`, features, error codes), the gate in the worker (handover, crossing, Stop), risky actions (the classifier, the questions, the rules, modes and holding a command) and approvals on the server (requests, rules, the page API, the snapshot); the sites and step texts are in browser-sites.md.
+
 Which session may use which tab and site of the browser extension (1.2.0), and how a risky action waits for the person: the wire between the bridge and the extension, the sites (their own file, [browser-sites.md](browser-sites.md)), the gate in the worker (session, site and stop), the wire of approvals, the approvals service on the server (requests, rules and the page API), the classifier of risky actions, the gate's questions, rules and modes, and holding a command until the person answers.
 
 ## Wire: sessions and requests

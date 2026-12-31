@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Moving a task to another machine: what moves (folder, documents, order, agent sessions), the rules and refusals, the pull protocol with verification, journals and crash recovery, the trash, the moved record, the dialogs.
+
 "Move to another machine…" in a task's "⋯" menu moves the task, with its folder, its documents, its place in the shared order and its agent sessions,
 to a linked engine. Mockup `MoveTask` of the single-system-image program. Code: `services/task-move.js` (both sides, the journal, recovery),
 `lib/task-move-files.js` (scan, manifest, path rules, verify, journal files, trash sweeper), `routes/task-move.js`, the proxy in

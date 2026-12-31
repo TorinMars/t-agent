@@ -160,7 +160,7 @@ async function phoneChecks(browser, reduced) {
   const finger = fingers(page, context);
   const tag = reduced ? ' (reduced motion)' : '';
 
-  // The search icon: named, in the header, a target 44px high and 36px wide (side by side with its neighbours; "UI design" in AGENTS.md).
+  // The search icon: named, in the header, a target 44px high and 36px wide (side by side with its neighbours; "Touch targets" in docs/design/theme-choices.md).
   const icon = page.locator('#h5-search');
   assert.equal(await icon.getAttribute('aria-label'), 'Search');
   assert.equal(await icon.getAttribute('title'), 'Search');

@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Agent reports (`tcli report`): agents report problems with T-Agent itself and missing features from any engine; storage and sync per report, fields, limits, repeats, secrets, commands, the relay, known limitations (no page yet).
+
 Agents that work in a T-Agent terminal, on any linked engine, tell the people who build T-Agent when T-Agent itself fails them or lacks something: `tcli report bug` for a problem, `tcli report request` for a missing feature. The development session lists the reports, reads them and records what was done (`list`, `show`, `update`). Code: `services/agent-reports.js` (storage, rules, sync adapters), `routes/tcli-report.js` (the relay), `scripts/tcli-report.js` (the CLI and its help), `rules/skills/tcli/SKILL.md` (the rule for agents: report once, then tell the user in one line). Tests: `test/agent-reports.test.js`, `test/agent-reports-sync.test.js`, `test/tcli-report-cli.test.js`.
 
 The point of the feature is one place where problems of T-Agent collect, whichever engine, terminal or agent met them. "One experience on every device and engine" (`AGENTS.md`) applies: `tcli report list` on any engine shows every report, each with the engine it came from.

@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Claude Code sessions on Official, DeepSeek or GLM, and switching a running session: the contract of the registry (`lib/agent-backends.js`), the environment of each pair, the settings and routes, the capabilities, the error codes, the state keys and the page module.
+
 Claude Code sessions can run on Official (the person's own login), DeepSeek or GLM, and a running session can switch between them (2026-12-02). Codex was removed from T-Agent (2026-12-04): there is no Codex terminal, provider launch, model catalog or fork any more, and what this file says about Claude stays.
 This file holds the CONTRACT in code: the names, tables and messages below are built in the base branch, and the packages that build the rest code against
 them. The older file [claude-backends.md](claude-backends.md) describes Claude on DeepSeek, which still works unchanged: `lib/claude-backends.js` and

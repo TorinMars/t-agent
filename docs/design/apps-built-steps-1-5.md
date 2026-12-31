@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** What migration steps 1 to 5 of the apps and navigation plan built ("Built in step 1" to "Built in step 5"): the registry as data, one open app, enable and pin on the server, the search and command bar, All apps with pin and unpin.
+
 The "Built in step N" sections of steps 1 to 5 of "Migration" in [apps-and-navigation.md](apps-and-navigation.md) (the plan, the decisions, the registry and the gate are there); steps 6 to 11 are in [apps-built-steps-6-11.md](apps-built-steps-6-11.md).
 
 ### Built in step 1

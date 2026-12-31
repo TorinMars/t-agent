@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The Bailian voice of Learn (Alibaba Model Studio, qwen-audio-3.1-tts-flash, Cindy by default): the voice setting (this device's voices or Bailian, voice, region), the key stored encrypted and synced like the translator's, the server's request, disk cache, retries and errors, the company computer's forwarding, the page's audio element (preload, Bailian's own slow speech, the fallback to this device's voice), the Android app's own text-to-speech bridge, the removal of the DeepSeek voice, the reading entry of T-Attention (`/api/speech/voice`, Tencent Cloud Text To Speech first, else Bailian; Chinese voices), tests.
+
 ## Bailian voice
 
 Learn reads words and sentences aloud (a card that plays by itself, Hear it / Play, Play slowly, Dictation, the model of Say it). By default it uses

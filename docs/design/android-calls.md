@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The Android app's calls (strong alerts that ring like an incoming call: the silent "Calls" channel, the app's own ringtone and vibration that follow the ringer and Do Not Disturb, the call screen over the lock screen, the missed alert) and the rows of App settings that say why a notice or a call may stay quiet.
+
 The notifications of the Android app are in "Notifications" in [android-app.md](android-app.md); this part holds the alerts that ring like an incoming call, and the rows of App settings that say why the phone may stay quiet.
 
 ## Calls (strong alerts)

@@ -2,6 +2,8 @@
 
 Part of the design index: [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The server API of the file editor: stat, file names, search, Java definition, git status and base, trash and restore, their limits, how git and rg are run, the capabilities.
+
 The routes the editor page needs beside list, read, write, create, rename and delete ("Files API and safety" in `docs/design/architecture-overview.md`). All are under `<files>` on the three mounts of `routes/task-files.js`: local `/api/tasks/:id/files`, Engine `/v1/tasks/:id/files`, proxy `/api/remote-servers/:id/tasks/:taskId/files`. The path rules are those of the files API: paths relative to the working directory, no absolute path, no `..`, symbolic links never followed. The reads need `files:read` on the Engine, trash and restore `files:write`. `?terminal=` works on the reads, `POST /stat` and `POST /definition` included; writes use the task's working directory.
 
 ## Capabilities

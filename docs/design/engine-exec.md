@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The main engine runs commands and copies files on linked engines like `ssh` and `scp`: the switch, the main-engine rule, the Engine API (`/v1/exec`, `/v1/files`), the local relay, the record on both engines, `tcli engine`, the MCP tools `run_command` and `write_file`.
+
 The main engine can manage the other engines the way SSH manages hosts: run a command there and copy files to and from it (the user's request, 2026-12-11). The scope is `ssh host cmd` and `scp`; an interactive shell is not part of it (use the page's terminal on that engine). Code: `services/engine-exec.js` (the run list, running a command, the copies), `scripts/engine-exec-files-child.js` (a copy as the dropped terminal user), `services/engine-exec-rule.js` (who may), `services/engine-exec-settings.js` (the switch), `routes/engine-exec.js` (the three routers below), `scripts/tcli-engine.js` (`tcli engine`), the tools `run_command` and `write_file` in `scripts/peer-mcp.js`, the page part `scripts/h5-shell/EngineExec.jsx`. Tests: `test/engine-exec.test.js`, `test/engine-exec-relay.test.js`, `test/tcli-engine.test.js`, `test/peer-mcp.test.js`, `scripts/test-h5-engine-exec-browser.cjs`.
 
 **Decisions.**

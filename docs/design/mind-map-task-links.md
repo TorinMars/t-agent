@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Mind map topics linked to T-Attention tasks: the two references, `options.tasks` and opening a map at a topic, resolving, T-Attention's side, the editor's marks and menu, the save guard, tcli, copies and exports, limits.
+
 **Why.** A topic of a mind map can be linked to a T-Attention task (the owner's decision, 2026-12-23). The map keeps the structure and the text, T-Attention keeps the status: the linked topic shows the task's live status, the topic's menu creates, links, opens, confirms and unlinks, and the task has a way back to its topic. It works in every map; a map without links is unchanged. Nothing is moved or renamed by itself: deleting a topic leaves the task, a finished task leaves the topic where it is, and the two titles are independent after creation.
 
 ## The two references

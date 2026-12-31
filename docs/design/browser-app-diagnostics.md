@@ -2,6 +2,8 @@
 
 > The app itself is documented in t-browser (`TorinMars/t-browser`, `docs/design/`); this page is about the server's side. Part of the T-Agent design document; the index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** T-Browser diagnostics: what is recorded and what is never recorded, the way to the main engine, the 14-day store, `tcli browser diag`, the switch.
+
 The browser records its own errors and what goes wrong in its extensions, and sends it to the main engine, where `tcli browser diag` reads it. So a problem of the browser can be looked into without asking the person to restart it with a debugging port (the request behind it: agent report r-69aec4d8; the owner's decisions of 2026-12-23: on by default during the test period, a company computer reports like any other).
 
 Code here: `services/browser-diag.js` (the store, the way to the main engine; it cleans with the copy `lib/browser-app-contract/diag-scrub.js`), `routes/browser-diag.js`, `scripts/tcli-browser-diag.js`. Test: `test/browser-diag.test.js`. The collecting and sending side and the local debug log are in t-browser.

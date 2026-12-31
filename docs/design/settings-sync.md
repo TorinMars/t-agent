@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** One set of settings for all linked devices: what is shared, registry, rounds, conflict rule, encryption, the main engine (core groups, writes forwarded to it), one key per provider (Bailian, DeepSeek, GLM: typed once, kept in the provider's place, copy and removal rules), the home of personal data (the helper every feature of the person's own data builds on: where it is, sealed requests to the main, the outbox), known limits.
+
 The devices joined by service links keep one set of settings: a change on any of them reaches all the others, including devices reached through a chain of links. Code: `services/settings-sync.js` (registry, metadata, rounds, envelopes), `services/settings-sync-store.js` (the save hook and the `system_state` helpers), `routes/settings-sync.js` (page and Engine routes). Plain remote Engines (not service links) are never synced. `SETTINGS_SYNC_ENABLED=false` turns it off on one service: it does not list the capability, runs no rounds and answers 404 on `/v1/settings-sync`.
 
 **What is shared, per device, or Telegram's.** (Groups marked **core** in "Main engine" below live on the main engine once one is marked.) The page's setting groups have fixed ids (`GET /api/settings-sync` → `scopes`):

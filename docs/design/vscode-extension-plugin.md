@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** VS Code extension plugins (kind `vscode`): the plugin format and its marketplace checks, the built-in `t-agent-vscode` (Java Go to Definition, proto highlighting; code only for built-in plugins), the `.vsix` packer, installing into the desktop VS Code (service, routes, capability `attention:vscode-install`, CLI), how the grammar is tested.
+
 A plugin of the T-Attention marketplace ([attention-cli-and-listener.md](attention-cli-and-listener.md), "Plugin marketplace") that carries a VS Code
 extension, and the step that puts it into VS Code on an engine. The built-in plugin is `t-agent-vscode` (`plugins/vscode/t-agent-vscode/`): Java Go to
 Definition (below) and Protocol Buffers (`.proto`) syntax highlighting for proto2, proto3 and editions, written from scratch as a TextMate grammar (`syntaxes/proto.tmLanguage.json`,

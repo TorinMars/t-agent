@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Learn English review with FSRS-6 (schema 22): the formulas and default weights (ts-fsrs 5.4.2), the grades as ratings, the relearning step of again, intervals at the desired retention (setting, reschedule), the retrievability and the `next` preview of the API, the known-word rule; a card's state as the replay of its answers, the sync rule (replay after a merge, an older peer, a company computer) and the 21 → 22 migration; the pace (schema 23): new words a day (the cap of every queue, `extra=practice`, `POST /new-words`, the summary's `due`, `new_left` and `minutes_today`) and keeps slipping (the leech rule, the parts and tip from the chat model, their sync).
+
 The spaced review of the Learn cards ([learn-english.md](learn-english.md)) schedules every card with FSRS-6, the Free Spaced Repetition Scheduler, since schema 22. Before it, Learn used an SM-2-like ladder (again 10 minutes, hard × 1.2, good × ease through the steps 1, 3, 7, 15, 30 days, at most 365).
 
 - **Code**: `services/learn-fsrs.js` (the FSRS-6 formulas and weights, pure), `services/learn-review.js` (the grades, the relearning step, intervals, the replay, the preview, the retrievability, `isKnown`; pure), `services/learn-schedule.js` (the replay of stored cards, the reschedule, the schema 22 migration; database helpers), `services/learn.js` (answers, the API fields, the setting), `services/learn-sync.js` (the replay after a merge).

@@ -2,6 +2,8 @@
 
 Part of [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The steward of T-Attention: a Claude session with rules of its own that T-Agent sets up, wakes and limits; its routes, commands, refusals and daily brief; its tile, pane and conversation on the desk.
+
 ## What it is
 
 The steward is one ordinary Claude chat session (`ui=chat`) with rules of its own, that T-Agent sets up, wakes and limits. The person talks to it about their tasks; it files what is given to "Auto", rewrites asks and reports into the stored format and writes a daily brief. It is not a new kind of process: it uses the session, the message service (`services/session-messages.js`), the prompt schedules and the T-Attention routes that exist.

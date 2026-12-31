@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The iPhone app (`apps/ios`, UIKit shell around the page): why, building on T01 with Xcode (free or paid Apple ID), the screens, the settings tree (Account and security, Service settings, About with Check for updates), pairing with a one-time QR code (`/api/system/app-pairing`, `<login path>/app-pair`), the script messages between the page and the app (open, haptic, keyboard, settings), limits.
+
 > Code: `apps/ios/` (the Xcode project, `apps/ios/README.md` lists every file), `services/app-pairing.js`, `routes/system.js` (`POST /api/system/app-pairing`), `routes/auth.js` (`<login path>/app-pair`), `public/app-pair.html`, `public/js/app-pair.js`, `scripts/h5-shell/IphoneApp.jsx`, `scripts/h5-shell/AppPairing.jsx` (the code part, shared with the Android app). Tests: `test/ios-app-swift.test.js`, `test/app-pairing.test.js`, `scripts/test-h5-iphone-app-browser.cjs`. Design canvas (the user's request "make an Apple app, design first", 2026-12-06): https://claude.ai/artifact/REv3Q2zxy922R26Ne8GyW6
 
 The Android app ([android-app.md](android-app.md)) is its twin: the same pairing code and sign-in page (it says "Signing in the T-Agent app…"), the same four handlers as web message listeners on the window.

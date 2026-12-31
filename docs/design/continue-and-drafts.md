@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The page: the "Continue <session>" hint on entry and the draft box text that follows its session across devices (both in the shared page state): where a session was looked at, the hint's rules, the draft keys, writing, arrival, captions.
+
 Picking up on one device where the person left off on another (the rule "One experience on every device and engine" in `AGENTS.md`): a "Continue <session>" hint on entry, and the text of the draft box that follows its session. Both ride on the shared page state ([shared-page-state.md](shared-page-state.md)), which the server pushes to every open page in about a second, so nothing in the server's stream, the sync or the routes changes for them. Mockup: `ContinueHint` (the program of 2026-11-20).
 
 Code: `public/js/continue-drafts.js` (`window.TAContinue`: the pure rules and the page's draft controller; a classic script of `h5.html`, combined with the others, not in the first-screen bundle), h5.js "The Continue hint" and "Drafts that follow their session", `Notice.jsx` (`ActionNotice` with `lead`, `detail`, `close`, `ms`), `Terminal.jsx` (`DraftNote`), `services/page-state-merge.js` and `public/js/page-state.js` (the `client` and `device` of a recent entry), `recent-sessions.mjs` (`cleanEntry`, `noteRecent`).

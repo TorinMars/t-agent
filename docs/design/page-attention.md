@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** T-Attention on the page: one design on both layouts, the panel, rows, dense rows, edit view, every engine in one list, browser requests, Later and Undo.
+
 ## T-Attention on the page
 
 The page part of T-Attention (branch `feat/todo-ui`; the data, API, CLI, listeners and notifiers are described in the "T-Attention" section). Files: `scripts/h5-shell/Attention.jsx` (panel, rows, quick add), `AttentionDialogs.jsx` (the edit view: the context card, the history, the When and Then fields, Delete with Undo, "Discard changes?"; also the texts both draw: links, schedule words, lunar dates), `attention-model.mjs` (pure logic: groups, order, the "Needs you" count, change events, reminders, links, the PATCH body; `test/attention-model.test.js`), `attention-feed.mjs` (list, live stream, reminders, actions), `AttentionSettings.jsx` (the Settings group) and `attention-slots.mjs` (the slot for other parts' settings).

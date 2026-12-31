@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Early actions in a recording: what starts the page recorder (the browser's commit report with the document id, the debugger, join, start), the `recorder` item that says from when a document is covered, `open --record` waiting for the recorder, the gap tests.
+
 How a recording of the Chrome extension (`extensions/chrome/`) keeps what the person does in the first moments of a page. The rest of "Recording" (options, sources, filters, the tabs a page opens, pictures) is in `docs/design/browser-extension.md`.
 
 ## Early actions

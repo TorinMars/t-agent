@@ -4,7 +4,7 @@
 
 ## In-app notices
 
-The messages of the page (`ui.notify`, `ui.notifyEvent`) follow the platform's notification look, not the MD2 snackbar: iOS-like banners and capsules on a phone, cards at the top right on a computer (the user's request, 2026-12-01; recorded in "Material Theming choices" of `AGENTS.md`). The code is `scripts/h5-shell/Notice.jsx` (drawn at start, the part of the page with the `notices` and `input` keys), the list logic and the timers are in `scripts/h5-shell/notices-model.mjs` (pure, tested in `test/notices-model.test.js`), and the material is `theme.notices` in `scripts/h5-shell/theme.mjs`. Test: `scripts/test-h5-notices-browser.cjs`.
+The messages of the page (`ui.notify`, `ui.notifyEvent`) follow the platform's notification look, not the MD2 snackbar: iOS-like banners and capsules on a phone, cards at the top right on a computer (the user's request, 2026-12-01; recorded in the "In-app notices" rule of `AGENTS.md`, "UI design"). The code is `scripts/h5-shell/Notice.jsx` (drawn at start, the part of the page with the `notices` and `input` keys), the list logic and the timers are in `scripts/h5-shell/notices-model.mjs` (pure, tested in `test/notices-model.test.js`), and the material is `theme.notices` in `scripts/h5-shell/theme.mjs`. Test: `scripts/test-h5-notices-browser.cjs`.
 
 ### Two shapes
 

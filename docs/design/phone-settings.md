@@ -2,6 +2,8 @@
 
 Part of [DESIGN.md](../../DESIGN.md).
 
+**In this file:** `tcli phone`: agent sessions read and change the Android app's settings: the report, the delivery and its expiry, levels, the phone's switch, the inventory.
+
 `tcli phone` lets an agent session list, read, change, add to and remove from the settings of the T-Agent Android app on the person's phone (the owner's request, 2026-12-29). It is part of App settings, not an app of its own. Later parts of the app (a keyboard, a browser) add their settings to the same list.
 
 ## The flow

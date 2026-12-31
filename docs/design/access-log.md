@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The access log of this machine (schema 27): device ids (`X-TA-Device`), the client address behind the SSH tunnel and the VPS proxy (`lib/client-ip.js`, `TRUSTED_PROXY`, the proxy note), the tables, detection and alerts (new device, new address, wrong codes) with their rate limits, signing a device out, the `/api/access` API, `access:log`, limits.
+
 ## Access log
 
 Which devices use this server, from which address, and the sign-ins, so the person can spot use that is not theirs, get an alert in T-Attention and sign a device out (the user's request, 2026-11-25). Server: `services/access-log.js`, `lib/client-ip.js`, `routes/access.js` (`/api/access`), the hooks in `server.js` and `routes/auth.js`. Page: Settings → Account and security → "Devices and sign-ins" ([page-files-and-settings.md](page-files-and-settings.md)).

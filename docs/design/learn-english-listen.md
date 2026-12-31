@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Listen, the listening radio of Learn (server): the recent words (by answers in 3 / 7 / 14 days or the due cards, wrong first), the model's stories and dialogues that use every word, the strict reading of its answer, coverage computed on the server and the retry, the stored sets, one WAV per track from the Bailian voice joined with silence, the cues, the audio cache, Range requests, the API contract, the company computer's forwarding in parts, tests.
+
 ## Listen
 
 A "listening radio" for the words the person learnt recently: the chat model writes short stories and dialogues (180 to 280 words each) that together

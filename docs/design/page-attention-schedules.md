@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Scheduled and recurring tasks and prompt schedules on the page: the list sections and row lines, When and Then in the edit view, run records, script permissions.
+
 ## Scheduled and recurring tasks on the page
 
 The rest of T-Attention on the page is in [page-attention.md](page-attention.md).

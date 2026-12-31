@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Claude chat sessions, server side: a row with `ui = chat`, the Agent SDK host (start options, flag mapping, states, lifecycle, limit, requests, queue), the API under `…/terminals/:tid/chat`, its events and history, activity, T-Attention and presence, remote engines and `terminal:claude-chat`; switching between terminal and chat, commands, attachments, usage, to-do list and background tasks, search and export, waiting messages over a restart.
+
 A kind of session in a task, "Claude chat", beside the Claude terminal: the same Claude Code, run through the Claude Agent SDK instead of a PTY, so the page
 draws the conversation itself. This file describes the server side (`services/claude-chat.js`, `routes/claude-chat.js`, `lib/chat-*.js`,
 `lib/claude-transcript.js` and the chat parts of `routes/terminal.js`). It is a part of Sessions, not an app.

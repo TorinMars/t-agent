@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The same page from any engine: devices in one order by name, "Create on" and the T-Attention engine from the last choice, labels without "This machine", mind maps in one list, and the audit of what still treats this machine specially.
+
 The same person opening the page of T01 and the page of K01 sees the same order, the same defaults and the same labels everywhere. The one difference left is the small "This machine" label (and the "Local" pill) on the page's own row of the device list in Settings → Connection, and "This device" under its own tab in the Settings tab row, because those say which machine a per-device setting is saved on. The rule behind it: "One experience on every device and engine" in `AGENTS.md`. Mockup: EntrySame.
 
 **Devices in one order** (`scripts/h5-shell/device-order.mjs`, `orderDevices` / `compareDevices`, pure). By name, numbers in names by value ("M2" before "m10"), any case, in a fixed locale (`en`, so a phone in Chinese and a computer in English agree); then by the engine's instance id (two devices with the same name); the page's own source key (`local`, `remote:7`) only last, for a device without an instance id. "This machine" has no place of its own. An older server without an engine name is placed as "This machine". One helper for every place:

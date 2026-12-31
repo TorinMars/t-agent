@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** T-Attention prompt schedules: delivering a prompt (waiting for a busy session, a deleted session replaced and its conversation resumed, a stopped one started, the engine API), the frequency warning and its acknowledgement, Pause and Resume, and the warning before a bound session or task is deleted.
+
 The part of the scheduled-task design about a **prompt** (a task whose Then is "send a prompt to a session"): how the prompt is delivered when the session is busy, gone or stopped, the warning for a prompt that runs often, Pause and Resume, and the warning before a session that a schedule sends to is deleted. The data, the timer and the other actions are in [attention-schedules.md](attention-schedules.md); the run records in [attention-schedule-runs.md](attention-schedule-runs.md). The user's decisions (2026-12-08): a prompt waits for a busy session, a deleted session is replaced and its conversation continues, a prompt that runs more than 24 times a day is warned about, a schedule can be paused, and a bound session is not deleted without a warning. Prompt schedules get no grants (a prompt is typed into a session that has its own permissions).
 
 ## Delivering a prompt

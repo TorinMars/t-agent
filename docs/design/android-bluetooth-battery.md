@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The Bluetooth low battery reminder of the Android app: what Android tells about a device's level and which devices are seen, the rule, the notification, who listens and when nothing can come, the screen, the state, the emulator's debug door, what needs a real phone.
+
 The Android app tells the person with a notification when a Bluetooth device connected to the phone runs low. The user's request (2026-12-23): "add a Bluetooth low battery reminder to the app". Code: `core/BluetoothBattery.kt` (the rule and the reports, pure), `core/BluetoothDevices.kt` (the lists of the screen, pure), `BluetoothBatteryMonitor.kt` (the receiver), `BluetoothBatteryActivity.kt` (the screen), `Notifier.kt` (the notification); debug builds only: `BluetoothBatteryDebugReceiver.kt`. Tests: `BluetoothBatteryTest.kt`, `BluetoothDevicesTest.kt`, `AppSettingsTest.kt`, `AppDoorsTest.kt`.
 
 ## The gate for new features

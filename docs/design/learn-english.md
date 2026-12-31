@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Learn English: study cards from the person's translated sentences, looked-up words and a starter list; the tables, the spaced review rules, the `/api/learn` API, meanings through the translator (translated ahead of time in the background), the collection hooks of the page; the phonetic transcription (bundled CMUdict, IPA); the mistakes and the AI mistake reports (weekly run, privacy, sync); the estimated level and the words picked from translations (a sentence of its own for every word); asking the model about a card (multi-turn, streamed, stored with the card, synced); the sync across linked devices and the company computer (cache only, home, offline queue).
+
 ## Learn English
 
 Word cards come from lookups, words picked from translations, the starter list and manual additions. A translated sentence is saved as material for word picking and examples. Progress is kept on the server, per owner, so the phone and the computer of the same person share it, and it is the same on every machine joined by service links (see "Sync across linked devices"); a machine marked as a company computer keeps only a cache (see "Company computer"). With a main engine marked it lives only on that engine and the others work through it (see "Learning data on the main engine"). Meanings come from the translation service the person already set up; no other outside service is used.

@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The page: the navigation rail (Sessions, Attention, every enabled app, Apps, Settings; on a phone inside the navigation drawer, with no bottom navigation), the layers and panels, the session header and the phone drawer.
+
 The page has one view of Sessions (one terminal). The multi-column view that once had a second view and a navigation language of its own is removed (2026-12-14); its rail is this page's rail.
 
 ## Navigation rail

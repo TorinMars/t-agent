@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The page's remembered state on the server, the same on every device and engine: recent sessions by engine instance id, the moved keys, merge per entry, the page client and its cache, the page push (live on every page), the sync, the registry of browser storage and its key audit (what stays per browser and why), Remove from Recent and Clear list (the clear mark).
+
 What the page remembers about the person (the recent sessions, the chosen tabs, collapsed groups, small preferences) is kept on the server, per owner, and is the same on every device and on every engine joined by service links, company computers included (it is not personal progress data like Learn: it goes everywhere, like the settings). The rule behind it: "One experience on every device and engine" in `AGENTS.md`. Before this, each browser kept its own copy in localStorage, and the page of T01 and the page of K01 are different origins, so phone, computer, T01 and K01 each showed a different Recent list.
 
 Code: `services/page-state-merge.js` (the merge rules, pure), `services/page-state.js` (store, page reads and changes, the sync), `routes/page-state.js` (`/api/page-state`, `/v1/page-state`), `public/js/page-state.js` (the page's side, `window.TAPageState`), `scripts/h5-shell/shared-store.mjs` (the shell's door to it, and `useShared` in `common.jsx`), h5.js "Recent sessions"; `public/js/local-keys.js` (the registry of every key a browser may keep, "Key audit" below).

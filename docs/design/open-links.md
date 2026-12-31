@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Web links that programs in a terminal open, opened on the person's device: the cause (Claude Code), the link shims and relay, the link bar, the Mac app handler, Home Screen apps on iOS and Android. App-first links (`/open`, `t-agent://open`: tcli prototype links open in the Android app first).
+
 Programs in a T-Agent terminal run on the engine. When Claude Code or any CLI opened a web link (on its own, or after a click on a link inside its full-screen view), the browser of the engine machine opened, not the one of the device the person was using (a phone, another computer through a service link). Now a clear web link goes to the page that shows that terminal and opens there. The engine side (shims, environment) is "Links opened by programs" in [terminals.md](terminals.md); this file has the cause, the delivery, the page and the platforms.
 
 ## The cause (checked 2026-11-19)

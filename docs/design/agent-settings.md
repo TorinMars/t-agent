@@ -2,6 +2,8 @@
 
 Part of [DESIGN.md](../../DESIGN.md).
 
+**In this file:** `tcli settings`, `app`, `system`, `task` and the session commands: the settings registry, the levels, the person's confirmation, the record and Undo, the classification table.
+
 An agent session reads and changes T-Agent's settings and operates T-Agent for the person with `tcli settings`, `tcli app`, `tcli system`, `tcli task` and `tcli session new|open|rename|stop|view` (the owner's request, 2026-12-22; `view` 2026-12-23).
 
 The settings of the Android app on the phone are `tcli phone`, with the same levels, confirmation, record and Undo: [phone-settings.md](phone-settings.md).

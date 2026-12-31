@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** T-Attention run records of scheduled tasks (the table, the output log, retention, API and CLI), a script that runs on another engine, and the schedule grants (the own tcli authorization of a script).
+
 The part of the scheduled-task design about what a firing leaves behind and how a script is run and authorized: the run records (table, log, retention, API), a script that runs on another engine, and the schedule grants (the own tcli authorization of a script). The data, the timer, the actions and the API of the schedules themselves are in [attention-schedules.md](attention-schedules.md); the prompts (waiting for a busy session, resuming a conversation, the frequency warning, pause, warnings before a delete) are in [attention-prompt-schedules.md](attention-prompt-schedules.md). Code: `services/attention-runs.js`, `lib/attention-run-log.js`, `services/background-script.js`, `services/attention-script-host.js`, `services/schedule-grants.js`, the run and grant parts of `services/attention.js`, `services/attention-main.js`, `routes/attention.js`. Tests are named in each section.
 
 ## Run records

@@ -35,7 +35,7 @@ flowchart LR
 
 The browser only talks to the Client on this machine; it never gets a remote Token and never calls a remote Engine directly. Remote credentials are encrypted by the Client with `SESSION_SECRET` and stored in SQLite.
 
-For implementation details see [Component architecture](docs/ARCHITECTURE.md), and for the interface definitions see [Engine API](docs/ENGINE_API.md). The design document is [DESIGN.md](DESIGN.md): an index of the topic files in `docs/design/`, one per area.
+For implementation details see [Component architecture](docs/design/architecture-overview.md), and for the interface definitions see [Engine API](docs/ENGINE_API.md). The design document is [DESIGN.md](DESIGN.md): an index of the topic files in `docs/design/`, one per area.
 
 ## Current features
 

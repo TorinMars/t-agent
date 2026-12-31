@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The extension's side panel, popup, options page and the in-page pill and frame: the panel states, the session list, the crossing question, step texts.
+
 The extension's side panel, popup, options page and the in-page pill, frame and ring (extension 1.2.0, Release 2 of "task side panel and authorization by session and site": risky actions ask the person first, a handover has a mode, and the options page holds the saved permissions). The worker side (the gate, the states, the messages) is in `docs/design/browser-permissions.md`; this file is the pages the person sees. The files are `extensions/chrome/sidepanel.html` / `sidepanel.js` / `sidepanel.css`, `popup.html` / `popup.js`, `options.html` / `options.js`, `ui.css` (shared) and `overlay.js`.
 
 ## Look and tokens

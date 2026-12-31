@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The Android app's size and its delta updates: the release build (R8 with the app kept whole, resource shrinking, English and Chinese only), the keep rules and what each protects, the checks after R8 and the kept mappings; updates that rebuild the new APK from the installed one plus Range requests (phone from the engine, engine from GitHub), every fallback, Range on the engine and on GitHub, why the core's bytes repeat, measured sizes, what a phone must prove.
+
 > Code: `apps/android/app/build.gradle.kts` and `proguard-rules.pro` (the release build), `scripts/android-app/build.js` (the checks after R8, the kept mappings, the note about deltas), `apps/android/.../core/ApkDelta.kt` (the planner and the download of the phone, pure, with `ApkDeltaTest.kt`), `Updater.kt` (the engine's file by Range, progress), `AboutActivity.kt` (the numbers on the check row), `services/apk-delta.js` (the planner of the engine and the build) and `services/android-apk.js` (the engine's fetch from GitHub), `scripts/h5-shell/AndroidApp.jsx` (the progress in Settings). Tests: `test/apk-delta.test.js`, `test/android-apk.test.js`, `test/android-app.test.js`, `ApkDeltaTest.kt`, `scripts/test-h5-android-app-browser.cjs`. The user's request (task 326, 2026-12-10).
 
 ## Where the bytes were

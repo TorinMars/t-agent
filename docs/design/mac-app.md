@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The macOS shell app T-Agent.app: why, window and web view, menu bar and web addresses, deep links, not-running view, service control, self-test, build and install, the automatic rebuild of an installed app after an update, app.json and the web addresses the server publishes, the Mac app card, reopening a running app whose bundle was replaced, the floating window opening pages in the app, English input while spelling.
+
 > Code: `apps/macos/*.swift` (the app, entry point `main.swift`; `apps/macos/README.md` lists the files), `scripts/build-mac-app.js` (the bundle). Tests: `test/mac-app-swift.test.js` (compiles the sources and runs `--self-test`).
 
 ## Why a shell app

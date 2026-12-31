@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** A session on one linked computer using T-Browser on another: the switch and its guard, the choice of browser, the command path, approvals on the session computer, what does not cross computers.
+
 A session on one linked computer (the **session computer**) uses T-Browser on another (the **browser computer**) with `tcli browser`. The person answers the browser's questions on the session computer's pages or in that browser.
 
 Code: `services/browser-remote-client.js` (session computer), `routes/browser-remote.js` (`/v1/browser-remote`, both directions), `services/browser-remote-access.js` (the state), `lib/browser-remote-rules.js` (capability, methods, messages), and the parts of `services/browser-bridge.js`, `browser-approvals.js`, `browser-sessions.js`, `browser-tab-care.js` and `routes/browser-ext.js` named below. Test: `test/browser-remote.test.js`. Nothing in the app or the extension changed.

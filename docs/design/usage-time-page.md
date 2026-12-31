@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Usage time and memories, the page: the Buttons / Time / Memories tabs of Settings > Usage data, the beat sender (page time: visible and active, 15 s steps, surfaces, engine-neutral ids, batches, the owner tab, panes), the Time tab (tiles, stacked bars with a table view, tasks and their sessions, devices that need an update), the Memories tab (search, kinds, the digest card and switch, notes with Undo), "Remember this".
+
 ## Usage time and memories: the page
 
 The page half of "Usage time and memories" (the server half, its tables, sync and API: [usage-time.md](usage-time.md)). Since step 9 of layout C ("Built in step 9" in [apps-built-steps-6-11.md](apps-built-steps-6-11.md)) the two views are **apps**: the **Time** view is the app **Usage time** (`UsageTimeApp.jsx`) and the **Memories** view the app **Memories** (`MemoriesApp.jsx`), each a dialog over the page (full screen on a phone, 960 px on a computer) opened from All apps, the search and command bar and a pin (`ui.actions.openUsageTime` / `openMemories`, `state.app`), with a header that has the name, a way back and **App settings** (the app's page `app:<id>` of the Settings home). The recording switches, the clearing and the export of the time data and the button parts are in Settings › Advanced › Usage recording ([usage-data.md](usage-data.md)); the headings "Time tab" and "Memories tab" below describe the two views, not tabs. A beat sender measures time on the page; "Remember this" in the session and task menus saves a note. Same privacy rules as button use: only time and ids are sent, never text; everything is kept on the person's own machines.

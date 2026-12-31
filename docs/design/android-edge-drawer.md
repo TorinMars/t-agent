@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The Android app's left edge opens the task list instead of going Back: the per-device switch, when it is active, the exclusion strip, the Back gesture with its edge and the touch guard and their order, the page's entry, why the right edge asks the page first, what a real phone must prove.
+
 > Code: `apps/android/.../core/EdgeDrawer.kt` (the pure rules, `EdgeDrawerTest.kt`), `MainActivity.kt` (the Back callback, the touch guard, `syncEdge`), `WebPage.kt` (the exclusion rects, `setEdgeStrip`), `SettingsActivity.kt` (the switch), `scripts/h5-shell/DrawerGestures.jsx` (`window.h5EdgeDrawer`), `drag-model.mjs` (`inEdge`, `appOffset`), `back.mjs` (`pop`), `entry.jsx` (`window.h5PageBack`). Tests: `test/android-app.test.js`, `test/phone-follow.test.js`, `scripts/test-h5-phone-layout-browser.cjs` (`appEdgeChecks`).
 
 The owner's request (2026-12-24): on the Android phone, block the Back gesture of the left screen edge, and let a pull from that edge bring out the task list. The right edge stays the system's Back. Only the app's main page: the native screens (Music, App settings, the lock, the call screen), the Connect, Not reachable and lock views and the sign-in keep Back on both edges.

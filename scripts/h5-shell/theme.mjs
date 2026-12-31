@@ -325,7 +325,7 @@ const SESSION_STATE = {
 // The input row over the prompt ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md): no mark of its own over a program's input;
 // the caret says whose input it is: ours is a thin caret of the open session's green (`ours`). `hint`: the row's placeholder. `send`: the send arrow. `icon`: the size of the row's controls, drawn in a `tap` wide box with a pointer. In touch
 // input mode a control's tap area is `tapTouch` high around the row and `widthTouch` wide: the controls are icon buttons side by side in one row, which may be
-// 32px wide, their 44px height kept, next to each other with no gap and no overlap (the owner's decision, 2026-12-27; `AGENTS.md`, "UI design"). `noteMs`: how long the caption "Terminal's input" stays after a fold on a touch screen.
+// 32px wide, their 44px height kept, next to each other with no gap and no overlap (the owner's decision, 2026-12-27; "Touch targets" in docs/design/theme-choices.md). `noteMs`: how long the caption "Terminal's input" stays after a fold on a touch screen.
 // `rule`: the rule a grown draft draws over the prompt. Also read by a chat's rows under its input box
 // ("The input box and the rows under it" in docs/design/claude-chat-composer.md): `footer`: their text; `model` (and the plan's usage), `effort`, `tasks` and
 // `mode`: the parts Claude Code colours there (a mode that is not named is in the colour of the row).

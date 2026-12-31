@@ -1,6 +1,8 @@
 # Spell: type it yourself and English input
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md). The Learn page itself (Spell the word, the page's
+
+**In this file:** Spell: "Type it yourself" after every answer (the practice row, its keys and count, not graded), the compact practice layout of a phone and English input while spelling (letters while an input method composes, the notice, the Mac app's input source switch), their tests.
 > own keyboard, the keys of a computer) is in [learn-english-page.md](learn-english-page.md); the Mac app's side of the input source switch is
 > "English input while spelling" in [mac-app.md](mac-app.md). Also here: the compact practice layout of a phone.
 

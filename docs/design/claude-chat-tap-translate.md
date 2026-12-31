@@ -2,6 +2,8 @@
 
 Part of [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Tap (touch) or Option+click (pointer) translation of a word, sentence and paragraph in a Claude reply, the translation of a selection, the card, what is saved to Learn and the hint.
+
 The owner reads Claude's English replies to learn English and wants to translate exactly the part that is hard, where it is, without switching anything on (approved prototypes `pr-08b02o1ecs` for a phone and `pr-1p52ks2quw` for a computer, 2026-12-29). Code: `chat/tap-translate.mjs` (pure: levels, taps, card place, the one card and its requests), `chat/TapTranslate.jsx` (handlers, tint, card, hint), `chat/SelectionTranslate.jsx`, `chat/reading-help-dom.mjs` (`spotOf`, `selectionParts`). The numbers are `theme.chat.tap`. No new translate routes: `POST /api/translate/word` and `/zh`.
 
 ## Which input

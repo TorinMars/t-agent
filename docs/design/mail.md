@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The Mail plugin: reading QQ Mail, 163, Gmail and other IMAP mailboxes from an inbox page and `tcli mail` (read, mark read or unread, archive; never delete or send; the inbox marks an opened message read, an agent reading does not): presets, accounts on the main engine and sealed, the IMAP service and its limits, the sandboxed HTML view, routes and the relay, the plugin page, and the fake IMAP server of the tests
+
 Why: the person's mail is where invoices, codes and replies arrive, and an agent that works for them often needs to look something up there. Mail is a plugin ("Mail" in the Plugin market) that reads QQ Mail, 163, 126, Gmail, iCloud, Tencent Exmail, Aliyun Mail and any other IMAP mailbox with an authorization code or an app password. The person reads in an inbox page; agent sessions read through `tcli mail`. **Read, mark read or unread, and archive only: nothing is deleted, sent or replied to. A read by the server never marks a message read (`tcli mail read` included); the inbox page marks a message the person opens (the owner's decision, 2026-12-29, which replaces "opening a message changes nothing on the server").**
 
 ## What is decided

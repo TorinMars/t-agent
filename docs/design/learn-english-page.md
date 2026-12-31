@@ -1,6 +1,8 @@
 # The Learn page: practising English with your own material
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md). The server side (cards, spaced review, meanings,
+
+**In this file:** The Learn page: the Learn destination, the home, the practice modes (Review, Spell the word, Build the sentence (hidden for now), Dictation, Say it, Fill the gap; which exercise a card gets), Mistakes with tags and the mistake reports, Your material, Learn settings (my level, words from my translations); Spell inside the sentence for picked words (a gap of one underline per letter, the transcription); the automatic check, one-line letter slots, the transcription with the word, audio with repeat, the key feel (haptic, bubble); Ask about this question (the sheet / side panel, chips, the streamed answer); Progress (stat tiles and four inline SVG charts, tooltips, the table view); the grade buttons' FSRS intervals and the review schedule setting; grading in the browser, speech, tests.
 > the starter list, the collection hooks) is in [learn-english.md](learn-english.md).
 
 ## The Learn page

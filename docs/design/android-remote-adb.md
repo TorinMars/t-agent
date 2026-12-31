@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Remote ADB: a computer uses `adb` on the Android phone over the internet with no extra app: the phone's Wireless debugging forwarded to the main engine through one WebSocket (the app's service, the NSD discovery of the adb ports, the stream frames with credit), the engine's listeners on 127.0.0.1 only and their ports (`remote_adb_v1`), the state routes, the stream upgrade for linked engines, `tcli adb`, the screen and the ongoing row, the gate for new features, safety, what needs a real phone.
+
 A computer can use `adb` on the person's Android phone over the internet, with no extra app: the T-Agent Android app forwards the phone's own adb connection (Android's Wireless debugging) to the main engine, and the computer runs `adb` against the engine. The user's request (2026-12-21): "remote networking without an extra app; the computer can debug the phone wirelessly". Code: `lib/remote-adb-frames.js`, `services/remote-adb.js`, `services/remote-adb-relay.js`, `services/remote-adb-relay-shared.js`, `routes/remote-adb.js`, `scripts/tcli-adb.js` (engine); `AdbForwardService.kt`, `AdbActivity.kt`, `AdbRuntime.kt`, `core/AdbFrames.kt`, `core/AdbForward.kt`, `core/AdbRemote.kt`, `core/WsClient.kt` (phone). "Without Wi-Fi" below adds the TCP mode. Tests: `test/remote-adb.test.js`, `AdbFramesTest.kt`, `AdbForwardTest.kt`, `AdbRemoteTest.kt`, `WsClientTest.kt`, `OngoingRowTest.kt`.
 
 ## The gate for new features

@@ -1,6 +1,8 @@
 # Study spelling: the study bubble of the mouse handle
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md). The handle and its long-press fan are in
+
+**In this file:** Study spelling, steps 1 and 2: the study bubble of the mouse handle (the fan's Study mode button, always in the fan while Learn is on: the first choice switches the Learn setting "Study with the handle" on, then it is the on/off switch of the automatic mode): a round of five Learn words spelled with letter tiles, the Learn queue and answer API (mode spell, again, hard or good, one answer for each finished word), the grading table, wrong tiles, hint, backspace, skip and back with the wheel, the slot sizes up to 15 letters, the haptics, the end screen and the empty state, and the automatic mode (starts by itself after the agent has worked for the start time, collapses into a chip when the agent asks or finishes, the handle's ring and due badge), the owner's decisions on the prototype's open questions and what is not built.
 > [page-terminal-mouse-ball.md](page-terminal-mouse-ball.md); the Learn deck, its queue, its answers and its settings are in [learn-english.md](learn-english.md)
 > and [learn-english-page.md](learn-english-page.md); the haptics are in [key-haptics.md](key-haptics.md).
 

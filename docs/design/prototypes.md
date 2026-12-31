@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The Prototypes page and `tcli proto`: UI designs that agents make and revise, shown sandboxed in device frames, with the person's comments pinned on them and sent back to the agent (data and limits, the main engine, routes, the sandbox and CSP, the viewer, version history, comparison and restore, comments, tcli, tests).
+
 Why: a model that designs a screen should show it, not describe it. Prototypes are UI designs that an agent session makes and revises through `tcli proto`, and that the person looks at, taps through and comments on in the page (the destination "Prototypes"). The comments go back to the model, which improves the design. Phase 1 is: create, show, comment, revise. Phase 2 is the version history, the comparison of two versions and restoring one ("Versions and comparison" below); it works on the snapshots that every push stores (see "Versions").
 
 ## Data

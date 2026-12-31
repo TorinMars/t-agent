@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The initial command of a new plain terminal: `command` of `POST …/terminals`, typed once the shell is ready, the capability `terminal:initial-command`, the field and its Recent menu in the New session dialog.
+
 A new plain terminal can run a command when its shell starts (approved by the user, 2026-11-25). The command is typed into the shell as if the
 person typed it, line by line, each line followed by Enter, so the shell stays interactive and the terminal stays open when the command ends.
 Empty means exactly the behaviour before this feature.

@@ -91,3 +91,40 @@ test('an address that leaves the repository is refused', async () => {
   assert.equal(binary.status().code, 'MESH_FETCH_REPOSITORY');
   assert.equal(urls.length, 0);
 });
+
+const copies = names => {
+  const dir = tmp();
+  for (const name of names) fs.writeFileSync(path.join(dir, name), 'x');
+  return dir;
+};
+const KEPT = ['control.key', 'helper.json', 'tagent-mesh-2.279.0.tmp', 'tagent-mesh-2.1.0.bak', 'tagent-mesh-darwin-arm64', 'wg.key'];
+const OLD = ['tagent-mesh-2.9.0', 'tagent-mesh-2.99.0', 'tagent-mesh-2.100.0'];
+
+test('after a download the older copies go; the current one, the newest other and every other file stay', async () => {
+  const dir = copies([...KEPT.filter(name => !name.endsWith('.tmp')), ...OLD]);
+  const { request } = fetcher({ 'tagent-mesh-darwin-arm64.sha256': { body: `${SUM}\n` }, 'tagent-mesh-darwin-arm64': { body: BODY } });
+  const binary = createMeshBinary({ dir, version: '2.279.0', repository: 'TorinMars/t-agent', request, platform: 'darwin', arch: 'arm64' });
+  assert.equal(await binary.ensure(), true);
+  assert.deepEqual(fs.readdirSync(dir).sort(), [...KEPT.filter(name => !name.endsWith('.tmp')), 'tagent-mesh-2.100.0', 'tagent-mesh-2.279.0'].sort());
+});
+
+test('a program that is there already also removes the older copies, whether it is asked for by ensure or by path', async () => {
+  for (const ask of [binary => binary.ensure(), binary => binary.path()]) {
+    const dir = copies([...KEPT, ...OLD, 'tagent-mesh-2.279.0']);
+    const binary = createMeshBinary({ dir, version: '2.279.0', repository: 'TorinMars/t-agent', platform: 'darwin', arch: 'arm64' });
+    await ask(binary);
+    assert.deepEqual(fs.readdirSync(dir).sort(), [...KEPT, 'tagent-mesh-2.100.0', 'tagent-mesh-2.279.0'].sort());
+  }
+});
+
+test('an older copy that cannot be removed is left, the others go, and nothing fails', async t => {
+  const dir = copies([...OLD, 'tagent-mesh-2.279.0']);
+  const remove = fs.rmSync;
+  t.mock.method(fs, 'rmSync', (file, options) => {
+    if (file === path.join(dir, 'tagent-mesh-2.99.0')) throw Object.assign(new Error('not allowed'), { code: 'EPERM' });
+    return remove(file, options);
+  });
+  const binary = createMeshBinary({ dir, version: '2.279.0', repository: 'TorinMars/t-agent', platform: 'darwin', arch: 'arm64' });
+  assert.equal(await binary.ensure(), true);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['tagent-mesh-2.100.0', 'tagent-mesh-2.279.0', 'tagent-mesh-2.99.0']);
+});

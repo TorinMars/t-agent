@@ -222,7 +222,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.410.0 The phone's VPN resolves system DNS names, and records recent connections you can search and turn into your own routing rules
 > v2.410.1 T-Input: tap shift twice for caps lock, shift works in Chinese mode, and a comma key sits beside the space bar.
 > v2.410.2 Mac: the one menu bar icon shows T, Chinese or A for the input mode; the mark under the cursor is removed
 > v2.410.3 Chat accepts pictures up to 20 MB and scales large ones down before they reach Claude
@@ -242,3 +241,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.412.0 Quick phrases above the chat input box: your own short texts, per task or for all sessions, synced everywhere; agents set them with tcli phrases
 > v2.412.1 A tap no longer flashes the browser's highlight over a whole block: with reading help on, a tap on a word tinted the whole reply before its card showed. The highlight is off for the whole page.
 > v2.413.0 T-Input on Android: a bubble shows the pressed key, a tap on the pinyin line fixes one mistyped letter, and a sideways swipe moves the cursor.
+> v2.414.0 Phone: swipe right on the session page's content to pull out the task list; the screen's far left is the system's Back again (the Android switch "Left edge opens the task list" is now off by default)

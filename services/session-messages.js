@@ -12,6 +12,7 @@
 //   - the record: a note on the T-Attention task of the target's conversation (the Claude listener's `ref:claude:<id>`), when there is one;
 //   - the runs: a send is a run the CLI follows with a long poll and can cancel (Ctrl-C) before the text is typed.
 // The caller is { owner (the login that owns the caller's task), task_id, terminal_id } of a verified terminal token (routes/tcli-session.js).
+const { renameCommand } = require('../lib/chat-command-places');
 const crypto = require('node:crypto');
 
 const TEXT_MAX = 4000; // the prompt limit of the prompt host (services/attention-prompt-host.js), the origin line included
@@ -248,7 +249,8 @@ function createSessionMessages({
     const { given, wait, engine, entry, me, senderKey, pairKey } = await prepare(caller, body, options);
     let names = { task_title: '', title: '' };
     try { names = senderNames(caller.task_id, caller.terminal_id) || names; } catch { /* the ids are enough */ }
-    const origin = given.plain === true || entry.agent !== 'claude' ? '' : `${options.origin || originLine({ engine: me.name, taskId: caller.task_id, terminalId: caller.terminal_id, taskTitle: names.task_title, terminalTitle: names.title })}\n`;
+    // `/rename <name>` is a command for the session, not a message: it goes as typed, so it renames.
+    const origin = given.plain === true || entry.agent !== 'claude' || renameCommand(given.text)?.name ? '' : `${options.origin || originLine({ engine: me.name, taskId: caller.task_id, terminalId: caller.terminal_id, taskTitle: names.task_title, terminalTitle: names.title })}\n`;
     const text = `${origin}${given.text}`;
     if (!options.textMax && text.length > TEXT_MAX) throw new SessionError('TEXT_TOO_LONG', `The message is ${text.length} characters with its origin line; at most ${TEXT_MAX} (shorten it, or add --plain)`, 400);
     const target = { engine: engine.name, instance_id: engine.instance_id, task_id: Number(entry.task_id), task_title: entry.task_title, terminal_id: entry.terminal_id, title: entry.title, agent: entry.agent, state: entry.state };

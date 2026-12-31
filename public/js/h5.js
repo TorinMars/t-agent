@@ -3247,6 +3247,9 @@
         offerCopy: text => { if (chat === mine) mine.copies?.copy(text); },
         // Rewind and fork need a server that has them (an older linked engine does not).
         can: name => from.key === 'local' || (from.capabilities || []).includes(`terminal:claude-chat-${name}`),
+        // `/rename` in the chat box ("Rename" in docs/design/claude-chat.md): the bare command asks for the name; one with a name was saved by the engine.
+        onRename: () => { if (chat === mine) askSessionName(from, mine.taskId, mine.terminalId); },
+        onRenamed: title => void chatRenamed(from, mine.taskId, mine.terminalId, title),
         // Words for the box (a question's quote where `quote` is missing).
         edit: text => { if (chat !== mine) return; setBox(text); translateInput.focus({ preventScroll: true }); },
         // "Other…" of a question that waits: the quote is put before what is typed.
@@ -4706,7 +4709,7 @@
     const list = namingList();
     const live = new Set(list.map(item => item.key));
     const ask = ui.get().nameAsk;
-    if (ask && !live.has(ask.key)) {
+    if (ask && !ask.manual && !live.has(ask.key)) {
       const from = sources.find(item => item.key === ask.sourceKey);
       if (from && snapshotOf(from)) ui.set({ nameAsk: null }); // named or skipped elsewhere, or the shell ended
     }
@@ -4725,6 +4728,18 @@
     }
   }
   ui.actions.syncNaming = syncNaming;
+  // The "Name this session" dialog the person asked for (a bare `/rename` in a chat): it belongs to no request, so the feed does not close it.
+  function askSessionName(from, taskId, terminalId) {
+    const found = findTask(from, String(taskId));
+    ui.set({ nameAsk: { key: `rename:${from.key}|${taskId}|${terminalId}|${Date.now()}`, manual: true, sourceKey: from.key, taskId: String(taskId), terminalId: String(terminalId), taskTitle: (found && found.title) || '', engine: serviceOf(from) || '' } });
+  }
+  // `/rename <name>` was saved by the engine: the header, the list and Recent show the name at once.
+  async function chatRenamed(from, taskId, terminalId, title) {
+    const scope = { from, taskId: String(taskId) };
+    changeRecent(scope, String(terminalId), title);
+    tell('Session renamed', 'success');
+    await showRenamed(scope, String(terminalId), title);
+  }
   const nameAskBase = ask => {
     const from = sources.find(item => item.key === ask.sourceKey);
     return from ? { from, url: `${from.tasksBase}/${ask.taskId}/terminals/${encodeURIComponent(ask.terminalId)}` } : null;
@@ -4750,6 +4765,7 @@
     const ask = ui.get().nameAsk;
     if (!ask) return;
     ui.set({ nameAsk: null });
+    if (ask.manual) return; // Cancel of a dialog the person opened: nothing to end
     const target = nameAskBase(ask);
     if (target) void api('PATCH', target.url, { dismiss_naming: true }).catch(() => { /* the request ends with the shell or the next /clear anyway */ });
   };

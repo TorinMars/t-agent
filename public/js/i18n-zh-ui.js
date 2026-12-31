@@ -995,6 +995,8 @@ I18n.add({
   "Skip": "跳过",
   "Name this session": "为这个会话命名",
   "The conversation was cleared. Give the new session a name.": "对话已清空。请为新会话起个名字。",
+  "Give this session a new name.": "给这个会话起个新名字。",
+  "Session renamed": "会话已重命名",
   "Session name": "会话名称",
   "Could not name the session": "无法命名会话",
   "Your answer": "你的回答",

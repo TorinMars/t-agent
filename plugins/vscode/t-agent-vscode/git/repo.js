@@ -200,9 +200,12 @@ function createRepository(run, root) {
 
   // -> { ok: true, changed } | { ok: false, conflicts: [...] }. Any other failure is thrown.
   async function merge(ref) {
+    // The short name gives the usual merge message; the full one only when the short name could mean something else.
+    const short = ref.replace(/^refs\/(heads|remotes)\//, '');
+    const name = !short.startsWith('-') && await maybe(['rev-parse', '-q', '--verify', '--symbolic-full-name', short]) === ref ? short : ref;
     const before = await maybe(['rev-parse', '-q', '--verify', 'HEAD']);
     try {
-      await write(['merge', '--no-edit', ref]);
+      await write(['merge', '--no-edit', name]);
     } catch (error) {
       if ((await operation()) === 'merge') return { ok: false, conflicts: await conflicts() };
       throw error;

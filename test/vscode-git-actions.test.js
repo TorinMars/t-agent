@@ -264,6 +264,7 @@ test('Update: the current branch merges its upstream, another branch is only fas
   assert.equal(read(w.mine, 'theirs.txt'), 't\n');
   assert.equal(git(w.mine, 'log', '-1', '--format=%p').split(' ').length, 2, 'a merge commit');
   assert.match(view.log.info.at(-1), /Update of work is done/);
+  assert.match(git(w.mine, 'log', '-1', '--format=%s'), /^Merge remote-tracking branch 'origin\/main'/);
 
   git(w.mine, 'checkout', '-q', 'behind');
   commit(w.mine, 'ahead of upstream', { 'x.txt': 'x\n' });
@@ -287,6 +288,7 @@ test('Pull into Current merges a remote branch; a conflict is left, listed, and 
   const view = await open([w.mine]);
   await view.send({ type: 'action', name: 'pull', ref: 'refs/remotes/origin/feature' });
   assert.equal(read(w.mine, 'feature2.txt'), 'f\n', 'fetched, then merged');
+  assert.doesNotMatch(git(w.mine, 'log', '--format=%s'), /refs\/remotes/);
   assert.match(view.log.info.at(-1), /Merge of origin\/feature into main is done/);
   await view.send({ type: 'action', name: 'pull', ref: 'refs/remotes/origin/feature' });
   assert.match(view.log.info.at(-1), /already up to date/);

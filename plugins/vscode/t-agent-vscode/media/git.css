@@ -54,9 +54,11 @@ button:disabled { opacity: .5; cursor: default; }
 select.repo { max-width: 160px; height: 24px; background: var(--vscode-dropdown-background, #2b2d30); border: 1px solid var(--vscode-dropdown-border, #4e5157); border-radius: 4px; }
 
 .log { flex: 1; overflow: auto; min-height: 0; }
-.row { display: grid; grid-template-columns: 90px 122px var(--graph) minmax(0, 1fr) auto; column-gap: 8px; align-items: center; height: 24px; padding: 0 8px; white-space: nowrap; cursor: pointer; }
+.row { display: grid; grid-template-columns: 90px 142px var(--graph) minmax(0, 1fr) auto; column-gap: 8px; align-items: center; height: 24px; padding: 0 8px; white-space: nowrap; cursor: pointer; }
 .row > span { overflow: hidden; text-overflow: ellipsis; }
-.row.inhead { background: var(--vscode-editor-inactiveSelectionBackground, rgba(84, 120, 200, .12)); }
+.row { position: relative; isolation: isolate; }
+/* A light tint of the theme's selection colour, under the text: the colour itself is as strong as a selection. */
+.row.inhead::before { content: ''; position: absolute; inset: 0; z-index: -1; opacity: .18; background: var(--vscode-list-activeSelectionBackground, #2e436e); }
 .row:hover { background: var(--vscode-list-hoverBackground, #2a2d2e); }
 .row.selected { background: var(--vscode-list-inactiveSelectionBackground, #37393e); }
 .log:focus .row.selected { background: var(--vscode-list-activeSelectionBackground, #2e436e); color: var(--vscode-list-activeSelectionForeground, #fff); }
@@ -69,7 +71,7 @@ select.repo { max-width: 160px; height: 24px; background: var(--vscode-dropdown-
 .label-local { color: var(--vscode-charts-green, #5fb35f); }
 .label-remote { color: var(--vscode-charts-purple, #a57bd6); }
 .label-tag { color: var(--vscode-charts-yellow, #d7ba4a); }
-.no-author .row { grid-template-columns: 122px var(--graph) minmax(0, 1fr) auto; }
+.no-author .row { grid-template-columns: 142px var(--graph) minmax(0, 1fr) auto; }
 .no-author .row > .author, .no-date .row > .date { display: none; }
 .no-date .row { grid-template-columns: var(--graph) minmax(0, 1fr) auto; }
 .narrow .labels { max-width: 130px; }

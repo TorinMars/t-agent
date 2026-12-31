@@ -112,6 +112,9 @@ async function openPage(browser, viewport) {
       assert.equal(await page.evaluate(() => document.querySelector('.row').getBoundingClientRect().height), 24);
       assert.equal(await page.evaluate(() => document.querySelector('.log').scrollWidth <= document.querySelector('.log').clientWidth), true);
 
+      const cut = await page.$$eval('.row .date', nodes => nodes.filter(n => n.offsetParent && n.scrollWidth > n.clientWidth).length);
+      assert.equal(cut, 0, 'no date is cut off');
+
       // The tree: current branch first with its tag, main with a star, counts, Remote and Tags closed.
       const local = await page.$$eval('.node.ref', nodes => nodes.map(n => n.textContent));
       assert.equal(local[0], 'feature/card-check');

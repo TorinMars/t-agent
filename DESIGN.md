@@ -225,7 +225,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.415.3 Maintenance: the WebSocket and mail libraries are updated (npm audit: 9 findings down to 3), old copies of the private network helper are removed by themselves, the nightly run removes merged worktrees, and AGENTS.md and DESIGN.md are a third smaller
 > v2.415.4 A release builds and uploads the Android app and the private network helper only when their sources changed: each has its own version (android_version and mesh_version in VERSION.json), and an unchanged one is a link to the release that holds it.
 > v2.415.5 The page's bundle files keep their names from one build to the next and are asked for by content hash through an import map: a release changes far fewer bytes, branches no longer conflict on built files, and only releases commit them.
 > v2.416.0 Claude chat: three editable favourite model and effort combinations at the top of the model menu, synced on every device
@@ -245,3 +244,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.421.1 Fixed two tests that the uploaded-files route and script had not been added to
 > v2.421.2 News tries a source that fails to load again, up to three times
 > v2.421.3 No outline stays on the phone's header title after a finger closes the Recent sessions sheet
+> v2.421.4 Brought eleven browser tests that the nightly run found failing up to date

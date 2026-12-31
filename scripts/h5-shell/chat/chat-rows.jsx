@@ -14,7 +14,7 @@ import Popper from '@mui/material/Popper';
 import { keep, named, t, tfill } from '../common.jsx';
 import { stepOf } from '../attention-browser-requests.mjs';
 import { Icon } from '../Icons.jsx';
-import { CHAT_SIZE, CHAT_TEXT, SIDE_BY_SIDE, TOUCH } from '../theme.mjs';
+import { CHAT_SIZE, CHAT_TEXT, SIDE_BY_SIDE, TOUCH, PRESS } from '../theme.mjs';
 import { PREVIEW_LINES, agentType, clip, clockTime, duration, money, relativePath, resultNote, stepsSpan, tokens, toolDetail, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
 import { copyText, renderChatMarkdown, splitAddresses, useMarkdown } from './chat-markdown.mjs';
 import { Since } from './Since.jsx';
@@ -72,9 +72,11 @@ export const MARKDOWN_SX = theme => ({
   '& h1, & h2, & h3, & h4, & h5, & h6': { ...heading(1), lineHeight: 1.4, fontWeight: 600, color: theme.palette.text.primary, mt: 1.5, mb: 1 },
   '& h1': heading(2),
   '& ul, & ol': { pl: 2 }, '& ol': { pl: 2.75 }, '& li': { my: 0.25 }, '& li > p': { my: 0 }, '& li::marker': { color: theme.palette.text.disabled },
-  '& a': { color: theme.palette.primary.main },
+  '& a': { color: theme.palette.primary.main, ...PRESS }, // the file link among them
   // A file link in a sentence (no `href`). To touch, its padding makes the tap area taller and leaves the line's height alone.
-  '& a.h5-chat-filelink': { cursor: 'pointer', textDecoration: 'underline', borderRadius: '2px', '&:focus-visible': { outline: `2px solid ${theme.palette.primary.main}` }, [TOUCH]: { py: '6px' } },
+  '& a.h5-chat-filelink': { cursor: 'pointer', textDecoration: 'underline', borderRadius: '2px', '&:focus-visible': { outline: `2px solid ${theme.palette.primary.main}` }, [TOUCH]: { py: '6px' },
+    backgroundClip: 'content-box', // a press tints the text, not the taller tap area
+  },
   '& blockquote': { mx: 0, pl: 1.5, borderLeft: 2, borderColor: 'divider', color: 'text.secondary' },
   '& hr': { border: 0, borderTop: 1, borderColor: 'divider', my: 1.5 },
   // Inline code: a monospace face reads larger than the page's font at one size, so it is 12px in the text, and relative in a heading.
@@ -99,6 +101,7 @@ export const MARKDOWN_SX = theme => ({
   '& .h5-chat-copy': {
     border: 0, borderRadius: '8px', px: 1.25, minHeight: 28, cursor: 'pointer', color: 'text.secondary', bgcolor: 'transparent', font: 'inherit', ...theme.typography.caption,
     '@media (hover: hover)': { '&:hover': { bgcolor: theme.palette.action.hover } }, [TOUCH]: { minHeight: 44, minWidth: 44 },
+    ...PRESS,
   },
   '& :is(.hljs-comment, .hljs-quote)': { color: '#a0afc4', fontStyle: 'italic' },
   '& :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal)': { color: '#c5a5ff' },
@@ -578,7 +581,7 @@ function UserRow({ row, ctx }) {
           [TOUCH]: { userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', '&::after': { content: '""', position: 'absolute', left: 0, right: 0, top: -6, bottom: -6 } },
         })}>
         {item.images && item.pictures ? <Box sx={{ mb: item.text ? 0.75 : 0 }}><SentPictures id={item.id} pictures={item.pictures} source={index => ctx.pictureUrl(item.id, index)} /></Box> : null}
-        {item.text ? <Box component="span" translate="no" sx={{ display: 'block', ...WRAP, '& a': { color: 'primary.main', position: 'relative', zIndex: 1 } }}>
+        {item.text ? <Box component="span" translate="no" sx={{ display: 'block', ...WRAP, '& a': { color: 'primary.main', position: 'relative', zIndex: 1, ...PRESS } }}>
           {/* The person's own words are plain text; only a link to a T-Agent page is one here. */}
           {splitAddresses(String(text || ''), { pagesOnly: true }).map((part, index) => (part.url
             // eslint-disable-next-line react/no-array-index-key

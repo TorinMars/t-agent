@@ -24,7 +24,7 @@ import { LinkedList, useLinkedUpdates } from './LinkedUpdates.jsx';
 import { ReleaseNotes } from './ReleaseNotes.jsx';
 import { RESTART_GRACE_MS, SLOW_RESTART_MS } from './restart-wait.mjs';
 import { checkFailureKind, checkFailureText, lastCheckedText, withinLimit } from './update-check-failure.mjs';
-import { HIT_44, TOUCH } from './theme.mjs';
+import { HIT_44, TOUCH, PRESS } from './theme.mjs';
 import { KEEPS_RUNNING, RESTART_COST } from './update-ready-model.mjs';
 import { mainAhead, mainErrorText, mainRowOf, sourceNote } from './update-source-text.mjs';
 
@@ -320,7 +320,7 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
         <IconButton id="h5-update-close" aria-label={t('Close')} edge="end" disabled={view.phase === 'updating'} onClick={close}><Icon name="close" size={22} /></IconButton>
       </DialogTitle>
       {/* Links in the dialog use the theme's light blue: the browser's default link blue (and its visited purple) cannot be read on the dark paper. */}
-      <DialogContent id="h5-update-body" dividers sx={{ '& a, & a:visited': { color: 'primary.light', textUnderlineOffset: '3px' }, '& a:hover': { color: 'primary.main' } }}>
+      <DialogContent id="h5-update-body" dividers sx={{ '& a, & a:visited': { color: 'primary.light', textUnderlineOffset: '3px', ...PRESS }, '& a:hover': { color: 'primary.main' } }}>
         {view.phase === 'checking' ? (
           <Box id="h5-update-state" role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}><CircularProgress size={20} /><span>{t('Checking for the latest version…')}</span></Box>
         ) : null}

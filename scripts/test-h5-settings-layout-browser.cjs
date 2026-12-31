@@ -3,6 +3,7 @@
 // app rows and "All apps (n)", a group page, the page of an app (Learn) and of an app without a screen (Browser extension), T-Attention's page, the old group ids opening the group
 // that took their place, and the Chinese titles. H5_SHOT_DIR=<dir> saves screenshots of the home, an app page and Advanced at 390px and 1440px.
 const { chromium } = require('playwright');
+const { held } = require('./h5-press-helper.cjs');
 const { addShell } = require('./h5-shell-test-script.cjs');
 const { openGroup, backToList, groupShown, listedGroups, listedTitles, engineAction, engineActions, openPluginPage, closePluginPage } = require('./settings-test-helper.cjs');
 const { settled } = require('./browser-test-wait.cjs');
@@ -298,6 +299,21 @@ async function testChinese(browser) {
 // A computer's panel ("The panel" in docs/design/page-navigation.md): with a pointer the title row is 40px and Settings is dense; in touch input mode on
 // the same wide layout the title row is 56px and every row and field is a 44px target.
 const heights = (page, selector) => page.locator(selector).evaluateAll(nodes => nodes.filter(node => node.getBoundingClientRect().height > 0).map(node => Math.round(node.getBoundingClientRect().height)));
+// A held press on a switch row tints it until release (the shared PRESS of theme.mjs).
+async function assertPressed(page, name) {
+  const row = await held(page, page.locator('#h5-set-sound-vibration .h5-switch-row').filter({ visible: true }).first(), name);
+  assert.match(row.down, /linear-gradient/, 'a switch row tints while held');
+  assert.equal(row.up, 'none', 'and not after release');
+}
+async function testPressedPhone(browser) {
+  const { context, page, errors } = await openPage(browser, { width: 390, height: 844, scale: 3 });
+  await openSheet(page);
+  await openGroup(page, 'sound-vibration');
+  await assertPressed(page, 'switch-phone');
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
 async function testDense(browser) {
   const { context, page, errors } = await openPage(browser, { width: 1440, height: 900, touch: false });
   await openSheet(page);
@@ -322,6 +338,7 @@ async function testDense(browser) {
   const switches = await heights(page, '#h5-set-sound-vibration .h5-switch-row');
   assert.ok(switches.length && switches.every(height => height >= 36 && height <= 60), `switch rows: ${switches}`);
   assert.equal(await page.locator('#h5-set-sound-vibration .MuiSwitch-sizeSmall').count() > 0, true, 'small switches');
+  await assertPressed(page, 'switch-computer');
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'settings-dense-switches-1440.png') });
   assert.deepEqual(errors, []);
   await context.close();
@@ -351,6 +368,7 @@ async function takeShots(browser) {
   try {
     await testHome(browser, 1440, 900);
     await testDense(browser);
+    await testPressedPhone(browser);
     await testHome(browser, 390, 800);
     await testHome(browser, 320, 700);
     await testAppPages(browser, 1440, 900);

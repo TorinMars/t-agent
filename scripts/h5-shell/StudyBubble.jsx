@@ -22,6 +22,7 @@ import { isOpenShortcut, keyAction, tabTarget, targetKind } from './study-keys.m
 import { MAX_WRONG, ROUND_SIZE, advance, firstTry, gradeOf, isFinished, lettersLeft, meaningOf, canUndo, needsTap } from './study-round-model.mjs';
 import { sentenceText, sentenceView } from './study-sentence.mjs';
 import { viewOf } from './study-session.mjs';
+import { PRESS } from './theme.mjs';
 
 const spanText = ms => { const parts = intervalParts(ms); return parts ? tfill(parts[0], parts[1]) : ''; };
 const INLINE_WIDTH = 290;
@@ -78,7 +79,7 @@ function Slots({ word, inline = false }) {
         '& .h5-study-slot[data-miss]': { color: 'error.main', borderColor: 'error.main' },
         '&[data-state="done"] .h5-study-slot:not([data-fixed])': { borderColor: 'success.main', color: 'success.light', bgcolor: alpha(theme.palette.success.main, 0.14) },
         '&[data-state="revealed"] .h5-study-slot:not([data-fixed]):not([data-miss])': { borderColor: 'error.main' },
-        '& button.h5-study-slot': { cursor: 'pointer', color: 'text.primary', fontFamily: theme.typography.fontFamily },
+        '& button.h5-study-slot': { cursor: 'pointer', color: 'text.primary', fontFamily: theme.typography.fontFamily, ...PRESS },
       })}>
       {lines.map((row, rowIndex) => (
         <Box key={rowIndex} className="h5-study-row" role="presentation">
@@ -113,6 +114,7 @@ function Tiles({ word, session, wrongRef, kbd }) {
         width: tile, height: TILE.HEIGHT, minWidth: 44, boxSizing: 'border-box', borderRadius: '8px', p: 0, cursor: 'pointer', touchAction: 'manipulation',
         border: `1px solid ${alpha(theme.palette.common.white, 0.2)}`, bgcolor: theme.notices.tile, color: 'text.primary', ...theme.typography.h6, fontWeight: 500, lineHeight: 1,
         display: 'flex', alignItems: 'center', justifyContent: 'center', WebkitTapHighlightColor: 'transparent',
+        ...PRESS,
       },
       '& .h5-study-tile:disabled': { opacity: 0.32, cursor: 'default' },
       '& .h5-study-tile[data-wrong]': { borderColor: 'error.main', color: 'error.light', bgcolor: alpha(theme.palette.error.main, 0.18) },

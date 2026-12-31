@@ -19,7 +19,7 @@ import { Feedback, Hint, MinorHeading, Section, failure, useFeedback } from './F
 import { HowItWorks, RowNotes, SettingsPart, SwitchSettingRow, ThingRow } from './SettingRows.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { Icon } from './Icons.jsx';
-import { TOUCH } from './theme.mjs';
+import { TOUCH, PRESS } from './theme.mjs';
 import { useStore } from './use-store.mjs';
 import { shallowEqual } from './store.mjs';
 import { KIND_LABELS, RANGES, refOfNeutral, SERIES, bars, dayName, deviceChoices, duration, kindsLine, lookedText, openTarget, taskRows, tiles, titleLookup } from './usage-time-model.mjs';
@@ -243,7 +243,7 @@ export function UsageTime({ ui, opened, shown, only = 'both' }) {
               </TableHead>
               <TableBody>
                 {days.map(bar => (
-                  <TableRow key={bar.day} hover className="h5-usage-day-row" data-day={bar.day} onClick={() => void showDay(bar.day)} sx={{ cursor: 'pointer' }}>
+                  <TableRow key={bar.day} hover className="h5-usage-day-row" data-day={bar.day} onClick={() => void showDay(bar.day)} sx={{ cursor: 'pointer', ...PRESS }}>
                     <TableCell><ButtonBase onClick={event => { event.stopPropagation(); void showDay(bar.day); }} sx={{ typography: 'body2', minHeight: 32, [TOUCH]: { minHeight: 44 } }}>{dayName(bar.day, t)}</ButtonBase></TableCell>
                     {bar.parts.map(part => <TableCell key={part.key} align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>{duration(part.seconds, t)}</TableCell>)}
                   </TableRow>

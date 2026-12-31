@@ -12,7 +12,7 @@ import { alpha, useTheme } from '@mui/material/styles';
 import { Reveal, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { INPUT_INSIDE, failure } from './Form.jsx';
-import { TOUCH, dense } from './theme.mjs';
+import { TOUCH, dense, PRESS } from './theme.mjs';
 
 // Settings as rows ("Settings rows" in docs/design/settings-rows.md): a part is a small heading over one surface of rows (`SettingsPart`), a setting is
 // one row (`SettingRow`) with its name, at most one dim line and one control; a choice is saved when it is made (`SwitchSettingRow`, `ChoiceRow`,
@@ -290,7 +290,7 @@ export function SwitchSettingRow({ inputId, inputClassName, className, title, ti
   return (
     <SettingRow
       component="label" ref={row.ref} className={['h5-switch-row', className].filter(Boolean).join(' ')} title={title} titleId={titleId} titleClassName="h5-switch-label" desc={desc} descId={descId} side={side}
-      error={row.error} errorId={errorId || `${inputId}-error`} extra={extra} disabled={disabled} sx={{ cursor: off ? 'default' : 'pointer' }} {...rest}
+      error={row.error} errorId={errorId || `${inputId}-error`} extra={extra} disabled={disabled} sx={{ cursor: off ? 'default' : 'pointer', ...PRESS }} {...rest}
       control={(
         <>
           <SavedMark id={`${inputId}-saved`} shown={row.saved} />
@@ -400,6 +400,8 @@ export function ListRow({ title, detail, detailTitle, detailClassName, state = n
       className={['h5-row', className].filter(Boolean).join(' ')} {...rest} onClick={more ? press : undefined}
       sx={[theme => ({
         ...rowSx(theme), display: 'grid', alignItems: 'center', alignContent: 'center', columnGap: 1, cursor: more ? 'pointer' : 'auto',
+        // The row tints while its line is pressed, not for a press on a control or on the block under it.
+        ...(more ? { ...PRESS, '&:active:has(button:active, a:active, input:active, .h5-list-under:active)': { backgroundImage: 'none' } } : null),
         gridTemplateColumns: 'auto minmax(0, 1fr) auto auto auto', gridTemplateAreas: '"name detail state action more"',
         // The name keeps room for a short word; a long state wraps.
         [NARROW]: { columnGap: 0.5, gridTemplateColumns: 'minmax(min(12ch, 40%), 1fr) minmax(0, auto) auto auto', gridTemplateAreas: '"name state action more" "detail detail action more"' },

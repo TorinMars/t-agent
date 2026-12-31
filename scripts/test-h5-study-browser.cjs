@@ -16,6 +16,7 @@
 // server not asked at all), a tile stops it ({type:'stop'}), the speaker reads again; a phone with no English voice uses the server voice when it is ready, else the speaker is
 // disabled with the phone's reason. H5_SHOT_DIR=<dir> saves screenshots.
 const { chromium } = require('playwright');
+const { held } = require('./h5-press-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -413,6 +414,10 @@ const newLearn = (over = {}) => ({ statusCalls: 0, speech: [], speechStatus: REA
     assert.ok(box.bottom < hp.y - 20, `it is clear of the handle: ${JSON.stringify(box)} handle ${JSON.stringify(hp)}`);
     assert.ok(box.height >= 240 && box.height <= 330, `about 260 px for a short word (${box.height})`);
     for (const tile of await page.locator('#h5-study-tiles .h5-study-tile').all()) { const r = await tile.boundingBox(); assert.ok(r.width >= 43.5 && r.height >= 43.5, `a tile is at least 44 px (${r.width} x ${r.height})`); }
+    // A held press tints a tile; released away from it, no letter is taken.
+    const tile = await held(page, page.locator('#h5-study-tiles .h5-study-tile[data-tile]').first(), 'study-tile');
+    assert.match(tile.down, /linear-gradient/, 'a tile tints while held');
+    assert.equal(tile.up, 'none');
     for (const id of ['h5-study-hint', 'h5-study-close']) { const r = await page.locator(`#${id}`).boundingBox(); assert.ok(r.width >= 43.5 && r.height >= 43.5, `${id} is at least 44 px`); }
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no horizontal overflow');
     await shot('first-word');

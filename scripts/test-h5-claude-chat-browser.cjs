@@ -12,6 +12,7 @@
 // SCREENSHOTS=<dir> saves the pictures.
 const assert = require('node:assert/strict');
 const { backCloses } = require('./h5-back-helper.cjs');
+const { held } = require('./h5-press-helper.cjs');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -1507,6 +1508,38 @@ async function reviewed(browser, base, engine, { width, height, zh = false, clas
   await t.context.close();
 }
 
+// A held press: a question's option row and a code block's Copy button show the pressed tint until release; a reply's text shows nothing.
+async function pressed(browser, base, engine, wide) {
+  const linked = { uuid: fx.uuid(970), type: 'assistant', parent_tool_use_id: null, timestamp: new Date(fx.at(50)).toISOString(),
+    message: { id: 'msg_link', role: 'assistant', content: [fx.text('The notes are on [the release page](https://elsewhere.example.com/notes) for more.')] } };
+  Object.assign(engine.chat, { history: [...fx.historyMessages(CWD), linked], events: [], pending: [], queue: [], todos: [], tasks: [], state: 'idle', info: { ...fx.INFO, cwd: CWD } });
+  const t = await openPage(browser, base, wide);
+  const { page } = t;
+  await openChat(t);
+  const name = wide ? 'computer' : 'phone';
+  const copy = await held(page, page.locator('.h5-chat-copy').first(), `copy-${name}`);
+  assert.match(copy.down, /linear-gradient/, 'Copy tints while held');
+  assert.equal(copy.up, 'none', 'and not after release');
+  const answer = page.locator('.h5-chat-answer').filter({ has: page.locator('.h5-chat-copy') }).first();
+  const text = answer.locator('.h5-chat-answer-text p').first();
+  const reply = await held(page, text, '', [answer, answer.locator('.h5-chat-answer-text'), answer.locator('.h5-chat-md').first()]);
+  assert.deepEqual([reply.down, ...reply.others], ['none', 'none', 'none', 'none'], "a reply's text never tints");
+  const web = await held(page, page.getByRole('link', { name: 'the release page' }), `weblink-${name}`);
+  assert.match(web.down, /linear-gradient/, 'a web link of a reply tints while held');
+  assert.equal(web.up, 'none');
+  engine.chat.ask(QUESTIONS);
+  engine.chat.setState('waiting');
+  await page.locator('.h5-chat-submit').waitFor(WAIT);
+  await settled(page);
+  const option = await held(page, page.locator('.h5-chat-option', { hasText: 'pnpm' }), `option-${name}`);
+  assert.match(option.down, /linear-gradient/, 'an option row tints while held');
+  assert.equal(option.up, 'none');
+  engine.chat.resolve(QUESTIONS.id, 'denied');
+  engine.chat.setState('idle');
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+}
+
 async function ownLinks(browser, { wide, app = false, linkedSession = false }) {
   const engine = createEngine({ instanceId: 'vps-id', linkedChat: linkedSession });
   if (!app && !linkedSession) engine.state.terminals.push({ terminal_id: 't2', title: 'Chat two', agent: 'claude', ui: 'chat', session_id: 'sess-2', work_dir: CWD });
@@ -1790,6 +1823,8 @@ async function taskNotice(browser, base, engine, wide) {
     await row(browser, base, engine, { wide: false, width: 320, zh: true, classic: true });
     for (const zh of [false, true]) for (const width of [390, 360, 320]) await dated(browser, base, engine, { width, zh });
     for (const [width, height, zh, classic] of [[1440, 900], [1280, 720], [390, 844], [360, 780], [390, 844, true], [360, 780, true], [320, 640], [1440, 900, false, true], [390, 844, false, true], [320, 640, false, true]]) await reviewed(browser, base, engine, { width, height, zh, classic });
+    await pressed(browser, base, engine, true);
+    await pressed(browser, base, engine, false);
     await ownLinks(browser, { wide: true });
     await ownLinks(browser, { wide: false });
     await ownLinks(browser, { wide: true, app: true });

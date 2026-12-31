@@ -11,7 +11,7 @@ import { Hint } from './Form.jsx';
 import { SettingRow, SettingsPart, SwitchSettingRow } from './SettingRows.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { STRENGTHS, hapticKind, hapticsOn, readStrength, writeStrength } from './key-haptics.mjs';
-import { dense } from './theme.mjs';
+import { dense, PRESS } from './theme.mjs';
 
 // Settings → Touch, sound and vibration ("Vibration on key taps" in docs/design/key-haptics.md): how strongly the page's own keys vibrate on this device
 // (the terminal keyboard, the key row of the bottom bar and the Learn keyboards; key-feedback.mjs plays it). Kept in this browser (key-haptics.mjs),
@@ -68,6 +68,7 @@ function Strengths({ strength, onChoose }) {
               display: 'flex', alignItems: 'center', gap: 2, boxSizing: 'border-box', borderTop: `1px solid ${theme.palette.divider}`, minHeight: theme.settings.radioRow,
               ...dense({ minHeight: theme.settings.pointer.twoLines }), paddingLeft: `${theme.settings.padLeft}px`, paddingRight: `${theme.settings.padRight}px`, cursor: 'pointer',
               backgroundColor: selected ? alpha(theme.palette.primary.main, theme.palette.action.selectedOpacity) : 'transparent',
+              ...PRESS,
             })}
           >
             <Radio edge="start" value={item.id} sx={dense({ paddingTop: 0, paddingBottom: 0 })} slotProps={{ input: { id: `h5-key-haptics-${item.id}`, 'aria-describedby': `h5-key-haptics-${item.id}-note` } }} />
@@ -99,7 +100,7 @@ function TryIt({ strength }) {
               component="button" type="button" key={item.id} className="h5-key-try-key" data-key={item.id} data-fn={item.aria ? '' : undefined}
               aria-label={name} title={item.icon ? name : undefined}
               onPointerDown={event => { if (event.button <= 0) keyTick(strength); }} onClick={event => { if (event.detail === 0) keyTick(strength); }}
-              sx={[KEY, { minWidth: 44, minHeight: 44, px: 1.5 }]}
+              sx={[KEY, { minWidth: 44, minHeight: 44, px: 1.5 }, PRESS]}
             >{item.icon ? <Icon name={item.icon} size={20} /> : item.label}</Box>
           );
         })}

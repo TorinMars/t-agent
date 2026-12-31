@@ -10,7 +10,7 @@ import OutlinedInput from '@mui/material/OutlinedInput';
 import Radio from '@mui/material/Radio';
 import { keep, t, tfill } from '../common.jsx';
 import { Icon } from '../Icons.jsx';
-import { CHAT_TEXT, TOUCH } from '../theme.mjs';
+import { CHAT_TEXT, TOUCH, PRESS } from '../theme.mjs';
 import { column } from './ChatList.jsx';
 import { Markdown, ToolDetail } from './chat-rows.jsx';
 import { toolDetail, toolLabel, toolSummary } from './chat-format.mjs';
@@ -83,7 +83,7 @@ function Option({ multi, on, other = false, onChange, children }) {
   const Control = multi ? Checkbox : Radio;
   return (
     <Box component="label" className={other ? 'h5-chat-option h5-chat-option-other' : 'h5-chat-option'} data-on={on || undefined}
-      sx={theme => ({ display: 'flex', alignItems: 'center', gap: 1.25, cursor: 'pointer', minHeight: 44, px: 1.25, py: 0.5, mb: 0.75, border: 1, borderColor: on ? 'primary.main' : 'divider', bgcolor: on ? 'action.selected' : 'transparent', borderRadius: `${theme.chat.radius.inner}px`, 'html[data-input="pointer"] &': { minHeight: theme.dense.row, paddingTop: '2px', paddingBottom: '2px', marginBottom: '4px' } })}>
+      sx={theme => ({ display: 'flex', alignItems: 'center', gap: 1.25, cursor: 'pointer', minHeight: 44, px: 1.25, py: 0.5, mb: 0.75, border: 1, borderColor: on ? 'primary.main' : 'divider', bgcolor: on ? 'action.selected' : 'transparent', borderRadius: `${theme.chat.radius.inner}px`, 'html[data-input="pointer"] &': { minHeight: theme.dense.row, paddingTop: '2px', paddingBottom: '2px', marginBottom: '4px' }, ...PRESS })}>
       <Control size="small" checked={on} onChange={onChange} sx={{ p: 0, flex: '0 0 auto' }} />
       <Box component="span" sx={{ ...CHAT_TEXT, lineHeight: '20px', minWidth: 0, overflowWrap: 'anywhere' }}>{children}</Box>
     </Box>

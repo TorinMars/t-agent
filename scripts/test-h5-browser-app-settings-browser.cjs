@@ -5,6 +5,7 @@
 // The profile card says where the app is installed and updated from, with the link, in English and Chinese; nothing about updates comes from the server.
 // With SHOT_DIR set it also writes real-size screenshots (computer 1280x800, phone 390x844, dark).
 const { chromium } = require('playwright');
+const { held } = require('./h5-press-helper.cjs');
 const { addShell } = require('./h5-shell-test-script.cjs');
 const { openPluginPage } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
@@ -17,7 +18,7 @@ const CHROME = { browser_id: 'br_ext', kind: 'extension', name: 'Chrome on macOS
 const APP = { browser_id: 'br_app', kind: 'app', name: 'T-Browser', version: '0.1.0', online: true, active: true, last_seen_at: '2026-12-21T09:00:00.000Z' };
 
 async function openPage(browser, { supported = true, installed = true, browsers = [], defaultKind = null, zh = false, viewport = { width: 390, height: 844 }, failDefault = false, remoteAccess = null, computers = null, defaultComputer = null } = {}) {
-  const page = await browser.newPage({ viewport, hasTouch: viewport.width < 600 });
+  const page = await browser.newPage({ viewport, hasTouch: viewport.width < 600, ...(process.env.PRESS_SHOTS ? { deviceScaleFactor: 3 } : {}) });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route('http://app.test/', route => route.fulfill({ contentType: 'text/html', body: html }));
@@ -150,6 +151,10 @@ const shot = async (page, name, section = 'h5-sec-browser-app') => {
       assert.equal(await page.locator('#h5-browser-app-source a').getAttribute('href'), 'https://github.com/TorinMars/t-browser');
       await assertFits(page, 'default');
       await shot(page, 'browser-settings-2-7-phone.png');
+      // A held press tints MUI's Link (the theme gives every one the PRESS tint).
+      const link = await held(page, page.locator('#h5-browser-app-source a'), 'mui-link');
+      assert.match(link.down, /linear-gradient/, 'a Link tints while held');
+      assert.equal(link.up, 'none');
       assert.deepEqual(errors, []);
       await page.close();
     }

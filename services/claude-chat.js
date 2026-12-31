@@ -7,6 +7,7 @@
 //   prepare(taskId, terminalId)      what a process of the session starts with (may throw, e.g. a missing API key): { sessionId, resume, cwd, env,
 //                                    runAs, executable, settings, mcpServers, name, permissionMode, allowDangerouslySkipPermissions, model, effort, backend }
 //   release(taskId, terminalId)      the process of the session ended (the T-Attention token of the start ends)
+//   renameRow(taskId, terminalId, name) -> the title saved (optional): `/rename <name>` renames the row and is not sent to Claude
 //   conversationCleared(taskId, terminalId, id) (optional)  `/clear` moved the row to a new conversation
 //   setSessionId(taskId, terminalId, id), saveSettings(taskId, terminalId, { model, permission_mode, effort }), modeChanged(taskId, terminalId, mode) (optional)
 //   historyFile(taskId, terminalId)  the transcript file, or null
@@ -33,6 +34,7 @@ const { readAttachments, contentOf, fileView } = require('../lib/chat-attachment
 const { createUsage, createTodos, createTasks, cleanProgress } = require('../lib/chat-progress');
 const { readMonitorEvents } = require('../lib/chat-monitor-events');
 const { describeCommands, withPlaces } = require('../lib/chat-commands');
+const { renameCommand } = require('../lib/chat-command-places');
 const { runInWorker } = require('../lib/chat-transcript-worker');
 const { pictureSize, pictureType } = require('../lib/picture-size');
 const { MAX_QUERY } = require('../lib/chat-search');
@@ -237,7 +239,7 @@ function createClaudeChatHost({
       key, taskId: Number(taskId), terminalId: String(terminalId), log: createEventLog({ now, ...logLimits }), listeners: new Set(), closers: new Set(),
       gen: 0, query: null, input: null, starting: false, launch: null, heard: false, signedOut: false,
       state: 'none', error: null, opened: false, turnStartedAt: null, turnActive: false, stateEvents: false,
-      stderr: createStderrTail(), pending: new Map(), queue: [], sent: new Set(), sentQueue: '[]', calls: new Map(), sendNow: false, sendNowTimer: null, moving: null, background: new Map(), info: null, costBase: 0, resumable: false,
+      stderr: createStderrTail(), pending: new Map(), queue: [], sent: new Set(), renames: new Map(), sentQueue: '[]', calls: new Map(), sendNow: false, sendNowTimer: null, moving: null, background: new Map(), info: null, costBase: 0, resumable: false,
       records: new Set(), recycleTimer: null, delta: null, deltaTimer: null, messageIds: new Map(), lastActive: now(),
       shells: new Map(), quiet: 0, usage: null, todos: null, tasks: createTasks(now), commandInfo: { terminal: [], skills: [] }, commandList: null, child: null, leaf: null, leafTimer: null,
     };
@@ -1505,6 +1507,12 @@ function createClaudeChatHost({
     const message = readMessage(body, row.workDir);
     const entry = entryFor(taskId, terminalId);
     ensureInfo(entry, row);
+    // `/rename <name>` is T-Agent's own ("Rename" in docs/design/claude-chat.md): the row is renamed, during a turn and without a process too.
+    const renaming = adapter.renameRow && !message.images.length && !message.files.length ? renameCommand(message.text) : null;
+    if (renaming?.name) {
+      if (!entry.renames.has(message.id)) entry.renames.set(message.id, adapter.renameRow(entry.taskId, entry.terminalId, renaming.name));
+      return { id: message.id, queued: false, renamed: entry.renames.get(message.id) };
+    }
     if (entry.rewinding) throw fail('CHAT_SWITCHING', 409, REWINDING_MESSAGE);
     // The same id again is answered without a second send; one that still waits because no process started asks for the start again.
     const repeated = entry.sent.has(message.id);

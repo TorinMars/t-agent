@@ -11,7 +11,7 @@ const { createActivityStream } = require('../lib/terminal-activity-stream');
 const { repairSpawnHelperPermissions } = require('../lib/node-pty-runtime');
 const { utf8LocaleEnv } = require('../lib/terminal-locale');
 const { clipboardShimEnv } = require('../lib/clipboard-shims');
-const { listSessions, startupCommand, newClaudeCommand, forkClaudeCommand, runningBackground, SESSION_ID, officialModelFlag, sessionFile } = require('../lib/agent-sessions');
+const { listSessions, startupCommand, newClaudeCommand, forkClaudeCommand, runningBackground, SESSION_ID, officialModelFlag, sessionFile, customTitleOf } = require('../lib/agent-sessions');
 const { resolveTerminalUser, userCanEnter, terminalEnvFor } = require('../lib/terminal-user');
 const claudeManaged = require('../lib/claude-managed');
 const { claudeHome, legacyClaudeHome, withoutClaudeEnv, prepareClaudeHome, seedClaudeHome, seedClaudeMd, legacyInstructionExcludes, approveExternalIncludes } = require('../lib/claude-home');
@@ -22,7 +22,7 @@ const { createPresence } = require('../lib/terminal-presence');
 const { createChatSeen } = require('../lib/chat-seen');
 const { reap, reapSync, hangUpSync } = require('../services/terminal-reaper');
 const { sharedClock } = require('../lib/terminal-poll');
-const { createAgentRenamer } = require('../lib/agent-rename');
+const { createAgentRenamer, sanitizeAgentName } = require('../lib/agent-rename');
 const { createTurnEndWatch } = require('../lib/agent-turn-end');
 const notebookFormat = require('../lib/notebook-format');
 const { createRunLog } = require('../lib/attention-run-log');
@@ -502,7 +502,10 @@ function reportHook(taskId, requestedTerminalId, token, event, body, options = {
   // A chat session's conversation id is kept by its host, which hears of a new one from the SDK itself.
   if (event === 'session') return isChatRow(taskId, id) ? 204 : bindReportedSession(Number(taskId), id, body);
   const session = sessions.get(sessionKey(taskId, id));
-  if (session && (event === 'start' || event === 'stop')) followClearedSession(Number(taskId), id, session);
+  if (session && (event === 'start' || event === 'stop')) {
+    followClearedSession(Number(taskId), id, session);
+    followCustomNameOnHook(Number(taskId), id, session);
+  }
   const chat = !session && chatHost ? chatHost.get(Number(taskId), id) : null; // the hooks of a Claude chat process
   const activity = session ? session.activity : chat && chat.activity;
   if (!activity) return 404;
@@ -540,12 +543,52 @@ const MAX_TERMINAL_TITLE = 40;
 // Every open page (computer or phone) and other Clients share the same terminals; only one client at a time may be attached to each (see handleWs).
 // Terminals whose ids start with "h5-" were phone-only shells from earlier versions: they are no longer listed.
 
+// A `/rename` done inside Claude also reaches a terminal the person named ("Rename reaches the agent" in docs/design/terminals.md). Claude fires no hook for
+// it, so the session's custom title is compared with the one seen last (runtime only: the first look after a restart of the server only records). Names
+// T-Agent itself set are never adopted back, so a rename made here is not reverted by an older one that was still being typed.
+const customNames = new Map(); // session key -> { custom: the custom title seen last (null: not looked yet), own: names set here since }
+function customNameEntry(key) {
+  if (!customNames.has(key)) customNames.set(key, { custom: null, own: new Set() });
+  return customNames.get(key);
+}
+function rememberOwnName(taskId, id, title) {
+  const { own } = customNameEntry(sessionKey(taskId, id));
+  own.add(title);
+  try { own.add(cleanTitle(sanitizeAgentName(title))); } catch { /* nothing typeable */ }
+}
+// `custom`: the custom title of the session the terminal runs now ('' for none). -> the name the row took, else null.
+function followCustomName(taskId, id, row, custom) {
+  const key = sessionKey(taskId, id);
+  if (agentRenames.pending(key)) return null;
+  const seen = customNameEntry(key);
+  if (seen.custom === null) { seen.custom = custom; return null; }
+  if (!custom || custom === seen.custom) return null; // none, or carried over (after /clear too)
+  seen.custom = custom;
+  const name = cleanTitle(custom);
+  if (name === row.title) { seen.own.clear(); return null; }
+  if (seen.own.has(name)) return null;
+  seen.own.clear();
+  if (!row.title_custom || !name) return null;
+  db.prepare('UPDATE task_terminals SET title = ? WHERE task_id = ? AND terminal_id = ?').run(name, Number(taskId), id);
+  sessionNames.delete(Number(taskId));
+  activityStream.notify();
+  return name;
+}
+// The same on a turn's start and end: one session file is read.
+function followCustomNameOnHook(taskId, id, live) {
+  const row = prepared("SELECT t.title, t.title_custom, t.agent_session_id, COALESCE(t.work_dir, k.work_dir) AS work_dir FROM task_terminals t JOIN tasks k ON k.id = t.task_id WHERE t.task_id = ? AND t.terminal_id = ? AND t.agent = 'claude' AND COALESCE(t.ui, '') != 'chat'").get(Number(taskId), id);
+  const sessionId = row && liveAgentSessionId(live, row.agent_session_id);
+  if (!sessionId) return;
+  const file = sessionFile('claude', row.work_dir || os.homedir(), sessionHome('claude'), sessionId);
+  if (file) followCustomName(taskId, id, row, customTitleOf(file));
+}
+
 // Agent terminals show the name of their session (unless the person named the terminal: title_custom), read from the agent's own files on every listing so a rename done inside Claude follows.
 // Sessions are read per directory: each terminal keeps the directory it was started in (terminalWorkDir), which may differ from the task's current one.
 // `names` (a Map, optional) gets terminal id -> session name for every terminal that shows its session's name.
 // A row of an agent this server does not know (an old 'codex' or 'opencode' row) is listed as a plain terminal.
 function withAgentSessions(taskId, rows, names) {
-  const meta = prepared("SELECT t.terminal_id, t.agent, t.backend, t.agent_session_id, t.agent_started_at, t.title_custom, t.ui, t.view_chosen, t.start_command, COALESCE(t.work_dir, k.work_dir) AS work_dir FROM task_terminals t JOIN tasks k ON k.id = t.task_id WHERE t.task_id = ? AND t.agent = 'claude' ORDER BY t.rowid").all(taskId);
+  const meta = prepared("SELECT t.terminal_id, t.title, t.agent, t.backend, t.agent_session_id, t.agent_started_at, t.title_custom, t.ui, t.view_chosen, t.start_command, COALESCE(t.work_dir, k.work_dir) AS work_dir FROM task_terminals t JOIN tasks k ON k.id = t.task_id WHERE t.task_id = ? AND t.agent = 'claude' ORDER BY t.rowid").all(taskId);
   if (!meta.length) return rows;
   const lists = new Map();
   const sessionsOf = (agent, dir) => {
@@ -560,6 +603,13 @@ function withAgentSessions(taskId, rows, names) {
     const backend = agentBackends.isBackend(item.backend) ? { backend: item.backend } : {}; // the backend a Claude terminal runs on, for the page's badge
     if (item.ui === 'chat') backend.ui = 'chat';
     else if (maySwitchByItself(taskId, row.terminal_id, item)) backend.chat_auto = true; // the page moves it to the chat when the person opens it
+    if (item.ui !== 'chat') {
+      // The session the live shell really runs (after /clear, the cleared one).
+      const running = liveAgentSessionId(sessions.get(sessionKey(taskId, row.terminal_id)), item.agent_session_id);
+      const found = running && sessionsOf(item.agent, item.work_dir).find(entry => entry.id === running);
+      const taken = running && followCustomName(taskId, row.terminal_id, item, found?.custom_title || '');
+      if (taken) return { ...row, agent: item.agent, ...backend, title: taken };
+    }
     if (item.title_custom) return { ...row, agent: item.agent, ...backend }; // a name the person gave (at creation or by a rename) wins over the session's name
     const session = item.agent_session_id && sessionsOf(item.agent, item.work_dir).find(entry => entry.id === item.agent_session_id);
     if (session && names) names.set(row.terminal_id, session.title);
@@ -940,6 +990,12 @@ const chatAdapter = {
     db.prepare("UPDATE task_terminals SET agent_session_id = ? WHERE task_id = ? AND terminal_id = ? AND ui = 'chat'").run(sessionId, Number(taskId), id);
     sessionNames.delete(Number(taskId));
   },
+  renameRow(taskId, id, name) {
+    const { title } = renameTerminal(Number(taskId), id, name);
+    sessionNames.delete(Number(taskId));
+    notifyActivity();
+    return title;
+  },
   // `/clear` in the chat: the person is asked to name the new session ("Asking for a name after /clear" in docs/design/terminals.md).
   conversationCleared(taskId, id, sessionId) {
     if (!isChatRow(taskId, id)) return;
@@ -1264,7 +1320,10 @@ function renameTerminal(taskId, value, requestedTitle) {
     const row = db.prepare('SELECT agent FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(taskId, id);
     // The agent in a running Claude terminal is renamed too (typed at once, or after a permission question is answered).
     if (isChatRow(taskId, id)) chats().rename(Number(taskId), id, title).catch(error => console.warn(`[terminal] a Claude chat was renamed here, but not in its conversation: ${error.message}`));
-    else if (row && KNOWN_AGENTS.has(row.agent)) agentRenames.request(sessionKey(taskId, id), row.agent, title);
+    else if (row && KNOWN_AGENTS.has(row.agent)) {
+      rememberOwnName(taskId, id, title);
+      agentRenames.request(sessionKey(taskId, id), row.agent, title);
+    }
     // A name ends the request to name the session after /clear (a chat row has no shell). The rename makes Claude write the new session's `custom-title` into its transcript, so the
     // terminal may move to that session now, or a moment later (the file is written after the typed command): checked again twice.
     endNamingRequest(taskId, id);

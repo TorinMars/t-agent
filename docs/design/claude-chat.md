@@ -150,6 +150,12 @@ A rename of a chat row keeps the rules of a terminal's (`cleanTitle`, the name i
 `renameSession` with a `sessionStore` that appends to the transcript of the session's own Claude home (the SDK's own lookup uses the server process's
 home), whether a process runs or not. A conversation without a file yet gets the name at its start (`--name`).
 
+`/rename <name>` (alias `/name`) without attachments is answered by T-Agent for every sender (page, `tcli session send`, which adds no origin line to it,
+scheduled prompts): the row is renamed as above, during a turn and with no process too, nothing goes to Claude, and the answer is
+`{ id, queued: false, renamed }`. The page shows "Session renamed" and no message row; the bare command opens "Name this session" (its Cancel sends nothing). A
+linked engine without the capability `terminal:claude-chat-rename` keeps these words for Claude. Tests: `test/claude-chat-host.test.js`,
+`test/claude-chat-routes.test.js`, `scripts/test-h5-name-ask-browser.cjs`.
+
 ### What is on the command line
 
 The hook token and the server's address travel in the environment, as for terminals. The injected settings and the MCP servers go to Claude Code over stdin

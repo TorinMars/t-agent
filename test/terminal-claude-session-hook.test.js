@@ -338,6 +338,44 @@ test('/resume and startup still rebind the terminal; reopening then resumes that
   terminal.controlSession(task.id, 'delete', row.terminal_id);
 });
 
+test('a /rename done inside Claude reaches a named terminal; names set in T-Agent are not taken back', () => {
+  terminal.setHookEndpoint('http://127.0.0.1:9/hooks/terminal-activity');
+  const row = terminal.createTerminal(task.id, { agent: 'claude', title: 'Given' });
+  const id = boundSession(row.terminal_id);
+  const listed = () => terminal.listTerminals(task.id).find(item => item.terminal_id === row.terminal_id).title;
+  const stored = () => db.prepare('SELECT title FROM task_terminals WHERE terminal_id = ?').get(row.terminal_id).title;
+  const named = title => `${JSON.stringify({ type: 'custom-title', customTitle: title })}\n`;
+  const inside = (title, session = id) => fs.appendFileSync(sessionFile(session), named(title));
+  fs.mkdirSync(claudeFolder, { recursive: true });
+  fs.writeFileSync(sessionFile(id), named('Older'));
+  assert.equal(listed(), 'Given', 'the first look only records');
+  inside('Renamed inside');
+  assert.equal(listed(), 'Renamed inside');
+  assert.equal(stored(), 'Renamed inside');
+  // A rename in T-Agent: the transcript does not change yet, then shows an older name T-Agent set, then the person's own.
+  terminal.renameTerminal(task.id, row.terminal_id, 'First here');
+  terminal.renameTerminal(task.id, row.terminal_id, 'Second here');
+  assert.equal(listed(), 'Second here');
+  inside('First here');
+  assert.equal(listed(), 'Second here');
+  inside('Second here');
+  assert.equal(listed(), 'Second here');
+
+  // The live shell after /clear: the cleared session is followed; a name carried over is no rename, another one is. A turn's end is enough to see it.
+  const pty = open(task.id, row.terminal_id);
+  const token = pty.options.env.TA_HOOK_TOKEN;
+  const cleared = '0f0e0d0c-1111-4222-8333-4444555566c1';
+  assert.equal(terminal.reportHook(task.id, row.terminal_id, token, 'session', { session_id: cleared, source: 'clear', cwd: task.work_dir }), 204);
+  terminal.patchTerminal(task.id, row.terminal_id, { dismiss_naming: true });
+  fs.writeFileSync(sessionFile(cleared), named('Second here'));
+  assert.equal(listed(), 'Second here');
+  inside('After the clear', cleared);
+  terminal.reportHook(task.id, row.terminal_id, token, 'stop');
+  assert.equal(stored(), 'After the clear');
+  terminal.controlSession(task.id, 'delete', row.terminal_id);
+  for (const session of [id, cleared]) fs.rmSync(sessionFile(session), { force: true });
+});
+
 test('only Claude terminals take a session report', () => {
   terminal.setHookEndpoint('http://127.0.0.1:9/hooks/terminal-activity');
   const plain = terminal.createTerminal(task.id);

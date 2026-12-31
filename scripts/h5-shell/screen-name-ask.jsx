@@ -1,6 +1,7 @@
 // "Name this session": the dialog that asks for a name after Claude's `/clear` ("Asking for a name after /clear" in docs/design/terminals.md). The server puts a
 // naming request on the terminal (`naming_requests` of the activity feed); h5.js opens this dialog when the page shows that terminal (a banner with "Name" when it
-// shows another) and keeps `state.nameAsk` = { key, sourceKey, taskId, terminalId, taskTitle, engine }. "Name" is the terminal's ordinary rename
+// shows another) and keeps `state.nameAsk` = { key, sourceKey, taskId, terminalId, taskTitle, engine, manual? }. `manual`: the person asked (a bare `/rename` in a chat), so the
+// feed does not close it and "Cancel" sends nothing. "Name" is the terminal's ordinary rename
 // (`ui.actions.nameAskSave`: PATCH …/terminals/:id, which also types /rename into Claude); Skip and Escape end the request without a name
 // (`ui.actions.nameAskSkip`), and so does a press outside while the field is empty; typed text is kept from a press outside. (The tap that opens the dialog
 // cannot count as one: MUI takes a backdrop click only when the press began on the backdrop.) The dialog follows "One dialog pattern" in docs/design/page-dialogs.md: a centred `xs` form, Skip first, Name contained.
@@ -48,7 +49,7 @@ function Ask({ ask, ui, held }) {
       <DialogTitle id="h5-name-ask-title">{t('Name this session')}</DialogTitle>
       <DialogContent>
         <DialogContentText id="h5-name-ask-text" variant="body2" sx={{ mb: ask.taskTitle ? 0.25 : 2 }}>
-          {t('The conversation was cleared. Give the new session a name.')}
+          {t(ask.manual ? 'Give this session a new name.' : 'The conversation was cleared. Give the new session a name.')}
         </DialogContentText>
         {ask.taskTitle ? (
           <DialogContentText id="h5-name-ask-task" variant="body2" color="text.secondary" translate="no" sx={{ mb: 2 }}>
@@ -61,7 +62,7 @@ function Ask({ ask, ui, held }) {
         {error ? <DialogError id="h5-name-ask-error">{error}</DialogError> : null}
       </DialogContent>
       <DialogActions>
-        <Button id="h5-name-ask-skip" type="button" disabled={busy} onClick={skip} sx={{ minHeight: 44 }}>{t('Skip')}</Button>
+        <Button id="h5-name-ask-skip" type="button" disabled={busy} onClick={skip} sx={{ minHeight: 44 }}>{t(ask.manual ? 'Cancel' : 'Skip')}</Button>
         <Button id="h5-name-ask-save" type="submit" variant="contained" disabled={busy} sx={{ minHeight: 44 }}>{t('Name')}</Button>
       </DialogActions>
     </Dialog>

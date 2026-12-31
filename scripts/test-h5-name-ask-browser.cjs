@@ -50,7 +50,7 @@ async function openPage(browser, wide) {
     window.WebSocket.CONNECTING = 0;
   });
   // The fake engine: the terminals, the open naming requests ({ terminal id: { session_id, at } }) and what the PATCH route was sent.
-  const server = { terminals: baseTerminals(), naming: {}, patches: [], failSave: false };
+  const server = { terminals: baseTerminals(), naming: {}, patches: [], messages: [], failSave: false };
   await page.route(`${ORIGIN}/**`, async route => {
     const url = new URL(route.request().url());
     const method = route.request().method();
@@ -78,6 +78,13 @@ async function openPage(browser, wide) {
       if (chat[1] === '/history') return json({ messages: [], next: null });
       if (chat[1] === '/commands') return json({ commands: [], known: 'session' });
       if (chat[1] === '/events') return route.fulfill({ status: 200, contentType: 'text/event-stream', body: 'retry: 1000\n\n: open\n\n' });
+    }
+    if (chat && method === 'POST' && chat[1] === '/messages') {
+      const { id, text } = route.request().postDataJSON();
+      server.messages.push(text);
+      const title = text.replace(/^\/rename /, '');
+      server.terminals.find(item => item.terminal_id === 'ch1').title = title;
+      return json({ id, queued: false, renamed: title }, 202);
     }
     const patch = pathname.match(/^\/api\/tasks\/1\/terminals\/([^/]+)$/);
     if (patch && method === 'PATCH') {
@@ -242,6 +249,29 @@ async function checks(t) {
   await dialog(page).waitFor({ state: 'detached', ...SHORT });
   assert.deepEqual(server.patches, [['ch1', { title: 'Chat name' }]], `${size}: the chat row is renamed`);
   await page.waitForFunction(() => (document.getElementById('h5-session-name') || {}).textContent === 'Chat name', null, SHORT);
+
+  // 8. `/rename <name>` typed in the chat box: a short capsule, the new name in the header, no pending message. A bare `/rename` opens the dialog, which
+  // no request closes and whose Cancel sends nothing.
+  const box = page.locator('#h5-translate-input');
+  const send = async text => { await box.fill(text); await press(page.locator('#h5-translate-send')); };
+  server.patches.length = 0;
+  await send('/rename Typed name');
+  await page.waitForFunction(() => (document.getElementById('h5-session-name') || {}).textContent === 'Typed name', null, SHORT);
+  await page.getByText('Session renamed').waitFor(SHORT);
+  assert.deepEqual(server.messages, ['/rename Typed name'], `${size}: the engine renames`);
+  assert.equal(await page.locator('.h5-chat-scroll [data-key^="u:"]').count(), 0, `${size}: no message row`);
+  assert.equal(await box.inputValue(), '', `${size}: the box is empty`);
+  await send('/name');
+  await dialog(page).waitFor(SHORT);
+  await settled(page);
+  await page.waitForTimeout(1500); // a snapshot of the feed without requests arrives
+  assert.equal(await dialog(page).count(), 1, `${size}: the feed does not close a dialog the person opened`);
+  assert.equal((await page.locator('#h5-name-ask-skip').textContent()).trim(), 'Cancel');
+  assert.equal(await page.locator('#h5-name-ask-input').evaluate(node => document.activeElement === node), true, `${size}: the field has the focus`);
+  await press(page.locator('#h5-name-ask-skip'));
+  await dialog(page).waitFor({ state: 'detached', ...SHORT });
+  assert.deepEqual(server.patches, [], `${size}: Cancel sends nothing`);
+  assert.equal(server.messages.length, 1, `${size}: a bare command is not sent`);
 }
 
 (async () => {

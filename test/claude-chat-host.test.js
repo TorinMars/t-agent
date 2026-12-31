@@ -881,6 +881,27 @@ test('a name given before the conversation has a file is written when it does; a
   t.host.dispose();
 });
 
+test('/rename and /name rename the row and never reach Claude, during a turn and with no process', async () => {
+  const renamed = [];
+  const t = setup({ adapter: { renameRow: (taskId, id, name) => { renamed.push([id, name]); return name; } } });
+  assert.deepEqual(await t.say('/rename Before the start'), { id: 'm1', queued: false, renamed: 'Before the start' });
+  assert.equal(t.sdk.queries.length, 0, 'no process is started');
+  await t.say('hi');
+  const query = t.sdk.last();
+  query.init();
+  await until(() => query.received.length === 1, 'the first message');
+  assert.equal((await t.say('/name  During a turn ', 'a', { id: 'again' })).renamed, 'During a turn');
+  assert.equal((await t.say('/rename During a turn', 'a', { id: 'again' })).renamed, 'During a turn');
+  assert.deepEqual(renamed, [['a', 'Before the start'], ['a', 'During a turn']], 'a repeated id renames once');
+  assert.equal(t.host.snapshot(1, 'a').queue.length, 0);
+  assert.equal(query.received.length, 1, 'only the first message');
+  // Bare, or not the command: it is a message as before.
+  await t.say('/rename');
+  await t.say('/renamed x');
+  assert.equal(renamed.length, 2);
+  t.host.dispose();
+});
+
 test('a crashed process stops the session, and the next message resumes it', async () => {
   const t = setup();
   const events = t.watch();

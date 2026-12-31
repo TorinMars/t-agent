@@ -462,6 +462,19 @@ test('/clear in a chat asks for a name in the activity feed; a name, Skip, close
   }
 });
 
+test('/rename sent to a chat renames the row, from the page and from T-Agent itself; nothing goes to Claude', async () => {
+  const task = newTask('Slash rename');
+  const chat = await newChat(task.id);
+  const listed = async () => (await call('GET', `${api(task.id)}/terminals`)).body.find(row => row.terminal_id === chat.terminal_id).title;
+  const count = sdk.queries.length;
+  const answered = await call('POST', `${chatUrl(task.id, chat.terminal_id)}/messages`, { id: 'r1', text: '/rename Release notes' });
+  assert.deepEqual([answered.status, answered.body], [202, { id: 'r1', queued: false, renamed: 'Release notes' }]);
+  assert.equal(await listed(), 'Release notes');
+  host.submit(task.id, chat.terminal_id, { id: 'r2', text: '/name From a schedule' }, 'schedule');
+  assert.equal(await listed(), 'From a schedule');
+  assert.equal(sdk.queries.length, count, 'no process was started');
+});
+
 test('reading the plan usage does not touch a live chat query', async () => {
   const task = newTask('Usage');
   const chat = await newChat(task.id);

@@ -251,9 +251,9 @@ const openScreen = (page, name) => page.evaluate(view => window.H5UI.actions.ope
       await page.locator('#h5-learn-spell-input').waitFor();
       await tapKeys(page, 'deploy');
       await page.locator('#h5-learn-feedback[data-correct="true"]').waitFor();
+      const summaries = mock.gets(/\/summary$/).length;
       await page.locator('#h5-learn-grade-good').tap();
       await page.locator('#h5-learn-done').waitFor();
-      const summaries = mock.gets(/\/summary$/).length;
       assert.match(await text(page, '#h5-learn-done'), /^Round done 3 answered · 1 right · 1 almost/);
       assert.deepEqual(await page.locator('#h5-learn-done-bar > *').evaluateAll(els => els.map(el => el.dataset.kind)), ['right', 'almost', 'again']);
       assert.equal(await page.locator('#h5-learn-done-bar').getAttribute('aria-label'), '1 right, 1 almost, 1 again');
@@ -261,7 +261,8 @@ const openScreen = (page, name) => page.evaluate(view => window.H5UI.actions.ope
       assert.deepEqual(await texts(page, '.h5-learn-work-row'), ['extension You wrote extention Almost', 'temporarily Learned in parts Keeps slipping']);
       await page.locator('#h5-learn-break').waitFor();
       assert.equal(await text(page, '#h5-learn-break'), '24 min today. A short break now helps you remember more.');
-      assert.ok(summaries >= 2, 'the summary is read when the round ends');
+      // The page reads it after Round done is shown; the break note above comes from its answer.
+      assert.ok(mock.gets(/\/summary$/).length > summaries, 'the summary is read when the round ends');
       assert.equal(await contained(page, '#h5-learn-finish'), true);
       assert.equal(await text(page, '#h5-learn-finish'), 'Back to Learn');
       assert.equal(await text(page, '#h5-learn-again'), 'Next round');

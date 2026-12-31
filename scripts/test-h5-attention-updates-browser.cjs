@@ -17,8 +17,18 @@ const SHOTS = process.env.H5_SHOT_DIR || '';
 const MINUTE = 60000;
 const pageErrors = [];
 
+// A row of less than a day is meant to be of today: just after midnight it stays at the start of the day instead of falling into yesterday.
+const ago = minutes => {
+  const at = Date.now() - minutes * MINUTE;
+  return new Date(minutes < 1440 ? Math.max(at, new Date().setHours(0, 0, 0, 0)) : at).toISOString();
+};
+// "Dec 24" this year, "Dec 30, 2026" for a day of another year: the year is expected only then.
+const dayPattern = value => {
+  const year = new Date(value).getFullYear();
+  return `[A-Z][a-z]{2} \\d+${year === new Date().getFullYear() ? '' : `, ${year}`}`;
+};
 const update = (id, minutes, title, text, extra = {}) => ({
-  id, at: new Date(Date.now() - minutes * MINUTE).toISOString(), title, text, link: null, level: 'update', read: false,
+  id, at: ago(minutes), title, text, link: null, level: 'update', read: false,
   from: { name: 'TAGENT-1224', instance_id: 'i1', engine_name: 'T01', task_id: '1', terminal_id: 't1' }, ...extra,
 });
 const freshUpdates = () => [
@@ -109,7 +119,7 @@ async function pointerChecks(browser) {
   assert.equal(await rows(page).count(), 3);
   for (const id of [9, 8, 7]) assert.equal(await height(rowOf(page, id).locator('.h5-update-open')), 32, 'one line');
   assert.match(await rowOf(page, 9).locator('.h5-update-time').textContent(), /^\d\d:\d\d$/);
-  assert.match(await rowOf(page, 7).locator('.h5-update-time').textContent(), /^[A-Z][a-z]{2} \d+, \d\d:\d\d$/);
+  assert.match(await rowOf(page, 7).locator('.h5-update-time').textContent(), new RegExp(`^${dayPattern(db.updates.find(entry => entry.id === 7).at)}, \\d\\d:\\d\\d$`));
   assert.equal(await rowOf(page, 8).locator('.h5-update-urgent').textContent(), 'Urgent');
   assert.ok((await rowOf(page, 8).locator('.h5-update-from').evaluate(node => node.getBoundingClientRect().width)) <= 180);
   await shot(page, 'updates-unread-1440.png');

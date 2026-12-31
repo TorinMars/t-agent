@@ -16,6 +16,9 @@ interface Host {
     fun deleteBackward()
     fun enter(action: Int?)
 
+    /** Moves the field's cursor by [steps] characters, negative to the left. */
+    fun moveCursor(steps: Int)
+
     /** Writes the English word being typed as composing text, in place of what was written before. */
     fun compose(word: String)
 
@@ -61,6 +64,9 @@ class KeyboardController(
     var preedit = ""
         private set
     var candidates: List<String> = emptyList()
+        private set
+    /** A letter of the pinyin is being put right; the candidate bar shows the letters instead. */
+    var edit: PinyinEdit? = null
         private set
 
     val secure get() = field.secure
@@ -111,6 +117,7 @@ class KeyboardController(
     fun open(start: Language?) {
         touched = false
         if (start == null || start == language) return
+        edit = null
         endWord()
         if (composing) commitRaw()
         language = start
@@ -120,6 +127,7 @@ class KeyboardController(
 
     /** A field got the focus. Anything still being composed for the last one is dropped. */
     fun start(next: Field) {
+        edit = null
         endWord()
         closeDouble = false
         closeSingle = false
@@ -136,6 +144,7 @@ class KeyboardController(
 
     fun letter(letter: Char) {
         touched = true
+        if (typeIntoEdit(letter)) return
         // A capital in Chinese mode goes straight into the field, after what is composed.
         val capital = shift != Shift.OFF
         if (capital && composing) flush()
@@ -162,6 +171,7 @@ class KeyboardController(
 
     /** The key left of z: shift, or a syllable break while pinyin is composed. */
     fun shiftOrBreak() {
+        if (typeIntoEdit('\'')) return
         if (!breaks) tapShift()
         else engine()?.let {
             it.processKey('\''.code)
@@ -182,6 +192,7 @@ class KeyboardController(
     }
 
     fun delete() {
+        if (deleteInEdit()) return
         val engine = engine()
         if (word.isNotEmpty()) {
             word = word.dropLast(1)
@@ -202,6 +213,7 @@ class KeyboardController(
     }
 
     fun space() {
+        edit = null
         if (composing) pick(0) else {
             endWord()
             host.commit(" ")
@@ -210,6 +222,7 @@ class KeyboardController(
     }
 
     fun enter() {
+        edit = null
         if (composing) commitRaw() else {
             endWord()
             host.enter(field.action)
@@ -220,6 +233,7 @@ class KeyboardController(
     fun toggleLanguage() {
         if (secure) return
         touched = true
+        edit = null
         endWord()
         if (composing) commitRaw()
         language = if (language == Language.CHINESE) Language.ENGLISH else Language.CHINESE
@@ -249,6 +263,7 @@ class KeyboardController(
     }
 
     fun pick(index: Int) {
+        edit = null
         if (word.isNotEmpty()) {
             val chosen = candidates.getOrNull(index) ?: return
             word = ""
@@ -289,6 +304,7 @@ class KeyboardController(
     }
 
     fun toggleGrid() {
+        edit = null
         grid = !grid && composing
         engine()?.let { if (composing) candidates = it.candidates(if (grid) GRID_CANDIDATES else BAR_CANDIDATES) }
         onChange()
@@ -296,12 +312,98 @@ class KeyboardController(
 
     /** Commits what is composed with the first candidates. */
     private fun flush() {
+        edit = null
         endWord()
         val engine = engine() ?: return
         var rounds = 0
         while (composing && rounds++ < MAX_PARTS && candidates.isNotEmpty() && engine.select(0)) read(engine)
         if (composing) commitRaw()
         grid = false
+    }
+
+    /** Starts putting the pinyin right, with the letter [fromEnd] places before the last one selected. */
+    fun editPinyin(fromEnd: Int) {
+        val engine = engine() ?: return
+        if (!pinyin || !composing) return
+        val input = engine.input()
+        val start = editableStart(preedit, input)
+        if (start >= input.length) return
+        touched = true
+        if (grid) {
+            grid = false
+            candidates = engine.candidates(BAR_CANDIDATES)
+        }
+        edit = PinyinEdit(input, start, (input.length - 1 - fromEnd).coerceIn(start, input.length - 1))
+        onChange()
+    }
+
+    /**
+     * A finger dragged sideways over the keys: [steps] characters, negative to the left; 0 as the drag begins. While pinyin is composed it moves the
+     * selected letter instead, from the end; an English word ends as it is first.
+     */
+    fun dragCursor(steps: Int) {
+        touched = true
+        if (composing) {
+            if (edit == null) editPinyin(0)
+            val now = edit ?: return
+            val last = if (now.caret) now.input.length else now.input.length - 1
+            val at = (now.at + steps).coerceIn(now.start, last)
+            if (at == now.at) return
+            edit = now.copy(at = at)
+            onChange()
+            return
+        }
+        if (word.isNotEmpty()) {
+            endWord()
+            onChange()
+        }
+        if (steps != 0) host.moveCursor(steps)
+    }
+
+    /** A tap on a letter of the editor: it is selected, and the selected one leaves editing. */
+    fun selectLetter(index: Int) {
+        val now = edit ?: return
+        if (index !in now.start until now.input.length) return
+        edit = if (!now.caret && now.at == index) null else now.copy(at = index, caret = false)
+        onChange()
+    }
+
+    fun finishEdit() {
+        if (edit == null) return
+        edit = null
+        onChange()
+    }
+
+    // A key typed while editing takes the selected letter's place, or goes in at the caret, and editing ends.
+    private fun typeIntoEdit(letter: Char): Boolean {
+        val now = edit ?: return false
+        val engine = engine() ?: return false
+        edit = null
+        engine.replaceInput(now.input.substring(0, now.at) + letter + now.input.substring(if (now.caret) now.at else now.at + 1))
+        read(engine)
+        onChange()
+        return true
+    }
+
+    private fun deleteInEdit(): Boolean {
+        val now = edit ?: return false
+        val engine = engine() ?: return false
+        val at = if (now.caret) now.at - 1 else now.at
+        if (at < now.start) return true
+        val input = now.input.removeRange(at, at + 1)
+        if (input.length <= now.start) {
+            // The last letter: what was chosen before it goes in, and nothing is composed any more.
+            val chosen = preedit.dropLastWhile { pinyinKey(it) || it == ' ' }
+            if (chosen.isNotEmpty()) host.commit(chosen)
+            engine.clear()
+            read(engine)
+        } else {
+            engine.replaceInput(input)
+            read(engine)
+            if (composing) edit = PinyinEdit(input, editableStart(preedit, input), at, caret = true)
+        }
+        onChange()
+        return true
     }
 
     /** The letters as typed (what Enter does in librime). */
@@ -318,7 +420,10 @@ class KeyboardController(
     private fun read(engine: InputEngine) {
         engine.takeCommit()?.let(host::commit)
         preedit = engine.preedit()
-        if (preedit.isEmpty()) grid = false
+        if (preedit.isEmpty()) {
+            grid = false
+            edit = null
+        }
         candidates = if (preedit.isEmpty()) emptyList() else engine.candidates(if (grid) GRID_CANDIDATES else BAR_CANDIDATES)
     }
 

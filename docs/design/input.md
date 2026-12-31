@@ -50,13 +50,46 @@ While a word is typed in English mode, the candidate bar completes it (prototype
 
 ## Swipe up for symbols (Android)
 
-On the letters page a swipe up on a letter types its symbol; a tap types the letter. Each letter shows its symbol small and dim at its top; past the threshold the symbol stands large above the key, and sliding back down returns to the letter.
+On the letters page a swipe up on a letter types its symbol; a tap types the letter. Each letter shows its symbol small and dim at its top; past the threshold the key bubble changes to the symbol, and sliding back down returns to the letter.
 
 - `q` to `p`: `1` to `0`; `a @`, `s #`, `d $`, `f _`, `g &`, `h -`, `j +`, `k (`, `l )`; `z *`, `x "`, `c '`, `v :`, `b ;`, `n !`, `m ?` (`core/Rows.kt`).
 - Chinese mode types the full-width brackets, colon, semicolon, exclamation and question marks, and curly quotes that open and close in turn (from the opening one in each new field). Digits and the other signs are the same in both.
 - What is composed goes in first, as with the symbols page: pinyin with its first candidate, an English word as typed.
 - A swipe is 18dp up or more, and more up than sideways. A letter is typed when the finger lifts, or as soon as another key goes down, so fast typing keeps its order.
 - Password fields: the same; nothing is learned.
+
+## The key bubble (Android)
+
+The owner's request (2026-12-31). A key that types a character shows it large above itself while the finger is down.
+
+- **Which keys:** letters (as on the cap: capitals with shift on) and the symbol and digit keys, comma and full stop included. Never Space, Shift, Delete, Enter, ?123 and ABC, 123 and #+=, CN/EN.
+- **When it goes:** when the finger lifts, but not before 70 ms (`core/BubbleHold.kt`), so that a fast tap is seen; at once when the touch is taken away, the key is removed or the keyboard is hidden. A new press takes the bubble over at once. It changes nothing about when a key types.
+- **Drawing** (`ime/KeyBubble.kt`): one view in the keyboard's overlay, not a window; it stays inside the screen at the edge keys.
+- **Password fields:** shown only when the system setting that shows typed password characters is on (`Settings.System.TEXT_SHOW_PASSWORD`). Nothing typed is logged or stored.
+
+## Editing the pinyin (Android)
+
+The owner's request (2026-12-31): put one mistyped letter right without deleting back to it.
+
+- **Start:** while pinyin is composed, a tap on the pinyin line selects the letter nearest the finger (counted from the end of the line).
+- **The editor** takes the candidate bar's place, at the same height: the typed keys as large cells that scroll sideways, the selected one filled, and "Done". A tap on another letter selects it; a tap on the selected one, or on "Done", leaves editing.
+- **A letter key** (or the "'" key) takes the selected letter's place and editing ends; the candidates of the whole corrected input are back.
+- **Delete** removes the selected letter and leaves a caret: the next key goes in there and ends editing, Delete again removes the letter before it. Removing the last letter ends the composition (a part chosen before it goes into the field).
+- **Space, Enter, symbols, page, language and another field** leave editing, then do what they always do.
+- **Chosen parts** (a candidate that covered only the start) are not edited: only the keys after them are shown.
+- **How:** the selection is in `KeyboardController` (`core/PinyinEdit.kt`); the engine's caret stays at the end and an edit sets the whole raw input (librime `set_input`, which keeps what was chosen before the first changed key). Nothing typed is logged.
+
+## Moving the cursor (Android)
+
+The owner's request (2026-12-31): a sideways swipe on the keyboard moves the cursor.
+
+- **Start:** a drag from a letter key or the space bar that goes 24dp, more sideways than up or down (`core/CursorDrag.kt`). From then on every 10dp is one character, both ways, anywhere over the keyboard, with a light tick each, until the finger lifts. Keys that act as the finger goes down (symbols, Delete, Shift and the others) do not start it.
+- **The first direction wins** for the whole touch: a swipe up that passed its threshold never moves the cursor, and a drag never types the symbol.
+- **Nothing is typed** by that touch: no letter, no space, no key bubble. A drag before the hold time cancels the space bar's voice hold; once voice input has started, moving the finger never moves the cursor.
+- **Two thumbs:** only the key that went down last can start it; a key that goes down during a drag ends the drag and types as usual, in order.
+- **Arrow key events** (`KEYCODE_DPAD_LEFT` and `RIGHT`), so it works in terminal apps too.
+- **While pinyin is composed** the drag does not move the field's cursor: it opens the pinyin editor at the last letter and moves the selection, and the editor stays open when the finger lifts.
+- **While an English word is composed** the word ends as it is, then the cursor moves. Password fields: the same.
 
 ## Shift, caps lock and the comma (Android)
 

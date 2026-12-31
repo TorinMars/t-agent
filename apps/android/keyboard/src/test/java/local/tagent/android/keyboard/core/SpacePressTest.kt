@@ -6,6 +6,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SpacePressTest {
+    @Test
+    fun aDragTypesNoSpaceAndNeverEndsVoice() {
+        val press = SpacePress()
+        press.down()
+        assertTrue(press.drag())
+        assertFalse(press.held(true))
+        assertEquals(SpacePress.End.NOTHING, press.end(true))
+        press.down()
+        press.held(true)
+        assertFalse(press.drag())
+        assertEquals(SpacePress.End.VOICE_RELEASE, press.end(true))
+    }
+
     private val press = SpacePress()
 
     @Test

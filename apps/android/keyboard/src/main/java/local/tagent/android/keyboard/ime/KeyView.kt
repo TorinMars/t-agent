@@ -9,18 +9,19 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
-import android.widget.PopupWindow
-import local.tagent.android.keyboard.R
+import local.tagent.android.keyboard.core.CursorDrag
 import local.tagent.android.keyboard.core.SpacePress
 import local.tagent.android.keyboard.core.swipedUp
 
 /**
  * One key. The whole cell takes the touch; the drawn cap is inset, so the gaps between keys belong to the keys. It acts when the finger goes down,
  * and again and again while held if [repeats]. A key with a [swipe] or a [hold] acts when the finger lifts instead, or as soon as another key goes
- * down, so that fast typing keeps its order.
+ * down, so that fast typing keeps its order. A key with [bubbleText] shows it large above itself while it is down.
+ * A key with [cursor] that is dragged sideways moves the cursor and types nothing.
  */
 @SuppressLint("ViewConstructor")
-class KeyView(context: Context, private val capColor: Int, private val pressedColor: Int, private val repeats: Boolean, private val action: () -> Unit) :
+class KeyView(context: Context, private val capColor: Int, private val pressedColor: Int, private val repeats: Boolean,
+    private val bubble: KeyBubble, private val action: () -> Unit) :
     FrameLayout(context) {
 
     /** What holding a key does (voice input on the space bar): told when the hold begins, how far the finger is above where it went down, and its end. */
@@ -58,7 +59,14 @@ class KeyView(context: Context, private val capColor: Int, private val pressedCo
 
     var swipe: Swipe? = null
     private var swiping = false
-    private var preview: PopupWindow? = null
+
+    /** A sideways drag from this key: called with 0 as it begins, then with each step's characters (negative: left). */
+    var cursor: ((Int) -> Unit)? = null
+    private val drag by lazy { CursorDrag(swipes = swipe != null) }
+    private val dragging get() = drag.way == CursorDrag.Way.SIDE
+
+    /** What the bubble says when the finger goes down; null: this key has none, or not now. */
+    var bubbleText: (() -> CharSequence?)? = null
 
     private val cap = FrameLayout(context)
     private val shape = GradientDrawable().apply {
@@ -102,18 +110,23 @@ class KeyView(context: Context, private val capColor: Int, private val pressedCo
                     downX = event.rawX
                     downY = event.rawY
                     swiping = false
+                    drag.down()
                     pending = this
+                    showBubble()
                 }
-                MotionEvent.ACTION_MOVE -> if (pending === this) {
+                MotionEvent.ACTION_MOVE -> if (pending === this && !moveCursor(event)) {
                     val density = resources.displayMetrics.density
                     val now = swipedUp((event.rawX - downX) / density, (downY - event.rawY) / density)
                     if (now != swiping) {
                         swiping = now
-                        if (now) showPreview(swiped.symbol()) else hidePreview()
+                        showBubble()
                     }
                 }
                 MotionEvent.ACTION_UP -> finishPress()
-                MotionEvent.ACTION_CANCEL -> drop()
+                MotionEvent.ACTION_CANCEL -> {
+                    drop()
+                    bubble.remove(this)
+                }
             }
             return true
         }
@@ -123,12 +136,15 @@ class KeyView(context: Context, private val capColor: Int, private val pressedCo
                 MotionEvent.ACTION_DOWN -> {
                     shape.setColor(pressedColor)
                     performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    downX = event.rawX
                     downY = event.rawY
+                    drag.down()
                     press.down()
                     pending = this
                     postDelayed(held, ViewConfiguration.getLongPressTimeout().toLong())
                 }
                 MotionEvent.ACTION_MOVE -> if (press.speaking) holder.move((downY - event.rawY) / resources.displayMetrics.density)
+                    else if (pending === this) moveCursor(event)
                 MotionEvent.ACTION_UP -> endHold(lifted = true)
                 MotionEvent.ACTION_CANCEL -> endHold(lifted = false)
             }
@@ -138,10 +154,38 @@ class KeyView(context: Context, private val capColor: Int, private val pressedCo
             MotionEvent.ACTION_DOWN -> {
                 shape.setColor(pressedColor)
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                showBubble()
                 action()
                 if (repeats) postDelayed(again, FIRST_REPEAT_MS)
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> release()
+            MotionEvent.ACTION_UP -> {
+                release()
+                bubble.lift(this)
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                release()
+                bubble.remove(this)
+            }
+        }
+        return true
+    }
+
+    // True once the finger is moving the cursor. Only for the last key that went down: another key ends it (finishPress).
+    private fun moveCursor(event: MotionEvent): Boolean {
+        val move = cursor ?: return false
+        val density = resources.displayMetrics.density
+        val before = drag.way
+        val steps = drag.move((event.rawX - downX) / density, (downY - event.rawY) / density)
+        if (!dragging) return false
+        if (before != CursorDrag.Way.SIDE) {
+            removeCallbacks(held)
+            press.drag()
+            bubble.remove(this)
+            move(0)
+        }
+        if (steps != 0) {
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            move(steps)
         }
         return true
     }
@@ -161,6 +205,11 @@ class KeyView(context: Context, private val capColor: Int, private val pressedCo
     // Another key goes down: what this one still owes is typed first.
     private fun finishPress() {
         if (pending !== this) return
+        // A drag that moved the cursor types nothing.
+        if (dragging) {
+            drop()
+            return
+        }
         if (hold != null) {
             if (!press.otherKey()) return
             removeCallbacks(held)
@@ -171,6 +220,7 @@ class KeyView(context: Context, private val capColor: Int, private val pressedCo
         }
         val up = swiping
         drop()
+        bubble.lift(this)
         val swiped = swipe ?: return
         if (up) swiped.type() else action()
     }
@@ -178,33 +228,13 @@ class KeyView(context: Context, private val capColor: Int, private val pressedCo
     private fun drop() {
         if (pending === this) pending = null
         swiping = false
-        hidePreview()
         release()
     }
 
-    // The symbol large above the finger, which covers the key itself.
-    private fun showPreview(symbol: String) {
-        val text = context.label(symbol, 30f, R.color.input_on_primary).apply {
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                cornerRadius = context.dp(8).toFloat()
-                setColor(context.color(R.color.input_primary))
-            }
-        }
-        val width = context.dp(48)
-        val height = context.dp(56)
-        val at = IntArray(2)
-        getLocationInWindow(at)
-        preview = PopupWindow(text, width, height).apply {
-            isTouchable = false
-            isClippingEnabled = false
-            showAtLocation(this@KeyView, Gravity.NO_GRAVITY, at[0] + (this@KeyView.width - width) / 2, at[1] - height)
-        }
-    }
-
-    private fun hidePreview() {
-        preview?.dismiss()
-        preview = null
+    // The key's own character, or the swipe symbol once the finger is past the threshold.
+    private fun showBubble() {
+        val text = bubbleText?.invoke() ?: return
+        bubble.show(this, if (swiping) swipe?.symbol?.invoke() ?: text else text)
     }
 
     // What a screen reader calls; a finger goes through onTouchEvent.
@@ -218,12 +248,15 @@ class KeyView(context: Context, private val capColor: Int, private val pressedCo
     // A keyboard put away with a finger still down neither types nor starts to record.
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility != View.VISIBLE && hold != null) endHold(lifted = false)
+        if (visibility == View.VISIBLE) return
+        bubble.remove(this)
+        if (hold != null) endHold(lifted = false)
     }
 
     override fun onDetachedFromWindow() {
         if (hold != null) endHold(lifted = false)
         drop()
+        bubble.remove(this)
         super.onDetachedFromWindow()
     }
 

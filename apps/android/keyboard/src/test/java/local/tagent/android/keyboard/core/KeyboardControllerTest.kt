@@ -13,6 +13,9 @@ import org.junit.Test
 /** A small stand-in for librime: "ni" and "hao" are words, "nihao" is both together. */
 private class FakeEngine : InputEngine {
     var buffer = ""
+    // A part already chosen: it stands on the line for the first [covered] keys.
+    var chosen = ""
+    var covered = 0
     var learningOn = true
     var touched = 0
     private var pending: String? = null
@@ -32,7 +35,11 @@ private class FakeEngine : InputEngine {
     }
 
     override fun takeCommit() = pending.also { pending = null }
-    override fun preedit() = buffer
+    override fun preedit() = chosen + buffer.drop(covered)
+    override fun input() = buffer
+    override fun replaceInput(text: String) {
+        buffer = text
+    }
     override fun candidates(limit: Int): List<String> =
         (words[buffer].orEmpty() + words.filterKeys { buffer != it && buffer.startsWith(it) }.values.flatten()).take(limit)
 
@@ -47,6 +54,8 @@ private class FakeEngine : InputEngine {
     override fun clear() {
         touched++
         buffer = ""
+        chosen = ""
+        covered = 0
     }
 
     override fun setLearning(enabled: Boolean) {
@@ -58,6 +67,7 @@ private class FakeEngine : InputEngine {
 private class FakeHost : Host {
     var text = ""
     var deleted = 0
+    var moved = 0
     var actions = mutableListOf<Int?>()
     var composing = ""
     override fun compose(word: String) {
@@ -77,6 +87,9 @@ private class FakeHost : Host {
     }
     override fun enter(action: Int?) {
         actions.add(action)
+    }
+    override fun moveCursor(steps: Int) {
+        moved += steps
     }
 }
 
@@ -497,5 +510,114 @@ class KeyboardControllerTest {
         assertFalse(swipedUp(30f, 20f))
         assertFalse(swipedUp(0f, -40f))
         assertTrue(swipedUp(5f, 20f))
+    }
+
+    @Test
+    fun aSelectedLetterIsReplacedByTheNextKey() {
+        type("nigao")
+        controller.editPinyin(2)
+        assertEquals(PinyinEdit("nigao", 0, 2), controller.edit)
+        controller.letter('h')
+        assertNull(controller.edit)
+        assertEquals("nihao", controller.preedit)
+        assertEquals("\u4f60\u597d", controller.candidates.first())
+        assertEquals("", host.text)
+    }
+
+    @Test
+    fun deleteLeavesACaretAndTheNextLetterGoesInThere() {
+        type("nixao")
+        controller.editPinyin(2)
+        controller.delete()
+        assertEquals(PinyinEdit("niao", 0, 2, caret = true), controller.edit)
+        controller.delete()
+        assertEquals(PinyinEdit("nao", 0, 1, caret = true), controller.edit)
+        controller.letter('i')
+        assertNull(controller.edit)
+        assertEquals("niao", controller.preedit)
+    }
+
+    @Test
+    fun aTapSelectsAnotherLetterAndTheSelectedOneLeaves() {
+        type("ni")
+        controller.editPinyin(0)
+        controller.selectLetter(0)
+        assertEquals(0, controller.edit?.at)
+        controller.selectLetter(0)
+        assertNull(controller.edit)
+        assertEquals("ni", controller.preedit)
+    }
+
+    @Test
+    fun removingTheLastLetterEndsTheComposition() {
+        type("n")
+        controller.editPinyin(0)
+        controller.delete()
+        assertNull(controller.edit)
+        assertFalse(controller.composing)
+        assertEquals("", host.text)
+        assertEquals(0, host.deleted)
+    }
+
+    @Test
+    fun theChosenPartIsNotEditable() {
+        type("nih")
+        engine.chosen = "\u4f60 "
+        engine.covered = 2
+        controller.letter('a')
+        controller.editPinyin(99)
+        assertEquals(PinyinEdit("niha", 2, 2), controller.edit)
+        controller.selectLetter(1)
+        assertEquals(2, controller.edit?.at)
+        controller.delete()
+        controller.delete()
+        assertEquals(PinyinEdit("nia", 2, 2, caret = true), controller.edit)
+        controller.selectLetter(2)
+        controller.delete()
+        assertEquals("\u4f60", host.text)
+        assertNull(controller.edit)
+        assertFalse(controller.composing)
+    }
+
+    @Test
+    fun spaceAndSymbolsLeaveEditingAndDoTheirWork() {
+        type("nihao")
+        controller.editPinyin(0)
+        controller.space()
+        assertNull(controller.edit)
+        assertEquals("\u4f60\u597d", host.text)
+        type("ni")
+        controller.editPinyin(0)
+        controller.symbol(",")
+        assertNull(controller.edit)
+        assertEquals("\u4f60\u597d\u4f60,", host.text)
+        type("ni")
+        controller.editPinyin(0)
+        controller.start(Field())
+        assertNull(controller.edit)
+    }
+
+    @Test
+    fun aDragMovesTheCursorWhenNothingIsComposed() {
+        controller.dragCursor(0)
+        controller.dragCursor(-3)
+        controller.dragCursor(1)
+        assertEquals(-2, host.moved)
+        assertEquals("", host.text)
+    }
+
+    @Test
+    fun aDragOverComposedPinyinMovesTheSelectedLetterNotTheCursor() {
+        type("nihao")
+        controller.dragCursor(0)
+        assertEquals(PinyinEdit("nihao", 0, 4), controller.edit)
+        controller.dragCursor(-2)
+        assertEquals(2, controller.edit?.at)
+        controller.dragCursor(-9)
+        assertEquals(0, controller.edit?.at)
+        controller.dragCursor(99)
+        assertEquals(4, controller.edit?.at)
+        assertEquals(0, host.moved)
+        assertEquals("nihao", controller.preedit)
     }
 }

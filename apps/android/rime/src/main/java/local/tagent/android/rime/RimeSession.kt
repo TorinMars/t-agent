@@ -25,6 +25,12 @@ class RimeSession internal constructor(private var id: Long) : InputEngine, Auto
 
     override fun preedit(): String = RimeNative.preedit(live()).text()
 
+    override fun input(): String = RimeNative.input(live()).text()
+
+    override fun replaceInput(text: String) {
+        RimeNative.setInput(live(), text.toByteArray())
+    }
+
     override fun candidates(limit: Int): List<String> = RimeNative.candidates(live(), limit).map { it.text() }
 
     override fun select(index: Int): Boolean = RimeNative.select(live(), index)

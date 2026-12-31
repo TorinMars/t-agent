@@ -90,6 +90,9 @@
     <string name="input_bar_dictionary_offer">Chinese needs a dictionary (about 16 MB, GPL-3.0)</string>
     <string name="input_bar_dictionary_failed">The download did not finish.</string>
     <string name="input_bar_dictionary_retry">TRY AGAIN</string>
+    <string name="input_edit_pinyin">Edit pinyin</string>
+    <string name="input_edit_done">Done</string>
+    <string name="input_edit_letter">Letter %1$s</string>
     <string name="input_bar_words_offer">English suggestions need a small download (about 0.6 MB, CC BY-SA 4.0)</string>
     <string name="input_start_title">Start in</string>
     <string name="input_start_chinese">Chinese</string>

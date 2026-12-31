@@ -252,6 +252,12 @@ class TInputService : InputMethodService(), Host, VoiceScreen {
     // A key event also removes a selection and works in fields that are not ordinary text.
     override fun deleteBackward() = sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
 
+    // Arrow key events, so that it works in terminal apps too.
+    override fun moveCursor(steps: Int) {
+        val key = if (steps < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+        repeat(kotlin.math.abs(steps)) { sendDownUpKeyEvents(key) }
+    }
+
     override fun enter(action: Int?) {
         if (action != null) currentInputConnection?.performEditorAction(action) else sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
     }

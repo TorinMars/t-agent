@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
-import { api, confirmAsk, t } from './common.jsx';
+import { api, confirmAsk, t, tfill } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { TEST_SUCCESS, probeCors, stepText } from './oss-test.mjs';
 import { Feedback, Field, Hint, SharedFrom, SwitchRow, failure, removedText, useFeedback, useOnOpen, useUnsavedGuard } from './Form.jsx';
@@ -45,6 +45,7 @@ function ossServices(config) {
   const provider = config && config.provider === 'cos' ? 'cos' : 'oss';
   return { oss: { ...empty }, cos: { ...empty }, ...(config ? { [provider]: { ...empty, ...config } } : {}) };
 }
+// 'oss', 'cos', 'engine' (a computer keeps the files) or ''.
 const ossUploadProvider = config => (config && config.providers ? config.uploadProvider || '' : (config && config.enabled ? (config.provider === 'cos' ? 'cos' : 'oss') : ''));
 const ossComplete = service => Boolean(service.region && service.bucket && service.accessKeyId && service.hasAccessKeySecret);
 const ossLoadedForm = service => Object.fromEntries(OSS_FIELDS.map(([key]) => [key, key === 'accessKeySecret' ? '' : service[key] || '']));
@@ -73,10 +74,111 @@ function StorageCard({ provider }) {
   return <OssServiceCard provider={provider} config={config} shared={shared} loadError={loadError} onConfig={ossChanged} />;
 }
 
-// "Tencent Cloud COS": its own row (`#h5-sec-cos`, the ids `h5-cos-*`).
+const sizeOf = bytes => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : bytes < 1024 ** 3 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${(bytes / 1024 ** 3).toFixed(1)} GB`);
+const BACKUP_POLL_MS = 3000;
+
+// "My own computer" (`#h5-sec-engine-store`, the ids `h5-engine-*`): a computer keeps the uploaded files itself and backs them up to the bucket
+// ("Files on a computer" in docs/design/upload-local.md). What it keeps comes from GET /api/files/status; a server without the route draws nothing.
+function EngineStoreCard({ opened }) {
+  const { config } = useOssState();
+  const [status, setStatus] = useState(null);
+  const [supported, setSupported] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [feedback, say] = useFeedback();
+  const [synced, track] = useSyncAfterSave('oss');
+  const load = async () => {
+    try { setStatus(await api('GET', '/api/files/status')); }
+    catch (error) {
+      if (error.status === 404) setSupported(false);
+      else say(failure(error), true);
+    }
+  };
+  useOnOpen(opened, load);
+  const running = Boolean(status && status.backup && status.backup.running);
+  useEffect(() => {
+    if (!running) return undefined;
+    const timer = setTimeout(() => void load(), BACKUP_POLL_MS);
+    return () => clearTimeout(timer);
+  }, [status]); // eslint-disable-line react-hooks/exhaustive-deps -- load only reads
+  const upload = ossUploadProvider(config);
+  const chosen = Boolean(config && config.engine);
+  const used = upload === 'engine';
+  const holder = status && status.holder ? status.holder.name : config && config.engine ? config.engine.name : '';
+  const backup = status && status.backup;
+  const change = async (run) => {
+    setBusy(true);
+    say('');
+    try { await run(); say('Saved'); void track(); }
+    catch (error) { say(failure(error), true); }
+    finally { setBusy(false); }
+  };
+  const choose = on => change(async () => {
+    await ossChanged(await api('PUT', '/api/oss/upload-provider', { uploadProvider: on ? 'engine' : '' }));
+    await load();
+  });
+  const setBackup = enabled => change(async () => {
+    await api('PUT', '/api/oss/upload-backup', { enabled });
+    await loadOss();
+    await load();
+  });
+  const backupNow = async () => {
+    setBusy(true);
+    say('');
+    try { setStatus(await api('POST', '/api/files/backup')); }
+    catch (error) { say(failure(error), true); }
+    finally { setBusy(false); }
+  };
+  if (!supported) return null;
+  const summary = chosen && status && !status.unreachable ? tfill('{1} · {2} files · {3}', holder, status.files, sizeOf(status.bytes)) : chosen ? holder : null;
+  const rowState = used ? { tone: 'success', text: 'Used for uploads' } : chosen ? { tone: 'default', text: 'Not used' } : null;
+  const form = (
+    <SharedLock part="cos">
+      <FormColumn>
+        <SwitchRow
+          inputId="h5-engine-enabled" label={t('Use for image and file upload')} checked={used} disabled={!config || busy}
+          onChange={on => void choose(on)}
+          secondary={chosen ? tfill('Files are kept on {1}. They open for signed-in people, and for anyone with a link for 24 hours.', holder) : t('Files stay on the computer that saves this setting. They open for signed-in people, and for anyone with a link for 24 hours.')}
+        />
+        {status && status.unreachable ? <Hint id="h5-engine-unreachable">{t(status.error)}</Hint> : null}
+        {chosen && backup && backup.available ? (
+          <>
+            <SwitchRow
+              inputId="h5-engine-backup" label={t('Back up to the cloud bucket every day')} checked={Boolean(config.engine.backup)} disabled={busy}
+              onChange={on => void setBackup(on)} secondary={t('Only new files are copied, each one private. Nothing in the backup is deleted.')}
+            />
+            <Box id="h5-engine-backup-status">
+              <Typography variant="body2" color="text.secondary">{tfill('Last backup: {1}', backup.lastSuccessAt ? new Date(backup.lastSuccessAt).toLocaleString() : t('never'))}</Typography>
+              <Typography variant="body2" color="text.secondary">{tfill('Waiting for backup: {1}', backup.pending)}</Typography>
+              {backup.lastError ? <Typography variant="body2" color="error">{tfill('Last error: {1}', backup.lastError)}</Typography> : null}
+            </Box>
+            <FormActions><Button id="h5-engine-backup-now" disabled={busy || running} onClick={() => void backupNow()}>{t(running ? 'Backing up…' : 'Back up now')}</Button></FormActions>
+          </>
+        ) : null}
+        {chosen && backup && !backup.available && used ? <Hint id="h5-engine-no-cloud">{t('Set up a cloud storage service below to back up these files.')}</Hint> : null}
+        <Feedback id="h5-engine-feedback" feedback={feedback} />
+        <SyncNote id="h5-engine-sync" note={synced} />
+      </FormColumn>
+    </SharedLock>
+  );
+  return (
+    <RowAnchor sec="engine-store">
+      <SettingRow
+        rowKey="engine-store" title={t('My own computer')} titleId="h5-sec-engine-store-title" side={<ScopeLabel id="oss" scope="shared" />}
+        desc={summary} state={rowState ? <RowState tone={rowState.tone}>{t(rowState.text)}</RowState> : null} more={form}
+      />
+    </RowAnchor>
+  );
+}
+
+// "Tencent Cloud COS": its own row (`#h5-sec-cos`, the ids `h5-cos-*`), after the row of the person's own computer.
 export function CosSection({ opened }) {
   useOnOpen(opened, loadOss);
-  return <StorageCard provider="cos" />;
+  return (
+    <>
+      <EngineStoreCard opened={opened} />
+      <StorageCard provider="cos" />
+    </>
+  );
 }
 
 // "Alibaba Cloud OSS" (`#h5-sec-oss`, the ids `h5-oss-*`) and the row of the tcli switch.

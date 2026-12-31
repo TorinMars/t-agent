@@ -228,6 +228,7 @@ function createEnvironmentCheck(deps = {}) {
         {
           id: 'config', name: 'Settings', run: async ctx => {
             const config = ctx.oss;
+            if (config && config.uploadProvider === 'engine') return done('ok', 'Uploaded files are kept on a computer');
             if (!config || !config.enabled) return done('info', 'Not set up. It is only needed to paste images into terminals');
             return done('ok', `Bucket ${config.bucket} in ${config.region}`);
           },

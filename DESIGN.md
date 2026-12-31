@@ -173,6 +173,7 @@
 | [browser-workflows.md](docs/design/browser-workflows.md) | Browser workflows: a recording made into steps that a session runs again. | 40 KB |
 | [site-library.md](docs/design/site-library.md) | What agents learn about each website (`tcli site`): entry shape, storage, sync. | 6 KB |
 | [upload-oss.md](docs/design/upload-oss.md) | Image and file upload to OSS or Tencent Cloud COS: configuration, policies, limits. | 27 KB |
+| [upload-local.md](docs/design/upload-local.md) | Files kept on a computer: store, signed links, old bucket links, backup to the bucket. | 7 KB |
 | [public-address.md](docs/design/public-address.md) | The "Public address" of an engine behind a reverse proxy: the card, validation, routes, the capability and which links use it | 2 KB |
 | [vscode-extension-plugin.md](docs/design/vscode-extension-plugin.md) | VS Code extension plugins: format, checks, the built-in extension, packing, install. | 13 KB |
 | [vscode-git.md](docs/design/vscode-git.md) | The Git view of the built-in VS Code extension: files, what it reads and writes, safety rules, how it is tested. | 4 KB |

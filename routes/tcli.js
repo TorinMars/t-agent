@@ -238,6 +238,24 @@ const defaultSettings = () => require('../services/oss-agent-settings').ossAgent
 const defaultOwner = () => require('../services/single-user').ensureSingleUser().login;
 const defaultRequest = (...args) => require('../services/remote-client').request(...args);
 
+// `tcli oss local-*`: the files this computer keeps (services/uploads.js, services/upload-backup.js). Always this computer, never a linked one.
+function mountLocalFileRoutes(router, uploads) {
+  const run = action => async (req, res) => {
+    try { res.set('Cache-Control', 'no-store').json(await action(uploads())); }
+    catch (error) {
+      res.status(error.statusCode || 500).set('Cache-Control', 'no-store').json({ error: 'LOCAL_FILES_FAILED', message: error.statusCode ? error.message : 'The command failed' });
+    }
+  };
+  router.get('/local/status', run(service => ({ holder: service.where().name, ...service.localStatus() })));
+  router.post('/local/copy', run(service => service.backup.copyFromBucket()));
+  router.post('/local/restore', run(service => service.backup.restore()));
+  router.post('/local/backup', run(async service => {
+    if (!service.backup.status().available) throw Object.assign(new Error('A backup needs files stored on this computer and a cloud storage service that is set up'), { statusCode: 409 });
+    await service.backup.run();
+    return service.localStatus();
+  }));
+}
+
 // ── Local relay (mounted at /api/tcli) ──
 function createTcliRelayRouter({
   db = require('../db'),
@@ -251,6 +269,7 @@ function createTcliRelayRouter({
   request = defaultRequest,
   now = Date.now,
   grants = undefined,
+  uploads = () => require('../services/uploads').getUploads(),
 } = {}) {
   const router = express.Router();
   const capable = new Map(); // peer id -> time the capability was seen
@@ -297,6 +316,7 @@ function createTcliRelayRouter({
   }
 
   const oss = express.Router();
+  mountLocalFileRoutes(oss, uploads);
   mountOssRoutes(oss, backendFor);
   // An authenticated request for a route tcli does not have is answered here, not passed on to the login gate.
   oss.use((req, res) => res.status(404).json({ error: 'UNKNOWN_ROUTE', message: 'tcli has no such route; update tcli or T-Agent' }));

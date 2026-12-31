@@ -489,6 +489,23 @@ async function ossUrl({ relay, flags, positional, out, stderr }) {
   return EXIT.ok;
 }
 
+// The files this computer keeps itself (docs/design/upload-local.md). They work on the computer they are run on; a large bucket takes a while.
+const LOCAL_TIMEOUT_MS = 6 * 60 * 60 * 1000;
+const localFiles = (method, route, print) => async ({ relay, flags, positional, out }) => {
+  if (positional.length) throw usage('This command takes no arguments');
+  const answer = await callJson(relay, method, route, { timeoutMs: LOCAL_TIMEOUT_MS });
+  if (flags.json) out(JSON.stringify(answer, null, 2));
+  else out(print(answer));
+  return EXIT.ok;
+};
+const backupLines = answer => [
+  `Stored here: ${answer.files} files, ${humanSize(answer.bytes)}`,
+  `Last good backup: ${answer.backup.lastSuccessAt ? new Date(answer.backup.lastSuccessAt).toISOString() : 'never'}`,
+  `Waiting for backup: ${answer.backup.pending}`,
+  ...(answer.backup.lastError ? [`Last error: ${answer.backup.lastError}`] : []),
+].join('\n');
+const countLines = answer => Object.entries(answer).map(([name, count]) => `${name}: ${count}`).join('\n');
+
 // The command table: tcli <group> <command>. A new group adds an entry with its help and commands.
 const GROUPS = {
   oss: {
@@ -508,6 +525,10 @@ const GROUPS = {
       mv: { run: ossCopy('/oss/move', 'Moved') },
       rm: { run: ossRm, bools: ['yes'] },
       url: { run: ossUrl, values: ['expires'] },
+      'local-status': { run: localFiles('GET', '/oss/local/status', backupLines) },
+      'local-copy': { run: localFiles('POST', '/oss/local/copy', countLines) },
+      'local-backup': { run: localFiles('POST', '/oss/local/backup', backupLines) },
+      'local-restore': { run: localFiles('POST', '/oss/local/restore', countLines) },
     },
   },
 };

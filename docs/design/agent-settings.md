@@ -123,6 +123,7 @@ The person may work on engine K01 with a session that runs on engine TM1 (the ow
 | `engines.claude-code-source` | confirm | device, `--engine` | Claude Code |
 | `engines.claude-code-auto-update` | confirm | device, `--engine` | Keep Claude Code up to date with T-Agent |
 | `storage.upload-provider` | normal | shared | Use for image and file upload |
+| `storage.upload-backup` | normal | shared | Back up stored files to the cloud every day |
 | `storage.oss-agent-access` | normal or confirm | shared | Agent sessions can use OSS with tcli (confirm to turn on) |
 | `storage.cos` | page | shared | Tencent Cloud COS (Settings, Keys and storage) |
 | `storage.oss` | page | shared | Alibaba Cloud OSS (Settings, Keys and storage) |

@@ -681,7 +681,7 @@ function defaultRegistry({ db, sessionSecret }) {
   return [
     entry('translate', () => require('./translator'), { secret: true, core: true }),
     entry('voice', () => require('./speech'), { secret: true, core: true }),
-    entry('oss', () => require('./oss-images'), { secret: true, core: true }),
+    entry('oss', () => require('./oss-images'), { secret: true, core: true, aheadName: 'aheadFromSync' }),
     entry('oss-agent-access', () => require('./oss-agent-settings'), { core: true }),
     // The Claude defaults (services/agent-config.js); the per-server overrides and push results stay on each machine.
     entry('agent-config', () => require('./agent-config'), { core: true }),

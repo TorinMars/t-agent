@@ -32,6 +32,15 @@ Commands
   url <key>              a signed download URL
     --expires S          seconds (3600; 60 to
                          604800)
+  local-status           files this computer
+                         keeps, and backup
+  local-copy             copy the bucket's
+                         uploads to this
+                         computer
+  local-backup           back up to the bucket
+                         now
+  local-restore          bring missing files
+                         back from the backup
 
 Options
   --json                 print the JSON answer
@@ -78,6 +87,9 @@ Each command
         object cannot be brought back.
   url   a signed link that works for a set
         time (help links).
+  local-*  only when the user asks. They run on
+        this computer, print counts, delete
+        nothing and never overwrite a file.
 
 Before you change anything
   Delete, overwrite and move only after the user

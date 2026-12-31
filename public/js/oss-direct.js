@@ -12,6 +12,7 @@ const OssDirect = (() => {
   const MEMORY_BYTES = 32 * 1024 * 1024; // up to this size a picked file is read into memory before it is signed and sent
   const NAME_CHARS = 255; // the server keeps at most 200; this only keeps the request small
   const TIMEOUT_MS = 120000;
+  const ENGINE_TIMEOUT_MS = 15 * 60000; // the whole upload, which may go on to another computer
   const ascii = (bytes, from, to) => String.fromCharCode(...bytes.subarray(from, to));
   const same = (bytes, pattern) => pattern.every((value, index) => bytes[index] === value);
 
@@ -44,6 +45,7 @@ const OssDirect = (() => {
     } catch { if (signal && signal.aborted) throw cancelled(); throw new Error('Could not reach the client to prepare the upload. Check your network and retry'); }
     const body = await readJson(response);
     if (!response.ok) throw new Error((typeof I18n !== 'undefined' ? I18n.errorOf(body) : body.error) || 'Could not prepare the upload');
+    if (body.service === 'ENGINE') return body; // a computer of the person's own keeps the files: nothing to sign
     const safe = value => typeof value === 'string' && value.startsWith('https://') && !/[\s\x00-\x1f\x7f]/.test(value);
     if (!safe(body.host) || !safe(body.url) || !body.fields || typeof body.fields !== 'object') throw new Error('Upload failed: the server returned an invalid upload policy');
     return body;
@@ -168,6 +170,39 @@ const OssDirect = (() => {
     });
   }
 
+  // The upload to T-Agent itself, when a computer keeps the files ("Files on a computer" in docs/design/upload-local.md): the bytes go to
+  // this page's own server, which streams them to that computer. Resolves { url, expiresAt }.
+  function postToEngine(file, name, type, ui, signal) {
+    return new Promise((resolve, reject) => {
+      if (signal && signal.aborted) { reject(cancelled()); return; }
+      const query = new URLSearchParams({ name: [...String(name || '')].slice(-NAME_CHARS).join(''), type: type || '' });
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `/api/files/upload?${query}`);
+      xhr.timeout = ENGINE_TIMEOUT_MS;
+      // Always plain bytes: a JSON type would be read by the server's body parser.
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+      xhr.upload.onprogress = event => {
+        if (!event.lengthComputable) { ui.progress(null); return; }
+        ui.progress(Math.min(100, Math.round(event.loaded / event.total * 100)));
+        if (ui.bytes) ui.bytes(event.loaded, event.total);
+      };
+      xhr.upload.onload = () => { ui.progress(null); };
+      xhr.onload = () => {
+        let body = {};
+        try { body = JSON.parse(xhr.responseText) || {}; } catch { /* not JSON: a proxy's page */ }
+        if (xhr.status >= 200 && xhr.status < 300 && /^https?:\/\/[^\s\x00-\x1f\x7f]+$/.test(body.url || '')) { resolve(body); return; }
+        if (xhr.status === 413 && !body.error) { reject(new Error('The server in front of T-Agent refused a file of this size')); return; }
+        reject(new Error((typeof I18n !== 'undefined' && body.error ? I18n.errorOf(body) : body.error) || 'Upload failed'));
+      };
+      xhr.onerror = () => reject(new Error('Could not upload the file. Check your network and retry'));
+      xhr.ontimeout = () => reject(new Error('Upload timed out. Please retry'));
+      xhr.onabort = () => reject(cancelled());
+      if (signal) signal.addEventListener('abort', () => xhr.abort(), { once: true });
+      xhr.send(file);
+    });
+  }
+
   // ui: { status(text), progress(percent | null), bytes?(loaded, total) }. `signal` (an AbortSignal) stops the upload: the promise rejects with an error whose
   // `cancelled` is true. Resolves { url, expiresAt, image } once the object is in the bucket.
   // A picked file's own size cannot be trusted: on Android a `content://` file reports the size its provider keeps, and a gallery that converts a photo
@@ -201,6 +236,12 @@ const OssDirect = (() => {
     if (signal && signal.aborted) throw cancelled();
     const noun = type ? 'image' : 'file';
     ui.progress(0);
+    if (policy.service === 'ENGINE') {
+      ui.status(type ? 'Uploading image…' : 'Uploading file…');
+      const saved = await postToEngine(data, name || noun, type || file.type, ui, signal);
+      if (typeof window !== 'undefined' && window.TAFileLinks) window.TAFileLinks.add(saved.url);
+      return { url: saved.url, expiresAt: saved.expiresAt || null, image: Boolean(type) };
+    }
     if (policy.service === 'COS') ui.status(type ? 'Uploading image to COS…' : 'Uploading file to COS…');
     else ui.status(type ? 'Uploading image to OSS…' : 'Uploading file to OSS…');
     await post(policy, data, name || (type ? 'image' : 'file'), ui, noun, signal);

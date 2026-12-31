@@ -32,8 +32,19 @@ function createOssRouter(options = {}) {
   // Which service uploads ("Two services side by side" in docs/design/upload-oss.md): { uploadProvider: 'oss' | 'cos' | '' }, at once, without Save.
   router.put('/upload-provider', (req, res) => {
     const value = req.body && req.body.uploadProvider;
-    if (value !== 'oss' && value !== 'cos' && value !== '') return res.status(400).json({ error: 'Invalid storage service' });
+    if (value !== 'oss' && value !== 'cos' && value !== 'engine' && value !== '') return res.status(400).json({ error: 'Invalid storage service' });
     res.json(service.setUploadProvider(owner(req), value));
+  });
+  // The daily backup of the files a computer keeps (services/upload-backup.js): GET / PUT { enabled }.
+  router.get('/upload-backup', (req, res) => {
+    const engine = service.getEngineChoice(owner(req));
+    res.set('Cache-Control', 'no-store').json({ enabled: engine ? engine.backup : true });
+  });
+  router.put('/upload-backup', (req, res) => {
+    const enabled = req.body && req.body.enabled;
+    if (typeof enabled !== 'boolean') return res.status(400).json({ error: 'VALIDATION_FAILED', message: 'enabled must be true or false' });
+    service.setEngineBackup(owner(req), enabled);
+    res.json({ enabled });
   });
   // "Agent sessions can use OSS with tcli" (services/oss-agent-settings.js): GET / PUT { enabled }.
   const agentAccess = options.agentAccess || (() => require('../services/oss-agent-settings').ossAgentSettings());
@@ -47,6 +58,8 @@ function createOssRouter(options = {}) {
   router.post('/upload-policy', express.json({ limit: '4kb' }), async (req, res, next) => {
     try {
       res.set('Cache-Control', 'no-store');
+      // A computer keeps the files: the page sends the bytes to POST /api/files/upload.
+      if (service.usesEngine && service.usesEngine(owner(req))) return res.json({ service: 'ENGINE' });
       const local = () => service.signUpload(owner(req), req.body);
       if (!linked) return res.json(await local());
       const { kind, type, size, name } = req.body || {};

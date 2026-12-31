@@ -173,7 +173,7 @@ function WebPicture({ data, onOpen }) {
   const [shown, setShown] = useState(false);
   useEffect(() => {
     let live = true;
-    void uploadHost().then(host => { if (live && onStorage(data.src, host)) setShown(true); });
+    void uploadHost().then(host => { if (live && (onStorage(data.src, host) || (window.TAFileLinks && window.TAFileLinks.has(data.src)))) setShown(true); });
     return () => { live = false; };
   }, [data.src]);
   if (shown) return <Picture url={data.src} name={data.name} caption={data.caption} onOpen={onOpen} />;

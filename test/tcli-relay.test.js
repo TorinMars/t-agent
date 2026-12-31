@@ -423,3 +423,26 @@ test('settings: GET / PUT /api/oss/agent-access behind the browser login', async
   assert.equal(bad.status, 400);
   assert.equal((await bad.json()).error, 'VALIDATION_FAILED');
 });
+
+test('local-* commands work on this computer\'s own stored files, whatever the upload choice', async () => {
+  const local = engine();
+  const calls = [];
+  const uploads = () => ({
+    where: () => ({ name: 'TM1' }),
+    localStatus: () => ({ files: 1, bytes: 2, backup: { pending: 1 } }),
+    backup: {
+      status: () => ({ available: false }),
+      copyFromBucket: async () => { calls.push('copy'); return { copied: 1, present: 0, skipped: 0, failed: 0 }; },
+      restore: async () => { throw Object.assign(new Error('No cloud storage service is set up'), { statusCode: 409 }); },
+    },
+  });
+  const app = express();
+  app.use('/api/tcli', createTcliRelayRouter({ db: local.db, verifyToken, files: () => local.files, settings: () => local.settings, owner: () => OWNER, linked: () => null, uploads }));
+  const base = await listen(app);
+  assert.deepEqual((await call(base, 'GET', '/local/status')).body, { holder: 'TM1', files: 1, bytes: 2, backup: { pending: 1 } });
+  assert.equal((await call(base, 'POST', '/local/copy')).body.copied, 1);
+  assert.deepEqual(calls, ['copy']);
+  const refused = await call(base, 'POST', '/local/restore');
+  assert.deepEqual([refused.status, refused.body.message], [409, 'No cloud storage service is set up']);
+  assert.equal((await call(base, 'POST', '/local/backup')).status, 409);
+});

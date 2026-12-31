@@ -28,6 +28,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `translator:<owner>` | system_state | shared | settings sync, group translate (encrypted); its DeepSeek and GLM keys are the older copies of the provider keys (see claude-backends and agent-backends) | `services/translator.js` |
 | `speech:<owner>` | system_state | shared | settings sync, group voice (encrypted); its key is the older copy of the Bailian key (see learn-voice) | `services/speech.js` |
 | `oss-images:<owner>` | system_state | shared | settings sync, group oss (encrypted) | `services/oss-images.js` |
+| `upload_backup_v1` | system_state | runtime | the last backup run of the files this computer keeps: times and an error code | `services/upload-backup.js` |
 | `oss_agent_access_v1` | system_state | shared | settings sync, group oss-agent-access | `services/oss-agent-settings.js` |
 | `agent-config:<owner>` | system_state | shared | settings sync, group agent-config: the Claude defaults (a "codex" part an older engine still sends is ignored and dropped on the next write); the per-server overrides and push results in the same row stay here (keyed by `local` and this machine's `remote_servers` row ids) | `services/agent-config.js` |
 | `attention-summary:<owner>` | system_state | shared | settings sync, group attention-summary (encrypted) | `services/attention-summary.js` |

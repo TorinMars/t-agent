@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The Shell notebook, server side: a notebook as a terminal row (`agent: 'notebook'`), the .ipynb file (nbformat 4.5), the output normaliser, the kernel (one shell per notebook, OSC 6973 markers, queue, Stop, restart, full-screen programs, input), the API under `…/notebooks/:tid`, its events, remote engines and `terminal:notebook`, limits.
+
 A kind of session in a task beside Claude and New Terminal: cells of shell commands (code cells) and Markdown text cells, like
 Jupyter, with the person's own shell as the kernel. One long-lived shell per notebook runs the code cells one at a time, in order, so `cd`,
 variables, functions and `source`d environments carry over from cell to cell. This file describes the server side (`lib/notebook-format.js`,

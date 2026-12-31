@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Editing prototypes in the page: the source edit model, the bridge messages of edit mode, click-to-edit (P1), saving and conflicts, the code editor (P2), the design canvas and screen management (P3), the canvas, several elements, the layers panel and the properties panel.
+
 The person edits and designs a prototype in the viewer itself, in three modes built one after another (all change the viewer): P1 click-to-edit (built), P2 a code editor (built), P3 a drag-and-drop canvas (built). On a computer the screens also lie side by side on [the canvas](#the-canvas). The prototypes themselves, their storage, versions and the sandbox are in [prototypes.md](prototypes.md).
 
 ## The edit model (all three modes)

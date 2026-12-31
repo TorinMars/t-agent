@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** One login for linked engines (a signed single-use hand-over through the service link), the offline view of the service worker with "Continue on <engine>", an offline engine's tasks kept dimmed, and the Mac app moving to a linked engine.
+
 When the engine of the page is down, the page still opens, says which engine is down and offers the other linked engines; a login on one linked engine opens the others without the code; the Mac app moves to a linked engine by itself; the other engine keeps listing the offline engine's tasks, dimmed. The rule behind it: "One experience on every device and engine" in `AGENTS.md`. Mockup: Failover.
 
 ## One login for linked engines

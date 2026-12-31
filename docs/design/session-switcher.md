@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The page: the session switcher of the single view (the switch button `#h5-cycle`, on a phone the Recent row): recent sessions (the shared page state), the Recent sessions sheet (a list that rises from the bottom, shared rows; pointer and Cmd/Ctrl+J), keys, closing, Remove from Recent (the x of a row), and the Recent row of a phone (round tiles; tap switches, hold speaks to a session).
+
 The switch button (`#h5-cycle`, the `cycleSessions` icon) of the single view opens the Recent sessions sheet: the recently shown sessions as a list in a
 sheet that rises from the bottom (2026-12-01, mockup `RecentSheet.dc.html`; the owner: "After the recent sessions button is clicked, the recent sessions
 panel should pop up from the bottom; no need to make it in the form of stacked task cards, a list style is fine"). It replaced the stack of cards of

@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** "Sign in with a passkey" beside the authenticator code: WebAuthn checked with node:crypto (CBOR, COSE ES256 / RS256 / EdDSA, attestation `none`), the RP ID per host name, the table `client_passkeys`, the shared attempt limit and session, the `/auth/passkeys` and `<login path>/passkey/login/*` API, `auth:passkey`, limits.
+
 ## Passkey login
 
 "Sign in with a passkey" (WebAuthn) sits beside the 6-digit authenticator code: either logs in, and the code stays the way back in (and the only way when no passkey works). Authenticator mode only; local access mode has no login and every passkey route answers `409 PASSKEY_NO_LOGIN` there.

@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md). The engine's core is in [vpn-engine-core.md](vpn-engine-core.md).
 
+**In this file:** The VPN log: the engine's and the phone's events as JSON lines (`vpn-core/logs`, kept 14 days, 20 MB a day), the privacy rule, the kinds and fields (with the breaks of the notifications' connection), the phone's upload (`vpn-log`), and `tcli vpn log` and `summary`.
+
 > Code: `services/vpn-log.js` (the files and the checks), `routes/vpn-log.js` (the phone's upload, the read route, the tcli relay), `services/vpn-core.js` (the engine's hooks), `scripts/tcli-vpn.js` (`tcli vpn`), and on the phone `apps/android/app/src/main/java/local/tagent/android/VpnLog.kt` and `core/VpnLogEvents.kt`. Tests: `test/vpn-log.test.js`, `VpnLogEventsTest.kt`.
 
 It also holds the breaks of the notifications' live connection (kind `break`), because this is the phone's one uploaded log.

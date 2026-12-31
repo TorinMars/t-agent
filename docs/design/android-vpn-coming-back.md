@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The Android VPN coming back by itself: the person's wish (`VpnStore.wantedOn`, who sets and clears it, the wish of an older version from `core.pid`), the restore rule (start without the person, or the notification "Tap to turn the VPN back on"), `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED` and what Android allows from them, the sticky restart and its limit, Always-on and the restore in either order, the one wait for a network, the VPN screen's line and the Autostart tip, what a phone must prove.
+
 > Code: `apps/android/app/src/main/java/local/tagent/android/core/VpnRestore.kt` (pure: the rules and `OnceWait`), `VpnRestorer.kt`, `BootReceiver.kt`, `MihomoVpnService.kt` (`onStartCommand`, `onRevoke`, `fail`, `restartAllowed`), `VpnStore.kt` (`wantedOn`, `restartTimes`), `Notifier.kt` (`showVpnRestore`), `VpnActivity.kt` (the line and the Autostart row), `core/PowerReport.kt` (the Battery line). Tests: `VpnRestoreTest.kt`, `PowerReportTest.kt`, `test/android-app.test.js`. The VPN itself: [android-vpn.md](android-vpn.md).
 
 The VPN keeps its state across a restart of the phone, an update of the app and the end of the app's process (the user's request, 2026-12-10: "after an app upgrade and after the phone restarts, the VPN should keep its earlier state, which is usually on"). The rules are the pure `core/VpnRestore.kt` (tests `VpnRestoreTest.kt`); `VpnRestorer.kt` applies them to the phone's state; `BootReceiver.kt` and `MihomoVpnService.kt` call it.

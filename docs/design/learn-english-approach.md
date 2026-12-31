@@ -1,6 +1,8 @@
 # Learn English: the practice approach
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md). This file is the one-page map of how a word is
+
+**In this file:** Learn English practice approach, drawn from the code: sources (which words) and methods (direct spelling, sentence gap, look first then spell), preset plans, exercises per mode, what an answer does, and where to add a method.
 > practised, drawn from the code (`services/learn-plan.js`, `services/learn-merge.js`, `scripts/h5-shell/learn-model.mjs`, `Learn.jsx`). The
 > details are in [learn-english-coach.md](learn-english-coach.md) ("Practice plans"), [learn-spell-practice.md](learn-spell-practice.md),
 > [learn-review-fsrs.md](learn-review-fsrs.md) and [learn-english-page.md](learn-english-page.md). Edit the diagrams and the tables here first, then the code.

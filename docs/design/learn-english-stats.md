@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Learn progress statistics: `GET /api/learn/stats` for the Progress view (streak and best streak, the rolling week, 30 days, 12 weeks right the first time, memory strength by FSRS stability or the review interval, due in the next 14 days), days in the person's time zone, the company computer through its home.
+
 ## Learn progress statistics
 
 `GET /api/learn/stats` gives the numbers of the Learn page's Progress view (the page is described in [learn-english-page.md](learn-english-page.md)). It is read only (nothing is stored) and is computed by `services/learn-stats.js` (`createLearnStats({ db, now, timeZone })`, reached through `stats(owner)` of the learning service in `services/learn.js`). Behind the page login and the same-origin check like the rest of `/api/learn` ([learn-english.md](learn-english.md), "API").

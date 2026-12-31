@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Mind map topics bound to agent sessions: the reference, who a topic sends to, the message, the page endpoint and delivery, `options.sessions`, the editor's marks, menu and dialogs, sent marks, merge, tcli, limits.
+
 **Why.** A topic of a mind map can be bound to an agent session, and its subtopics can be sent to that session so it acts on them (the owner's request, 2026-12-23). The owner keeps work lists in a map (a topic per piece of work, subtopics per item) and hands an item to the session that does that work with one action, from a phone too. It is part of the Mind maps app: no new app, destination or setting ("The gate for new features" in [apps-and-navigation.md](apps-and-navigation.md)).
 
 ## The reference and who a topic sends to

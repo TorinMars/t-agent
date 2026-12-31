@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** T-Music, the Android app's music player for the songs on the phone: the library from MediaStore (the short-audio filter, albums, artists, sorts, search in any script, a content observer only while shown), the screens (tabs, the mini player, Now playing with lyrics and Up next, the song menu, playlists, selecting songs in a list and adding them to a playlist in a batch with Undo), playback as a Media3 1.9.4 media session service (why 1.9.4, the notification, the lock screen, headset buttons, audio focus, pause on unplug, resumption), the queue and its saved state, playlists and favourites of this phone (matching, export and import, no backup), lyrics (ID3 USLT and SYLT, Vorbis comments, MP4, .lrc in granted folders, LRC and its encodings), entry points (App settings, its own launcher icon, the shortcut, the floating ball, the app lock), permissions, battery and the APK with R8, limits, what a phone must prove.
+
 > Code (`apps/android`): the screens `MusicScreen.kt` (the base and `MusicLock`), `MusicActivity.kt`, `MusicSongsActivity.kt`, `NowPlayingActivity.kt`, `MusicSongMenu.kt`, `MusicRows.kt`, `MusicBatch.kt`, `MusicSettingsActivity.kt`; the playback `MusicService.kt` and `MusicPlayback.kt`; the phone's side `MusicLibrarySource.kt`, `MusicArt.kt`, `MusicPlaylistStore.kt`, `LyricsFinder.kt`; the pure `core/MusicLibrary.kt`, `MusicQueue.kt`, `MusicState.kt`, `MusicPlaylists.kt`, `MusicSelection.kt`, `MusicSettings.kt`, `Lyrics.kt`, `EmbeddedLyrics.kt` with their JVM tests; the floating ball's actions in `core/BallGestures.kt` and `FloatBallService.kt`; `test/android-app.test.js` ("T-Music").
 
 ## What it is

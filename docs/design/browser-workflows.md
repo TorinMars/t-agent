@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Browser workflows: a recording made into steps a session runs again (document, converter, store and sync, routes, the locator and runner, the command, Settings, Run from the page, the side panel line).
+
 A browser workflow is a web recording turned into steps a session runs again. Each package of the build writes its own section below.
 
 ## The workflow document

@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Choosing T-Agent's own skills (t-attention, tcli, browser) once, installed on every linked engine: the shared choice, how each engine applies it, the card on the Shared tab and the status on each device tab.
+
 The person chooses once which of T-Agent's own skills are installed, and every linked engine applies that choice to itself (the user's request, 2026-12-05: one experience on every device, "One experience on every device and engine" in `AGENTS.md`). The skills are the ones T-Agent ships, `SKILLS` in `services/agent-skills.js`: `t-attention`, `tcli` and `browser`. How a copy is written and updated is in "Agent skills" in [attention-cli-and-listener.md](attention-cli-and-listener.md); where it goes is in [agent-homes.md](agent-homes.md); a folder that the former rules and skills sync copied (it carries its marker) is never touched here; the rules every device shares are "Shared rules" ([shared-rules.md](shared-rules.md)).
 
 ## The choice

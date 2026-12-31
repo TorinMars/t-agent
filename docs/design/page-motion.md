@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Motion: the system's reduce motion through one rule (`motion.mjs`, the theme's reduced-motion twin, the global CSS rule and its exceptions), what each kind of transition does with it; the page's own motion (rules: transform and opacity only, finite; destinations, list motion, pulses, open parts; View Transitions not used; the measurements).
+
 ## Motion
 
 The page follows the system's "reduce motion" setting (`prefers-reduced-motion: reduce`: Reduce Motion on iPhone and Mac, "Remove animations" on Android, "Show animations" off on Windows) everywhere, through one rule, and it follows a change of the setting while it is open, without a reload (the user's request, 2026-12-10, after a review of Apple's interaction guidance). The rule in one line: what moves or scales goes, what fades stays (short), and what follows the finger keeps following it (direct manipulation is not animation).

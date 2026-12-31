@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Android crash reports without the phone: the recorder's whole cause chain, one file per crash, the crash store of the main engine (signatures, counts, 200 entries, 30 days), the retrace through R8's mapping (attached to the GitHub Release), the one T-Attention task per new crash, `tcli crash`
+
 The owner and the agents find and fix a crash of the Android app from the engine alone, without connecting the phone with adb (the user's request, 2026-12-21, after 2.275.0 closed at once on a Xiaomi phone). The phone records the whole cause chain, the main engine groups the crashes, puts the names and line numbers of the source back, says so in T-Attention the first time, and `tcli crash` shows the result.
 
 ## The crash recorder on the phone

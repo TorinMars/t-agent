@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The site of an address in the browser extension (the registrable domain by the Public Suffix List, IP addresses and single-label hosts, the generated `psl-data.js`) and the step texts the panel shows for a command.
+
 The site of an address in the browser extension, and the step texts the panel shows for a command (the gate that uses both is in [browser-permissions.md](browser-permissions.md)).
 
 ## Sites

@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Rewind, fork, find and export of a Claude chat: where they are, what goes back and what is refused, the pending cut, what a fork holds, the search bar, the export dialog.
+
 Going back to an earlier message, copying a chat into a new session, finding words in it and taking it out as a file. The page's parts are
 `ChatRewind.jsx`, `ChatFind.jsx`, `ChatExport.jsx` and `history-model.mjs` in `scripts/h5-shell/chat/`; the server's are `services/claude-chat.js`,
 `lib/claude-transcript.js` and `routes/claude-chat.js`. The owner approved the prototypes pr-ne5w2q7aey (computer) and pr-n8kuf3emqa (phone).

@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md). The engine side (the kernel, the .ipynb file, the API and its stream) is in [shell-notebook.md](shell-notebook.md).
 
+**In this file:** The page side of shell notebooks: the session kind and its sub-list, the view over the terminal area (`scripts/notebook/`, lazy `notebook-ui.js`), the session header and menu, the task list line, cells, long cells that fold (Show all, Z), keys, the code editor, text cells, ops and the stream, SGR output and long outputs, Download .ipynb.
+
 A shell notebook is a session of a task after Claude and New Terminal: cells of shell commands and Markdown text, run in order by one long-lived shell of the task's engine, so `cd`, variables and functions carry over from cell to cell. The view is a terminal whose history can be edited and run again (the owner's decision, 2026-12-25, prototypes pr-4zsxv8rfwz and pr-ywxjd9nkbt; it replaced the boxed cells and toolbar of the first design).
 
 ## Where the code is

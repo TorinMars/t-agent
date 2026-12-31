@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Plan usage in the session header: the Claude plan windows (5 hours, 7 days) as thin bars before More, their states, which engine is shown, when the page reads `agent-usage`, the details (popover on a computer, bottom sheet on a phone) with reset times, the pace line and the other engines by account.
+
 The Claude plan windows (5 hours and 7 days) as four thin bars in the session header, with the details on a click (the confirmed design "Plan usage bars", Place A). The server half (`GET {base}/agent-usage`, `POST {base}/agent-usage/refresh`, the capability `agent-usage:read`) answers `{ engine, agents: [{ agent, state, account, read_at, windows }] }`; `state` is `ok`, `not_read`, `signed_out`, `no_plan` (a reading without plan windows, only for an account that has no plan limits, an API key or a third-party provider: left out of the bars, "Claude on T01 reports no plan limits (an API key, or not signed in)" in the details) or `error`; a failed reading (`error`, `signed_out`) has an optional `reason` (`network`, `signed_out`, `failed`; see "States and reasons" in [plan-usage.md](plan-usage.md)), `account` a 12-hex hash of the account id (never shown), and a window `{ id: '5h' | '7d', label, usedPercent, resetsAt }`.
 
 ## The button

@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** App settings of the Android app (the settings tree): the first level (VPN, Skip ads, Floating ball, Music, Notifications, Account and security, Service settings, About) with a line of state each, what each screen holds, where every old control went, the app's routes for the VPN subscription and the skip rules (main engine only), the subscription kept secret, the rules export, what a phone must prove.
+
 The Android app has a native Settings of its own, with one item for the page's own Settings ("Service settings"). This part is the tree, what each screen holds, and where every control of the old single App settings screen went. The iPhone app's tree is in "The settings tree" in [ios-app.md](ios-app.md).
 
 ## The settings tree

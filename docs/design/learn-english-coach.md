@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Learn English coach (server): one continuous conversation with tool calling (`converseTools`), the loop and its limits, the read-only SQL tool over the `coach_*` views and its security (snapshot, child process, text check), practice plans from the real queues, proposals with Undo, notes and the rolling summary (schema 24), the cache-friendly prompt, usage, the Claude engine (Agent SDK, its lock, availability and fallback), the `/api/learn/coach` API, the sync and the company computer.
+
 The English chat of Learn becomes ONE continuous conversation with a coach (an agent) that can look up the person's learning data with a read-only SQL tool, offer practice series, settings, card batches and reminders as cards that wait for a tap, and remember notes about the person. This file is the server side; the page is in `learn-english-coach-page.md`. The old chats ("English chat" in [learn-english-chat.md](learn-english-chat.md)) stay, read-only, as "Earlier chats".
 
 - **Server**: `services/learn-coach.js` (the loop, the tools, the prompt and its budgets, the fold, proposals, undo, notes), `services/learn-coach-claude.js` (the Claude engine on the Agent SDK), `services/learn-coach-sql.js` and `services/learn-coach-sql-child.js` (the SQL tool), `services/learn-plan.js` (practice plans), `services/translator.js` `converseTools` (tool calling), the merge rules in `services/learn-merge.js` (`cleanCoachMeta`, `mergeCoachMeta`, `noteFromPeer`, `noteWins`, `summaryFromPeer`, `mergeSummary`), the sync in `services/learn-sync.js`, the routes in `routes/learn.js` (`/api/learn/coach…`) and `routes/learn-sync.js` (`/v1/learn-sync/coach…`).

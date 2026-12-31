@@ -1,5 +1,7 @@
 # Handoff notes
 
+Reviewed on 2026-12-31: the merge and release statements below were checked against git.
+
 Newest first. The current version is in `VERSION.json`; the "Recent versions" lines at the end of `DESIGN.md` say what each of the latest releases did (the older lines are in [versions-archive.md](versions-archive.md)). Sections dated before 2026-12-18, and those without a date in the heading, are in [HANDOFF-archive.md](HANDOFF-archive.md).
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
@@ -17,7 +19,7 @@ For the Claude / developer taking over: read `AGENTS.md` (development and releas
 - Checked: JVM and Go tests; on the emulator only with stand-ins.
 - NOT verified: the real hub, a real phone and its maker's battery rules, another VPN app, a restart of a phone, the home network overlap on real Wi-Fi, battery use.
 
-## T-Agent Browser is built by t-browser only (2026-12-25, branch `feat/remove-browser-app`)
+## T-Agent Browser is built by t-browser only (2026-12-25, branch `feat/remove-browser-app`, released in v2.356.0)
 
 - The app's source, build and automatic rebuild are removed here; the server keeps what it needs to use a paired app ("T-Agent Browser lives in t-browser" in `AGENTS.md`, `docs/design/browser-app-updates.md`).
 - Engines keep an installed app at its version; leftovers of the old rebuild are not removed.
@@ -33,7 +35,7 @@ For the Claude / developer taking over: read `AGENTS.md` (development and releas
 
 - Built: the app `clipboard` (default off), history on every engine with a pull and poke sync, the Mac helper `apps/clipboard-macos/main.swift`, the page, `tcli clip`, the phone API (`docs/design/shared-clipboard.md`).
 - NOT verified: the helper on the real system clipboard under macOS privacy rules (only a named pasteboard, text; no image), and two real linked engines (the sync is tested in one process).
-- Next: phase 2, the Android app.
+- Phase 2, the Android app, was released in v2.285.0.
 
 ## Private network, phase 2: the phone (2026-12-21, branch `feat/mesh-phase2`, T-Attention 452, released in v2.280.0)
 
@@ -48,9 +50,9 @@ For the Claude / developer taking over: read `AGENTS.md` (development and releas
 - After the release the installed engine starts the helper itself: turn the app Private network on (All apps), the engine downloads `tagent-mesh` of its version from the GitHub Release and joins. TM1 already holds `~/.tagent/mesh/control_key`, `known_hosts` and `wg.key`, and is registered on the hub as `10.8.8.10`.
 - Pitfalls: the VPS `/etc/sysctl.conf` sets `ip_forward = 0` last, so forwarding is switched on per interface by `PostUp`; a promiscuous gVisor stack loops its own outbound packets, hence the two stacks; `go mod tidy` needs the checksum database (retry when the proxy resets).
 
-## Android crash reports (branch feat/crash-reports, 2026-12-21)
+## Android crash reports (branch feat/crash-reports, 2026-12-21, released in v2.278.0)
 
-- Built, not merged or released: the phone's whole cause chain and one file per crash, the crash store (`services/android-crashes.js`), the retrace (`lib/crash-retrace.js`), `tcli crash`, the T-Attention alert, the mapping attached to the GitHub Release, About > Last crash. See `docs/design/android-crash-reports.md`.
+- Built, merged and released in v2.278.0: the phone's whole cause chain and one file per crash, the crash store (`services/android-crashes.js`), the retrace (`lib/crash-retrace.js`), `tcli crash`, the T-Attention alert, the mapping attached to the GitHub Release, About > Last crash. See `docs/design/android-crash-reports.md`.
 - Unverified: a real crash on a phone, the download of a mapping from a real GitHub Release (only a fake download is tested), the About row on a device. Versions released before this have no mapping asset.
 
 ## Remote ADB (2026-12-21, branch `feat/remote-adb`, released in v2.276.0)
@@ -60,7 +62,7 @@ For the Claude / developer taking over: read `AGENTS.md` (development and releas
 - NOT verified: anything with a real phone: the NSD discovery of `_adb-tls-connect._tcp` and `_adb-tls-pairing._tcp` (the resolve call may behave differently per maker), a real `adb pair` and `adb connect` through the engine, the foreground service on Android 14 and later, the row next to the VPN, the layout of the screen, the relay over a real service-link tunnel (the tests use fake sockets and loopback only).
 - Pitfall to watch: the system's pairing dialog gives a new port each time; the app sends it as soon as NSD reports it, and a stream of the old port ends.
 
-## The input row over the prompt (2026-12-24, branch `feat/input-row`)
+## The input row over the prompt (2026-12-24, branch `feat/input-row`, released in v2.340.0)
 
 - What: one input row for a phone and a computer on the terminal's own prompt row, with a green filled mark (ours) or a red hollow one (the terminal's own input), a docked row for a plain shell, and on a phone the terminal's own keyboard floating over a terminal that is moved, not resized ("The input row over the prompt" in `docs/design/page-terminal-and-bottom-bar.md`; prototype `pr-obu4jjqt7n`, version 6). It replaces the computer's line with a handle and the phone's key row, tools row and draft box (those stay behind the switch "Input line over the prompt" in the session's More menu, off).
 - NOT verified: a real phone (iOS Safari, the Home Screen app, the Android app's WebView): the timing of the keyboard swap with a real system keyboard, zooming on the 12px field, the look at a real 3x screen; a real Claude Code session; the light theme.

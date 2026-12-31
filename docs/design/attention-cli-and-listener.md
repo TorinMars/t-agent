@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The `t-attention` command, the Claude listener plugin, plugin overview and settings, easy listener install, the plugin marketplace, the agent skills.
+
 These subsections cover the client side of T-Attention: the `t-attention` command and the listener plugins. The server side (tables, service, `/api/attention` routes, tokens) is described in the "T-Attention" section.
 
 ## CLI (`t-attention`)

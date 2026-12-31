@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The home and the environment of an agent session: Claude's managed config dir (`CLAUDE_CONFIG_DIR`, login, settings, transcripts), what is removed from the inherited environment, reading and resuming sessions (the import of a session from before the change), the settings page, the skills and the listener install, what stays the person's own.
+
 A T-Agent agent session does not use the default login state or the default environment of the computer (the owner's rule, 2026-12-03).
 A Claude session runs on a Claude home that T-Agent manages, with an environment T-Agent builds; the person's own `~/.claude` is neither read nor written by a session.
 This file states the home, the environment rules, how sessions are read and resumed, and what stays the person's own. Code: `lib/claude-home.js` (the paths and the

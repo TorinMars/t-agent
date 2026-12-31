@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The registry of every `system_state` and `engine_identity` key with its scope (shared, personal, device, runtime) and the sync or reason, the guard that refuses an undeclared key, the keys whose scope looks wrong, and the other stores.
+
 The server keeps small pieces of state in two key / value tables: `system_state` (settings, sync bookkeeping, caches) and `engine_identity` (who this machine is). Every key of both is declared in one registry, `lib/server-state-keys.js`, with its **scope**, so it is plain which state follows the person to every engine and which stays on one machine, and why. It is the server twin of the browser's registry (`public/js/local-keys.js`, "Key audit" in [shared-page-state.md](shared-page-state.md)). The rule behind it: "One experience on every device and engine" in `AGENTS.md`.
 
 ## Scopes

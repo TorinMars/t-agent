@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Vibration on key taps: Settings → Touch, sound and vibration (Off / Light / Medium / Strong on Android, one switch on iPhone, "cannot vibrate" on a computer), where it plays (the page keyboards and the key row), the per-device stored value, tests.
+
 How strongly the page's own keys vibrate on each device, chosen in Settings → Touch, sound and vibration (the Settings page itself: "Settings, Devices and Update" in [page-files-and-settings.md](page-files-and-settings.md)).
 
 ## Vibration on key taps

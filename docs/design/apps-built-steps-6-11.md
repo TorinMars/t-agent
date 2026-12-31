@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** What migration steps 6 to 11 built ("Built in step 6" to "Built in step 11"): the bar and the rail with pins, the Needs you sheet, the Settings home, Usage time and Memories as apps, the Android-only apps, usage suggestions and the gate.
+
 The "Built in step N" sections of steps 6 to 11 of "Migration" in [apps-and-navigation.md](apps-and-navigation.md) (the plan, the decisions, the registry and the gate are there); steps 1 to 5 are in [apps-built-steps-1-5.md](apps-built-steps-1-5.md).
 
 ### Built in step 6

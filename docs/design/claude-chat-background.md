@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Background results in a Claude chat: the line of a turn a background task started, when it opens, the view that does not move, and how results in a row are grouped.
+
 ## Background results
 
 A turn that a background result started, not the person, never takes the person away from what they read (the owner's choice, 2026-12-28, prototypes pr-i2j675me30 and pr-iztpqr1ozo; grouping: the owner's approval of prototype pr-e8cxh9vmpc, 2026-12-29). Code: `chat/background-turns.mjs` (pure), `toRows` and `feet` in `chat-state.mjs`, `ChatList.jsx`, `BackgroundRow` and `GroupRow` in `chat-rows.jsx`.

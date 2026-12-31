@@ -2,6 +2,8 @@
 
 Part of the T-Agent design; the index is `DESIGN.md`.
 
+**In this file:** The Editor app: the files of the shown session's folder in CodeMirror 6, tabs, saving and conflicts, changes on disk, the Files panel, quick open, what is kept on the server, and the surface later panels add to.
+
 **Why this shape.** The owner's decision (2026-12-23) is to stop relying on VS Code in the browser and have an editor of our own inside the page. The editing
 core is CodeMirror 6 (MIT, `devDependencies`, a lazy chunk); the screens are ours (MUI 9, MD2). The VS Code extension (`plugins/vscode/t-agent-vscode/`) stays; VS Code
 in the browser is removed (2026-12-23), and its old addresses answer 410 (`routes/vscode-gone.js`).

@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Usage data: private tracking of button presses on the page (what is and is not recorded, keys, surfaces, batches, storage and retention, the merge across linked devices and the company computer, the shared switch, the `/api/ui-events` and `/v1/usage-sync` APIs, the Settings group).
+
 ## Usage data
 
 Private tracking of which buttons of the page (`/` and `/h5` and its lazy chunks) are pressed, so the layout can later be improved from real use: what is used most, what is never used, what is pressed after what. Each engine records the presses of its pages, and the rows of every normal machine joined by service links are one data set for the person (see "Merged across linked devices"); a company computer hands its rows over and keeps none. Nothing is sent to any outside service. The tabs Time and Memories of the same Settings group (page time, session clocks, memories and the weekly digest) are in [usage-time.md](usage-time.md).

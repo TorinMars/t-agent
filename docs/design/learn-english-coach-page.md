@@ -1,6 +1,8 @@
 # Learn English: the coach, the page
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md). The server side of the coach (the tools, the views,
+
+**In this file:** Learn English coach, the page: the one continuous coach conversation behind the home entry (pages with `before`, the streamed answer with its status line, the usage caption, suggestions), the proposal cards (plan with Start; settings, cards, reminder, memory with Cancel, the action, Undo), "Remembered · Undo", the practice series (`learn-series.mjs`: exercises per step, misses back at the end, the header, the result), the menu and read-only Earlier chats, Learn settings > Coach (the Model choice translation service | Claude with its status line, memory and notes, the read switches, Save tokens, Reset the summary), the fallback to the old chat, tests.
 > the storage, the HTTP API) is in [learn-english-coach.md](learn-english-coach.md); the rest of the Learn page in
 > [learn-english-page.md](learn-english-page.md).
 

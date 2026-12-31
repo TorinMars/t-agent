@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** What a Claude chat does besides messages: `!` shell commands, MCP servers, the screens of /permissions, /hooks, /memory, /status, /config and /login, their routes and capabilities.
+
 What the chat view does that Claude Code's terminal screen does besides messages (the owner's approved prototypes pr-8515qlrpch and pr-rhvaqqflp7).
 The chat itself is in [claude-chat.md](claude-chat.md) and [claude-chat-page.md](claude-chat-page.md). The routes here are under
 `<task>/terminals/<terminal>/chat`, check access as the other chat routes do, and are forwarded to a linked engine under their own capability (a linked

@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Decisions that wait for the person in a Claude chat: the tools Claude records them with, limits, the shape in the snapshot and events, the routes (answer, drop, reopen) and the message an answer sends, storage, `terminal:claude-chat-decisions`.
+
 Claude asks "A or B?" inside a long answer, goes on working, and the question scrolls away. In a Claude chat it records such a question with a tool; the
 page keeps it in view near the input box until it is answered. This file is the contract between the server (`lib/chat-decisions.js`,
 `services/claude-chat-decisions.js`, the chat host and its routes) and the page. Capability `terminal:claude-chat-decisions`.

@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The page side of Claude chat sessions: the session kind, the view (`scripts/h5-shell/chat/`), the reducer, the look, the side panel, requests, sending and queueing, images, phone differences, what is checked against the real server.
+
 A session that runs Claude through the SDK on the server and is shown as a conversation instead of a terminal screen. The look is the owner's approved design "B, Quiet" of 2026-12-24 (a reading column, dense text, work folded into one line); its bottom is a chat's input box with two rows of facts under it since the owner's decision of 2026-12-25 (prototypes `pr-xmhqm8fhtl`, `pr-tto47m0a05`); it replaced the looser look of 2026-12-23, and there is no setting for the old one. The existing kind is called "Claude terminal", the new one "Claude chat". The server side (the SDK host and the `/chat` routes) has its own topic file.
 
 ## The session kind

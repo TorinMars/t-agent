@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md). The core it runs is in [vpn-engine-core.md](vpn-engine-core.md).
 
+**In this file:** The engine proxy: a mixed-port on the engine's core (the traffic of the engine and its terminals through it), its setting, lifecycle and states, `proxy.other`, the chosen subscription, the three modes (process, system proxy, TUN), what is not covered, and its safety.
+
 > Code: `lib/engine-proxy.js` (the traffic rules), `services/vpn-core-proxy-setting.js` (its setting), `services/vpn-core-system-proxy.js` (the system proxy mode), `services/vpn-core-tun.js` (the TUN mode), `services/vpn-core.js` (the states, the chosen subscription), `services/vpn-core-config.js` (the mixed-port and the tun section). Tests: `test/vpn-engine-proxy.test.js`, `test/vpn-engine-proxy-subscription.test.js`, `test/engine-proxy.test.js`, `test/engine-proxy-terminal.test.js`, `test/vpn-computer-modes.test.js`.
 
 The person's request (2026-12-12, T-Attention task 397): "add a proxy function with the mihomo core, so that all of T-Agent's traffic and T-Agent's terminals use this proxy". The engine runs its core as a local proxy for itself. This is the engine part; the page's card is in the page bundle.

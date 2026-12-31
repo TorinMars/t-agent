@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The app Shared clipboard: text and images copied on one device are on the others (history on every engine, the Mac watcher and its helper, merge and echo rules, the sync between engines, the API of the page and the Android app, the Android app's receive and one-tap send, the bubbles at the phone's and the Mac's line, `tcli clip`).
+
 Text and images copied on one of the person's devices are on the others (the owner's request, 2026-12-22, T-Attention task 460). App `clipboard` ("Shared clipboard"), default **off**. Phase 1: the Mac engines, the web page and the protocol of the Android app. Phase 2: the Android app ("Phase 2: the Android app" below). This is not the terminals' OSC 52 copy ("Clipboard (OSC 52)" in [terminals.md](terminals.md)), which stays as it is.
 
 ## The gate for new features, answered

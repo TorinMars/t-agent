@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Plan usage bars, server side: Claude plan windows (5 hours, 7 days) read through the Claude Agent SDK helper `lib/claude-sdk.js`, states, account hashes, the schedule and turn-end reads, `GET/POST …/agent-usage` on `/api`, `/v1` and the forward, `agent-usage:read`.
+
 The page header shows the Claude plan windows (5 hours, 7 days) of the engine of the shown session. This file is the server side: the readings, the API, the forward to linked engines. The page side is in [plan-usage-page.md](plan-usage-page.md).
 
 Plan usage is read by each engine from the Claude login on that machine (the user its terminals run as): every minute while a session of that agent runs, otherwise every 10 minutes at most, after each Claude turn (at most once a minute), and when asked. Every client shows that engine's last reading. Two engines show different numbers only when their agents are logged in to different accounts.

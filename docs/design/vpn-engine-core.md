@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The mihomo core of an engine, run only for the engine proxy: the pinned official program (downloaded on demand, both hashes checked, GPL-3.0, not in the repository), its config, its lifecycle (a stray core killed only when exactly ours), the route, the tests, the limits, and what was removed on 2026-12-26 (the engine no longer tests or chooses the phone's nodes).
+
 > Code: `services/vpn-core.js` (the lifecycle), `services/vpn-core-config.js` (the config, pure), `scripts/vpn-core.json` (the pin), `services/vpn-core-binary.js` (the download), `services/vpn-core-proxy-setting.js` (the setting), `services/vpn-core-system-proxy.js` and `services/vpn-core-tun.js` (the computer-wide modes), `services/vpn-core-host.js` (the routing look-ups those use), `lib/engine-proxy.js` (the engine's own traffic), `routes/vpn-engine-core.js`; tests `test/vpn-core.test.js`, `test/vpn-engine-proxy.test.js`, `test/vpn-engine-proxy-subscription.test.js`, `test/vpn-computer-modes.test.js`, `test/engine-proxy.test.js`, `test/engine-proxy-terminal.test.js`, the opt-in real run `test/vpn-core-real.test.js`.
 
 ## What this is

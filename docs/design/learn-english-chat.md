@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Learn English chat: the person's own conversations with the model about English, their journal entries and their habits; the tables (schema 21), the chat page; the limits (100 messages, the newest 50 non-journal chats), the prompt, the meta line, the journal flag, the journal and mistakes summaries, the `/api/learn/chats` API, the sync (tombstones, a chat brought back) and the company computer.
+
 ## English chat
 
 A standalone chat inside Learn where the person talks with the model about their own English questions: words, grammar, how to say something, their English journal entries and their journaling and learning habits. The chat model they set up for translation answers as a tutor (`converse` of `services/translator.js`, as in "Ask about a question" in [learn-english.md](learn-english.md)), streamed to the page. The chats are kept on the server and synced to every linked normal engine, so a chat is the same on every device. The page side (the Learn home entry, the chat view, the chats list, the chips) is in [learn-english-page.md](learn-english-page.md).

@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** T-Input, the input method: where it is, how it is built and tested, the Android and Mac parts, voice input, learned words (export, import, sync), clipboard auto-send.
+
 T-Input types Chinese pinyin and English on Android phones and on Macs, with [Rime](https://rime.im) (librime) on both. It came from the separate repository
 `t-input` (merged 2026-12-29, "One repository and one app" in [app-merge.md](app-merge.md); old and new commit hashes: [input-history-map.tsv](input-history-map.tsv)).
 

@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The T-Attention desk: the stored ask and report agents write, the report's ticks, saying a line in a task and handing a task out; the Desk view on a computer and a phone (sections, task pane, capture box).
+
 The desk (step 2 after [attention-assignees.md](attention-assignees.md); approved prototypes `pr-c5p75quc3u`, computer, and `pr-hg12jcon0h`, phone) is where the person reads what a task asks or reports, answers it, and hands out work. Agents write two stored formats; the person's lines go back into the task's session.
 
 ## The stored ask and report

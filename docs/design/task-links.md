@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Task links: the web links of a task (rules and default names, the table, the API with its merge of two devices' edits, linked engines, the move, `tcli task link`).
+
 A task holds several web links (a pull request, a design doc, a staging site, a CI run, a T-Agent prototype), and the session page of every session of
 the task shows them (the owner's request, 2026-12-24). Task links are part of the core Sessions destination: no app, no pinned place, no Settings
 group and nothing to add to the apps registry ("The gate for new features" in [apps-and-navigation.md](apps-and-navigation.md)).

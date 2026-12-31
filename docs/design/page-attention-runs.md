@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** T-Attention run records: the Runs section of the edit view (outcomes, times, durations, script logs, pages, live refresh, offline and older engines).
+
 The Runs section of the T-Attention edit view (the user's request, 2026-11-30: execution records and logs of scheduled tasks; the server side, the records and the API, is in [attention-schedules.md](attention-schedules.md)). Files: `attention-runs.mjs` (pure: `runsOn`, `hasRuns`, `refreshKey`, `runsUrl` / `logUrl`, `fetchRuns` / `fetchLog` with the page's `api` passed in, `failureOf`, `mergeRuns`, `moreAfterRefresh`, `runTime`, `durationText`, `outcomeText`, `outcomeColor`, `logFileName`, `showsLog`, `wantLog`), `AttentionRuns.jsx` (the section, part of the T-Attention chunk). Tests: `test/h5-attention-runs.test.js`, `scripts/test-h5-attention-runs-browser.cjs` (390x844 touch and 1440x900 mouse, mocked API).
 
 - Where: the edit view, right under the When / Then fields (`#h5-attention-runs`), for a saved task that has a schedule or a prompt or script action (`hasRuns`), on an engine whose items carry a schedule and that keeps records: this machine always; a linked engine when its `/info` lists `attention:runs` (`runsOn` reads `state.sources`, which is now one of the keys the panel reads in `App.jsx`, so `attention:yearly` and `attention:duration` of linked engines are seen there too); unknown (a read copy of an engine not linked here) tries the request. An answer 501 (`ATTENTION_RUNS_UNSUPPORTED`) or a 404 of the list (an older engine without the route) hides the section.

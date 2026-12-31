@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** The Claude rules shared by every linked engine: a shared setting edited in Settings → Claude, written into each engine's shared rules file; replaced the rules and skills sync.
+
 One text of Claude rules for every linked engine, edited in Settings → Claude (the Shared tab) and carried by the settings sync like the other shared settings ([settings-sync.md](settings-sync.md)). Each engine writes the text into its own shared rules file, which its `CLAUDE.md` imports. Code: `services/shared-rules.js` (store, apply, carry-over, sync adapter), `routes/shared-rules.js` (`/api/shared-rules`), `scripts/h5-shell/SharedRules.jsx` (the card and the editor). Tests: `test/shared-rules.test.js`, `scripts/test-h5-shared-rules-browser.cjs`.
 
 **Why it replaced the rules and skills sync** (the user's decision, 2026-12-05). The old sync was a per-device part of Settings → Connection: one linked service was the "source" of a shared rules file, chosen skills and chosen Claude settings (status line, model, effort, permission mode ...), and pushed them to "receive only" services. That set Claude up per device beside the Shared tab's "Claude" group (the defaults of a new session: model, effort, approval level), so two places decided the same things. It is removed: the shared rules are now one shared setting; the session defaults stay the one place for the model, effort and approval level; skills are T-Agent's own and installed by "Skills on every device" ([agent-skills-everywhere.md](agent-skills-everywhere.md)). The person's own skills and the other Claude settings are no longer shared by T-Agent.

@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** Claude terminals on another backend (DeepSeek's Anthropic-compatible API): the `backend` of a terminal row, the PTY environment and what is removed from it, the saved key (own or the translator's, encrypted, never returned) and models, the settings route, the capability `terminal:claude-backend`, resume and restore, DeepSeek's documented limits, the page (New session row, missing-key dialog, tag, settings card).
+
 > Claude sessions on DeepSeek and GLM, and the switch of a running session, are in [agent-backends.md](agent-backends.md); this file keeps the Claude on DeepSeek part, which is unchanged.
 
 A Claude terminal (agent `claude`) can run on another backend: it still starts the Claude Code CLI, but the CLI is pointed at DeepSeek's Anthropic-compatible API

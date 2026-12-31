@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**In this file:** T-Attention assignees and commands: the shared assignee list, commands as a new task or an instruction on one, delivery into a session, the routes, join and split, `t-attention join`.
+
 ## Why
 
 The owner (2026-12-27) wants T-Attention to become the centre of T-Agent. There are many matters (tasks) and a few standing, named persons in charge (**assignees**), one per project or area. The person gives them commands often: a click on an assignee writes a text, a long press speaks one, one tag can be picked with one click. An assignee is a named pointer to one agent session; a command is delivered into that session and recorded in T-Attention. This is step 1 (approved prototypes `pr-c5p75quc3u`, computer, and `pr-hg12jcon0h`, phone). It is part of the T-Attention destination: no app, destination or Settings group of its own.

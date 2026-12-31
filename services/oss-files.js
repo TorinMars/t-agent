@@ -131,7 +131,7 @@ function createOssFiles({ db, sessionSecret, createClient, images } = {}) {
   }
 
   const api = {
-    isConfigured(owner) { return store.isConfigured(owner); },
+    isConfigured(owner) { return store.hasBucket(owner); },
 
     async list(owner, { prefix, delimiter = '/', marker, max } = {}) {
       const wantedPrefix = checkPath(prefix, { what: 'prefix', empty: true });

@@ -37,6 +37,8 @@ const router = express.Router();
 const taskVisibility = getTaskVisibility();
 router.use(createTaskVisibilityGuard({ visibility: taskVisibility, db, serviceLinks: getServiceLinks() }));
 router.use('/linked-services', require('./linked-services').createLinkedServicesRouter());
+// The files this computer keeps, for a linked engine's page (routes/files.js, link tokens only).
+router.use('/uploaded-files', require('./files').createFilesEngineRouter({ uploads: () => require('../services/uploads').getUploads() }));
 // A linked computer's sessions using this computer's T-Browser, and the way back (routes/browser-remote.js; link tokens only).
 router.use('/browser-remote', require('./browser-remote').createBrowserRemoteEngineRouter());
 // The shared task order between linked services (routes/task-order.js), link tokens only. It holds keys, not tasks, so per-task visibility leaves it alone.

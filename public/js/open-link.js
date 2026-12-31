@@ -58,7 +58,9 @@ const OpenLink = (() => {
   // Opens the link (call it inside the click, except in the Mac app). Answers false for a link that is not http(s).
   function open(url, env = environment(), win = window) {
     if (!valid(url)) return false;
-    const go = target(url, env);
+    // A link to an uploaded file opens its local copy (public/js/file-links.js).
+    const files = win && win.TAFileLinks;
+    const go = target(files ? files.local(url) : url, env);
     if (go.how === 'app') appHandler(win, 'tagentOpen').postMessage(go.href);
     else if (go.how === 'location') win.location.href = go.href;
     else win.open(go.href, '_blank', 'noopener,noreferrer');

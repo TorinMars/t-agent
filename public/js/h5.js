@@ -6663,7 +6663,7 @@
       try { config = await api('GET', '/api/oss/config'); ui.dismissNotices('upload-oss-config'); } // read again: the earlier "Could not read" no longer applies
       catch { throw Object.assign(new Error('Could not read OSS settings. Check the connection and retry'), { temporary: true }); }
       // `shared_from`: not set up here, but a linked service signs the upload.
-      if (!config || (!config.enabled && !config.shared_from)) throw Object.assign(new Error('Image and file upload is not set up'), { setUp: true });
+      if (!config || (!config.enabled && !config.shared_from && config.uploadProvider !== 'engine')) throw Object.assign(new Error('Image and file upload is not set up'), { setUp: true });
       for (let index = 0; index < list.length; index++) {
         if (errors[index]) continue;
         if (signal.aborted) break;

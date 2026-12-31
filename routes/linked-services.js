@@ -45,7 +45,7 @@ function createLinkedServicesRouter(options = {}) {
     res.set('Cache-Control', 'no-store').json({
       translate: isOn(() => translator.isConfigured(id)),
       speech: isOn(() => speech.isConfigured(id)),
-      oss: isOn(() => oss.isConfigured(id)),
+      oss: isOn(() => oss.canSign(id)),
     });
   });
 

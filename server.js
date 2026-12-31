@@ -250,7 +250,7 @@ app.use('/api/tcli', require('./routes/tcli-notebook').createNotebookRelayRouter
 // own bodies after the gates or the token check, with their own limits: a body this parser has read would make theirs do nothing. Every other route keeps
 // these parsers. Case-insensitive, like Express routing. The chat routes
 // (routes/claude-chat.js) read their own after the login, a message with its images being larger than the limit here.
-const OWN_PARSERS = /^\/(?:api\/speech\/voice|api\/mindmaps|api\/prototypes|api\/remote-servers\/[^/]+\/mindmaps|v1\/mindmaps|v1\/attention|v1\/linked-services|v1\/browser-remote|v1\/oss\/files|v1\/exec|v1\/files|api\/(?:remote-servers\/[^/]+\/)?tasks\/[^/]+\/terminals\/[^/]+\/chat|v1\/tasks\/[^/]+\/terminals\/[^/]+\/chat)(?:\/|$)/i;
+const OWN_PARSERS = /^\/(?:api\/speech\/voice|api\/mindmaps|api\/prototypes|api\/remote-servers\/[^/]+\/mindmaps|v1\/mindmaps|v1\/attention|v1\/linked-services|v1\/browser-remote|v1\/oss\/files|api\/files|v1\/uploaded-files|v1\/exec|v1\/files|api\/(?:remote-servers\/[^/]+\/)?tasks\/[^/]+\/terminals\/[^/]+\/chat|v1\/tasks\/[^/]+\/terminals\/[^/]+\/chat)(?:\/|$)/i;
 const exceptOwnParsers = parser => (req, res, next) => (OWN_PARSERS.test(req.path) ? next() : parser(req, res, next));
 app.use(exceptOwnParsers(express.json({ limit: '32mb' })));
 app.use(exceptOwnParsers(express.urlencoded({ extended: true })));
@@ -336,6 +336,8 @@ app.use('/api/android-app/browser-bookmarks', require('./routes/phone-bookmarks'
 // The handoff page of app-first links (routes/open.js, "App-first links" in docs/design/open-links.md): GET /open?to=<page path of this engine>. It holds no data and needs
 // no login (the target page asks for it), so it is before the login gate; only a page path of this engine is accepted, anything else is 400.
 app.use('/open', require('./routes/open').createOpenRouter());
+// The files a computer keeps (routes/files.js, docs/design/upload-local.md): a signed link opens them without a login, so before the gate.
+app.use('/files', require('./routes/files').createFileServeRouter({ uploads: () => require('./services/uploads').getUploads(), isAuthenticated: session => getClientAuth().authenticated(session) }));
 // When logged out only the login entrance and machine endpoints are open; everything else returns 404.
 app.use(createLoginGate({ loginPath: config.loginPath, isAuthenticated: session => getClientAuth().authenticated(session) }));
 
@@ -412,6 +414,7 @@ app.use('/api/mail', require('./routes/mail').createMailRouter({ getBackend: () 
 app.use('/api/news', require('./routes/news').createNewsRouter({ getBackend: () => require('./services/news-home').getNewsBackend() }));
 app.use('/api/system', require('./routes/system'));
 app.use('/api/oss', require('./routes/oss').createOssRouter());
+app.use('/api/files', require('./routes/files').createFilesApiRouter({ uploads: () => require('./services/uploads').getUploads() }));
 // The site capability library the Settings "Site library" viewer reads (routes/browser-sites.js); the session check is the /api gate above.
 app.use('/api/browser-sites', require('./routes/browser-sites').createBrowserSitesRouter());
 // The rule sets of the Android app's skipping of splash ads and pop-ups: the page's card and the phone's fetch (routes/android-skip-rules.js).
@@ -902,6 +905,7 @@ app.locals.disconnectAllClientSessions = () => {
 };
 
 // Open browser terminals must not outlive logout or the authentication session.
+require('./services/uploads').getUploads().backup.start();
 setInterval(() => {
   for (const ws of wss.clients) {
     if (!ws.clientSessionId) continue;
@@ -1250,5 +1254,5 @@ server.listen(config.port, config.host, () => {
 });
 
 // Do not let a terminal's foreground job (an agent that ignores SIGHUP holds its session lock) become an orphan after the Client exits.
-process.on('exit', () => { try { require('./services/mesh').sharedMesh().shutdownSync(); } catch { /* the helper ends with its parent's pipes */ } try { require('./services/vpn-core').sharedVpnCore().shutdownSync(); } catch { /* the next start kills a twin left behind */ } usageClock.stop(); const publisher = appInfo.sharedPublisher(); if (publisher) publisher.stop(); terminal.shutdownTerminals(); require('./services/agent-usage').stopShared(); browserBridge.closeAll(); attentionWidget.stop(); require('./services/news').stopShared(); macAppRebuild.stop(); macInputRebuild.stop(); attentionMarket.stop(); serviceLinks.stop(); require('./services/task-order').getTaskOrder().stop(); require('./services/settings-sync').getSettingsSync().stop(); if (config.settingsSyncEnabled) require('./services/bookmark-chunk-sync').getBookmarkChunkSync().stop(); if (config.learnSyncEnabled) require('./services/learn-sync').getLearnSync().stop(); if (config.usageSyncEnabled) usageSync().stop(); if (config.usageSyncEnabled) usageTimeSync().stop(); usageDigest.stop(); if (config.attentionCopyEnabled) require('./services/attention-copy').getAttentionCopy().stop(); if (config.mindmapSyncEnabled) require('./services/mindmap-sync').getMindmapSync().stop(); require('./services/attention-main').getAttentionMain().stop(); require('./services/personal-home').getPersonalHome().stop(); require('./services/learn-analysis').stopShared(); require('./services/learn-pick').stopShared(); require('./services/learn-prefill').stopShared(); require('./services/attention-scheduler').sharedScheduler().stop(); });
+process.on('exit', () => { try { require('./services/mesh').sharedMesh().shutdownSync(); } catch { /* the helper ends with its parent's pipes */ } try { require('./services/vpn-core').sharedVpnCore().shutdownSync(); } catch { /* the next start kills a twin left behind */ } usageClock.stop(); const publisher = appInfo.sharedPublisher(); if (publisher) publisher.stop(); terminal.shutdownTerminals(); require('./services/agent-usage').stopShared(); browserBridge.closeAll(); attentionWidget.stop(); require('./services/news').stopShared(); require('./services/uploads').getUploads().backup.stop(); macAppRebuild.stop(); macInputRebuild.stop(); attentionMarket.stop(); serviceLinks.stop(); require('./services/task-order').getTaskOrder().stop(); require('./services/settings-sync').getSettingsSync().stop(); if (config.settingsSyncEnabled) require('./services/bookmark-chunk-sync').getBookmarkChunkSync().stop(); if (config.learnSyncEnabled) require('./services/learn-sync').getLearnSync().stop(); if (config.usageSyncEnabled) usageSync().stop(); if (config.usageSyncEnabled) usageTimeSync().stop(); usageDigest.stop(); if (config.attentionCopyEnabled) require('./services/attention-copy').getAttentionCopy().stop(); if (config.mindmapSyncEnabled) require('./services/mindmap-sync').getMindmapSync().stop(); require('./services/attention-main').getAttentionMain().stop(); require('./services/personal-home').getPersonalHome().stop(); require('./services/learn-analysis').stopShared(); require('./services/learn-pick').stopShared(); require('./services/learn-prefill').stopShared(); require('./services/attention-scheduler').sharedScheduler().stop(); });
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { terminal.markStopping(); process.exit(0); });

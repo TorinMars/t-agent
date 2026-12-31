@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+A third choice keeps uploaded files on a computer instead of a cloud bucket: [upload-local.md](upload-local.md). This file is about the cloud services.
+
 The Client stores OSS configuration isolated per user, reusing `system_state` and the AES-GCM encryption based on `SESSION_SECRET`, without changing the database structure (the saved format did not change when files were added). `/api/oss/config` provides reading, writing and deleting the configuration, and a read never returns the Secret. `POST /api/oss/upload-policy` signs an OSS V4 form-upload policy and returns `{ host, fields, url, expiresAt }`. Every policy allows exactly one randomly generated object key, one `Content-Type`, one exact `Content-Disposition`, a `content-length-range` of exactly the announced size, and is valid for 5 minutes; the signature is the V4 HMAC chain over the base64 policy, checked in tests against `ali-oss`'s `signPostObjectPolicyV4` (also with a non-ASCII file name). The request body is at most 4 KB.
 
 - **Image** (`{ type, size }`, the request it always had): the browser reads the real type from the first bytes (png / jpeg / gif / webp). The policy pins that type, `Content-Disposition: inline`, at most 10 MiB (`MAX_IMAGE_BYTES`), key `<prefix><date>/<uuid>.<png|jpg|gif|webp>`. A real image over 10 MiB is refused ("The image cannot exceed 10 MiB"); it is not sent as a file instead.

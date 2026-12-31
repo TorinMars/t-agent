@@ -15,6 +15,9 @@ class OssImageError extends Error {
 // side" in docs/design/upload-oss.md). The key fields keep their names for both: `accessKeyId` holds the SecretId and `accessKeySecret` the SecretKey of COS.
 const PROVIDERS = { oss: 'OSS', cos: 'COS' };
 const PROVIDER_IDS = Object.keys(PROVIDERS);
+// A third choice of upload: `engine`, a computer of the person's own keeps the files (docs/design/upload-local.md). The stored value holds
+// `engine: { instanceId, name, backup }`, which computer it is; it stays when the choice moves to a cloud service, so its files are still found.
+const ENGINE = 'engine';
 const FIELD_KEYS = ['region', 'bucket', 'accessKeyId', 'accessKeySecret', 'prefix', 'publicBaseUrl'];
 const emptyService = () => ({ region: '', bucket: '', accessKeyId: '', accessKeySecret: '', prefix: 'terminal-images/', publicBaseUrl: '' });
 const text = value => typeof value === 'string' ? value.trim() : '';
@@ -107,11 +110,12 @@ const pickFields = source => Object.fromEntries(FIELD_KEYS.map(key => [key, type
 // The two services and the upload choice of any stored value, old or new: { upload, mirror, providers }. An upload provider whose settings are not
 // complete cannot upload, so it counts as none.
 function fromStored(stored) {
-  const state = { upload: '', mirror: 'oss', providers: { oss: emptyService(), cos: emptyService() } };
+  const state = { upload: '', mirror: 'oss', providers: { oss: emptyService(), cos: emptyService() }, engine: null };
   if (!isObject(stored)) return state;
+  state.engine = engineOf(stored.engine);
   if (isObject(stored.providers)) {
     for (const id of PROVIDER_IDS) if (isObject(stored.providers[id])) state.providers[id] = pickFields(stored.providers[id]);
-    state.upload = PROVIDER_IDS.includes(stored.uploadProvider) ? stored.uploadProvider : '';
+    state.upload = PROVIDER_IDS.includes(stored.uploadProvider) || (stored.uploadProvider === ENGINE && state.engine) ? stored.uploadProvider : '';
     state.mirror = stored.provider === 'cos' ? 'cos' : 'oss'; // a setting made before COS existed has no provider
   } else {
     const id = stored.provider === 'cos' ? 'cos' : 'oss';
@@ -119,21 +123,26 @@ function fromStored(stored) {
     state.mirror = id;
     state.upload = stored.enabled === true ? id : '';
   }
-  if (state.upload && !isComplete(state.providers[state.upload])) state.upload = '';
+  if (PROVIDER_IDS.includes(state.upload) && !isComplete(state.providers[state.upload])) state.upload = '';
   return state;
+}
+function engineOf(value) {
+  if (!isObject(value) || typeof value.instanceId !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(value.instanceId)) return null;
+  return { instanceId: value.instanceId, name: text(value.name).slice(0, 60), backup: value.backup !== false };
 }
 // The mirror: the upload service, else the one last used while upload is off (and still has settings), else the other one if it has some.
 function mirrorOf(state) {
-  if (state.upload) return state.upload;
+  if (PROVIDER_IDS.includes(state.upload)) return state.upload;
   if (hasKeys(state.providers[state.mirror])) return state.mirror;
   return PROVIDER_IDS.find(id => hasKeys(state.providers[id])) || state.mirror;
 }
 // The value to store, or null when nothing is set up and nothing is on.
 function toStored(state) {
-  if (!state.upload && !PROVIDER_IDS.some(id => hasKeys(state.providers[id]))) return null;
+  if (!state.upload && !state.engine && !PROVIDER_IDS.some(id => hasKeys(state.providers[id]))) return null;
   const provider = mirrorOf(state);
   return {
-    enabled: Boolean(state.upload), provider, ...state.providers[provider], uploadProvider: state.upload,
+    // An engine of an older version reads the old fields: with a computer as the choice it sees upload turned off.
+    enabled: PROVIDER_IDS.includes(state.upload), provider, ...state.providers[provider], uploadProvider: state.upload, engine: state.engine,
     providers: { oss: { ...state.providers.oss }, cos: { ...state.providers.cos } },
   };
 }
@@ -142,18 +151,31 @@ function toStored(state) {
 // old engine's `enabled` ("Two services side by side" in docs/design/upload-oss.md).
 function mergeIncoming(current, incoming) {
   if (!isObject(incoming)) return fromStored(null);
-  if (isObject(incoming.providers)) return fromStored(incoming);
+  if (isObject(incoming.providers)) {
+    const next = fromStored(incoming);
+    // An engine that does not know the computer choice drops it when it saves: the choice and the computer stay here, unless it turned a
+    // cloud service on.
+    if (!('engine' in incoming)) {
+      next.engine = current.engine;
+      if (!next.upload && current.upload === ENGINE) next.upload = ENGINE;
+    }
+    return next;
+  }
   const old = fromStored(incoming);
   const merged = { ...current, providers: { ...current.providers }, mirror: old.mirror };
   merged.providers[old.mirror] = old.providers[old.mirror];
-  merged.upload = old.upload; // the old engine has one service: upload is that one, or off
+  // The old engine has one service: upload is that one, or off (which, with a computer as the choice, is all it could see).
+  merged.upload = old.upload || (current.upload === ENGINE ? ENGINE : '');
   return merged;
 }
 // The service a request body names ('oss' when it names none or something unknown; `normalize` refuses the unknown).
 const serviceOf = body => (body && typeof body.provider === 'string' && Object.hasOwn(PROVIDERS, body.provider) ? body.provider : 'oss');
 const publicService = config => { const { accessKeySecret, ...visible } = config; return { ...visible, hasAccessKeySecret: Boolean(accessKeySecret) }; };
 
-function createOssImages({ db, sessionSecret, createClient = options => new OSS(options), createCos = options => createCosClient(options) }) {
+function createOssImages({
+  db, sessionSecret, createClient = options => new OSS(options), createCos = options => createCosClient(options),
+  identity = () => require('./engine-identity').getEngineIdentity(),
+}) {
   // The client of the service the settings name; both answer the calls of services/oss-files.js and services/oss-test.js.
   const clientFor = config => (config.provider === 'cos'
     ? createCos({ region: config.region, bucket: config.bucket, accessKeyId: config.accessKeyId, accessKeySecret: config.accessKeySecret })
@@ -175,13 +197,16 @@ function createOssImages({ db, sessionSecret, createClient = options => new OSS(
   function read(owner) {
     const state = loadServices(owner);
     const provider = mirrorOf(state);
-    return { enabled: Boolean(state.upload), provider, ...state.providers[provider] };
+    // With a computer as the choice the bucket stays usable (tcli, the backup) when its settings are complete.
+    const enabled = state.upload === ENGINE ? isComplete(state.providers[provider]) : Boolean(state.upload);
+    return { enabled, provider, ...state.providers[provider] };
   }
   // What the page gets: both services, their secrets reduced to a flag, the upload choice, and the old flat fields of the mirror service.
   function safe(state) {
     const provider = mirrorOf(state);
     return {
-      ...publicService({ enabled: Boolean(state.upload), provider, ...state.providers[provider] }), uploadProvider: state.upload,
+      ...publicService({ enabled: PROVIDER_IDS.includes(state.upload), provider, ...state.providers[provider] }), uploadProvider: state.upload,
+      engine: state.engine,
       providers: { oss: publicService(state.providers.oss), cos: publicService(state.providers.cos) },
     };
   }
@@ -191,8 +216,41 @@ function createOssImages({ db, sessionSecret, createClient = options => new OSS(
   };
   return {
     getConfig(owner) { return safe(loadServices(owner)); },
-    // The condition `signUpload` refuses on, for the routes that may send the call to a linked service (services/linked-capabilities.js).
+    // Whether upload is set up here (a cloud service or a computer): the routes that may send the call to a linked service ask this.
     isConfigured(owner) { return Boolean(loadServices(owner).upload); },
+    // Whether this engine can sign an upload for another one, and whether `tcli oss` has a bucket of its own to work on.
+    canSign(owner) { return PROVIDER_IDS.includes(loadServices(owner).upload); },
+    hasBucket(owner) { return read(owner).enabled; },
+    usesEngine(owner) { return loadServices(owner).upload === ENGINE; },
+    // The computer that keeps files: { instanceId, name, backup, active } (`active`: new uploads go to it), or null.
+    getEngineChoice(owner) {
+      const state = loadServices(owner);
+      return state.engine ? { ...state.engine, active: state.upload === ENGINE } : null;
+    },
+    setEngineBackup(owner, on) {
+      const state = loadServices(owner);
+      if (!state.engine) throw new OssImageError('Store files on a computer first');
+      state.engine.backup = Boolean(on);
+      storeServices(owner, state);
+      return safe(state);
+    },
+    // A client for every service with complete settings, the one last used first: { client, provider, prefix }.
+    bucketClients(owner) {
+      const state = loadServices(owner);
+      const first = mirrorOf(state);
+      return [first, ...PROVIDER_IDS.filter(id => id !== first)].filter(id => isComplete(state.providers[id]))
+        .map(id => ({ client: clientFor({ provider: id, ...state.providers[id] }), provider: id, prefix: state.providers[id].prefix }));
+    },
+    // The addresses under which the files of the upload prefix are linked: each service's own host and public address.
+    linkBases(owner) {
+      const state = loadServices(owner);
+      return PROVIDER_IDS.flatMap(id => {
+        const { region, bucket, prefix, publicBaseUrl } = state.providers[id];
+        const bases = region && bucket ? [`https://${bucket}.${id === 'cos' ? `cos.${region}.myqcloud.com` : `${region}.aliyuncs.com`}`] : [];
+        if (publicBaseUrl) bases.push(publicBaseUrl);
+        return bases.map(base => `${base}/${prefix}`);
+      });
+    },
     // For services/oss-files.js: a client of the bucket used for upload, or null when upload is not enabled. The secret stays inside the client;
     // what is returned next to it holds none.
     openClient(owner) {
@@ -213,15 +271,19 @@ function createOssImages({ db, sessionSecret, createClient = options => new OSS(
       storeServices(owner, state);
       return safe(state);
     },
-    // Which service uploads: 'oss', 'cos' or '' (none). A service can be chosen only with complete saved settings.
+    // Which service uploads: 'oss', 'cos', 'engine' (this computer keeps the files) or '' (none). A cloud service can be chosen only with
+    // complete saved settings.
     setUploadProvider(owner, value) {
       const state = loadServices(owner);
-      if (value !== '' && value !== null) {
+      if (value === ENGINE) {
+        const { engine_id: instanceId, name } = identity();
+        state.engine = engineOf({ instanceId, name, backup: state.engine ? state.engine.backup : true });
+      } else if (value !== '' && value !== null) {
         providerOf(value);
         if (!isComplete(state.providers[value])) throw new OssImageError('Save the settings of this storage service first');
       }
       state.upload = value || '';
-      if (state.upload) state.mirror = state.upload;
+      if (PROVIDER_IDS.includes(state.upload)) state.mirror = state.upload;
       storeServices(owner, state);
       return safe(state);
     },
@@ -241,7 +303,7 @@ function createOssImages({ db, sessionSecret, createClient = options => new OSS(
     // shown inline; any other file ({ kind: 'file', type, size, name }) is always a download (attachment) under its original name.
     async signUpload(owner, body) {
       const config = read(owner);
-      if (!config.enabled) throw new OssImageError('OSS upload is not enabled yet');
+      if (!config.enabled || loadServices(owner).upload === ENGINE) throw new OssImageError('OSS upload is not enabled yet');
       return signFor(config, body, {});
     },
     // The settings as typed (not stored, the saved secret kept when the field is empty) for the "Test upload" check (services/oss-test.js).
@@ -344,9 +406,16 @@ const exportForSync = ({ db, sessionSecret }, owner) => {
 };
 const importFromSync = ({ db, sessionSecret }, owner, value) => {
   const incoming = syncStore.objectOrNull(value);
-  if (incoming === null) return syncStore.writeState(db, `oss-images:${owner}`, null, sessionSecret);
   const current = fromStored(syncStore.readState(db, `oss-images:${owner}`, sessionSecret));
+  // "Delete settings" removes the cloud services; which computer keeps the files stays.
+  if (incoming === null) return syncStore.writeState(db, `oss-images:${owner}`, current.engine ? toStored({ ...fromStored(null), engine: current.engine, upload: current.upload === ENGINE ? ENGINE : '' }) : null, sessionSecret);
   return syncStore.writeState(db, `oss-images:${owner}`, toStored(mergeIncoming(current, incoming)), sessionSecret);
 };
 
-module.exports = { SYNC_GROUP, fromStored, toStored, exportForSync, importFromSync, createOssImages, OssImageError, MAX_IMAGE_BYTES, MAX_FILE_BYTES, ACTIVE_TYPE, signPolicy, fileName, fileType, attachment };
+// Whether what is kept here holds the computer choice the peer's value lacks (an older engine): the merge then goes back as a new version.
+const aheadFromSync = ({ db, sessionSecret }, owner, value) => {
+  if (!isObject(value) || 'engine' in value) return false;
+  return Boolean(fromStored(syncStore.readState(db, `oss-images:${owner}`, sessionSecret)).engine);
+};
+
+module.exports = { aheadFromSync, ENGINE, SYNC_GROUP, fromStored, toStored, exportForSync, importFromSync, createOssImages, OssImageError, MAX_IMAGE_BYTES, MAX_FILE_BYTES, ACTIVE_TYPE, signPolicy, fileName, fileType, attachment };

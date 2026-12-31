@@ -20,6 +20,8 @@ export const CORE_ROUTES = Object.freeze([
   { method: 'PUT', path: /^\/oss\/config$/, group: 'oss' },
   { method: 'DELETE', path: /^\/oss\/config$/, group: 'oss' },
   { method: 'PUT', path: /^\/oss\/upload-provider$/, group: 'oss' },
+  { method: 'GET', path: /^\/oss\/upload-backup$/, group: 'oss' },
+  { method: 'PUT', path: /^\/oss\/upload-backup$/, group: 'oss' },
   { method: 'GET', path: /^\/oss\/agent-access$/, group: 'oss-agent-access' },
   { method: 'PUT', path: /^\/oss\/agent-access$/, group: 'oss-agent-access' },
   { method: 'GET', path: /^\/agent-config$/, group: 'agent-config' },

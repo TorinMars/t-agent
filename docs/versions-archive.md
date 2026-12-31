@@ -546,3 +546,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.405.0 Mac menu bar: T-Input's mode and menu are shown in T-Agent's item, one icon instead of two.
 > v2.405.1 Android: music that was playing starts again after an app update or restart, not after a pause or when the headphones are gone.
 > v2.405.2 Chat: selecting text in WebKit paints no bars between rows; a script for a nightly full test run (scripts/nightly-test.js)
+> v2.406.0 T-Input: hold the space bar for voice input (the mic key is gone), and a refused request shows the speech service's own code and reason.

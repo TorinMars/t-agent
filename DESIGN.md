@@ -222,7 +222,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.406.0 T-Input: hold the space bar for voice input (the mic key is gone), and a refused request shows the speech service's own code and reason.
 > v2.406.1 The nightly full test run is started by a T-Attention scheduled script and cleans up when stopped
 > v2.407.0 Agents in T-Agent terminals can create and run scheduled scripts and set their permissions
 > v2.407.1 Fix the desktop browser's bookmark sync, which failed with a server error on every request
@@ -242,3 +241,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.410.9 Mac T-Input starts in English; Android themed icons show the three planets
 > v2.410.10 Rename T-Agent Browser to T-Browser in the page, tcli, the phone browser and the docs; fix the outdated browser extension test
 > v2.411.0 English learning mode: a message written in Chinese gets its English version under it ("In English", with "Ask about it"), and "Say it in English" among its actions
+> v2.411.1 The phone's Recent row is a strip of flat tiles: 4px corners, no fill, a 1px state border, 12px labels (the owner's request)

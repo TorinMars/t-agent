@@ -20,12 +20,12 @@ The press decides, not the device: a touch or pen press follows the touch rules 
 
 ## Pointer
 
-- Option+click (Alt+click on Windows and Linux) a word; again inside the tint for the sentence, the paragraph, close. A plain click elsewhere, Escape or the close button closes. Plain click, drag, double and triple click stay as they were (with reading help on, a plain click on a word opens its popover as before). Links keep the browser's Alt+click. The mousedown of an Option+click is cancelled, so a selection stays.
+- Option+click (Alt+click on Windows and Linux) a word; again inside the tint for the sentence, the paragraph, close. A plain click elsewhere, Escape or the close button closes. Plain click, drag, double and triple click keep the browser's own behaviour; a selection they leave gets the button below (with reading help on, a plain click on a word opens its popover as before). Links keep the browser's Alt+click. The mousedown of an Option+click is cancelled, so a selection stays.
 - Under the last reply: "⌥ Option+click a word to translate it" ("Alt+click ..."). It goes after three uses. The uses are the person's: the shared page state key `h5-chat-translate-used`, a flat map with one entry a use, merged per entry, so it is the same on every device and engine (`page_state_v1:<owner>` in [server-state-keys.md](server-state-keys.md)).
 
 ## A selection (pointer only)
 
-A drag in a reply shows a "Translate" button at its end (also Option+T); nothing is sent before. The card holds the translation, scrolls, and has "Copy translation". Code blocks, the person's messages and steps are left out and the card says so; a selection of only those has no button. One word opens the word card. Over 20,000 characters the card says so and nothing is sent. A long selection goes in pieces of about 1,500 characters, 3 at a time; Retry asks only for the missing ones.
+A mouse release that leaves a selection of reply text (drag, double click, triple click, Shift+click) shows a "Translate" button at the end of its last line in view (also Option+T); nothing is sent before and the selection stays the browser's. A plain click and Option+click show none: without a drag, only a release that changed the selection counts. The card holds the translation, scrolls, and has "Copy translation". Code blocks, the person's messages and steps are left out and the card says so (not for what a triple click's range only reaches past, behind the selected text); a selection of only those has no button. One word opens the word card. Over 20,000 characters the card says so and nothing is sent. A long selection goes in pieces of about 1,500 characters, 3 at a time; Retry asks only for the missing ones.
 
 ## The card
 

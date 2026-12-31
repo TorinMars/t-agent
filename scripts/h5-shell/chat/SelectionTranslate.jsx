@@ -20,6 +20,12 @@ function picked(area) {
   return parts.paragraphs.length ? { range, ...parts } : null;
 }
 
+// The ends of the page's selection, to tell whether a press and release changed it.
+function ends() {
+  const selection = window.getSelection();
+  return selection ? [selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset] : [];
+}
+
 function translate(area, help) {
   const found = picked(area);
   if (!found) return;
@@ -40,22 +46,27 @@ export function SelectionTranslate({ area }) {
   const marks = useCallback(turn => readingHelp.turn(turn).words, []);
   const offer = useCallback(() => {
     const found = picked(area);
-    const rects = found ? [...found.range.getClientRects()].filter(rect => rect.width) : [];
-    const last = rects[rects.length - 1];
     const scroller = area && area.querySelector('.h5-chat-scroll');
     const view = scroller && scroller.getBoundingClientRect();
-    if (!last || !view || last.bottom < view.top || last.top > view.bottom) { setAt(null); return; }
+    // At the last selected line that is in view: a long paragraph selected with a triple click may end below it.
+    const rects = found && view ? [...found.range.getClientRects()].filter(rect => rect.width && rect.bottom >= view.top && rect.top <= view.bottom) : [];
+    const last = rects[rects.length - 1];
+    if (!last) { setAt(null); return; }
     setAt({ right: last.right, bottom: last.bottom, limit: view.bottom });
   }, [area]);
   useEffect(() => {
     if (!area) return undefined;
     let down = null;
-    const press = event => { down = event.pointerType === 'mouse' && !(event.target.closest && event.target.closest('.h5-chat-tap-card, .h5-chat-tap-go')) ? { x: event.clientX, y: event.clientY } : null; };
+    const press = event => { down = event.pointerType === 'mouse' && !(event.target.closest && event.target.closest('.h5-chat-tap-card, .h5-chat-tap-go')) ? { x: event.clientX, y: event.clientY, ends: ends() } : null; };
     const release = event => {
       const was = down;
       down = null;
-      // Only a drag offers the button: a click, a double click and a triple click stay the browser's.
-      if (was && Math.hypot(event.clientX - was.x, event.clientY - was.y) > 4) setTimeout(offer, 0);
+      if (!was) return;
+      // A drag, or a release that changed the selection (double click, triple click, Shift+click). A plain click and Option+click offer nothing.
+      // Read after the browser is done with the click: one on selected text drops the selection only then.
+      const dragged = Math.hypot(event.clientX - was.x, event.clientY - was.y) > 4;
+      const alt = event.altKey;
+      setTimeout(() => { if (dragged || (!alt && ends().some((end, i) => end !== was.ends[i]))) offer(); }, 0);
     };
     const change = () => { if (window.getSelection().isCollapsed) setAt(null); };
     const key = event => {

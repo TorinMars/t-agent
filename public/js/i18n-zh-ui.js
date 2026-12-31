@@ -7137,6 +7137,7 @@ I18n.add({
   "Read your news feeds": "阅读你订阅的新闻源",
   "News feeds": "新闻源",
   "News settings": "新闻设置",
+  "Empty list button": "空列表按钮",
   "All sources": "全部来源",
   "Add a source": "添加来源",
   "Feed URL (RSS or Atom)": "订阅地址（RSS 或 Atom）",

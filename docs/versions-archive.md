@@ -572,3 +572,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.411.4 The T-Attention steward's pre-approved commands no longer ask for permission: T-Agent gives its chat session the list, which Claude Code ignored in the untrusted folder.
 > v2.411.5 The phone's Recent row: an open session's border is the state green at 40%, so running and waiting ones stand out (the owner's choice, prototype pr-r6odi24xt6)
 > v2.412.0 Quick phrases above the chat input box: your own short texts, per task or for all sessions, synced everywhere; agents set them with tcli phrases
+> v2.412.1 A tap no longer flashes the browser's highlight over a whole block: with reading help on, a tap on a word tinted the whole reply before its card showed. The highlight is off for the whole page.

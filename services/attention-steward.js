@@ -318,6 +318,13 @@ function createAttentionSteward({
     catch (error) { log.warn(`T-Attention steward: its permission mode was not applied: ${error.message}`); }
   }
 
+  // The allow rules a process of this session starts with: only the stored steward session of this engine has any. Claude Code ignores the allow rules
+  // of the folder's settings file while the folder is not trusted, so the host passes them itself.
+  function allowRules(taskId, terminalId) {
+    const state = read();
+    return here(state) && String(state.session.task) === String(taskId) && state.session.terminal === terminalId ? rules.allowRules() : [];
+  }
+
   // ---- Messages into its session ----
   const targetOf = session => `${session.instance}/${session.task}:${session.terminal}`;
   async function ready() {
@@ -549,7 +556,7 @@ function createAttentionSteward({
     collected.clear();
   }
 
-  return { view, current, sessionMode, setup, patch, message, auto, send, handout, overview, isSteward, guard, start, stop, writeFiles, onChange, limits: PERSON_LIMITS };
+  return { view, current, sessionMode, allowRules, setup, patch, message, auto, send, handout, overview, isSteward, guard, start, stop, writeFiles, onChange, limits: PERSON_LIMITS };
 }
 
 let shared = null;

@@ -105,7 +105,7 @@ async function openTerminal(page, task, terminal, how = 'click') {
       assert.deepEqual(await rect(page, '#h5-columns-nav'), { x: 0, y: 0, w: 48, h: 900, right: 48 }, 'the rail: 48px on a computer, at the left edge, the whole height');
       assert.equal(await page.evaluate(() => document.documentElement.hasAttribute('data-nav-rail')), true);
       assert.deepEqual(await nav.evaluate(el => [...el.querySelectorAll('.h5-nav-item, #h5-update')].map(node => node.id)),
-        ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn', 'h5-nav-mail', 'h5-nav-usage-time', 'h5-nav-memories', 'h5-nav-editor', 'h5-nav-apps', 'h5-update', 'h5-nav-settings'], 'the core, the apps (pins first) and Apps, then Update and Settings');
+        ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn', 'h5-nav-mail', 'h5-nav-news', 'h5-nav-usage-time', 'h5-nav-memories', 'h5-nav-editor', 'h5-nav-apps', 'h5-update', 'h5-nav-settings'], 'the core, the apps (pins first) and Apps, then Update and Settings');
       assert.equal(await page.locator('#h5-columns-nav .h5-nav-divider').count(), 1, 'one divider, before the apps');
       for (const [id, label] of [['h5-nav-sessions', 'Sessions'], ['h5-nav-maps', 'Mind maps'], ['h5-nav-learn', 'Learn']]) {
         assert.equal(await page.locator(`#${id}`).getAttribute('aria-label'), label);
@@ -244,7 +244,7 @@ async function openTerminal(page, task, terminal, how = 'click') {
       const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 }, pins: null });
       await page.locator('#h5-columns-nav').waitFor({ state: 'visible' });
       assert.deepEqual(await page.locator('#h5-columns-nav').evaluate(el => [...el.querySelectorAll('.h5-nav-item, #h5-update')].map(node => node.id)),
-        ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn', 'h5-nav-mail', 'h5-nav-usage-time', 'h5-nav-memories', 'h5-nav-editor', 'h5-nav-apps', 'h5-update', 'h5-nav-settings']);
+        ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn', 'h5-nav-mail', 'h5-nav-news', 'h5-nav-usage-time', 'h5-nav-memories', 'h5-nav-editor', 'h5-nav-apps', 'h5-update', 'h5-nav-settings']);
       assert.equal(await page.locator('#h5-columns-nav [data-pinned]').count(), 0, 'no pin');
       await context.close();
     }

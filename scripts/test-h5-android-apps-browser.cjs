@@ -24,7 +24,8 @@ const TASKS = [{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fi
 const TERMINALS = { 1: [{ terminal_id: 'c1', title: 'Claude: login fix', agent: 'claude' }] };
 const WEB_APPS = [
   ['maps', 'Mind maps', 'Outline notes and plans', 'mindmap', true], ['protos', 'Prototypes', 'Screens an agent drew for you to review', 'prototypes', true], ['learn', 'Learn', 'Listen, coach, mistakes and progress for English', 'learn', true],
-  ['mail', 'Mail', 'Read your mailboxes; agents read them with tcli mail', 'mail', true], ['browser', 'Browser extension', 'Lets agent sessions use your Chrome', 'globe', false],
+  ['mail', 'Mail', 'Read your mailboxes; agents read them with tcli mail', 'mail', true], ['news', 'News', 'Read your news feeds', 'news', true],
+  ['browser', 'Browser extension', 'Lets agent sessions use your Chrome', 'globe', false],
   ['usage-time', 'Usage time', 'Where your time goes', 'clockCircle', false], ['memories', 'Memories', 'Notes to remember and the weekly digest', 'designDoc', false],
 ];
 const NATIVE_APPS = [
@@ -159,7 +160,7 @@ async function insideTheApp(browser) {
   // The search bar's empty state: the four are in the grid of the apps, after the page's own; a tap posts openApp and closes the bar.
   await openBar(page);
   const tiles = (await page.locator('#h5-command-list .h5-command-tile[data-group="all"]').evaluateAll(nodes => nodes.map(node => node.dataset.id))).filter(id => id !== 'all-apps');
-  assert.deepEqual(tiles, ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'editor', ...NATIVE], 'the apps of the page, then the four of the Android app');
+  assert.deepEqual(tiles, ['maps', 'protos', 'learn', 'mail', 'news', 'browser', 'usage-time', 'memories', 'editor', ...NATIVE], 'the apps of the page, then the four of the Android app');
   assert.equal(await noEmptyIcons(page, '#h5-command-list .h5-command-tile svg'), 0, 'every tile draws its icon');
   await page.waitForTimeout(400);
   await shot(page, 'phone-command-empty');
@@ -206,7 +207,7 @@ async function insideTheApp(browser) {
   await page.locator('#h5-command-all').tap();
   await waitBarClosed(page);
   await waitAll(page);
-  assert.deepEqual(await tileIds(page), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'editor', ...NATIVE]);
+  assert.deepEqual(await tileIds(page), ['maps', 'protos', 'learn', 'mail', 'news', 'browser', 'usage-time', 'memories', 'editor', ...NATIVE]);
   assert.equal(await noEmptyIcons(page, '#h5-all-apps-grid svg'), 0, 'every tile draws its icon');
   const small = await page.locator('#h5-all-apps-grid .h5-all-apps-open').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()).filter(r => r.width < 44 || r.height < 44).length);
   assert.equal(small, 0, 'every tile is a touch target');
@@ -254,7 +255,7 @@ async function inABrowser(browser) {
   await showTerminal(page);
   await openBar(page);
   assert.equal(await page.locator('#h5-command-list .h5-command-tile[data-id="vpn"]').count(), 0);
-  assert.deepEqual((await page.locator('#h5-command-list .h5-command-tile[data-group="all"]').evaluateAll(nodes => nodes.map(node => node.dataset.id))).filter(id => id !== 'all-apps'), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'editor']);
+  assert.deepEqual((await page.locator('#h5-command-list .h5-command-tile[data-group="all"]').evaluateAll(nodes => nodes.map(node => node.dataset.id))).filter(id => id !== 'all-apps'), ['maps', 'protos', 'learn', 'mail', 'news', 'browser', 'usage-time', 'memories', 'editor']);
   for (const text of ['vpn', 'music', 'skip ads', 'floating ball']) {
     await page.locator('#h5-command-input').fill(text);
     await page.waitForTimeout(150);

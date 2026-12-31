@@ -23,7 +23,7 @@ async function assertTouch(page, selector, label) {
 }
 
 // The apps the engine answers: every one is on but Prototypes.
-const APPS = ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories'].map(id => ({ id, title: { maps: 'Mind maps', protos: 'Prototypes', learn: 'Learn', mail: 'Mail', browser: 'Browser extension', 'usage-time': 'Usage time', memories: 'Memories' }[id], summary: '', icon: id, kind: 'app', platforms: ['web'], default: true, on: id !== 'protos', can_disable: true, pinnable: true, pinned: id === 'learn' }));
+const APPS = ['maps', 'protos', 'learn', 'mail', 'news', 'browser', 'usage-time', 'memories'].map(id => ({ id, title: { maps: 'Mind maps', protos: 'Prototypes', learn: 'Learn', mail: 'Mail', news: 'News', browser: 'Browser extension', 'usage-time': 'Usage time', memories: 'Memories' }[id], summary: '', icon: id, kind: 'app', platforms: ['web'], default: true, on: id !== 'protos', can_disable: true, pinnable: true, pinned: id === 'learn' }));
 // The fetch of the page: enough for every group to draw its parts. A linked service and one plain remote engine make the device list a real one.
 function mockServer(APPS) {
   window.calls = [];
@@ -139,7 +139,7 @@ const homeRows = page => page.evaluate(() => [...document.querySelectorAll('#h5-
 const EXPECTED_ROWS = [
   '# General', 'h5-settings-group-new-sessions', 'h5-settings-group-translation', 'h5-settings-group-sound-vibration', 'h5-settings-page-t-attention',
   '# Account and engines', 'h5-settings-group-engines', 'h5-settings-group-keys-storage', 'h5-settings-group-account-security', 'h5-settings-group-phone-mac-apps',
-  '# Apps', 'h5-settings-group-plugins', 'h5-settings-app-learn', 'h5-settings-app-maps', 'h5-settings-app-mail', 'h5-settings-app-browser', 'h5-settings-app-usage-time', 'h5-settings-all-apps',
+  '# Apps', 'h5-settings-group-plugins', 'h5-settings-app-learn', 'h5-settings-app-maps', 'h5-settings-app-mail', 'h5-settings-app-news', 'h5-settings-app-browser', 'h5-settings-all-apps',
   '# Advanced', 'h5-settings-group-connection-details', 'h5-settings-group-environment', 'h5-settings-group-usage-recording', 'h5-settings-group-agent-changes', 'h5-settings-group-version-updates',
 ];
 
@@ -157,8 +157,8 @@ async function testHome(browser, width, height) {
   // One line, the short state at the right; with a pointer the whole state is in the row's title.
   assert.equal(await learn.locator('.h5-settings-row-state').textContent(), 'On');
   if (wide) assert.match(await learn.getAttribute('title'), /On · Pinned to the (bar|rail)/);
-  assert.equal(await page.locator('#h5-settings-all-apps').getAttribute('aria-label'), 'All apps, 7');
-  assert.equal(await page.locator('#h5-settings-all-apps .h5-settings-row-count').textContent(), '7');
+  assert.equal(await page.locator('#h5-settings-all-apps').getAttribute('aria-label'), 'All apps, 8');
+  assert.equal(await page.locator('#h5-settings-all-apps .h5-settings-row-count').textContent(), '8');
   assert.equal(await page.locator('#h5-settings-android-only').count(), 0, 'the Android-only apps line is for the Android app');
   if (!wide) await assertFits(page, `${width} home`);
   else assert.equal(await shownGroup(page), 'new-sessions', 'the first group is shown at the right');
@@ -235,7 +235,12 @@ async function testAppPages(browser, width, height) {
   assert.equal(await mail.locator('#h5-sec-app-stale').count(), 0, 'Mail has 60 seconds: no mark');
   await leave();
   // Usage time: no seconds in 30 days while recording covered 45 days: the mark "Not opened in 30 days", the hint and a Turn off button (the suggestion; nothing turns off by itself).
-  const usage = await appPage(page, '#h5-settings-app-usage-time');
+  // It is beyond the five app rows of the home, so it opens by its id, as a link or a search result does.
+  assert.equal(await page.locator('#h5-settings-app-usage-time').count(), 0, 'the sixth app has no row in the home');
+  await page.evaluate(() => window.H5UI.actions.openSettings('app:usage-time'));
+  const usage = page.locator('.h5-app-page[data-page="app:usage-time"]').last();
+  await usage.waitFor({ state: 'visible' });
+  await settled(page);
   await usage.locator('#h5-sec-app-stale').waitFor({ state: 'visible' });
   assert.equal(await usage.locator('#h5-sec-app-stale-title').textContent(), 'Not opened in 30 days');
   assert.match(await usage.locator('#h5-sec-app-stale').textContent(), /You can turn it off\. Its data stays/);
@@ -247,7 +252,9 @@ async function testAppPages(browser, width, height) {
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `settings-app-stale-${width}.png`) });
   await usage.locator('#h5-app-stale-off').click();
   await page.waitForFunction(() => window.calls.some(call => call.method === 'PUT' && /\/api\/apps\/usage-time$/.test(call.url)));
-  await leave();
+  // A page opened by its id has Apps and plugins under it, not the home: Settings is opened again for the next row.
+  await closeSheet(page);
+  await openSheet(page);
   // Browser extension has no screen: its page holds its settings and this device's pairing.
   const browserPage = await appPage(page, '#h5-settings-app-browser');
   assert.equal(await browserPage.getAttribute('data-page'), 'app:browser');
@@ -290,7 +297,7 @@ async function testChinese(browser) {
   assert.deepEqual(await page.locator('#h5-settings-groups .h5-settings-section').allTextContents(), ZH_SECTIONS);
   assert.equal(await page.locator('#h5-settings-group-keys-storage .MuiListItemText-primary').textContent(), '\u5bc6\u94a5\u4e0e\u5b58\u50a8');
   assert.equal(await page.locator('#h5-settings-group-phone-mac-apps .MuiListItemText-primary').textContent(), '\u624b\u673a\u4e0e Mac \u5e94\u7528');
-  assert.equal(await page.locator('#h5-settings-all-apps').getAttribute('aria-label'), '\u5168\u90e8\u5e94\u7528, 7');
+  assert.equal(await page.locator('#h5-settings-all-apps').getAttribute('aria-label'), '\u5168\u90e8\u5e94\u7528, 8');
   assert.equal(await page.locator('#h5-settings-app-learn .h5-settings-row-state').textContent(), '\u5f00\u542f');
   assert.deepEqual(errors, []);
   await context.close();

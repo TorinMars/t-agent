@@ -6879,6 +6879,8 @@ I18n.add({
   'Explain': '讲解',
   'Ask about it': '问一问',
   'Check my English': '检查我的英语',
+  'In English': '英文说法',
+  'Say it in English': '用英语怎么说',
   'You wrote': '你写的',
   'More natural': '更地道',
   'In the reply': '回复里的句子',

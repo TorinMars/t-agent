@@ -18,13 +18,31 @@ test('a message is checked for three English words outside code, not a command a
   const { model } = await load();
   assert.equal(model.checkText('I want know why it fail'), 'I want know why it fail');
   assert.equal(model.checkText('look it'), '');
-  assert.equal(model.checkText('\u5e2e\u6211\u770b\u770b sync.log'), '');
   assert.equal(model.checkText('/compact and keep the plan'), '');
   assert.equal(model.checkText('```\nconst one two three = 4\n```'), '');
   assert.equal(model.checkText('can you fix it\n```js\nx()\n```'), 'can you fix it');
   assert.equal(model.checkText(`${'word '.repeat(500)}`), '');
   assert.equal(model.checkText('> What should I do now?\n\nplease run the tests'), 'please run the tests');
   assert.equal(model.checkText(`can you fix it\n\`\`\`\n${'x'.repeat(3000)}\n\`\`\``), 'can you fix it');
+});
+
+test('a message written in Chinese is sent to be said in English; one with an English sentence keeps the check', async () => {
+  const { model } = await load();
+  const zh = '\u5e2e\u6211\u770b\u4e00\u4e0b\u4e3a\u4ec0\u4e48\u5931\u8d25';
+  const kind = message => { const text = model.checkText(message); return !text ? 'nothing' : model.needsTranslation(text) ? 'translate' : 'check'; };
+  assert.equal(kind(zh), 'translate');
+  assert.equal(kind('\u5e2e\u6211\u770b\u770b sync.log'), 'translate');
+  assert.equal(kind('\u5e2e\u6211 commit \u7136\u540e push \u5230 main \u5206\u652f'), 'translate', 'English names are not a sentence');
+  assert.equal(kind(`${zh}: why does the upload job fail`), 'check', 'an English sentence among the Chinese');
+  assert.equal(kind('why does the upload job fail'), 'check');
+  assert.equal(kind('look it'), 'nothing');
+  assert.equal(kind(`/compact ${zh}`), 'nothing');
+  assert.equal(kind(`!echo ${zh}`), 'nothing');
+  assert.equal(kind(`\`\`\`\n${zh}\n\`\`\``), 'nothing', 'code only');
+  assert.equal(kind('\u3002\uff01\uff1f'), 'nothing', 'punctuation is no Chinese text');
+  assert.equal(kind(`run \`${zh}\``), 'nothing', 'Chinese only in inline code');
+  assert.equal(model.checkText(`> ${zh}\n\n${zh}\n\`\`\`js\nx()\n\`\`\``), zh, 'quote and code left out');
+  assert.equal(model.checkText('\u5b57'.repeat(2001)), '');
 });
 
 test('only the words that changed are tinted', async () => {
@@ -82,7 +100,7 @@ test('a check is asked once, kept by its text whatever the spacing, and a failur
   checks.asked('u1', 14);
   assert.equal(checks.get('run the tests please').check.asked, 10);
   await checks.find(['an older message here', 'an older message here']);
-  assert.deepEqual(asked[2][1], { texts: ['an older message here'] });
+  assert.deepEqual(asked[2][1], { texts: ['an older message here'], translate: true });
   assert.equal(checks.get('an older message here').check.uid, 'u2');
 });
 

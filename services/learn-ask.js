@@ -15,7 +15,7 @@
 const crypto = require('crypto');
 const { LearnError, MODES } = require('./learn');
 const syncStore = require('./learn-sync-store');
-const { MAX_QUESTION, MAX_CHAT_TEXT, MAX_CHECK_TEXT, replyThread, collapseText } = require('./learn-merge');
+const { MAX_QUESTION, MAX_CHAT_TEXT, MAX_CHECK_TEXT, TRANSLATION_LANG, replyThread, collapseText } = require('./learn-merge');
 
 const MODEL_TIMEOUT_MS = 60_000;
 const MAX_TOKENS = 800;
@@ -144,7 +144,9 @@ function sentencePrompt({ subject, level = null }) {
   ];
   if (subject.about === 'mine') {
     lines.push(`The person wrote this to the coding assistant: ${quote(subject.text.slice(0, MAX_CHECK_TEXT))}.`);
-    if (subject.ok) {
+    if (subject.translation) {
+      lines.push(`They wrote it in Chinese. One natural way to say it in English: ${quote(subject.better)}. The questions are about that English sentence.`);
+    } else if (subject.ok) {
       lines.push('It was checked: it is correct and natural.');
       if (subject.also) lines.push(`Another natural way to say it: ${quote(subject.also)}.`);
     } else {
@@ -209,7 +211,7 @@ function createLearnAsk({
     if (!row) throw new LearnError('Check not found', 404);
     let changes = [];
     try { changes = JSON.parse(row.changes); } catch { changes = []; }
-    return { thread: `mine:${row.uid}`, subject: { about: 'mine', text: row.text, ok: Boolean(row.ok), better: row.better, also: row.also, changes } };
+    return { thread: `mine:${row.uid}`, subject: { about: 'mine', translation: row.lang === TRANSLATION_LANG, text: row.text, ok: Boolean(row.ok), better: row.better, also: row.also, changes } };
   }
 
   // GET /api/learn/sentence-ask: the thread's messages, oldest first, and whether a model can be asked.

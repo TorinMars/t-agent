@@ -18,7 +18,7 @@ const { createEngineLearnSyncRouter } = require('../routes/learn-sync');
 const { allowsHomeRequest, timeoutMs } = require('../services/learn-main');
 const { createLearnSync } = require('../services/learn-sync');
 const { createLearnAsk, sentencePrompt } = require('../services/learn-ask');
-const { createLearnWriting, hasEnglishSentence, parseCheck, RATE_LIMIT, RATE_WINDOW_MS } = require('../services/learn-writing');
+const { createLearnWriting, hasEnglishSentence, parseCheck, parseTranslation, RATE_LIMIT, RATE_WINDOW_MS } = require('../services/learn-writing');
 const { MAX_CHAT_MESSAGES } = require('../services/learn-sync-store');
 
 const NOW = Date.UTC(2026, 11, 28, 4, 0, 0);
@@ -259,6 +259,46 @@ test('an engine that goes through the main engine forwards the calls, asks in on
   assert.equal((await post('/sentence-ask', {})).status, 404);
 });
 
+// ---- A message written in Chinese ----
+const ENGLISH = { english: 'Take a look for me.' };
+
+test('a Chinese message is said in English when asked for, stored once, found again only when asked for', async t => {
+  const ctx = setup(t, { answer: ENGLISH });
+  const call = await served(t, ctx);
+  // A page or a forwarder from before does not say `translate`: nothing, as before.
+  assert.equal((await call('POST', '/writing-check', { text: ZH })).body.checked, false);
+  assert.equal(ctx.calls.length, 0);
+  const first = (await call('POST', '/writing-check', { text: ZH, translate: true })).body;
+  assert.deepEqual([first.checked, first.kind, first.ok, first.better, first.also, first.changes], [true, 'translation', false, ENGLISH.english, '', []]);
+  assert.deepEqual(ctx.calls[0].user, { text: ZH });
+  assert.match(ctx.calls[0].system, /idiomatic American English/);
+  assert.equal((await call('POST', '/writing-check', { text: ZH, translate: true })).body.uid, first.uid);
+  assert.equal(ctx.calls.length, 1);
+  assert.equal((await call('POST', '/writing-check/find', { texts: [ZH] })).body.checks.length, 0);
+  assert.equal((await call('POST', '/writing-check/find', { texts: [ZH], translate: true })).body.checks[0].kind, 'translation');
+  // An English sentence keeps the check, with `translate` or not.
+  ctx.state.answer = ANSWER;
+  assert.equal((await call('POST', '/writing-check', { text: `${ZH} ${TEXT}`, translate: true })).body.kind, undefined);
+  // The discussion is about the English sentence.
+  await call('POST', '/sentence-ask', { about: 'mine', uid: first.uid, question: 'Why?' });
+  assert.ok(ctx.talks[0].system.includes(ENGLISH.english) && !ctx.talks[0].system.includes('better form'));
+  for (const bad of ['no json', '{}', '{"english":""}', JSON.stringify({ english: ZH })]) assert.throws(() => parseTranslation(bad, ZH), { statusCode: 502 });
+  assert.equal(hasEnglishSentence(ZH), false);
+});
+
+test('a company computer passes `translate` to its home', async t => {
+  const ctx = setup(t);
+  const asked = [];
+  const sync = {
+    cacheOnly: () => true, mode: () => 'none', status: () => ({}), refresh: async () => {},
+    askHome: async (route, options = {}) => { asked.push(options.body); return {}; },
+  };
+  const call = await served(t, ctx, { sync });
+  await call('POST', '/writing-check', { text: ZH, lang: 'en', translate: true });
+  await call('POST', '/writing-check/find', { texts: [ZH], translate: true });
+  assert.deepEqual(asked, [{ text: ZH, lang: 'en', translate: true }, { texts: [ZH], translate: true }]);
+});
+
 // ---- Between engines ----
 function side(t, name, instanceId, extra = {}) {
   const db = database(t);
@@ -307,6 +347,19 @@ test('sync: the checks and the threads reach every normal engine, a union; one t
   const kept = [checks(B), messages(B)];
   B.sync.applyPage(older, A.instanceId);
   assert.deepEqual([checks(B), messages(B)], kept, 'a page of an older peer changes nothing here');
+});
+
+test('sync: a translation reaches the engines that know it; an engine from before refuses it, and a main engine from before is not sent it', async t => {
+  const A = side(t, 'A', 'engine-a');
+  A.state.answer = ENGLISH;
+  const made = await A.writing.check('me', { text: ZH, translate: true });
+  const B = side(t, 'B', 'engine-b');
+  assert.ok(send(A, B) > 0);
+  assert.equal(B.writing.find('me', { texts: [ZH], translate: true }).checks[0].better, ENGLISH.english);
+  const page = A.sync.exportPage(0, 1000);
+  assert.equal(page.checks[0].lang, 'translation', 'the value an earlier checkFromPeer refuses (zh and en only)');
+  assert.equal(page.checks[0].uid, made.uid);
+  assert.equal(A.sync.exportPage(0, 1000, { translations: false }).checks.length, 0);
 });
 
 test('the home answers a company computer over the link routes, one JSON each, with the messages of its refusals', async t => {

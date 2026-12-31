@@ -41,7 +41,7 @@ export function createChecks(fetcher = (...args) => fetch(...args)) {
       if (entries.has(keyOf(text))) return '';
       set(text, { status: 'busy' });
       try {
-        const check = await post('/api/learn/writing-check', { text, lang });
+        const check = await post('/api/learn/writing-check', { text, lang, translate: true });
         set(text, { status: 'done', check });
         return '';
       } catch (error) {
@@ -54,7 +54,7 @@ export function createChecks(fetcher = (...args) => fetch(...args)) {
       const wanted = [...new Set(texts.filter(Boolean))].slice(-FIND_MAX);
       if (!wanted.length) return;
       try {
-        const data = await post('/api/learn/writing-check/find', { texts: wanted });
+        const data = await post('/api/learn/writing-check/find', { texts: wanted, translate: true });
         for (const check of data.checks || []) if (check && check.text) entries.set(keyOf(check.text), { status: 'done', check });
         emit();
       } catch { /* nothing is shown */ }

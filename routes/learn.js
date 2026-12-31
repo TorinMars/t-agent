@@ -276,12 +276,13 @@ function createLearnRouter({ service = null, lookupWord = null, sync, main, anal
   };
   const bodyOf = req => (req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {});
   router.post('/writing-check', handle(req => {
-    const { text, lang } = bodyOf(req);
-    if (!cacheOnly()) return writer().check(owner(req), { text, lang });
-    return homeWriting('writing-check', { method: 'POST', body: { text, lang }, timeout: 100_000 });
+    const { text, lang, translate } = bodyOf(req);
+    const body = { text, lang, ...(translate === true ? { translate } : {}) };
+    if (!cacheOnly()) return writer().check(owner(req), body);
+    return homeWriting('writing-check', { method: 'POST', body, timeout: 100_000 });
   }));
   router.post('/writing-check/find', handle(req => {
-    const body = { texts: bodyOf(req).texts };
+    const body = { texts: bodyOf(req).texts, ...(bodyOf(req).translate === true ? { translate: true } : {}) };
     if (!cacheOnly()) return writer().find(owner(req), body);
     return homeWriting('writing-check/find', { method: 'POST', body });
   }));

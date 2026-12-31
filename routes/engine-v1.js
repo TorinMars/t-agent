@@ -409,6 +409,8 @@ function infoHandler(req, res) {
       // (services/learn-writing.js, services/learn-ask.js), and the sync of their tables. A page whose engine lacks them offers neither.
       require('../services/learn-writing').WRITING_CAPABILITY,
       require('../services/learn-writing').SENTENCE_ASK_CAPABILITY,
+      // learn:writing-translation: a Chinese message is said in English, and its row is taken on sync.
+      require('../services/learn-writing').TRANSLATION_CAPABILITY,
       require('../services/learn-coach').CAPABILITY,
       require('../services/learn-coach').SERIES_CAPABILITY,
       // learn:speech: a server voice of Learn (GET /api/learn/speech and /speech/status, and /v1/learn-sync/speech-status for a company computer's

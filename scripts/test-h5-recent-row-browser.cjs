@@ -553,16 +553,27 @@ async function motion(browser, base) {
   await page.waitForFunction(ids => [...document.querySelectorAll('#h5-recent-row .h5-recent-tile')].map(n => n.dataset.terminal).join() !== ids, before2.join(), WAIT);
   await clearNotices(page);
 
-  // A second tap during the slide goes to the tile seen under the finger, and the row goes on from where it is seen.
+  // A second tap during the slide goes to the tile seen under the finger as it came down, also when the tiles slide on before it lifts, and the row goes on
+  // from where it is seen.
   await page.waitForTimeout(500);
   await page.evaluate(() => { window.H5UI.actions.openRow = (ref, row) => window.H5UI.set({ shownTarget: { sourceKey: 'local', taskId: 1, terminalId: row.id } }); });
   const now = await order(page);
   const second = await centre(page, tile(now[2]));
   await record(page);
   await page.locator(tile(now.at(-1))).tap();
-  await page.waitForTimeout(40);
-  const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y).closest('.h5-recent-tile')?.dataset.terminal, [second.x, second.y]);
+  // The slide is held at set moments, so that the tile read here and the tile the finger meets are the same one however long the touch takes to arrive.
+  const slideAt = ms => page.evaluate(at => {
+    const moving = document.getAnimations().filter(a => a.id === 'h5-motion:tile-move');
+    for (const animation of moving) { animation.pause(); animation.currentTime = at; }
+    return moving.length;
+  }, ms);
+  const tileAt = () => page.evaluate(([x, y]) => document.elementFromPoint(x, y).closest('.h5-recent-tile')?.dataset.terminal, [second.x, second.y]);
+  assert.ok(await slideAt(40), 'the first tap started a slide');
+  const under = await tileAt();
   await touch(cdp, 'touchStart', second);
+  await slideAt(200);
+  assert.notEqual(await tileAt(), under, 'another tile has slid under the finger before it lifts');
+  await page.evaluate(() => { for (const animation of document.getAnimations()) if (animation.id === 'h5-motion:tile-move') animation.play(); });
   await touch(cdp, 'touchEnd');
   await page.waitForFunction(id => window.H5UI.get().shownTarget.terminalId === id, under, WAIT);
   const twice = await recorded(page);

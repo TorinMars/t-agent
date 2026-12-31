@@ -23,7 +23,7 @@ cp "$binary" "$app/Contents/MacOS/TInput"
 sed "s/@VERSION@/$version/g" Resources/Info.plist > "$app/Contents/Info.plist"
 # The hash of the build inputs: T-Agent rebuilds an installed copy whose value differs from the current sources (lib/mac-input-source.js).
 source_hash=${TAGENT_SOURCE_HASH:-$(node ../../scripts/build-mac-input.js --print-hash 2>/dev/null || true)}
-[ -z "$source_hash" ] || plutil -insert TAgentSourceHash -string "$source_hash" "$app/Contents/Info.plist"
+[ -z "$source_hash" ] || plutil -insert TAgentInputSourceHash -string "$source_hash" "$app/Contents/Info.plist"
 cp -R Resources/en.lproj Resources/zh-Hans.lproj "$app/Contents/Resources/"
 cp -R "$work/rime" "$app/Contents/Resources/rime"
 cp "$rime/librime.1.19.0.dylib" "$app/Contents/Frameworks/librime.1.dylib"

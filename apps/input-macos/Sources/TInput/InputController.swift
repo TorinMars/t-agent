@@ -128,7 +128,6 @@ final class TInputController: IMKInputController {
     override func activateServer(_ sender: Any!) {
         super.activateServer(sender)
         AppContext.shared.active = self
-        AppContext.shared.update.activated(self)
         // Another app or field starts in English; before the menu and the label, which show the mode.
         if AppContext.shared.fields.activated(field: ObjectIdentifier(self).hashValue, at: ProcessInfo.processInfo.systemUptime) {
             AppContext.shared.modes.set(.english)
@@ -150,12 +149,6 @@ final class TInputController: IMKInputController {
         // Word sync, when one is due: the text field is left, so nothing is being typed.
         composing = false
         AppContext.shared.words.maybeSync()
-        AppContext.shared.update.left(self)
-    }
-
-    override func inputControllerWillClose() {
-        AppContext.shared.update.closed(self)
-        super.inputControllerWillClose()
     }
 
     func commitForRestart() { commitComposition(client()) }
@@ -180,7 +173,7 @@ final class TInputController: IMKInputController {
         return menu
     }
 
-    @objc private func restartForUpdate(_ sender: Any?) { AppContext.shared.update.restartNow() }
+    @objc private func restartForUpdate(_ sender: Any?) { AppContext.shared.update.restartOnRequest() }
     @objc private func choosePinyin(_ sender: Any?) { switchMode(to: .chinese) }
     @objc private func chooseEnglish(_ sender: Any?) { switchMode(to: .english) }
     @objc private func toggleVoice(_ sender: Any?) {

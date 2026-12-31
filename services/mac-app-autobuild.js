@@ -153,7 +153,7 @@ function createMacAppAutobuild({
 
   const iso = () => new Date(now()).toISOString();
   function setState(next, { persist = false } = {}) {
-    current = { state: next.state, at: iso(), version: next.version === undefined ? version : next.version, reason: next.reason || null, restart_needed: Boolean(next.restart_needed), ...(next.self_restart === undefined ? {} : { self_restart: next.self_restart }), ...(next.log_tail ? { log_tail: next.log_tail } : {}) };
+    current = { state: next.state, at: iso(), version: next.version === undefined ? version : next.version, reason: next.reason || null, restart_needed: Boolean(next.restart_needed), ...(next.log_tail ? { log_tail: next.log_tail } : {}) };
     if (persist) {
       try {
         fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -178,7 +178,8 @@ function createMacAppAutobuild({
     let info = null;
     try { info = await readPlist(plist); } catch { info = null; }
     const ours = Boolean(info && info.CFBundleIdentifier === target.bundleId);
-    const value = info && typeof info[INFO_KEY] === 'string' ? info[INFO_KEY] : null;
+    const key = target.infoKey || INFO_KEY;
+    const value = info && typeof info[key] === 'string' ? info[key] : null;
     return { ours, hash: value };
   }
 
@@ -282,8 +283,7 @@ function createMacAppAutobuild({
     try { locked = takeLock(); } catch (error) { return setState({ state: 'skipped', reason: scrub(`Could not take the build lock: ${error.message}`) }); }
     if (!locked) return setState({ state: 'skipped', reason: target.locked });
     if (stopped) { releaseLock(); return current; }
-    const before = readRecord();
-    carry = target.carry ? target.carry(before) : {};
+    carry = {};
     setState({ state: 'building' }, { persist: true });
     log(`[${target.tag}] rebuilding ${target.label} ${version || ''} for ${buildArch}: its source changed`);
     const previous = await installed();

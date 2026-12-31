@@ -7176,4 +7176,11 @@ I18n.add({
   "Show a feed": "显示某个新闻源",
   "The news feeds you follow.": "你订阅的新闻源。",
   "ITHome": "IT之家",
+  "Feeds": "新闻源",
+  "news": "新闻",
+  "RSS": "RSS",
+  "Atom": "Atom",
+  "feed": "订阅源",
+  "subscribe": "订阅",
+  "reader": "阅读器",
 });

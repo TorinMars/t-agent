@@ -22,6 +22,10 @@ const MAX_FEEDS = 100;
 const FRESH_MS = 10 * 60 * 1000;
 const PARALLEL = 4;
 const FEED_TIMEOUT_MS = 20_000;
+const FAILED_RETRY_MS = 60 * 1000; // a source whose last read failed is due again after this
+const RETRY_PAUSES_MS = [1000, 3000]; // the pauses before the second and the third attempt
+const SOURCE_BUDGET_MS = 35_000; // one source, all attempts and pauses: well inside the 55 s of a forwarded call
+const MIN_ATTEMPT_MS = 3000; // an attempt with less time than this is not started
 const REFRESH_WAIT_MS = 45_000; // well inside the 60 s of a call to the main engine
 const MAX_FEED_BYTES = 5 * 1024 * 1024;
 const REMOVED_KEEP_MS = 60 * 60 * 1000; // how long a removed feed can still be put back
@@ -46,6 +50,11 @@ function unpack(body, encoding) {
   try { return inflate(body, { maxOutputLength: MAX_FEED_BYTES }); } catch { throw new NewsError(422, 'NEWS_FEED_UNREADABLE', 'The feed could not be read'); }
 }
 
+// Worth another try: the address was not reached, the answer was cut off or late, or the server failed. Not an address that is refused, a 4xx,
+// a file that is too large or an answer that is not a feed.
+const isPassing = error => Boolean(error) && error.name === 'SafeFetchError'
+  && (['FETCH_FAILED', 'FETCH_TIMEOUT', 'FETCH_DNS'].includes(error.code) || (error.code === 'FETCH_STATUS' && error.status >= 500));
+
 // A link-only item as hnrss.org writes it (Hacker News): the two addresses, the points and the number of comments, and no text of its own.
 const LINK_ONLY = /^Article URL: \S+ Comments URL: (https?:\/\/\S+) Points: (\d+) # Comments: (\d+)$/;
 // What the reader draws of a cleaned body: { html, link }. `html` is empty when there is nothing to show (no text and no picture).
@@ -65,10 +74,23 @@ async function readFeed(url, { fetch = require('../lib/safe-fetch').safeFetch, e
   return parseFeed(decodeBytes(unpack(answer.body, answer.headers['content-encoding']), String(answer.headers['content-type'] || '')), answer.url);
 }
 
-function createNewsService({ db, read = readFeed, now = Date.now, log = message => console.warn(message), waitMs = REFRESH_WAIT_MS } = {}) {
+function createNewsService({ db, read = readFeed, now = Date.now, log = message => console.warn(message), waitMs = REFRESH_WAIT_MS, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
   if (!db) throw new Error('createNewsService needs the database');
   let stopped = false;
   let seeded = false;
+  // One source with up to three attempts, all inside SOURCE_BUDGET_MS. -> what `read` answers, else the last error.
+  async function readRetrying(url) {
+    const end = now() + SOURCE_BUDGET_MS;
+    for (let attempt = 0; ; attempt += 1) {
+      try { return await read(url, { timeoutMs: Math.min(FEED_TIMEOUT_MS, end - now()) }); }
+      catch (error) {
+        const pause = RETRY_PAUSES_MS[attempt];
+        if (stopped || pause === undefined || !isPassing(error) || end - now() - pause < MIN_ATTEMPT_MS) throw error;
+        await sleep(pause);
+        if (stopped) throw error;
+      }
+    }
+  }
   const feedRow = id => db.prepare('SELECT * FROM news_feeds WHERE id = ? AND removed_at = 0').get(String(id));
   const newFeedId = () => `nf-${crypto.randomBytes(4).toString('hex')}`;
   const insertFeed = (url, name, position) => {
@@ -127,7 +149,7 @@ function createNewsService({ db, read = readFeed, now = Date.now, log = message 
   let run = null;
   async function refreshOne(row, state) {
     try {
-      const feed = await read(row.url);
+      const feed = await readRetrying(row.url);
       if (stopped) return;
       state.added += store(row.id, feed.items);
       db.prepare("UPDATE news_feeds SET fetched_at = ?, last_error = '' WHERE id = ?").run(now(), row.id);
@@ -146,10 +168,10 @@ function createNewsService({ db, read = readFeed, now = Date.now, log = message 
     }
     if (!state.active && (stopped || !state.queue.length)) { if (run === state) run = null; state.done(); }
   }
-  // { force }: every enabled feed, else only those last read more than 10 minutes ago. Resolves { added, pending }: pending when the run still goes on.
+  // { force }: every enabled feed, else only those last read more than 10 minutes ago (1 minute when that read failed). Resolves { added, pending }: pending when the run still goes on.
   async function refresh({ force = false } = {}) {
     seed();
-    const due = db.prepare('SELECT id, url FROM news_feeds WHERE removed_at = 0 AND enabled = 1 AND fetched_at <= ? ORDER BY position, added_at').all(force ? Number.MAX_SAFE_INTEGER : now() - FRESH_MS);
+    const due = db.prepare('SELECT id, url FROM news_feeds WHERE removed_at = 0 AND enabled = 1 AND fetched_at <= CASE WHEN last_error = \'\' THEN ? ELSE ? END ORDER BY position, added_at').all(...(force ? [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER] : [now() - FRESH_MS, now() - FAILED_RETRY_MS]));
     if (!run) {
       if (!due.length) return { added: 0, pending: false };
       const state = { queue: [], seen: new Set(), active: 0, added: 0 };
@@ -178,7 +200,7 @@ function createNewsService({ db, read = readFeed, now = Date.now, log = message 
     if (existing && !existing.removed_at) throw new NewsError(409, 'NEWS_FEED_EXISTS', 'This feed is already added');
     if (db.prepare('SELECT COUNT(*) AS n FROM news_feeds WHERE removed_at = 0').get().n >= MAX_FEEDS) throw new NewsError(409, 'NEWS_TOO_MANY_FEEDS', 'No more feeds can be added');
     let feed;
-    try { feed = await read(url); } catch (error) { throw new NewsError(422, 'NEWS_FEED_UNREADABLE', failureText(error)); }
+    try { feed = await readRetrying(url); } catch (error) { throw new NewsError(422, 'NEWS_FEED_UNREADABLE', failureText(error)); }
     if (stopped) throw new NewsError(503, 'NEWS_STOPPED', 'The service is stopping');
     const name = wanted || feed.title || new URL(url).hostname;
     const again = db.prepare('SELECT * FROM news_feeds WHERE url = ?').get(url);
@@ -279,4 +301,4 @@ function getNewsService() {
 // At shutdown: nothing to stop when News was never used.
 const stopShared = () => { if (shared) shared.stop(); };
 
-module.exports = { createNewsService, getNewsService, stopShared, readFeed, NewsError, DEFAULT_FEEDS, KEEP_PER_FEED, FRESH_MS, SEED_KEY, REMOVED_KEEP_MS };
+module.exports = { createNewsService, getNewsService, stopShared, readFeed, NewsError, DEFAULT_FEEDS, KEEP_PER_FEED, FRESH_MS, FAILED_RETRY_MS, SOURCE_BUDGET_MS, SEED_KEY, REMOVED_KEEP_MS };

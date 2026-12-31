@@ -18,7 +18,7 @@ const {
 } = require('../lib/version-utils');
 const { copyRelease, stageArchive, stageGithubArchive } = require('./archive-updater');
 const { createUpdateSource } = require('./update-source');
-const { createUpdatePrepare, updatesMayTouchCheckout, removeStalePrefetchFolders, PREFETCH_PREFIX } = require('./update-prepare');
+const { PERMANENT, MAX_ATTEMPTS, createUpdatePrepare, updatesMayTouchCheckout, removeStalePrefetchFolders, PREFETCH_PREFIX } = require('./update-prepare');
 const { createUpdateNotes } = require('./update-notes');
 const { prepareWorkspace, trackedChanges, dirtyError } = require('../lib/git-update-workspace');
 const { createUpdateWhenIdle, RESTART_REQUIRED, DEFAULT_QUIET_MS } = require('./update-when-idle');
@@ -428,13 +428,19 @@ async function runApply({ force = false, expectNoRestart = false } = {}) {
     ? { ...publicState(), status: 'available', remote_version: prepared.version, restart_required: prepared.restart_required }
     : await runCheck({ force: true });
   const source = checkedSource;
-  if (checked.status !== 'available') throw new Error('NO_UPDATE_AVAILABLE');
+  if (checked.status !== 'available') {
+    // Installed by itself a moment ago (installPrepared), while the person was about to press the button: the update they asked for is done.
+    if (!force && checked.status === 'current' && installedByItself && installedByItself === checked.local_version) {
+      return saveState({ status: 'current', stage: 'completed', restart_required: false, error: null, error_details: null, message: 'Already up to date' });
+    }
+    throw new Error('NO_UPDATE_AVAILABLE');
+  }
   // The target was re-read just now: an update that was allowed to skip the idle check must not restart because the remote moved meanwhile.
   if (expectNoRestart && checked.restart_required !== false) throw new Error(RESTART_REQUIRED);
 
   let restartRequired = true;
   if (installationType() === 'archive') await applyArchiveUpdate(checked, source);
-  else restartRequired = await applyGitUpdate(checked, force, source, prepared);
+  else restartRequired = await applyGitUpdate(checked, force, source, prepared, expectNoRestart);
 
   if (!restartRequired) {
     await preparation.drop();
@@ -513,7 +519,7 @@ async function backupDatabase(metadata = {}) {
   return backupPath;
 }
 
-async function applyGitUpdate(checked, force, source, prepared = null) {
+async function applyGitUpdate(checked, force, source, prepared = null, expectNoRestart = false) {
   saveState({ status: 'updating', stage: 'checking_workspace', message: 'Checking the Git workspace' });
   const changes = await trackedChanges(execGit);
   if (changes.length && !force) throw dirtyError(changes);
@@ -531,6 +537,7 @@ async function applyGitUpdate(checked, force, source, prepared = null) {
   if (targetManifest.app_version !== checked.remote_version) throw new Error('VERSION_SOURCE_MISMATCH');
   const restartRequired = await requiresRestart(execGit, runningCommit, target);
   saveState({ restart_required: restartRequired });
+  if (expectNoRestart && restartRequired) throw new Error(RESTART_REQUIRED); // nothing was changed yet
   const counts = (await execGit(['rev-list', '--left-right', '--count', `HEAD...${target}`])).split(/\s+/).map(Number);
   if (counts[0] > 0) throw new Error('BRANCH_DIVERGED');
   if (!counts[1]) throw new Error('NO_GIT_CHANGES');
@@ -580,7 +587,11 @@ async function apply(options = {}) {
   preparation.hurry();
   if (downloading) saveState({ status: 'updating', stage: 'waiting_for_download', error: null, message: 'Waiting for the background download to finish' });
   applyPromise = (downloading ? downloading.then(() => runApply(options)) : runApply(options)).catch(error => {
-    if (error.message === RESTART_REQUIRED) throw error; // the state is what the re-check just saved: available
+    if (error.message === RESTART_REQUIRED) {
+      // The state is what the re-check saved (available); one that applied a prepared version had already said "updating".
+      if (state.status === 'updating') saveState({ status: 'available', stage: null, message: 'Update available' });
+      throw error;
+    }
     saveState({
       status: 'blocked',
       stage: null,
@@ -644,6 +655,35 @@ const serverRestart = createServerRestart({
   schedule: (fn, ms) => setTimeout(fn, ms).unref(),
 });
 
+// ---- A version that needs no restart installs by itself ("Updates are prepared in the background" in docs/design/update-check-and-versions.md). ----
+// The same apply as a press: database backup, clean-tree check, fast-forward; never forced. Only a Git install where the checkout may be written
+// (preparation.supported()), only while the setting is on, never beside another update or restart. A version that fails is tried at most MAX_ATTEMPTS
+// times, at least one check interval apart, and not again after a failure a person has to look at.
+let tried = null; // { version, count, at, gave_up }, in memory only
+let installedByItself = null; // the version
+function installPrepared() {
+  if (!preparation.supported() || !preparation.enabled()) return;
+  if (applyPromise || restartPromise || serverRestart.pending() || preparation.running()) return;
+  if (checkPromise) { void checkPromise.then(installPrepared, () => {}); return; }
+  if (state.status !== 'available') return;
+  let local;
+  try { local = readLocalManifest().app_version; } catch { return; }
+  const { prepared } = preparation.publicState(local);
+  if (!prepared || prepared.restart_required !== false || prepared.version !== state.remote_version) return;
+  const known = tried && tried.version === prepared.version ? tried : null;
+  if (known && (known.gave_up || Date.now() - known.at < config.updateCheckIntervalMs)) return;
+  const attempt = { version: prepared.version, count: (known ? known.count : 0) + 1, at: Date.now(), gave_up: false };
+  tried = attempt;
+  logUpdate('background', `v${attempt.version} needs no restart: installing it`);
+  apply({ expectNoRestart: true }).then(result => {
+    if (result && result.stage === 'completed') installedByItself = attempt.version;
+  }, error => {
+    const code = safeError(error);
+    attempt.gave_up = PERMANENT.has(code) || attempt.count >= MAX_ATTEMPTS;
+    logUpdate('background', `v${attempt.version} was not installed: ${code}`);
+  });
+}
+
 // "Download updates in the background" (services/update-prepare.js).
 const preparation = createUpdatePrepare({
   db,
@@ -654,6 +694,7 @@ const preparation = createUpdatePrepare({
   remote: config.gitRemote,
   branch: config.gitBranch,
   prefetch: prefetchDependencies,
+  onReady: installPrepared,
   busy: () => Boolean(applyPromise || restartPromise) || serverRestart.pending(),
   log: message => logUpdate('background', message),
   checksEnabled: config.updateCheckEnabled !== false,

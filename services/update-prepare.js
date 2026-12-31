@@ -47,6 +47,7 @@ function removeStalePrefetchFolders(dir, { self = process.pid, alive = processAl
 function createUpdatePrepare({
   db, git, isGit, runningCommit = null, remote = 'origin', branch = 'main',
   prefetch, allowed = () => updatesMayTouchCheckout(), busy = () => false, log = () => {}, checksEnabled = true, lastCheckedAt = () => null, check = async () => {}, state = () => ({}),
+  onReady = () => {},
   now = () => Date.now(), random = Math.random, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = handle => clearTimeout(handle),
 }) {
   let running = null;
@@ -116,8 +117,10 @@ function createUpdatePrepare({
       const announced = state().remote_version;
       if (announced && announced !== version) throw new Error('SUPERSEDED');
       const known = stored().prepared;
-      if (known && known.commit === commit) { record = known; verified = true; }
-      else setRecord({ version, commit, at: new Date(now()).toISOString(), deps: 'skipped', restart_required: await requiresRestart(git, runningCommit, commit) });
+      // Asked again: the stored answer was about the commit an earlier process was running.
+      const restartRequired = await requiresRestart(git, runningCommit, commit);
+      if (known && known.commit === commit) setRecord({ ...known, restart_required: restartRequired });
+      else setRecord({ version, commit, at: new Date(now()).toISOString(), deps: 'skipped', restart_required: restartRequired });
     } catch { await drop(); }
   }
 
@@ -171,8 +174,18 @@ function createUpdatePrepare({
     }
   }
 
-  // Called after a check that worked. Resolves when there is nothing (more) to do. One preparation at a time; `preparing` is true from this call on.
+  // After every look that leaves a verified preparation, `onReady` is told (services/update-manager.js installs one that needs no restart).
   function prepare(source) {
+    const job = step(source);
+    void job.then(() => {
+      if (running || !record || !verified) return;
+      try { onReady(); } catch (error) { log(`The downloaded version could not be installed: ${codeOf(error)}`); }
+    });
+    return job;
+  }
+
+  // Called after a check that worked. Resolves when there is nothing (more) to do. One preparation at a time; `preparing` is true from this call on.
+  function step(source) {
     if (running) return running;
     if (!supported() || !enabled() || busy()) return Promise.resolve();
     const { status, remote_version: version } = state();
@@ -234,4 +247,4 @@ function createUpdatePrepare({
   return { enabled, supported, setEnabled, prepare, ready, restore, drop, start, stop, hurry, publicState, running: () => running };
 }
 
-module.exports = { createUpdatePrepare, updatesMayTouchCheckout, removeStalePrefetchFolders, PREFETCH_PREFIX, SETTING_KEY, RECORD_KEY, PREPARED_REF, FIRST_MS, EVERY_MS, JITTER_MS, MAX_ATTEMPTS };
+module.exports = { PERMANENT, createUpdatePrepare, updatesMayTouchCheckout, removeStalePrefetchFolders, PREFETCH_PREFIX, SETTING_KEY, RECORD_KEY, PREPARED_REF, FIRST_MS, EVERY_MS, JITTER_MS, MAX_ATTEMPTS };

@@ -6222,8 +6222,10 @@ I18n.add({
   "Downloaded, ready to install": "已下载，等待安装",
   "Downloading in the background": "正在后台下载",
   "Ready to install": "可以安装",
-  "Download updates in the background": "在后台下载更新",
-  "A restart to use one stays your decision.": "是否重启以启用新版本，仍由你决定。",
+  "Update in the background": "在后台更新",
+  "A version that needs no restart installs by itself. Others download and wait for your restart.": "无需重启的版本会自动安装。其他版本会先下载好，等你重启。",
+  "New features are ready": "新功能已就绪",
+  "Refresh to use version {1}.": "刷新即可使用版本 {1}。",
 });
 // The note panel of Mind maps (scripts/mindmap/note-panel.js).
 I18n.add({

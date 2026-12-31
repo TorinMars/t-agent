@@ -40,7 +40,7 @@ export function UpdateSourceSetting({ path, opened }) {
   );
 }
 
-// "Download updates in the background" of one engine, beside "Get updates from" ("Updates are prepared in the background" there). `path` as above. Not
+// "Update in the background" of one engine, beside "Get updates from" ("Updates are prepared in the background" there). `path` as above. Not
 // drawn on an engine without the route (an older one) or one that cannot download ahead (not a Git install).
 export function UpdateBackgroundSetting({ path, opened }) {
   const [view, setView] = useState(null);
@@ -52,8 +52,8 @@ export function UpdateBackgroundSetting({ path, opened }) {
   if (!view || !view.supported) return null;
   return (
     <SwitchSettingRow
-      className="h5-update-background" inputId="h5-update-background-setting" title={t('Download updates in the background')}
-      desc={t('A restart to use one stays your decision.')} checked={view.enabled} save={async enabled => setView(await api('PUT', path, { enabled }))}
+      className="h5-update-background" inputId="h5-update-background-setting" title={t('Update in the background')}
+      desc={t('A version that needs no restart installs by itself. Others download and wait for your restart.')} checked={view.enabled} save={async enabled => setView(await api('PUT', path, { enabled }))}
     />
   );
 }

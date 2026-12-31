@@ -450,4 +450,80 @@ test('the rules of the notice', async () => {
   }
   assert.ok(model.readyToTell(status, { ...page, kept: { v: { '2.0.9': 1 } } }), 'a newer version shows it again');
   assert.equal(model.compareVersions('2.10.0', '2.9.9'), 1);
+  assert.equal(model.readyToTell({ ...status, prepared: { version: '2.1.0', restart_required: false } }, page), null, 'it installs by itself');
+});
+
+// ---- A version that needs no restart installs by itself. ----
+const PAGE_FILE = { file: 'scripts/h5-shell/view.jsx' };
+const merged = calls => calls.filter(call => call[0] === 'git' && call[1] === 'merge');
+const settle = () => new Promise(resolve => setTimeout(resolve, 300));
+
+test('a version that needs no restart installs by itself through the apply path: backup, fast-forward, no install, no exit', async () => {
+  const w = harness();
+  let backups = 0;
+  w.db.backup = async () => { backups += 1; };
+  const { updates, calls } = manager(w);
+  const commit = release(w.remote, '1.1.0', PAGE_FILE);
+  await updates.check({ force: true });
+  await until(() => sh(w.install, 'rev-parse', 'HEAD') === commit && updates.publicState().stage === 'completed', 'installed');
+  const state = updates.publicState();
+  assert.deepEqual([state.status, state.restart_required, state.local_version, state.prepared], ['current', false, '1.1.0', null]);
+  assert.equal(backups, 1);
+  assert.equal(merged(calls).length, 1);
+  assert.equal(w.installs.length, 0);
+  // The person presses the button a moment too late: nothing is blocked by it.
+  assert.equal((await updates.apply()).stage, 'completed');
+  assert.equal(updates.publicState().status, 'current');
+});
+
+test('it does not install: a restart is needed, the setting is off, or the checkout may not be written', async () => {
+  for (const [name, options, prepare] of [
+    ['a restart is needed', {}, () => {}],
+    ['the setting is off', PAGE_FILE, w => { w.db.rows.set(SETTING_KEY, JSON.stringify({ enabled: false })); }],
+    ['under a test', PAGE_FILE, null],
+  ]) {
+    const w = harness();
+    if (prepare) prepare(w);
+    const { updates, calls } = manager(w, prepare ? {} : { env: { NODE_ENV: 'test' } });
+    release(w.remote, '1.1.0', options);
+    if (!prepare) { sh(w.install, 'fetch', '-q', 'origin'); } // a check there fetches nothing
+    await updates.check({ force: true });
+    await settle();
+    assert.equal(merged(calls).length, 0, name);
+    assert.equal(sh(w.install, 'rev-parse', 'HEAD'), w.first, name);
+  }
+});
+
+test('an install that fails is not tried again at once, and one a person has to look at never again', async () => {
+  const w = harness();
+  let backups = 0;
+  w.db.backup = async () => { backups += 1; throw new Error('BACKUP_FAILED'); };
+  const { updates, calls } = manager(w);
+  release(w.remote, '1.1.0', PAGE_FILE);
+  await updates.check({ force: true });
+  await until(() => updates.publicState().status === 'blocked', 'failed');
+  await updates.check({ force: true });
+  await settle();
+  assert.equal(backups, 1, 'not again within one check interval');
+  for (let count = 2; count <= 3; count += 1) {
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    await updates.check({ force: true });
+    await until(() => backups === count && updates.publicState().status === 'blocked', `attempt ${count}`);
+  }
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  await updates.check({ force: true });
+  await settle();
+  assert.equal(backups, 3, 'given up');
+  assert.equal(merged(calls).length, 0);
+});
+
+test('a restored preparation asks again whether it needs a restart', async () => {
+  const w = harness();
+  const commit = await w.publish('1.1.0', PAGE_FILE);
+  await w.preparation.prepare();
+  const row = JSON.parse(w.db.rows.get('update_prepared_v1'));
+  w.db.rows.set('update_prepared_v1', JSON.stringify({ ...row, prepared: { ...row.prepared, restart_required: true } }));
+  const again = w.make();
+  await again.restore();
+  assert.deepEqual([again.publicState('1.0.0').prepared.commit, again.publicState('1.0.0').prepared.restart_required], [commit, false]);
 });

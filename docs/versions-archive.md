@@ -551,3 +551,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.407.0 Agents in T-Agent terminals can create and run scheduled scripts and set their permissions
 > v2.407.1 Fix the desktop browser's bookmark sync, which failed with a server error on every request
 > v2.408.0 The update notice and dialog list what each newer version brings before you restart
+> v2.409.0 The phone browser syncs bookmarks with your T-Agent, both ways, with a switch on the phone and a list of phones on the Browser page

@@ -222,7 +222,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.409.0 The phone browser syncs bookmarks with your T-Agent, both ways, with a switch on the phone and a list of phones on the Browser page
 > v2.409.1 T-Input voice tries every address of the speech service and says why a connection failed
 > v2.409.2 Mac: the Chinese or English mark leaves the menu bar and shows briefly under the text cursor
 > v2.410.0 The phone's VPN resolves system DNS names, and records recent connections you can search and turn into your own routing rules
@@ -242,3 +241,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.411.3 The T-Input icon's Moon is centred on the tile, its pen moved with it
 > v2.411.4 The T-Attention steward's pre-approved commands no longer ask for permission: T-Agent gives its chat session the list, which Claude Code ignored in the untrusted folder.
 > v2.411.5 The phone's Recent row: an open session's border is the state green at 40%, so running and waiting ones stand out (the owner's choice, prototype pr-r6odi24xt6)
+> v2.412.0 Quick phrases above the chat input box: your own short texts, per task or for all sessions, synced everywhere; agents set them with tcli phrases

@@ -9,7 +9,7 @@ import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
 import { named, t, tfill } from '../common.jsx';
 import { Icon } from '../Icons.jsx';
-import { TOUCH } from '../theme.mjs';
+import { TOUCH, PRESS } from '../theme.mjs';
 import { errorSentence } from './chat-api.mjs';
 import { Actions, Group, Hint, Loaded, Row, Words, useLoad } from './ChatScreen.jsx';
 
@@ -180,7 +180,7 @@ export function LoginScreen({ controller }) {
       <Hint>{t('1. Open the sign-in page on this device.')}</Hint>
       <Box sx={{ px: 1.5 }}>
         <Button size="small" variant="contained" className="h5-chat-login-open" disabled={busy} onClick={open} sx={{ [TOUCH]: { minHeight: 44 } }}>{t('Open claude.com')}</Button>
-        {url ? <Box component="a" href={url} target="_blank" rel="noopener noreferrer" className="h5-chat-login-link" sx={{ display: 'block', py: 1, fontSize: 12, color: 'primary.main' }}>{t('Open the sign-in page')}</Box> : null}
+        {url ? <Box component="a" href={url} target="_blank" rel="noopener noreferrer" className="h5-chat-login-link" sx={{ display: 'block', py: 1, fontSize: 12, color: 'primary.main', ...PRESS }}>{t('Open the sign-in page')}</Box> : null}
       </Box>
       <Hint>{t('2. Approve, copy the code it shows, paste it here.')}</Hint>
       <Box sx={{ px: 1.5 }}>

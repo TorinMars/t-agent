@@ -40,7 +40,7 @@ import { MONTHS, lunarParts } from './calendar-model.mjs';
 import { AttentionRuns } from './AttentionRuns.jsx';
 import { AttentionGrant } from './AttentionGrant.jsx';
 import { hasRuns, runsOn } from './attention-runs.mjs';
-import { TOUCH } from './theme.mjs';
+import { TOUCH, PRESS } from './theme.mjs';
 import { itemText } from './keep.mjs';
 import mapTaskLink from '../../lib/map-task-link.js';
 import { screenDialog, useLeave } from './screen-dialog.mjs';
@@ -55,7 +55,7 @@ const MONO = 'ui-monospace, Menlo, monospace';
 export const REASON_COLOR = { waiting_user: 'warning.light', review: 'info.light', failed: 'error.light' };
 // A read-only text with its http(s) addresses as links (`linkParts`): a new tab, no referrer, never translated, broken anywhere. Never used inside
 // an input.
-const LINK_SX = { color: 'primary.light', overflowWrap: 'anywhere', wordBreak: 'break-word', textUnderlineOffset: 3 };
+const LINK_SX = { color: 'primary.light', overflowWrap: 'anywhere', wordBreak: 'break-word', textUnderlineOffset: 3, ...PRESS };
 function Linked({ text }) {
   return (
     <span translate="no">

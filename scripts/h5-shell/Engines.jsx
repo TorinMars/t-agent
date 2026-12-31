@@ -15,7 +15,7 @@ import Typography from '@mui/material/Typography';
 import { DeviceName, Pill, api, confirmAsk, deviceText, errorText, named, t, tfill, keep } from './common.jsx';
 import { EngineDialog, Feedback, Field, Group, Hint, digitsOnly, failure, useFeedback } from './Form.jsx';
 import { AddRow, FormRows, NoteRow, RowAnchor, RowNotes, SettingRow, SettingsPart, SwitchSettingRow, ThingRow } from './SettingRows.jsx';
-import { SETTINGS_LISTS, dense } from './theme.mjs';
+import { SETTINGS_LISTS, dense, PRESS } from './theme.mjs';
 import { sinceWords, timeOf } from './ago.mjs';
 import { Icon } from './Icons.jsx';
 import { LinkAddRows, UnlinkDialog, linkEngineKey, readLinks } from './ServiceLinks.jsx';
@@ -358,7 +358,7 @@ function UpdateDialog({ state, server, onClose, onUpdated }) {
           <Row label="Status" id="h5-engine-update-status">{t(updateStatusLabel(status.status))}</Row>
           <Row label="Install type" id="h5-engine-update-install">{t(installTypeLabel(status.install_type))}</Row>
           <Row label="Target branch"><code>{status.update_ref || t('Not configured')}</code></Row>
-          {releaseUrl && /^https?:\/\//.test(releaseUrl) ? <Row label="Release notes"><a id="h5-engine-update-notes" href={releaseUrl} target="_blank" rel="noopener noreferrer">GitHub Release ↗</a></Row> : null}
+          {releaseUrl && /^https?:\/\//.test(releaseUrl) ? <Row label="Release notes"><Box component="a" id="h5-engine-update-notes" href={releaseUrl} target="_blank" rel="noopener noreferrer" sx={PRESS}>GitHub Release ↗</Box></Row> : null}
           {status.install_type === 'docker' && status.status === 'available' ? <Hint>{t('The host update script will pull a new image and recreate the Docker engine container.')}</Hint> : null}
           {status.error ? <Typography id="h5-engine-update-error" variant="body2" color="error">{`${t(errorLabel(status.error))}${status.error_details ? `: ${status.error_details}` : ''}`}</Typography> : null}
         </Box>

@@ -1510,7 +1510,9 @@ async function reviewed(browser, base, engine, { width, height, zh = false, clas
 
 // A held press: a question's option row and a code block's Copy button show the pressed tint until release; a reply's text shows nothing.
 async function pressed(browser, base, engine, wide) {
-  Object.assign(engine.chat, { history: fx.historyMessages(CWD), events: [], pending: [], queue: [], todos: [], tasks: [], state: 'idle', info: { ...fx.INFO, cwd: CWD } });
+  const linked = { uuid: fx.uuid(970), type: 'assistant', parent_tool_use_id: null, timestamp: new Date(fx.at(50)).toISOString(),
+    message: { id: 'msg_link', role: 'assistant', content: [fx.text('The notes are on [the release page](https://elsewhere.example.com/notes) for more.')] } };
+  Object.assign(engine.chat, { history: [...fx.historyMessages(CWD), linked], events: [], pending: [], queue: [], todos: [], tasks: [], state: 'idle', info: { ...fx.INFO, cwd: CWD } });
   const t = await openPage(browser, base, wide);
   const { page } = t;
   await openChat(t);
@@ -1522,6 +1524,9 @@ async function pressed(browser, base, engine, wide) {
   const text = answer.locator('.h5-chat-answer-text p').first();
   const reply = await held(page, text, '', [answer, answer.locator('.h5-chat-answer-text'), answer.locator('.h5-chat-md').first()]);
   assert.deepEqual([reply.down, ...reply.others], ['none', 'none', 'none', 'none'], "a reply's text never tints");
+  const web = await held(page, page.getByRole('link', { name: 'the release page' }), `weblink-${name}`);
+  assert.match(web.down, /linear-gradient/, 'a web link of a reply tints while held');
+  assert.equal(web.up, 'none');
   engine.chat.ask(QUESTIONS);
   engine.chat.setState('waiting');
   await page.locator('.h5-chat-submit').waitFor(WAIT);

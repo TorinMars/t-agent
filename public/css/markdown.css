@@ -31,6 +31,9 @@ html[data-input="touch"] .markdown-body .md-code-toolbar button { position: rela
 html[data-input="touch"] .markdown-body .md-code-toolbar button::after { content: ''; position: absolute; left: 0; right: 0; top: calc(50% - 22px); bottom: calc(50% - 22px); }
 .markdown-body .md-code-toolbar button:hover { background: #35455e; color: #fff; }
 .markdown-body .md-code-toolbar button:focus-visible { outline: 2px solid #91caff; outline-offset: 2px; }
+/* The page's pressed state for a link and for Copy code ("The browser's tap highlight" in docs/design/page-shell.md). `--h5-press` is the page theme's;
+   the share page has no theme, so nothing tints there. */
+.markdown-body a:active, .markdown-body .md-code-toolbar button:active:not(:disabled) { background-image: linear-gradient(var(--h5-press), var(--h5-press)); }
 .markdown-body.markdown-body pre { margin: 0; padding: 18px 20px; background: #192231; color: #dae4f2; border: 0; border-radius: 0; overflow-x: auto; tab-size: 4; }
 .markdown-body.markdown-body pre code { display: block; width: max-content; min-width: 100%; padding: 0; border: 0; background: none; color: inherit; font-size: 13px; line-height: 1.75; white-space: pre; overflow-wrap: normal; word-break: normal; font-variant-ligatures: none; }
 .markdown-body pre ::selection { background: #435b7d; color: #fff; }

@@ -25,9 +25,14 @@ final class TInputController: IMKInputController {
             noteMouse(event)
         }
         let key = input(from: event)
+        // Before voice input, which may take the key.
+        AppContext.shared.modeLabel.received(key, switchedMode: false)
         let used = AppContext.shared.voice.handle(key, client: client) { [weak self] in self?.commitForVoice() }
         if used { return true }
+        let mode = AppContext.shared.modes.mode
         let result = handler.handle(key, secure: IsSecureEventInputEnabled())
+        // Only a Shift tap switches the mode here.
+        if AppContext.shared.modes.mode != mode { AppContext.shared.modeLabel.received(key, switchedMode: true) }
         apply(result, to: client)
         return result.handled
     }

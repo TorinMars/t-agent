@@ -6,6 +6,12 @@ final class ModeLabelTests: XCTestCase {
     private let pointer = CGPoint(x: 100, y: 100)
     private let line = CGRect(x: 300, y: 400, width: 1, height: 18)
 
+    private let letter = KeyInput(kind: .keyDown, keyCode: 0, characters: "a")
+
+    private func anchor(_ rules: inout ModeLabelRules, _ line: CGRect = .zero, insertionPoint: Bool = true) -> ModeLabelRules.Anchor? {
+        rules.anchor([{ line }], hasInsertionPoint: { insertionPoint }, screens: screens)
+    }
+
     private func active(at now: TimeInterval = 0) -> ModeLabelRules {
         var rules = ModeLabelRules()
         rules.used(field: 1, pointer: pointer, at: now)
@@ -64,29 +70,79 @@ final class ModeLabelTests: XCTestCase {
         var rules = active()
         var asked = 0
         let second = { () -> CGRect in asked += 1; return self.line }
-        XCTAssertEqual(rules.anchor([{ self.line.offsetBy(dx: 5, dy: 0) }, second], screens: screens), .cursor(line.offsetBy(dx: 5, dy: 0)))
+        XCTAssertEqual(rules.anchor([{ self.line.offsetBy(dx: 5, dy: 0) }, second], hasInsertionPoint: { true }, screens: screens), .cursor(line.offsetBy(dx: 5, dy: 0)))
         XCTAssertEqual(asked, 0)
-        XCTAssertEqual(rules.anchor([{ .zero }, second], screens: screens), .cursor(line))
+        XCTAssertEqual(rules.anchor([{ .zero }, second], hasInsertionPoint: { true }, screens: screens), .cursor(line))
         XCTAssertEqual(asked, 1)
     }
 
-    func testThePointerWhenNoRectangleWasEverGiven() {
+    func testActivationAloneShowsNothingAtThePointer() {
         var rules = active()
-        XCTAssertEqual(rules.anchor([{ .zero }], screens: screens), .pointer(pointer))
+        XCTAssertNil(anchor(&rules))
+    }
+
+    func testAClickWithoutTypingShowsNothing() {
+        var rules = active()
+        rules.clicked(pointer: CGPoint(x: 50, y: 60), at: 1)
+        XCTAssertNil(anchor(&rules))
+    }
+
+    func testTypingShowsThePointerLabelUntilTheNextClick() {
+        var rules = active()
+        rules.received(letter, switchedMode: false)
+        XCTAssertEqual(anchor(&rules), .pointer(pointer))
+        // Later events of the same field keep it.
+        rules.used(field: 1, pointer: CGPoint(x: 1, y: 1), at: 1)
+        XCTAssertEqual(anchor(&rules), .pointer(pointer))
         let clicked = CGPoint(x: 50, y: 60)
-        rules.clicked(pointer: clicked, at: 1)
-        XCTAssertEqual(rules.anchor([{ .zero }], screens: screens), .pointer(clicked))
-        XCTAssertEqual(rules.anchor([{ self.line }], screens: screens), .cursor(line))
+        rules.clicked(pointer: clicked, at: 2)
+        XCTAssertNil(anchor(&rules))
+        rules.received(letter, switchedMode: false)
+        XCTAssertEqual(anchor(&rules), .pointer(clicked))
+        // Another field starts anew.
+        rules.used(field: 2, pointer: pointer, at: 3)
+        XCTAssertNil(anchor(&rules))
+    }
+
+    func testAShiftTapThatSwitchesTheModeCountsAsTyping() {
+        var rules = active()
+        rules.received(KeyInput(kind: .flagsChanged, keyCode: 56), switchedMode: true)
+        XCTAssertEqual(anchor(&rules), .pointer(pointer))
+    }
+
+    func testModifierChangesAndShortcutsAreNotTyping() {
+        var rules = active()
+        rules.received(KeyInput(kind: .flagsChanged, keyCode: 56, modifiers: .shift), switchedMode: false)
+        rules.received(KeyInput(kind: .keyDown, keyCode: 8, characters: "c", modifiers: .command), switchedMode: false)
+        rules.received(KeyInput(kind: .keyDown, keyCode: 8, characters: "c", modifiers: .control), switchedMode: false)
+        XCTAssertNil(anchor(&rules))
+    }
+
+    func testNoInsertionPointShowsNothingAndForgetsTheCursor() {
+        var rules = active()
+        rules.received(letter, switchedMode: false)
+        XCTAssertEqual(anchor(&rules, line), .cursor(line))
+        XCTAssertNil(anchor(&rules, insertionPoint: false))
+        // The old position does not come back.
+        rules.clicked(pointer: pointer, at: 1)
+        XCTAssertNil(anchor(&rules))
+    }
+
+    func testAUsableRectangleNeedsNoTyping() {
+        var rules = active()
+        XCTAssertEqual(anchor(&rules, line), .cursor(line))
+        rules.clicked(pointer: CGPoint(x: 50, y: 60), at: 1)
+        XCTAssertEqual(anchor(&rules, line, insertionPoint: false), .cursor(line))
     }
 
     func testOneFailedQueryKeepsTheCursorPosition() {
         var rules = active()
-        _ = rules.anchor([{ self.line }], screens: screens)
+        _ = anchor(&rules, line)
         rules.clicked(pointer: CGPoint(x: 50, y: 60), at: 1)
-        XCTAssertEqual(rules.anchor([{ .zero }], screens: screens), .cursor(line))
+        XCTAssertEqual(anchor(&rules), .cursor(line))
         // Another field starts anew.
         rules.used(field: 2, pointer: pointer, at: 2)
-        XCTAssertEqual(rules.anchor([{ .zero }], screens: screens), .pointer(pointer))
+        XCTAssertNil(anchor(&rules))
     }
 
     func testTheLooksSlowDownWithoutInput() {

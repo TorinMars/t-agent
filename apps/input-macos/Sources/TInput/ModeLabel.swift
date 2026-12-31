@@ -46,6 +46,11 @@ final class ModeLabel {
         next(in: new ? ModeLabelRules.settle : ModeLabelRules.follow)
     }
 
+    /// An event the controller got, after `used`; the look that `used` asked for sees it.
+    func received(_ input: KeyInput, switchedMode: Bool) {
+        rules.received(input, switchedMode: switchedMode)
+    }
+
     func left(_ controller: TInputController) {
         rules.left(field: ObjectIdentifier(controller).hashValue, at: Self.now)
         if rules.leaving { next(in: ModeLabelRules.leaveDelay) }
@@ -102,7 +107,8 @@ final class ModeLabel {
                 var actual = NSRange(location: NSNotFound, length: 0)
                 return client.firstRect(forCharacterRange: NSRange(location: selected.location, length: 0), actualRange: &actual)
             },
-        ], screens: screens.map(\.frame))
+        ], hasInsertionPoint: { client.selectedRange().location != NSNotFound }, screens: screens.map(\.frame))
+        guard let anchor else { return hide() }
         view.label = Self.label(modes.mode)
         let size = view.fittingSize
         func visibleFrame(at point: NSPoint) -> NSRect? {

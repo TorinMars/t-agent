@@ -19,7 +19,8 @@ public struct ModeLabelRules {
     public enum Anchor: Equatable {
         /// The rectangle of the cursor's line.
         case cursor(CGRect)
-        /// The app gives no usable rectangle: the mouse pointer, as it was when the field became active or was last clicked.
+        /// The app gives no usable rectangle and the person typed here: the mouse pointer, as it was when the field became
+        /// active or was last clicked.
         case pointer(CGPoint)
     }
 
@@ -28,6 +29,8 @@ public struct ModeLabelRules {
     private var lastInput: TimeInterval = 0
     private var lastCursor: CGRect?
     private var pointer = CGPoint.zero
+    /// The person typed in the field since it became active and since the last click.
+    private var typed = false
 
     public init() {}
 
@@ -44,6 +47,7 @@ public struct ModeLabelRules {
         field = id
         leftAt = nil
         lastCursor = nil
+        typed = false
         self.pointer = pointer
         return true
     }
@@ -68,6 +72,14 @@ public struct ModeLabelRules {
     public mutating func clicked(pointer: CGPoint, at now: TimeInterval) {
         lastInput = now
         self.pointer = pointer
+        typed = false
+    }
+
+    /// An event of the field that the controller got, after `used`. Typing is a key down without Command or Control, or a
+    /// Shift tap that switched the mode; only then may the label stand at the pointer.
+    public mutating func received(_ input: KeyInput, switchedMode: Bool) {
+        let key = input.kind == .keyDown && input.modifiers.isDisjoint(with: [.command, .control])
+        if key || switchedMode { typed = true }
     }
 
     public mutating func scrolled(at now: TimeInterval) { lastInput = now }
@@ -77,9 +89,11 @@ public struct ModeLabelRules {
         active && !secure && !composing && !voice
     }
 
-    /// Asks the sources in turn, stopping at the first usable rectangle. When none answers, the last cursor position of this
-    /// field stays; only a field that never gave one gets the label at the pointer.
-    public mutating func anchor(_ sources: [() -> CGRect], screens: [CGRect]) -> Anchor {
+    /// Where the label stands; nil shows nothing. Asks the sources in turn, stopping at the first usable rectangle. When none
+    /// answers, a field without an insertion point (no text field, though the session is active) gets nothing and its cursor
+    /// position is forgotten. Otherwise the last cursor position of this field stays; a field that never gave one gets the
+    /// label at the pointer, only after typing.
+    public mutating func anchor(_ sources: [() -> CGRect], hasInsertionPoint: () -> Bool, screens: [CGRect]) -> Anchor? {
         for source in sources {
             let line = source()
             if Self.usable(line: line, screens: screens) {
@@ -87,7 +101,12 @@ public struct ModeLabelRules {
                 return .cursor(line)
             }
         }
-        return lastCursor.map(Anchor.cursor) ?? .pointer(pointer)
+        guard hasInsertionPoint() else {
+            lastCursor = nil
+            return nil
+        }
+        if let lastCursor { return .cursor(lastCursor) }
+        return typed ? .pointer(pointer) : nil
     }
 
     /// How long until the next look.

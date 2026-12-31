@@ -324,13 +324,13 @@ func polygon(_ points: [(Double, Double)], _ transform: CGAffineTransform = .ide
 
 // Mars: the planet with four craters, and the sparkle.
 func marsMark() -> CGPath {
-    var mars = oval(486, 542, 356, 356)
-    for crater in [oval(372, 356, 90, 68), oval(606, 490, 94, 78, turned: 12), oval(398, 676, 80, 68), oval(668, 690, 52, 36, turned: -18)] {
+    var mars = oval(512, 512, 348, 348)
+    for crater in [oval(401, 330, 88, 66), oval(629, 461, 92, 76, turned: 12), oval(426, 643, 78, 66), oval(690, 657, 51, 35, turned: -18)] {
         mars = mars.subtracting(crater)
     }
     let sparkle = CGMutablePath()
-    sparkle.move(to: CGPoint(x: 812, y: 114))
-    for (control, end) in [((812.0, 206.0), (904.0, 206.0)), ((812, 206), (812, 298)), ((812, 206), (720, 206)), ((812, 206), (812, 114))] {
+    sparkle.move(to: CGPoint(x: 816, y: 110))
+    for (control, end) in [((816.0, 202.0), (908.0, 202.0)), ((816, 202), (816, 294)), ((816, 202), (724, 202)), ((816, 202), (816, 110))] {
         sparkle.addQuadCurve(to: CGPoint(x: end.0, y: end.1), control: CGPoint(x: control.0, y: control.1))
     }
     sparkle.closeSubpath()
@@ -433,7 +433,7 @@ save(ico([16, 32, 48].map { ($0, png(render(agent, size: $0))) }), "\(root)/publ
 for size in [192, 512] { save(png(render(agent, size: size)), "\(root)/public/icons/icon-\(size).png") }
 // The art (the sparkle) reaches 0.49 of the side from the middle; a maskable icon keeps 0.4. The background fills the whole square.
 let layers = split(square(agent))
-save(png(render([(layers.background, 1), (layers.art, 0.82)], size: 512, opaque: true)), "\(root)/public/icons/icon-maskable-512.png")
+save(png(render([(layers.background, 1), (layers.art, 0.81)], size: 512, opaque: true)), "\(root)/public/icons/icon-maskable-512.png")
 save(png(render(square(agent), size: 180, opaque: true)), "\(root)/public/icons/apple-touch-icon.png")
 for size in [16, 32, 48, 128] { save(png(render(agent, size: size)), "\(root)/extensions/chrome/icons/\(size).png") }
 

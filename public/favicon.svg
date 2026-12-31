@@ -13,7 +13,7 @@
       <stop offset="100%" stop-color="#C83422"/>
     </radialGradient>
     <clipPath id="mars-clip">
-      <circle cx="486" cy="542" r="356"/>
+      <circle cx="512" cy="512" r="348"/>
     </clipPath>
   </defs>
   <g clip-path="url(#squircle-mars)">
@@ -21,28 +21,28 @@
     <rect x="0" y="0" width="1024" height="1024" rx="224" ry="224" fill="url(#bg-mars)"/>
 
     <!-- Larger Mars base sphere -->
-    <circle cx="486" cy="542" r="356" fill="url(#mars-grad)"/>
+    <circle cx="512" cy="512" r="348" fill="url(#mars-grad)"/>
 
     <!-- Simplified flat Mars craters / surface patches (scaled up) -->
     <g clip-path="url(#mars-clip)" fill="#BD3220" opacity="0.55">
-      <path d="M 280 310 C 330 260, 422 272, 442 328 C 454 370, 392 416, 336 398 C 280 380, 248 342, 280 310 Z"/>
-      <path d="M 516 422 C 584 392, 678 416, 696 478 C 715 534, 646 578, 578 560 C 510 542, 466 448, 516 422 Z"/>
-      <path d="M 324 616 C 386 584, 460 608, 472 664 C 484 714, 422 758, 360 740 C 298 722, 280 640, 324 616 Z"/>
-      <ellipse cx="665" cy="676" rx="58" ry="38" transform="rotate(-18 665 676)"/>
-      <ellipse cx="230" cy="498" rx="42" ry="30" transform="rotate(22 230 498)"/>
+      <path d="M 311 285 C 360 236, 449 248, 469 303 C 481 344, 420 389, 365 371 C 311 354, 279 316, 311 285 Z"/>
+      <path d="M 541 395 C 608 365, 700 389, 717 449 C 736 504, 668 547, 602 530 C 535 512, 492 420, 541 395 Z"/>
+      <path d="M 354 584 C 414 553, 487 577, 498 631 C 510 680, 449 723, 389 706 C 328 688, 311 608, 354 584 Z"/>
+      <ellipse cx="687" cy="643" rx="57" ry="37" transform="rotate(-18 687 643)"/>
+      <ellipse cx="262" cy="469" rx="41" ry="29" transform="rotate(22 262 469)"/>
     </g>
 
     <!-- Subtle top-left highlight arc -->
     <g clip-path="url(#mars-clip)">
-      <circle cx="392" cy="422" r="324" fill="#FF9E7D" opacity="0.16"/>
+      <circle cx="420" cy="395" r="317" fill="#FF9E7D" opacity="0.16"/>
     </g>
 
     <!-- Top-right 4-point AI sparkle star -->
-    <path d="M 812 114
-             Q 812 206 904 206
-             Q 812 206 812 298
-             Q 812 206 720 206
-             Q 812 206 812 114 Z"
+    <path d="M 816 110
+             Q 816 202 908 202
+             Q 816 202 816 294
+             Q 816 202 724 202
+             Q 816 202 816 110 Z"
           fill="#FFB020"/>
   </g>
 </svg>

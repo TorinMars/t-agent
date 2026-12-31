@@ -69,16 +69,36 @@ class KeyboardOnDeviceTest {
     @Test
     fun anEditAfterAChosenPartKeepsIt() = withField { read ->
         type("nihaomq")
-        tap("\u4f60")
-        // The real engine, after a candidate that covered only the start: the chosen character stays and the rest is edited.
-        tap("\u4f60hao m q")
+        // Covers only the start: the rest stays composed behind the chosen characters. It stands behind the longer phrases, so in the grid.
+        tap("Show all candidates")
+        tap("\u4f60\u597d")
+        // The line's spacing is the engine's: it is found by what it starts and ends with.
+        tap(line("\u4f60\u597d", "q"))
         screenshot("pinyin-editor-chosen")
         tap("Letter q")
         tap("a")
-        awaitNode("\u4f60hao ma")
+        // With the real engine the chosen characters stay.
+        line("\u4f60\u597d", "a")
         assertEquals("", read())
         tap("Space")
         await { read().startsWith("\u4f60\u597d") }
+    }
+
+    private fun line(start: String, end: String): String {
+        var text = ""
+        await(message = "no pinyin line") {
+            text = automation.windows.firstNotNullOfOrNull { findLine(it.root, start, end) }.orEmpty()
+            text.isNotEmpty()
+        }
+        return text
+    }
+
+    private fun findLine(node: AccessibilityNodeInfo?, start: String, end: String): String? {
+        if (node == null) return null
+        val text = node.text?.toString().orEmpty()
+        if (node.isVisibleToUser && text.startsWith(start) && text.length > start.length && text.endsWith(end)) return text
+        for (i in 0 until node.childCount) findLine(node.getChild(i), start, end)?.let { return it }
+        return null
     }
 
     @Test
@@ -91,6 +111,21 @@ class KeyboardOnDeviceTest {
         drag("Space", -600)
         type("x")
         await { read() == "xabcd " }
+        tap("Chinese or English")
+    }
+
+    @Test
+    fun aPressedKeyShowsItsBubble() = withField { read ->
+        tap("Chinese or English")
+        // Held while the picture is taken: an edge key of the top row, then one in the middle.
+        for (key in listOf("q", "g")) {
+            val bounds = bounds(key)
+            val down = SystemClock.uptimeMillis()
+            inject(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, bounds.exactCenterX(), bounds.exactCenterY(), 0))
+            screenshot("bubble-$key")
+            inject(MotionEvent.obtain(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, bounds.exactCenterX(), bounds.exactCenterY(), 0))
+        }
+        await { read() == "qg" }
         tap("Chinese or English")
     }
 
@@ -165,6 +200,8 @@ class KeyboardOnDeviceTest {
     }
 
     private fun withField(password: Boolean = false, body: (() -> String) -> Unit) {
+        // A field opened while the last one's keyboard is still going away gets a keyboard that is never drawn (seen on the API 35 emulator).
+        SystemClock.sleep(2000)
         val intent = Intent(context, TestFieldActivity::class.java).putExtra("password", password)
         ActivityScenario.launch<TestFieldActivity>(intent).use { scenario ->
             val read = {

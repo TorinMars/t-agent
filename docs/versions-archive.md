@@ -575,3 +575,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.412.1 A tap no longer flashes the browser's highlight over a whole block: with reading help on, a tap on a word tinted the whole reply before its card showed. The highlight is off for the whole page.
 > v2.413.0 T-Input on Android: a bubble shows the pressed key, a tap on the pinyin line fixes one mistyped letter, and a sideways swipe moves the cursor.
 > v2.414.0 Phone: swipe right on the session page's content to pull out the task list; the screen's far left is the system's Back again (the Android switch "Left edge opens the task list" is now off by default)
+> v2.415.0 A Git view in the VS Code extension (0.3.0): branch tree, commit graph with filters, changed files, checkout, Update, pull into the current branch, compare with current

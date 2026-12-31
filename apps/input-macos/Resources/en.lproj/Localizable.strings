@@ -20,7 +20,8 @@
 "The speech service has no quota left." = "The speech service has no quota left.";
 "The speech service is busy. Try again later." = "The speech service is busy. Try again later.";
 "Speech recognition failed. %@" = "Speech recognition failed. %@";
-"Restart to use the new version" = "Restart to use the new version";
+"Restart to use the new version…" = "Restart to use the new version…";
+"Restart" = "Restart";
 "Words" = "Words";
 "Word sync" = "Word sync";
 "Sync now" = "Sync now";
@@ -59,3 +60,15 @@
 "T-Agent holds 16 devices already: remove one first." = "T-Agent holds 16 devices already: remove one first.";
 "Word sync did not work. Try again." = "Word sync did not work. Try again.";
 "Click to switch, right-click for the menu" = "Click to switch, right-click for the menu";
+"A new version of T-Input is ready" = "A new version of T-Input is ready";
+"T-Input will restart." = "T-Input will restart.";
+"T-Input will restart. These apps will be quit and opened again:" = "T-Input will restart. These apps will be quit and opened again:";
+"Tasks running inside these apps, such as terminal commands in an editor, will stop." = "Tasks running inside these apps, such as terminal commands in an editor, will stop.";
+"Later" = "Later";
+"Restarting T-Input" = "Restarting T-Input";
+"Quitting apps… An app that asks about unsaved work waits for your answer." = "Quitting apps… An app that asks about unsaved work waits for your answer.";
+"Reopen these apps later" = "Reopen these apps later";
+"They did not quit in time and were left alone. Quit and reopen them: until then they type English only." = "They did not quit in time and were left alone. Quit and reopen them: until then they type English only.";
+"OK" = "OK";
+"T-Input could not restart" = "T-Input could not restart";
+"The new version starts at your next login." = "The new version starts at your next login.";

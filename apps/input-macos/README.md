@@ -36,7 +36,7 @@ log show --last 5m --style compact --predicate 'subsystem == "com.torinmars.inpu
 defaults delete com.torinmars.inputmethod.TInput traceShift               # off
 ```
 
-The lines use the default (notice) level, so `log show` lists them without `--info` or `--debug`. If none appear right after switching it on, choose another input method, `killall TInput` and choose T-Input again.
+The lines use the default (notice) level, so `log show` lists them without `--info` or `--debug`. If none appear right after switching it on, log out and in again. (`killall TInput` is quicker, but apps that are open then type English only until they are quit and opened again.)
 
 ## Voice input
 
@@ -55,17 +55,21 @@ itself (below).
 
 It keeps its compiled dictionaries and learned words in `~/Library/Application Support/T-Input/`.
 
-`apps/input-macos/dist/T-Input.app/Contents/MacOS/TInput --render-candidates <file.png>` draws the candidate window with sample words (also `--render-voice` and `--render-mode-label`).
+`apps/input-macos/dist/T-Input.app/Contents/MacOS/TInput --render-candidates <file.png>` draws the candidate window with sample words (also `--render-voice`, `--render-mode-label` and `--render-update-notice`; an unknown `--` option exits, and the file must be the only argument).
 
 ### Updates
 
 At server start T-Agent compares the installed copy's `TAgentSourceHash` (in its `Info.plist`) with the current sources. When they differ it builds, signs the
 new copy with this Mac's own certificate (the one of T-Agent.app) and puts it in place of the installed one (`node scripts/build-mac-input.js --install`). It never
-installs where nothing is installed; `TA_MAC_INPUT_AUTOBUILD=0` turns it off. Settings, the Mac app part, shows what happened. A running copy ends by itself when
-it is not in use, or with "Restart to use the new version" in its input menu. See "Updating" in [../../docs/design/input.md](../../docs/design/input.md).
+installs where nothing is installed; `TA_MAC_INPUT_AUTOBUILD=0` turns it off. Settings, the Mac app part, shows what happened.
 
-The first replacement changes the signature (ad hoc to the certificate), so macOS may ask once more for the microphone. Replacing by hand still works (choose
-another input method, `killall TInput`, repeat steps 1 and 2), but needs the owner's approval like the first install, and the engine replaces the copy again.
+**Nothing restarts T-Input without a click.** The new version starts at the next login. A notice (and "Restart to use the new version…" in the input menu) offers to
+start it sooner: **Restart** quits the apps that used T-Input (the normal quit, never forced), restarts T-Input and opens them again. Tasks running inside those
+apps stop. An app that does not quit within 30 s is left alone and has to be reopened by hand. `killall TInput` does none of this: apps that are open then type
+English only until they are quit and opened again. See "Updating" in [../../docs/design/input.md](../../docs/design/input.md).
+
+The first replacement changes the signature (ad hoc to the certificate), so macOS may ask once more for the microphone. Replacing by hand still works (repeat
+steps 1 and 2, then log out and in), but needs the owner's approval like the first install, and the engine replaces the copy again.
 
 To remove it: remove it in System Settings (step 4, with the - button), `killall TInput`, delete `~/Library/Input Methods/T-Input.app` and, to forget
 the learned words, `~/Library/Application Support/T-Input/`.

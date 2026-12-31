@@ -1,5 +1,5 @@
 // services/mac-input-autobuild.js, lib/mac-input-source.js and scripts/build-mac-input.js: the automatic update of an installed T-Input ("Updating" in
-// docs/design/input.md). The platform, environment, home (a temporary folder), spawn, process lookup, process end, timers and clock are injected.
+// docs/design/input.md). The platform, environment, home (a temporary folder), spawn, process lookup, timers and clock are injected.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -48,13 +48,13 @@ test('the source hash covers the build inputs, not the tests, the check tool, hi
 });
 
 // A world with an installed (or not) input method and running processes.
-function world({ installedHash = 'old', installed = true, bundleId = input.BUNDLE_ID, running = [], selected = false, env = { pm_id: '1' }, dataDir = null, root = null, home = null, queue = undefined } = {}) {
-  const w = { root: root || sourceRoot(), home: home || folder('home'), dataDir: dataDir || folder('data'), running: [...running], selected, ended: [], spawns: [], timers: [], clock: Date.parse('2026-12-31T10:00:00Z') };
+function world({ installedHash = 'old', installed = true, bundleId = input.BUNDLE_ID, running = [], env = { pm_id: '1' }, dataDir = null, root = null, home = null, queue = undefined } = {}) {
+  const w = { root: root || sourceRoot(), home: home || folder('home'), dataDir: dataDir || folder('data'), running: [...running], spawns: [], timers: [], clock: Date.parse('2026-12-31T10:00:00Z') };
   w.hash = macInputSourceHash({ root: w.root });
   w.bundle = path.join(w.home, 'Library', 'Input Methods', 'T-Input.app');
   w.plist = path.join(w.bundle, 'Contents', 'Info.plist');
   w.install = info => { fs.mkdirSync(path.dirname(w.plist), { recursive: true }); fs.writeFileSync(w.plist, JSON.stringify(info)); };
-  if (installed) w.install({ CFBundleIdentifier: bundleId, ...(installedHash ? { TAgentSourceHash: installedHash === 'same' ? w.hash : installedHash } : {}) });
+  if (installed) w.install({ CFBundleIdentifier: bundleId, ...(installedHash ? { TAgentInputSourceHash: installedHash === 'same' ? w.hash : installedHash } : {}) });
   w.options = {
     dataDir: w.dataDir, root: w.root, platform: 'darwin', env, arch: 'arm64', homedir: () => w.home, pid: 4242, execPath: '/node', ...(queue ? { queue } : {}),
     spawn: (file, args, options) => {
@@ -64,9 +64,9 @@ function world({ installedHash = 'old', installed = true, bundleId = input.BUNDL
       return child;
     },
     execFile: (file, args, options, done) => setImmediate(() => {
-      if (file === '/usr/bin/pgrep') return w.running.length ? done(null, `${w.running.join('\n')}\n`) : done(new Error('none'), '');
-      assert.deepEqual([file, ...args], [path.join(w.bundle, 'Contents', 'MacOS', 'TInput'), '--selected-input-source']);
-      done(null, w.selected ? 'selected\n' : 'not-selected\n');
+      // Looking for the processes is all the service runs besides the build.
+      assert.equal(file, '/usr/bin/pgrep');
+      return w.running.length ? done(null, `${w.running.join('\n')}\n`) : done(new Error('none'), '');
     }),
     readPlist: async file => JSON.parse(fs.readFileSync(file, 'utf8')),
     now: () => w.clock,
@@ -76,14 +76,14 @@ function world({ installedHash = 'old', installed = true, bundleId = input.BUNDL
     killGroup: () => {},
     log: () => {},
   };
-  w.service = input.createMacInputAutobuild({ ...w.options, endProcess: id => { w.ended.push(id); w.running = w.running.filter(other => other !== id); } });
+  w.service = input.createMacInputAutobuild(w.options);
   w.fire = ms => { const timer = w.timers.find(item => item.ms === ms && !item.cancelled && !item.fired); assert.ok(timer); timer.fired = true; timer.fn(); };
   // Start, wait, and let the fake build replace the installed copy and succeed.
   w.build = async () => {
     await w.service.start();
     w.fire(DELAY_MS);
     await until(() => w.spawns.length === 1);
-    w.install({ CFBundleIdentifier: input.BUNDLE_ID, TAgentSourceHash: w.hash });
+    w.install({ CFBundleIdentifier: input.BUNDLE_ID, TAgentInputSourceHash: w.hash });
     w.spawns[0].child.emit('close', 0, null);
     return w.service.idle();
   };
@@ -125,43 +125,70 @@ test('a failed build leaves the state failed and is not tried again for the same
   assert.equal(again.timers.length, 0);
 });
 
-test('a running copy with the restart code is left to restart by itself, and the need goes when it ended', async () => {
-  const w = world({ installedHash: 'old', running: [71] });
-  const state = await w.build();
-  assert.deepEqual([state.restart_needed, state.self_restart, w.ended], [true, true, []]);
-  assert.equal(w.timers.filter(timer => timer.ms === input.RETRY_MS).length, 0);
-  assert.equal((await w.service.refresh()).restart_needed, true);
-  w.running = [99]; // the new copy, started by macOS
-  assert.equal((await w.service.refresh()).restart_needed, false);
+// Records every signal a test sends; signal 0 only asks whether a process exists.
+function signals(t) {
+  const sent = [];
+  t.mock.method(process, 'kill', (id, signal) => { if (signal !== 0) sent.push([id, signal]); return true; });
+  return sent;
+}
+
+test('a running copy is never ended: the state asks for a restart until its process is gone', async t => {
+  const sent = signals(t);
+  for (const installedHash of ['old', null]) {
+    const w = world({ installedHash, running: [71] });
+    const state = await w.build();
+    assert.equal(state.restart_needed, true);
+    assert.ok(!('self_restart' in state));
+    assert.equal((await w.service.refresh()).restart_needed, true);
+    assert.deepEqual(w.timers.filter(timer => !timer.fired && !timer.cancelled && timer.ms < 15 * 60 * 1000), [], 'no timer looks for a chance to end it');
+    w.running = [99]; // the new copy, after the next login
+    assert.equal((await w.service.refresh()).restart_needed, false);
+  }
+  assert.deepEqual(sent, []);
 });
 
-test('an older running copy is ended only while T-Input is not the selected input source', async () => {
-  const idle = world({ installedHash: null, running: [71] });
-  const done = await idle.build();
-  assert.deepEqual([done.restart_needed, idle.ended], [false, [71]]);
-
-  const busy = world({ installedHash: null, running: [72], selected: true });
-  const state = await busy.build();
-  assert.deepEqual([state.restart_needed, state.self_restart, busy.ended], [true, false, []]);
-  busy.fire(input.RETRY_MS);
-  await until(() => busy.timers.filter(timer => timer.ms === input.RETRY_MS).length === 2);
-  busy.selected = false;
-  busy.fire(input.RETRY_MS);
-  await until(() => !busy.service.state().restart_needed);
-  assert.deepEqual(busy.ended, [72]);
-});
-
-test('an older copy that still runs is remembered over a server restart and a later rebuild', async () => {
-  const w = world({ installedHash: null, running: [73], selected: true });
+test('an old copy that still runs is remembered over a server restart and a later rebuild', async t => {
+  const sent = signals(t);
+  const w = world({ running: [73] });
   await w.build();
-  const next = world({ dataDir: w.dataDir, root: w.root, home: w.home, installedHash: 'same', running: [73], selected: true });
+  const next = world({ dataDir: w.dataDir, root: w.root, home: w.home, installedHash: 'same', running: [73] });
   const state = await next.service.start();
-  assert.deepEqual([state.state, state.restart_needed, state.self_restart], ['updated', true, false]);
-  // A new source: the bundle on disk now has a hash, but the running process is still the old one.
+  assert.deepEqual([state.state, state.restart_needed], ['updated', true]);
   write(w.root, 'apps/input-macos/VERSION', '9');
-  const later = world({ dataDir: w.dataDir, root: w.root, home: w.home, installedHash: 'old', running: [73], selected: true });
-  const rebuilt = await later.build();
-  assert.deepEqual([rebuilt.restart_needed, rebuilt.self_restart], [true, false]);
+  const later = world({ dataDir: w.dataDir, root: w.root, home: w.home, running: [73] });
+  assert.equal((await later.build()).restart_needed, true);
+  assert.deepEqual(sent, []);
+});
+
+test('the bundle carries its hash under a key no running copy of v2.419.0 and earlier reads', async () => {
+  // Those copies end themselves when the Info.plist on disk has another TAgentSourceHash.
+  assert.equal(input.INFO_KEY, 'TAgentInputSourceHash');
+  const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
+  assert.match(read('apps/input-macos/scripts/build.sh'), /plutil -insert TAgentInputSourceHash /);
+  assert.doesNotMatch(read('apps/input-macos/scripts/build.sh'), /TAgentSourceHash/);
+  assert.match(read('apps/input-macos/Sources/TInputKit/UpdateRules.swift'), /hashKey = "TAgentInputSourceHash"/);
+  // A copy installed with the old key only is rebuilt, which writes the new one.
+  const w = world({ installed: false });
+  w.install({ CFBundleIdentifier: input.BUNDLE_ID, TAgentSourceHash: w.hash });
+  assert.equal((await w.service.start()).state, 'waiting');
+  w.service.stop();
+});
+
+test('nothing ends the input method by itself: only after Restart in its notice, and apps get the normal quit', () => {
+  const folder = 'apps/input-macos/Sources/TInput';
+  const sources = fs.readdirSync(path.join(ROOT, folder)).map(name => [name, fs.readFileSync(path.join(ROOT, folder, name), 'utf8')]);
+  const ends = sources.flatMap(([name, text]) => (text.match(/\.terminate\(|forceTerminate|\bkill\((?!pid, 0\))|raise\(SIG/g) || []).map(() => name));
+  // The apps' normal quit and the input method's own end.
+  assert.deepEqual(ends, ['SelfUpdate.swift', 'SelfUpdate.swift']);
+  const update = sources.find(([name]) => name === 'SelfUpdate.swift')[1];
+  // One way into the restart: the second button of the offer. One way to the end: after that restart's wait.
+  assert.match(update, /if case \.offer\(let listed, _\) = state, button == 1 \{ return restart\(listed\) \}/);
+  assert.equal(update.match(/\brestart\(/g).length, 2, 'the definition and the button');
+  assert.equal(update.match(/\bend\(asked:/g).length, 2, 'the definition and the end of the wait');
+  assert.equal(update.match(/NSApp\.terminate/g).length, 1);
+  const callers = sources.filter(([, text]) => /update\.open\(\)/.test(text)).map(([name]) => name).sort();
+  assert.deepEqual(callers, ['InputController.swift', 'InputMenu.swift']);
+  assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'services/mac-input-autobuild.js'), 'utf8'), /\.kill\(|SIGTERM|SIGKILL|killall|pkill/);
 });
 
 test('the queue keeps the Mac app and input method builds apart', async () => {

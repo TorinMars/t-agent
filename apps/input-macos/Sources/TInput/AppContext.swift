@@ -32,7 +32,10 @@ final class AppContext {
             self?.inputMenu.update()
             self?.modeLabel.refresh(after: 0)
         }
-        voice.onShowingChange = { [weak self] in self?.modeLabel.refresh() }
+        voice.onShowingChange = { [weak self] in
+            self?.modeLabel.refresh()
+            self?.update.refresh()
+        }
         do {
             try RimeLibrary.installPatches(from: Self.patches, into: Self.userData)
             rime = try RimeLibrary(sharedData: Self.sharedData, userData: Self.userData)

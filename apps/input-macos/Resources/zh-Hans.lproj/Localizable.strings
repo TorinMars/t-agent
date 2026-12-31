@@ -20,7 +20,8 @@
 "The speech service has no quota left." = "语音识别额度已用完。";
 "The speech service is busy. Try again later." = "语音识别服务繁忙，请稍后再试。";
 "Speech recognition failed. %@" = "语音识别失败。%@";
-"Restart to use the new version" = "重新启动以使用新版本";
+"Restart to use the new version…" = "重新启动以使用新版本…";
+"Restart" = "重新启动";
 "Words" = "词库";
 "Word sync" = "词库同步";
 "Sync now" = "立即同步";
@@ -59,3 +60,15 @@
 "T-Agent holds 16 devices already: remove one first." = "T-Agent 上已有 16 台设备：请先移除一台。";
 "Word sync did not work. Try again." = "词库同步没有成功，请重试。";
 "Click to switch, right-click for the menu" = "点击切换，右键点击打开菜单";
+"A new version of T-Input is ready" = "T-Input 有新版本";
+"T-Input will restart." = "T-Input 将重新启动。";
+"T-Input will restart. These apps will be quit and opened again:" = "T-Input 将重新启动。以下应用会退出并重新打开：";
+"Tasks running inside these apps, such as terminal commands in an editor, will stop." = "这些应用里正在运行的任务（例如编辑器中的终端命令）会停止。";
+"Later" = "稍后";
+"Restarting T-Input" = "正在重新启动 T-Input";
+"Quitting apps… An app that asks about unsaved work waits for your answer." = "正在退出应用…如果某个应用询问未保存的内容，请先作答。";
+"Reopen these apps later" = "请稍后重新打开这些应用";
+"They did not quit in time and were left alone. Quit and reopen them: until then they type English only." = "它们没有及时退出，因此保持原样。请退出并重新打开它们；在此之前只能输入英文。";
+"OK" = "好";
+"T-Input could not restart" = "T-Input 无法重新启动";
+"The new version starts at your next login." = "新版本会在下次登录时启用。";

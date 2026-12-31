@@ -222,7 +222,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.409.2 Mac: the Chinese or English mark leaves the menu bar and shows briefly under the text cursor
 > v2.410.0 The phone's VPN resolves system DNS names, and records recent connections you can search and turn into your own routing rules
 > v2.410.1 T-Input: tap shift twice for caps lock, shift works in Chinese mode, and a comma key sits beside the space bar.
 > v2.410.2 Mac: the one menu bar icon shows T, Chinese or A for the input mode; the mark under the cursor is removed
@@ -242,3 +241,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.411.5 The phone's Recent row: an open session's border is the state green at 40%, so running and waiting ones stand out (the owner's choice, prototype pr-r6odi24xt6)
 > v2.412.0 Quick phrases above the chat input box: your own short texts, per task or for all sessions, synced everywhere; agents set them with tcli phrases
 > v2.412.1 A tap no longer flashes the browser's highlight over a whole block: with reading help on, a tap on a word tinted the whole reply before its card showed. The highlight is off for the whole page.
+> v2.413.0 T-Input on Android: a bubble shows the pressed key, a tap on the pinyin line fixes one mistyped letter, and a sideways swipe moves the cursor.

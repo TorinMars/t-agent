@@ -39,16 +39,11 @@ final class ModeLabel {
     /// The field was activated, or the controller got an event.
     func used(_ controller: TInputController) {
         self.controller = controller
-        let new = rules.used(field: ObjectIdentifier(controller).hashValue, pointer: NSEvent.mouseLocation, at: Self.now)
+        let new = rules.used(field: ObjectIdentifier(controller).hashValue, at: Self.now)
         watchMouse()
         // A new field waits for its cursor, also when a change of mode asked for a look at once.
         if new { timer?.invalidate() }
         next(in: new ? ModeLabelRules.settle : ModeLabelRules.follow)
-    }
-
-    /// An event the controller got, after `used`; the look that `used` asked for sees it.
-    func received(_ input: KeyInput, switchedMode: Bool) {
-        rules.received(input, switchedMode: switchedMode)
     }
 
     func left(_ controller: TInputController) {
@@ -95,7 +90,7 @@ final class ModeLabel {
 
     private func place(_ client: IMKTextInput) {
         let screens = NSScreen.screens
-        let anchor = rules.anchor([
+        let line = rules.anchor([
             {
                 var line = NSRect.zero
                 client.attributes(forCharacterIndex: 0, lineHeightRectangle: &line)
@@ -107,20 +102,13 @@ final class ModeLabel {
                 var actual = NSRange(location: NSNotFound, length: 0)
                 return client.firstRect(forCharacterRange: NSRange(location: selected.location, length: 0), actualRange: &actual)
             },
-        ], hasInsertionPoint: { client.selectedRange().location != NSNotFound }, screens: screens.map(\.frame))
-        guard let anchor else { return hide() }
+        ], hasInsertionPoint: { client.selectedRange().location != NSNotFound }, screens: screens.map(\.frame), at: Self.now)
+        guard let line else { return hide() }
         view.label = Self.label(modes.mode)
         let size = view.fittingSize
-        func visibleFrame(at point: NSPoint) -> NSRect? {
-            (screens.first { $0.frame.insetBy(dx: -1, dy: -1).contains(point) } ?? NSScreen.main)?.visibleFrame
-        }
-        let origin: NSPoint
-        switch anchor {
-        case .cursor(let line):
-            origin = CandidatePanel.origin(for: size, at: line, within: visibleFrame(at: NSPoint(x: line.minX, y: line.midY)))
-        case .pointer(let point):
-            origin = ModeLabelRules.beside(pointer: point, size: size, within: visibleFrame(at: point))
-        }
+        let point = NSPoint(x: line.minX, y: line.midY)
+        let screen = screens.first { $0.frame.insetBy(dx: -1, dy: -1).contains(point) } ?? NSScreen.main
+        let origin = CandidatePanel.origin(for: size, at: line, within: screen?.visibleFrame)
         let frame = NSRect(origin: origin, size: size)
         if view.label != view.drawn { view.needsDisplay = true }
         if isShown && window.frame == frame { return }
@@ -153,7 +141,7 @@ final class ModeLabel {
             if event.type == .scrollWheel {
                 self.rules.scrolled(at: Self.now)
             } else {
-                self.rules.clicked(pointer: NSEvent.mouseLocation, at: Self.now)
+                self.rules.clicked(at: Self.now)
             }
             self.next(in: ModeLabelRules.follow)
         }

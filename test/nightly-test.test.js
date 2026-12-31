@@ -1,5 +1,5 @@
 'use strict';
-// The logic of the nightly full run (scripts/nightly-test.js): what the tests get, the notice and the locks.
+// The logic of the nightly full run (scripts/nightly-test.js): what the tests get, the notice, the locks and the pruning at the end.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -117,4 +117,51 @@ test('a stopped run gives its locks back and ends the groups below it', { skip: 
   assert.equal(await ended, 143);
   assert.equal(fs.existsSync(lock), false);
   await gone(grandchild);
+});
+
+// A run with stand-ins for everything it would start: no git, no npm, no real locks and never the real prune script.
+async function standInRun(t, { args = [], code = 0, prune } = {}) {
+  const dir = tempDir(t);
+  const order = [];
+  const exit = await nightly.runNightly(nightly.parseArgs(args), {
+    dir, env: {}, say: () => {}, locks: [path.join(dir, 'a.lock')],
+    prepare: async () => ({ checkout: path.join(dir, 'checkout'), commit: '0123456789abcdef' }),
+    install: async () => {},
+    runTests: async () => { order.push('tests'); return { code, timedOut: false }; },
+    prune: async options => { order.push('prune'); if (prune) await prune(options); },
+  });
+  const log = fs.readdirSync(dir).find(name => name.endsWith('.log'));
+  return { exit, order, log: fs.readFileSync(path.join(dir, log), 'utf8') };
+}
+
+test('the worktrees are pruned after the tests, whatever their result', async t => {
+  assert.deepEqual((await standInRun(t)).order, ['tests', 'prune']);
+  const failed = await standInRun(t, { code: 1 });
+  assert.deepEqual(failed.order, ['tests', 'prune']);
+  assert.equal(failed.exit, 1);
+});
+
+test('--no-prune skips the pruning', async t => {
+  assert.deepEqual((await standInRun(t, { args: ['--no-prune'] })).order, ['tests']);
+});
+
+test('a pruning that fails does not change the result', async t => {
+  const run = await standInRun(t, { prune: async () => { throw new Error('boom'); } });
+  assert.equal(run.exit, 0);
+  assert.match(run.log, /Result: passed[\s\S]*Pruning did not work: boom/);
+});
+
+test('the prune script of the main checkout runs with --yes and its summary line is noted; a failure or a time limit is only noted', async t => {
+  const main = tempDir(t);
+  const script = path.join(main, 'scripts', 'prune-worktrees.js');
+  fs.mkdirSync(path.dirname(script));
+  const run = async (body, limitMs = 10000) => {
+    fs.writeFileSync(script, body); // a stand-in
+    const lines = [];
+    await nightly.pruneWorktrees({ findMain: async () => main, limitMs, say: line => lines.push(line) });
+    return lines.join('\n');
+  };
+  assert.equal(await run("console.log('x  removed\\n\\nWorktrees: 2. ' + process.argv.slice(2).join(' '))"), 'Pruning: Worktrees: 2. --yes');
+  assert.match(await run("console.error('broken'); process.exit(1)"), /^Pruning did not work: broken/);
+  assert.equal(await run('setTimeout(() => {}, 20000)', 500), 'Pruning did not work: it did not end in time');
 });

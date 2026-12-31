@@ -1,7 +1,8 @@
 // The page's ES module bundles (scripts/build-page-bundles.js): public/js/h5-shell.js with its chunks in
 // public/js/chunks. What the first screen downloads stays small, the screens that open on demand are not part of it, React and highlight.js exist
-// once, and lib/static-assets.js preloads and caches the chunks by name.
+// once, the chunk names are stable, and lib/static-assets.js preloads the chunks and names each by its content hash in an import map.
 const test = require('node:test');
+const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -58,7 +59,11 @@ test('React and highlight.js exist once among the bundles, and every chunk on di
   };
   visit('/js/h5-shell.js');
   assert.deepEqual(files.filter(url => !reached.has(url)), [], 'no stale chunk');
-  for (const url of files.slice(1)) assert.match(url, /^\/js\/chunks\/[\w.-]+-[A-Z0-9]{8}\.js$/, `${url} is named by its hash`);
+  for (const url of files.slice(1)) {
+    assert.match(url, /^\/js\/chunks\/[\w.-]+\.js$/);
+    assert.doesNotMatch(url, /-[A-Z0-9]{8}\.js$/, `${url} has a stable name, without a content hash`);
+  }
+  assert.equal(new Set(files.map(url => url.toLowerCase())).size, files.length, 'no two names differ only in case (a Mac would keep one file)');
   // The screens (and the Recent tab of the task list, the Update dialog and the terminal's dialogs) are chunks the shell imports when they open; usage-recorder is the recorder of usage data (usage-track.mjs), loaded when recording is on;
   // screen-command is the search and command bar (CommandBar.jsx), loaded when it first opens (or when the search icon is pointed at);
   // screen-all-apps is the All apps page with pin and unpin (AllApps.jsx), loaded when it first opens (or when its link in the bar or Manage apps is pointed at);
@@ -79,7 +84,7 @@ test('React and highlight.js exist once among the bundles, and every chunk on di
 // ChatComposer holds the parts of a Claude chat's composer, and chat-mount its view (scripts/h5-shell/chat/), loaded while one is shown;
 // screen-view-switch is the Terminal/Chat control of a Claude session, its bar, switching state and question (ViewSwitch.jsx), loaded when one is shown;
 // screen-learn-listen is the Listen player of the Learn page (LearnListen.jsx), loaded by the Learn chunk when it first opens.
-  const dynamic = new Set(files.flatMap(url => importsOf(read(url)).dynamics).map(url => url.replace(/-[A-Z0-9]{8}\.js$/, '').replace('/js/chunks/', '')));
+  const dynamic = new Set(files.flatMap(url => importsOf(read(url)).dynamics).map(url => url.replace(/\.js$/, '').replace('/js/chunks/', '')));
   assert.deepEqual([...dynamic].sort(), ['ChatComposer', 'chat-mount', ...['cpp', 'css', 'go', 'html', 'java', 'javascript', 'json', 'legacy', 'markdown', 'php', 'python', 'rust', 'sql', 'xml', 'yaml'].map(name => `editor-lang-${name}`), 'key-feedback', 'markdown-view-entry', 'passkey-hint', 'screen-all-apps', 'screen-attention', 'screen-clipboard', 'screen-command', 'screen-design', 'screen-dialogs', 'screen-editor', 'screen-engine-proxy', 'screen-files', 'screen-learn', 'screen-learn-listen', 'screen-mail', 'screen-memories', 'screen-mesh', 'screen-mouse-ball', 'screen-name-ask', 'screen-needs', 'screen-prototypes', 'screen-recent', 'screen-recent-strip', 'screen-restart', 'screen-settings', 'screen-skew', 'screen-start-command', 'screen-switcher', 'screen-task-dialog', 'screen-task-links', 'screen-update', 'screen-update-ready', 'screen-updated', 'screen-usage-time', 'screen-view-switch', 'screen-workflow-run', 'usage-recorder', 'usage-time-sender']);
 });
 
@@ -95,33 +100,44 @@ test('shell-core.mjs names every module entry.jsx imports, so the first screen s
   }
 });
 
-test('a module script of a page gets a modulepreload link for each chunk it imports; chunks are cached for a year by name', () => {
+test('a module script of a page gets a modulepreload link and an import map entry for each chunk, with the hash of its content', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-chunks-'));
   try {
     const write = (name, content) => { fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); fs.writeFileSync(path.join(dir, name), content); };
-    write('js/app.js', 'import{a as x}from"/js/chunks/chunk-AAAAAAAA.js";import"/js/chunks/chunk-BBBBBBBB.js";console.log(x);const later=()=>import("/js/chunks/lazy-CCCCCCCC.js");');
-    write('js/chunks/chunk-AAAAAAAA.js', 'import"/js/chunks/chunk-DDDDDDDD.js";export const a=1;');
-    write('js/chunks/chunk-BBBBBBBB.js', 'import"/js/chunks/chunk-DDDDDDDD.js";');
-    write('js/chunks/chunk-DDDDDDDD.js', 'export const d=1;');
-    write('js/chunks/lazy-CCCCCCCC.js', 'export default 1;');
-    write('js/chunks/notes.js', 'console.log("no hash in the name");');
+    const hash = name => crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, name))).digest('hex').slice(0, 16);
+    write('js/app.js', 'import{a as x}from"/js/chunks/shared-a.js";import"/js/chunks/shared-b.js";console.log(x);const later=()=>import("/js/chunks/screen-c.js");');
+    write('js/chunks/shared-a.js', 'import"/js/chunks/shared-d.js";export const a=1;');
+    write('js/chunks/shared-b.js', 'import"/js/chunks/shared-d.js";');
+    write('js/chunks/shared-d.js', 'export const d=1;');
+    write('js/chunks/screen-c.js', 'export default 1;');
     write('js/lazy-ui.js', 'console.log("lazy");');
-    const page = '<html><head><style></style>\n<link rel="stylesheet" href="/css/x.css"></head><body>\n  <script type="module" src="/js/app.js"></script>\n  <script defer src="/js/other.js"></script>\n</body></html>';
+    const page = '<html><head><style></style>\n  <link rel="stylesheet" href="/css/x.css"></head><body>\n  <script type="module" src="/js/app.js"></script>\n  <script defer src="/js/other.js"></script>\n</body></html>';
     const assets = createStaticAssets({ publicDir: dir, listTtlMs: 0 });
     const html = assets.rewritePage(page);
+    const url = name => `/js/chunks/${name}.js?v=${hash(`js/chunks/${name}.js`)}`;
     const links = [...html.matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map(match => match[1]);
-    assert.deepEqual(links, ['/js/chunks/chunk-AAAAAAAA.js', '/js/chunks/chunk-DDDDDDDD.js', '/js/chunks/chunk-BBBBBBBB.js'], 'the static imports, followed through, each once; not the dynamic import');
-    assert.ok(html.indexOf('chunk-BBBBBBBB') < html.indexOf('<script type="module" src="/js/app.js?v='), 'before the module script, which carries its hash');
-    assert.match(html, /<body>\n {2}<link rel="modulepreload" href="\/js\/chunks\/chunk-AAAAAAAA\.js">\n {2}<link rel="modulepreload" href="\/js\/chunks\/chunk-DDDDDDDD\.js">\n {2}<link rel="modulepreload" href="\/js\/chunks\/chunk-BBBBBBBB\.js">\n {2}<script type="module"/, 'with the indent of its tag');
-    const map = JSON.parse(/window\.TAAssets=(\{[^;<]*\});/.exec(html)[1]);
-    assert.deepEqual(Object.keys(map), ['/js/lazy-ui.js'], 'chunks are not among the hashes a loader uses');
+    assert.deepEqual(links, ['shared-a', 'shared-d', 'shared-b'].map(url), 'the static imports, followed through, each once; not the dynamic import');
+    assert.ok(html.indexOf('shared-b.js?v=') < html.indexOf('<script type="module" src="/js/app.js?v='), 'before the module script, which carries its hash');
+    assert.match(html, /<body>\n {2}<link rel="modulepreload" href="\/js\/chunks\/shared-a\.js\?v=[0-9a-f]{16}">\n {2}<link rel="modulepreload"[^\n]*\n {2}<link rel="modulepreload"[^\n]*\n {2}<script type="module"/, 'with the indent of its tag');
+    const map = JSON.parse(/<script type="importmap">([^<]*)<\/script>/.exec(html)[1]).imports;
+    assert.deepEqual(map, Object.fromEntries(['screen-c', 'shared-a', 'shared-b', 'shared-d'].map(name => [`/js/chunks/${name}.js`, url(name)])), 'every chunk, sorted, the lazy ones too');
+    const mapAt = html.indexOf('<script type="importmap">');
+    for (const later of ['<link rel="stylesheet"', '<link rel="modulepreload"', '<script>window.TAAssets=', '<script type="module"', '<script defer']) assert.ok(mapAt < html.indexOf(later), `the import map stands before ${later}`);
+    for (const link of links) assert.equal(map[link.split('?')[0]], link, 'the preload URL is the URL of the import map, so the chunk is downloaded once');
+    const lazy = JSON.parse(/window\.TAAssets=(\{[^;<]*\});/.exec(html)[1]);
+    assert.deepEqual(Object.keys(lazy), ['/js/lazy-ui.js'], 'chunks are not among the hashes a loader uses');
     const chunk = name => path.join(dir, 'js', 'chunks', name);
-    assert.equal(assets.cacheControl({ query: {} }, chunk('chunk-AAAAAAAA.js')), LONG, 'a chunk is cached for a year by its name');
-    assert.equal(assets.cacheControl({ query: {} }, chunk('notes.js')), 'no-cache', 'a file without a hash in its name is not');
-    assert.equal(assets.cacheControl({ query: {} }, path.join(dir, 'js', 'chunk-AAAAAAAA.js')), 'no-cache', 'nor a hashed-looking name outside the chunks folder');
+    assert.equal(assets.cacheControl({ query: {} }, chunk('shared-a.js')), 'no-cache', 'a plain chunk URL is revalidated like every script');
+    assert.equal(assets.cacheControl({ query: { v: hash('js/chunks/shared-a.js') } }, chunk('shared-a.js')), LONG);
+    assert.equal(assets.cacheControl({ query: { v: '0123456789abcdef' } }, chunk('shared-a.js')), 'no-cache');
     assert.deepEqual(assets.modulePreloads('/js/other.js'), [], 'a missing module has none');
-    // A chunk that is gone is not preloaded (the import fails as it would without the link).
-    fs.rmSync(chunk('chunk-BBBBBBBB.js'));
-    assert.deepEqual(assets.modulePreloads('/js/app.js'), ['/js/chunks/chunk-AAAAAAAA.js', '/js/chunks/chunk-DDDDDDDD.js']);
+    // A chunk that is gone is neither preloaded nor mapped (the import fails as it would without the link).
+    fs.rmSync(chunk('shared-b.js'));
+    assert.deepEqual(assets.modulePreloads('/js/app.js'), ['/js/chunks/shared-a.js', '/js/chunks/shared-d.js']);
+    assert.doesNotMatch(assets.rewritePage(page), /shared-b/);
+    // A page without a module script gets no import map.
+    assert.doesNotMatch(assets.rewritePage('<head><link rel="stylesheet" href="/css/x.css"></head>'), /importmap/);
+    // A `<` in a file name can not end the script (names are limited to [\w.-], so this only guards the escaping).
+    assert.doesNotMatch(/<script type="importmap">([^<]*)<\/script>/.exec(html)[1], /</);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

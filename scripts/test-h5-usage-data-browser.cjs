@@ -15,7 +15,7 @@ const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
 const SHOTS = process.env.H5_SHOT_DIR || '';
-const RECORDER = `/js/chunks/${fs.readdirSync(path.join(root, 'public/js/chunks')).find(name => name.startsWith('usage-recorder-'))}`;
+const RECORDER = '/js/chunks/usage-recorder.js';
 
 // Names a person typed: none of them may ever reach the usage data.
 const SECRETS = ['Acme merger', 'Payroll shell', 'Board deck', 'K01', 'Night build'];

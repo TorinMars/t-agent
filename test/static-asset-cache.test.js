@@ -17,7 +17,7 @@ const PUBLIC = path.join(__dirname, '../public');
 const sha16 = content => crypto.createHash('sha256').update(content).digest('hex').slice(0, 16);
 const hashOf = file => sha16(fs.readFileSync(path.join(PUBLIC, file)));
 const COMBINED = /^\/js\/combined-[0-9a-f]{12}\.js$/;
-const CHUNK = /^\/js\/chunks\/[\w.-]+-[A-Z0-9]{8}\.js$/;
+const CHUNK = /^\/js\/chunks\/[\w.-]+\.js$/;
 const LONG = 'public, max-age=31536000, immutable';
 
 async function startServer(t) {
@@ -58,20 +58,40 @@ test('the page names each script and style by its content hash; only that URL is
   assert.ok(chunks.length >= 1 && chunks.length <= 4, `the shell's chunks are preloaded: ${chunks}`);
   assert.deepEqual(urls.map(url => url.split('?v=')[0].replace(/combined-[0-9a-f]{12}/, 'combined')), [
     '/vendor/xterm/xterm-5.5.0.css', '/css/h5.css', '/js/combined.js', '/vendor/xterm/xterm-5.5.0.js', '/vendor/xterm/addon-fit-0.10.0.js', '/vendor/xterm/addon-unicode11-0.8.0.js',
-    ...chunks, '/js/h5-shell.js', '/js/combined.js', '/js/h5.js',
+    ...chunks.map(url => url.split('?v=')[0]), '/js/h5-shell.js', '/js/combined.js', '/js/h5.js',
   ], 'the English page: two style sheets, the shell and its chunks, the page script, xterm, and one request for each run of small scripts');
+  // The import map names every chunk (the lazy ones too) by its plain URL, which the modules import, with the URL of its current content.
+  const imports = JSON.parse(/<script type="importmap">([^<]*)<\/script>/.exec(html)[1]).imports;
+  const onDisk = fs.readdirSync(path.join(PUBLIC, 'js/chunks')).filter(name => name.endsWith('.js')).sort().map(name => `/js/chunks/${name}`);
+  assert.deepEqual(Object.keys(imports), onDisk, 'every chunk, sorted');
+  for (const [plainUrl, url] of Object.entries(imports)) assert.equal(url, `${plainUrl}?v=${hashOf(plainUrl)}`, plainUrl);
+  assert.ok(html.indexOf('<script type="importmap">') < html.indexOf('<link rel="stylesheet"'), 'before the style sheets, the preloads and the module script');
   for (const chunk of chunks) {
-    // A chunk is imported by its name, which is the hash of its content (scripts/build-page-bundles.js): cached for a year by name, no ?v=.
-    assert.match(chunk, CHUNK);
-    assert.match(html, new RegExp(`<link rel="modulepreload" href="${chunk}">`));
+    const [file, v] = chunk.split('?v=');
+    assert.match(file, CHUNK);
+    assert.equal(imports[file], chunk, 'preloaded by the URL the import map gives, so it is downloaded once');
+    assert.match(html, new RegExp(`<link rel="modulepreload" href="${chunk.replace('?', '\\?')}">`));
     const response = await get(chunk);
     assert.equal(response.status, 200, chunk);
-    assert.equal(response.headers['cache-control'], LONG, `${chunk} is cached for a year by its name`);
+    assert.equal(response.headers['cache-control'], LONG, `${chunk} is cached for a year by its hash`);
     assert.match(response.headers['content-type'], /javascript/);
+    assert.equal(v, hashOf(file), chunk);
+    // A browser without import maps asks for the plain URL, which is revalidated.
+    assert.equal((await get(file)).headers['cache-control'], 'no-cache', file);
+    // A page opened before an update asks by the old hash: a 404 that is not kept, whatever way the file would be sent.
+    for (const headers of [{}, { 'Accept-Encoding': 'br, gzip' }, { 'Accept-Encoding': 'identity' }, { Range: 'bytes=0-9' }]) {
+      const old = await get(`${file}?v=0123456789abcdef`, headers);
+      assert.equal(old.status, 404, `${file} ${JSON.stringify(headers)}`);
+      assert.equal(old.headers['cache-control'], 'no-store');
+      assert.equal(old.body.length, 0);
+    }
   }
-  assert.doesNotMatch(/window\.TAAssets=[^<]*/.exec(html)[0], /\/js\/chunks\//, 'no loader builds a chunk URL, so the page does not carry their hashes');
+  const gone = await get('/js/chunks/screen-no-such-thing.js?v=0123456789abcdef');
+  assert.equal(gone.status, 404);
+  assert.equal(gone.headers['cache-control'], 'no-store');
+  assert.doesNotMatch(/window\.TAAssets=[^<]*/.exec(html)[0], /\/js\/chunks\//, 'no loader builds a chunk URL, so TAAssets does not carry their hashes');
   for (const url of urls) {
-    if (CHUNK.test(url)) continue;
+    if (CHUNK.test(url.split('?')[0])) continue;
     const [file, v] = url.split('?v=');
     if (!COMBINED.test(file)) { assert.equal(v, hashOf(file), `${file} carries the hash of its content`); continue; }
     // A combined script is no file: it is named by the hash of what the server sends for it, and cached like the files.

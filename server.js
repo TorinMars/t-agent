@@ -867,7 +867,7 @@ app.use((req, res, next) => {
 // Static files: a script or style asked for with `?v=<hash of its content>` (the URLs the pages name, see sendClientPage) is cached for a year
 // (`immutable`): that URL can never name other content, and a changed file gets a new hash, so a release never shows a stale script or style. Every other
 // request (a plain URL, an old or a wrong hash, icons, manifests) says `no-cache`: it is revalidated with the ETag / Last-Modified each time (a 304 when
-// unchanged). Scripts and styles are sent as brotli / gzip copies made once in the background (staticAssets.precompressed); until a copy is ready, and for
+// unchanged). A chunk of the page's bundles asked for by another hash than its current one is a 404. Scripts and styles are sent as brotli / gzip copies made once in the background (staticAssets.precompressed); until a copy is ready, and for
 // everything else under /js, /css and /vendor (mermaid is about 5 MB), the compression middleware compresses on the fly. Only these prefixes, so
 // streaming endpoints such as SSE are never buffered.
 app.use(['/js', '/css', '/vendor'], staticAssets.precompressed);

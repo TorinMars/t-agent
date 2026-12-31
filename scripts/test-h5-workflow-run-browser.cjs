@@ -144,16 +144,13 @@ const noticeText = page => page.evaluate(() => { const node = document.querySele
 
 // Opens the dialog for a workflow the way Settings does (lazy-screens.jsx `openWorkflowRun` imports this chunk and calls the same function).
 async function openForWorkflow(t, id) {
-  const chunk = fs.readdirSync(path.join(root, 'public/js/chunks')).find(name => /^screen-workflow-run-[A-Z0-9]{8}\.js$/.test(name));
-  assert.ok(chunk, 'the chunk of the Run dialog is built');
-  await t.page.evaluate(([url, workflow]) => import(url).then(module => module.runWorkflowDialog(window.H5UI, { workflow })), [`/js/chunks/${chunk}`, { id, name: WORKFLOWS[id].name }]);
+  await t.page.evaluate(([url, workflow]) => import(url).then(module => module.runWorkflowDialog(window.H5UI, { workflow })), ['/js/chunks/screen-workflow-run.js', { id, name: WORKFLOWS[id].name }]);
   await dialogOf(t.page).waitFor(WAIT);
   await settle(t.page);
 }
 // The dialog with the session given (`{ session }`): no button of the page opens it this way, so the chunk is called as above.
 async function openForSession(t) {
-  const chunk = fs.readdirSync(path.join(root, 'public/js/chunks')).find(name => /^screen-workflow-run-[A-Z0-9]{8}\.js$/.test(name));
-  await t.page.evaluate(url => import(url).then(module => module.runWorkflowDialog(window.H5UI, { session: window.H5UI.get().shownTarget })), `/js/chunks/${chunk}`);
+  await t.page.evaluate(url => import(url).then(module => module.runWorkflowDialog(window.H5UI, { session: window.H5UI.get().shownTarget })), '/js/chunks/screen-workflow-run.js');
   await dialogOf(t.page).waitFor(WAIT);
   await settle(t.page);
 }

@@ -2,10 +2,10 @@
 // (precompressed copies, compression, express.static with the cache headers), so the browser's own cache decides what is asked for again:
 // - the first load of the page (English and Chinese) asks for the two runs of small scripts as two combined requests, every URL carries a content hash
 //   and is answered `immutable`, and the page works (no errors, the Chinese page is in Chinese);
-// - the shell is an ES module: the chunks it imports (/js/chunks/<name>-<hash>.js, scripts/build-page-bundles.js) are named by their content hash,
-//   preloaded by the page and cached for a year by name;
+// - the shell is an ES module: the chunks it imports (/js/chunks/<name>.js, scripts/build-page-bundles.js) have stable names; the page's import map and
+//   preload links ask for each by the hash of its content, one download each, cached for a year;
 // - the lazy loaders (the chat bundle and its style sheet, the mind map bundle, the document preview's Markdown renderer and mermaid) ask for each
-//   file by the hash of that file, or by a chunk name, get the year-long cache, and the chat is drawn with its style sheet and highlighted code; the
+//   file by the hash of that file, get the year-long cache, and the chat is drawn with its style sheet and highlighted code; the
 //   screens that open on demand (Settings, T-Attention, the design sheet) load their chunks the same way;
 // - a second visit asks the server for none of these files again (all from the browser's cache);
 // - in a combined script each part is a script of its own: a part that throws or does not parse stops nothing after it, top-level names are shared
@@ -28,7 +28,7 @@ const LONG = 'public, max-age=31536000, immutable';
 const sha16 = content => crypto.createHash('sha256').update(content).digest('hex').slice(0, 16);
 const hashOf = urlPath => sha16(fs.readFileSync(path.join(PUBLIC, urlPath)));
 const DESIGN_MD = ['# Design of Fix login', '', 'Some **bold** text.', '', '```js', 'const answer = 42;', '```', '', '```mermaid', 'graph TD', '  A --> B', '```', ''].join('\n');
-const CHUNK = /^\/js\/chunks\/[\w.-]+-[A-Z0-9]{8}\.js$/;
+const CHUNK = /^\/js\/chunks\/[\w.-]+\.js\?v=[0-9a-f]{16}$/;
 
 // An app like server.js: the page through rewritePage, the static files with the same middleware, and the few API answers the page needs.
 // `seen`: every request that reached the server ({ url, status, cacheControl, encoding, bytes }; bytes: the body as sent, after compression).
@@ -123,7 +123,7 @@ async function waitFor(condition, what) {
       const OFFLINE_FILES = ['/offline.html', '/css/offline.css', '/js/offline.js', '/js/local-keys.js', '/js/i18n.js', '/js/i18n-zh-ui.js', '/favicon.svg'];
       for (const entry of seen.filter(item => item.dest === 'empty' && isAsset(item))) assert.ok(OFFLINE_FILES.includes(plain(entry.url)), `only the offline files are fetched by the worker: ${entry.url}`);
       // The mouse ball's chunk (and the chunks only it imports) is fetched once a terminal is shown, after the first screen (App.jsx `Lazy`): not part of the first screen.
-      const ballChunk = seen.map(item => plain(item.url)).find(url => /^\/js\/chunks\/screen-mouse-ball-/.test(url));
+      const ballChunk = seen.map(item => plain(item.url)).find(url => url === '/js/chunks/screen-mouse-ball.js');
       const deferred = new Set(ballChunk ? [ballChunk, ...assets.modulePreloads(ballChunk)] : []);
       for (const url of assets.modulePreloads('/js/h5-shell.js')) deferred.delete(url);
       assert.ok(ballChunk, 'the mouse ball chunk is fetched when the terminal is shown');
@@ -136,17 +136,14 @@ async function waitFor(condition, what) {
       assert.deepEqual(loaded.map(entry => plain(entry.url)).sort(), expected.slice().sort(), `${zh ? 'Chinese' : 'English'}: the scripts and styles of the first load`);
       assert.equal(await page.locator('link[rel="modulepreload"]').count(), chunks.length, 'each chunk of the shell is preloaded');
       for (const entry of loaded) {
-        if (entry.url.startsWith('/js/chunks/')) {
-          assert.match(entry.url, CHUNK, `${entry.url}: a chunk is named by its hash, with no ?v=`);
-          assert.equal(entry.status, 200, entry.url);
-          assert.equal(entry.cacheControl, LONG, `${entry.url} is cached for a year`);
-          continue;
-        }
         assert.match(entry.url, /\?v=[0-9a-f]{16}$/, `${entry.url} carries a hash`);
         assert.equal(entry.status, 200, entry.url);
         assert.equal(entry.cacheControl, LONG, `${entry.url} is cached for a year`);
         if (!entry.url.includes('/combined-')) assert.equal(entry.url.split('?v=')[1], hashOf(entry.url.split('?')[0]), `${entry.url}: the hash of its own content`);
       }
+      const chunkRequests = seen.filter(entry => entry.url.startsWith('/js/chunks/')).map(entry => entry.url);
+      for (const url of chunkRequests) assert.match(url, CHUNK, `${url}: a chunk is asked for by the hash of its content`);
+      assert.deepEqual(chunkRequests.map(plain).sort(), [...new Set(chunkRequests.map(plain))].sort(), 'each chunk is downloaded once: the preload and the import use one URL');
       assert.equal(await page.evaluate(() => I18n.get()), zh ? 'zh' : 'en');
       // Each part of a combined script ran: the globals of the first run (i18n, toast, client auth) and of the second (the terminal helpers, mind map).
       assert.deepEqual(await page.evaluate(() => [typeof I18n, typeof Toast, typeof TerminalProtocol, typeof VoiceInput, typeof MindMap]), Array(5).fill('object'));
@@ -203,7 +200,8 @@ async function waitFor(condition, what) {
     for (const urlPath of ['/js/mindmap-ui.js', '/vendor/marked/marked-15.0.12.min.js', '/css/markdown.css', '/vendor/mermaid/mermaid-12.1.0.min.js']) expectLazy(urlPath);
     assert.equal(lazyRequest('/js/markdown-view.js'), undefined, 'the page takes the Markdown view from its chunk, not from the share page file');
     const lazyChunks = seen.filter(entry => entry.url.startsWith('/js/chunks/'));
-    for (const name of ['screen-settings', 'screen-attention', 'screen-design', 'markdown-view-entry']) assert.ok(lazyChunks.some(entry => entry.url.startsWith(`/js/chunks/${name}-`)), `the ${name} chunk was loaded`);
+    for (const name of ['screen-settings', 'screen-attention', 'screen-design', 'markdown-view-entry']) expectLazy(`/js/chunks/${name}.js`);
+    assert.deepEqual(lazyChunks.map(entry => plain(entry.url)).sort(), [...new Set(lazyChunks.map(entry => plain(entry.url)))].sort(), 'each chunk is downloaded once');
     for (const entry of lazyChunks) {
       assert.match(entry.url, CHUNK, entry.url);
       assert.equal(entry.status, 200, entry.url);

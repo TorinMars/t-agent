@@ -261,7 +261,7 @@ export function Capture({ desk, sheet = false, draft = null, onAdded = null, eng
         const schedule = timed && when ? { kind: 'once', at: localStamp(when.at), ...(zone() ? { tz: zone() } : {}) } : null;
         const item = await ui.actions.attentionCreate({ title: words, ...(schedule ? { schedule } : {}) }, engineKey);
         added = true;
-        if (item && item.id != null) ui.notify(t(`Added: ${words}`), 'info', { action: { label: 'Edit', run: () => ui.actions.openAttention({ item: keyOf(item) }) } });
+        if (item && item.id != null) ui.notify(t(`Added: ${words}`), 'info', { action: { label: 'Edit', run: () => ui.actions.openAttention({ item: keyOf(item), edit: true }) } });
       }
     } catch (error) { ui.notify(`${t('Could not add the task')}: ${errorText(error)}`, 'error'); } // the typed text stays
     finally {

@@ -115,6 +115,7 @@ const LEFT_OUT = [['code blocks', '.h5-chat-code'], ['your messages', '.h5-chat-
 export function selectionParts(area, range) {
   const paragraphs = [];
   let spot = null;
+  let last = null; // where the selected reply text ends: [node, offset]
   for (const box of area.querySelectorAll('.h5-chat-answer-text')) {
     if (!range.intersectsNode(box)) continue;
     const found = collect(box);
@@ -128,12 +129,16 @@ export function selectionParts(area, range) {
       if (part.block === block) paragraphs[paragraphs.length - 1] += text;
       else paragraphs.push(text);
       block = part.block;
+      last = [part.node, to];
       if (!spot && /[A-Za-z]/.test(text)) {
         const lead = text.length - text.trimStart().length;
         spot = { box, found, start: part.start + from + lead, end: part.start + from + lead + text.trim().length, word: text.trim() };
       }
     }
   }
-  const left = LEFT_OUT.filter(([, selector]) => [...area.querySelectorAll(selector)].some(node => range.intersectsNode(node))).map(([name]) => name);
+  // A triple click ends its range at the start of what follows the paragraph, behind the steps in between: those are not selected.
+  const taken = range.cloneRange();
+  if (last && range.endOffset === 0) taken.setEnd(...last);
+  const left = LEFT_OUT.filter(([, selector]) => [...area.querySelectorAll(selector)].some(node => taken.intersectsNode(node))).map(([name]) => name);
   return { paragraphs: paragraphs.map(squeeze).filter(text => /[A-Za-z]/.test(text)), left, spot };
 }

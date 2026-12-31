@@ -536,8 +536,9 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
   const blur = () => { const el = document.activeElement; if (el && el !== document.body && typeof el.blur === 'function') el.blur(); };
   const loadAll = ({ notReady = false } = {}) => Promise.all([...entries.values()].filter(entry => !notReady || entry.status !== 'ready').map(entry => load(entry)));
   // Where the focus goes when the panel of a wide screen closes is panels.mjs's one rule for every panel.
-  // `view`: the view to open on ('updates': ?openAttention=updates).
-  ui.actions.openAttention = ({ item = null, view = null } = {}) => {
+  // `view`: the view to open on ('updates': ?openAttention=updates). `item`: the task to show, on the desk in its row and in the other views in its edit
+  // view; with `edit` in its edit view on the desk too.
+  ui.actions.openAttention = ({ item = null, view = null, edit = false } = {}) => {
     const state = ui.get();
     if (view) writeShared(VIEW_KEY, view);
     blur();
@@ -546,7 +547,7 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
       if (state.design && state.design.open && ui.actions.closeDesign) ui.actions.closeDesign();
       if (state.files && state.files.open && ui.actions.closeFiles) ui.actions.closeFiles();
     }
-    patch({ open: true, focus: item });
+    patch({ open: true, focus: item, focusEdit: edit });
     void loadAll({ notReady: true });
   };
   ui.actions.closeAttention = () => patch({ open: false, focus: null });

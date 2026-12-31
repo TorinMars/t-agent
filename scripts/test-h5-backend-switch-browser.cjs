@@ -274,7 +274,7 @@ async function switchChecks(t) {
   await page.locator('#h5-backend-switch').waitFor({ state: 'detached', ...SHORT });
   assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals/cl1/backend', { backend: 'deepseek' }], `${size}: an idle session sends { backend } and nothing else`);
   await tag().waitFor(SHORT);
-  assert.equal(await tag().textContent(), 'DeepSeek', `${size}: the header shows the tag`);
+  assert.equal(await tag().textContent(), 'DS', `${size}: the header shows the tag`);
   assert.equal(await tag().getAttribute('aria-label'), 'Switch backend', `${size}: the tag is a button named Switch backend`);
   assert.match(await page.locator('.h5-notice-capsule').first().textContent(), /Now on DeepSeek/, `${size}: the capsule says it`);
   await shot(page, `${size}-2-after.png`);
@@ -353,7 +353,7 @@ async function stateChecks(t) {
   await page.locator('#h5-backend-switch').waitFor({ state: 'detached', ...SHORT });
   assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals/cl1/backend', { backend: 'deepseek', force: true }], `${size}: then it is sent with force`);
   await tag().waitFor(SHORT);
-  assert.equal(await tag().textContent(), 'DeepSeek');
+  assert.equal(await tag().textContent(), 'DS');
   // Back on Official the conversation goes on too.
   server.state = 'idle';
   await openDialog();
@@ -422,7 +422,7 @@ async function forkChecks(t) {
   await page.waitForFunction(() => /^Claude \d+$/.test((document.getElementById('h5-session-name') || {}).textContent || '') && document.getElementById('h5-session-name').textContent !== 'Claude 1', null, SHORT);
   assert.equal(server.switched, switched, `${size}: the source was not switched`);
   if (picked === 'official') assert.equal(await t.tag().count(), 0, `${size}: the new session on Official has no tag`);
-  else assert.equal(await t.tag().textContent(), 'DeepSeek', `${size}: the new session wears the DeepSeek tag`);
+  else assert.equal(await t.tag().textContent(), 'DS', `${size}: the new session wears the DeepSeek tag`);
   assert.ok(server.terminals.some(row => row.terminal_id === 'cl1'), `${size}: the source is still listed`);
   server.state = 'idle';
   // The session row's menu has it too, for a Claude session only.

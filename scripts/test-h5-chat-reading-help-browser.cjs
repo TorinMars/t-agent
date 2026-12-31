@@ -406,7 +406,7 @@ async function taps(browser, base, engine) {
   await t.context.close();
 }
 
-// With a pointer: Option+click, the plain mouse kept as it was, a drag with the button and Option+T, and the hint that goes after three.
+// With a pointer: Option+click, a plain click that translates nothing, a drag with the button and Option+T, and the hint that goes after three.
 async function mouse(browser, base, engine) {
   Object.assign(engine.state, { mark: 'ok', words: [], sentences: [], whole: 0 });
   const t = await openChat(browser, base, true, { permissions: ['clipboard-read', 'clipboard-write'] });
@@ -446,14 +446,6 @@ async function mouse(browser, base, engine) {
   await card.waitFor({ state: 'detached', ...WAIT });
   await tip.waitFor({ state: 'hidden', ...WAIT });
 
-  // Triple click and double click select as before.
-  const word = await wordBox(page, 'All 38 tests', 'premature');
-  await page.mouse.click(word.x + 3, word.y + word.height / 2, { clickCount: 3 });
-  assert.match(await page.evaluate(() => String(window.getSelection())), /premature/);
-  await page.waitForTimeout(150);
-  assert.equal(await page.locator('.h5-chat-tap-go, .h5-chat-tap-card').count(), 0);
-  await page.mouse.click(5, 450);
-
   // A drag offers the button; nothing is sent before; copy works as before.
   const sent = engine.state.sentences.length + engine.state.whole;
   const from = await wordBox(page, 'nightly sync fails', 'found');
@@ -490,6 +482,114 @@ async function mouse(browser, base, engine) {
   await card.waitFor({ state: 'detached', ...WAIT });
   assert.deepEqual(t.errors, []);
   await t.context.close();
+}
+
+// Every mouse gesture that selects reply text offers the button (drag, double click, triple click, Shift+click), with reading help off and on: on a
+// text block between two rows of steps and on the last one. A plain click and Option+click offer none.
+async function selections(browser) {
+  const entries = history();
+  const entry = (n, type, content) => ({ uuid: fx.uuid(800 + n), type, message: type === 'assistant' ? { id: `msg_s${n}`, role: 'assistant', content } : { role: 'user', content }, parent_tool_use_id: null, timestamp: new Date(Date.now() - 500000 + n * 100).toISOString() });
+  const step = n => [entry(n, 'assistant', [fx.toolUse(`toolu_s${n}`, 'Bash', { command: 'ls' })]), entry(n + 1, 'user', [{ type: 'tool_result', tool_use_id: `toolu_s${n}`, content: 'ok' }])];
+  const steps = n => [...step(n), ...step(n + 2)];
+  const between = `${S.upload} ${S.delay}`;
+  entries.splice(3, entries.length - 3, ...steps(0), entry(5, 'assistant', [fx.text(between)]), ...steps(10), entry(20, 'assistant', [fx.text(SECOND)]), ...steps(30));
+  const engine = createEngine(entries);
+  const server = await new Promise(resolve => { const s = engine.app.listen(0, '127.0.0.1', () => resolve(s)); });
+  const t = await openChat(browser, `http://127.0.0.1:${server.address().port}`, true);
+  try {
+    const { page } = t;
+    const go = page.locator('.h5-chat-tap-go');
+    const card = page.locator('.h5-chat-tap-card');
+    const selected = () => page.evaluate(() => String(window.getSelection()));
+    const clear = async () => {
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => window.getSelection().removeAllRanges());
+      await go.waitFor({ state: 'detached', ...WAIT });
+      await page.waitForTimeout(600); // the next click starts a new count of clicks
+    };
+    const gesture = async (kind, needle, first, last) => {
+      const from = await wordBox(page, needle, first);
+      const to = await wordBox(page, needle, last);
+      const at = [from.x + 3, from.y + from.height / 2];
+      const end = [to.x + to.width - 1, to.y + to.height / 2];
+      if (kind === 'drag') {
+        await page.mouse.move(...at);
+        await page.mouse.down();
+        await page.mouse.move(...end, { steps: 8 });
+        await page.mouse.up();
+      } else if (kind === 'double') await page.mouse.click(...at, { clickCount: 2 });
+      else if (kind === 'triple') await page.mouse.click(...at, { clickCount: 3 });
+      else if (kind === 'shift') {
+        await page.mouse.click(...at);
+        await page.keyboard.down('Shift');
+        await page.mouse.click(...end);
+        await page.keyboard.up('Shift');
+      } else {
+        if (kind === 'option') await page.keyboard.down('Alt');
+        await page.mouse.click(...at);
+        if (kind === 'option') await page.keyboard.up('Alt');
+      }
+    };
+    const blocks = [['exceeded the rate', 'retries', 'quickly'], ['All 38 tests', 'premature', 'committed']];
+    for (const help of [false, true]) {
+      if (help) {
+        await page.locator('.h5-chat-foot .h5-chat-help').click();
+        await page.locator('.h5-chat-mark-dotted').first().waitFor(WAIT);
+      }
+      for (const block of blocks) {
+        for (const kind of ['drag', 'double', 'triple', 'shift']) {
+          await clear();
+          const sent = engine.state.sentences.length + engine.state.whole + engine.state.words.length;
+          await gesture(kind, ...block);
+          await go.waitFor(WAIT);
+          await page.waitForTimeout(100);
+          assert.equal(await go.count(), 1, `${kind} offers the button (help ${help}, ${block[0]})`);
+          assert.match(await selected(), new RegExp(block[1].slice(1)), 'the selection stays the browser\'s');
+          assert.equal(engine.state.sentences.length + engine.state.whole + engine.state.words.length, sent, 'nothing is sent before the button');
+        }
+        for (const kind of ['plain', 'option']) {
+          await clear();
+          await gesture(kind, ...block);
+          await page.waitForTimeout(200);
+          assert.equal(await go.count(), 0, `${kind} click offers no button (help ${help}, ${block[0]})`);
+          if (await card.count()) await page.locator('.h5-chat-tap-close').click();
+        }
+        // A plain click on the selected text drops it, and the button with it.
+        await clear();
+        await gesture('triple', ...block);
+        await go.waitFor(WAIT);
+        await page.waitForTimeout(600);
+        await gesture('plain', ...block);
+        await go.waitFor({ state: 'detached', ...WAIT });
+        if (await card.count()) await page.locator('.h5-chat-tap-close').click();
+        // A triple click on one block translates that block, with nothing named as left out.
+        await clear();
+        await gesture('triple', ...block);
+        await go.click();
+        await page.locator('.h5-chat-tap-card[data-level="selection"] .h5-chat-tap-zh').waitFor(WAIT);
+        assert.equal(await page.locator('.h5-chat-tap-left').count(), 0, 'nothing was left out');
+        await page.locator('.h5-chat-tap-close').click();
+        await card.waitFor({ state: 'detached', ...WAIT });
+      }
+    }
+    // More steps come in after the selected block: the button is still offered.
+    await clear();
+    engine.chat.setState('running');
+    for (const message of step(40)) engine.chat.push({ type: 'sdk', message });
+    await page.waitForTimeout(400);
+    await gesture('triple', ...blocks[1]);
+    await go.waitFor(WAIT);
+    for (const message of step(50)) engine.chat.push({ type: 'sdk', message });
+    await page.waitForTimeout(400);
+    await clear();
+    await gesture('triple', ...blocks[0]);
+    await go.waitFor(WAIT);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.context.close();
+    server.closeAllConnections();
+    server.close();
+  }
 }
 
 // While new text comes in the view stays as long as the card is open, and a finished block of that turn can be tapped. No connection is said, with Retry.
@@ -738,6 +838,7 @@ async function background(browser, wide) {
     for (const wide of [false, true]) await flow(browser, base, engine, wide);
     await taps(browser, base, engine);
     await mouse(browser, base, engine);
+    await selections(browser);
     await holding(browser);
     await failures(browser, base, engine);
     await pieces(browser);

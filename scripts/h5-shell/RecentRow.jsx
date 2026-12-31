@@ -1,5 +1,5 @@
 // One row of the recent sessions, drawn by the "Recent" tab of the task list (RecentList.jsx) and by the Recent sessions sheet (Switcher.jsx): the
-// session's tile with its state dot, its name, the task's name, the device tag (a linked engine only) and backend tag and when it was last used (a short text, "5m"), all on
+// session's tile with its state dot, the task's mark, its name, the device tag (a linked engine only) and backend tag and when it was last used (a short text, "5m"), all on
 // one line; the state word is read out only (the dot shows it) ("Rows" in docs/design/session-switcher.md, "Recent tab" in docs/design/page-task-list.md). In the tab the row ends with the
 // "..." menu (`recentMore`) and a tap opens the session; in the sheet (`sheet` given) the row ends with the "Remove from Recent" button (not on the current
 // session) and `selected` marks the row that holds the keyboard selection.
@@ -12,8 +12,9 @@ import { t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
 import { recentWhen } from './recent-rows.mjs';
+import { markColor, markText } from './task-mark.mjs';
 import { shallowEqual } from './store.mjs';
-import { CUT_FIRST, ONE_LINE_ROW, ON_ROW_CAPTION, TOUCH } from './theme.mjs';
+import { ONE_LINE_ROW, ON_ROW_CAPTION, TOUCH } from './theme.mjs';
 import { countRender } from './use-store.mjs';
 import {
   DeviceTag, HOVER_SX, REVEAL_SX, RenameRow, SELECTED_SX, STATE_WORDS, SessionKindIcon, VISUALLY_HIDDEN,
@@ -50,22 +51,29 @@ export function useMinute() {
   return now;
 }
 
-// The task's name of a computer's row is drawn only when about five characters of it fit (a name of five or fewer: the whole of it), else not at all.
-// No measuring: the text sits after an empty first item of a wrapping one-line box and goes to the hidden second line when its minimum does not fit.
-function taskFit(title) {
-  const chars = Array.from(title);
-  if (chars.length <= 5) return { flex: '0 0 auto' };
-  const width = chars.slice(0, 5).reduce((sum, char) => sum + (char.codePointAt(0) > 0x2e7f ? 1 : 0.56), 0.8);
-  return { flex: '1 1 0', minWidth: `${width.toFixed(2)}em` };
+// The task's mark, in place of its name: a round sign (the kind tile beside it is square) with a text and a colour of the task ("Task mark" in
+// docs/design/page-task-list.md). The name is its tooltip and is read out by the row; a row whose task is not known keeps the empty place, so the names
+// stay in one column.
+function TaskMark({ title, identity }) {
+  const { text, wide } = markText(title);
+  return (
+    <Box
+      component="span" className="h5-task-mark" aria-hidden="true" translate="no" title={title || undefined}
+      sx={theme => ({
+        flex: '0 0 auto', width: theme.taskMark.size, height: theme.taskMark.size, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
+        overflow: 'hidden', whiteSpace: 'nowrap', lineHeight: 1, fontWeight: theme.taskMark.fontWeight, fontSize: wide ? theme.taskMark.wideFontSize : theme.taskMark.fontSize,
+        ...(title ? { bgcolor: markColor(identity), color: theme.taskMark.ink } : {}),
+      })}
+    >{text}</Box>
+  );
 }
-const FIT_SLOT = { flex: '1 1 0', minWidth: 0, height: 20, overflow: 'hidden', display: 'flex', flexWrap: 'wrap', alignContent: 'flex-start', '&::before': { content: '""', height: 20 } };
-const ROW_KEYS = ['key', 'ref', 'terminalId', 'agent', 'ui', 'backend', 'name', 'named', 'taskTitle', 'status', 'waiting', 'open', 'offline', 'current'];
-const sameRow = (a, b) => a.ui === b.ui && a.when === b.when && a.compact === b.compact && a.longWhen === b.longWhen && a.rename === b.rename && a.sheet === b.sheet && a.selected === b.selected
+const ROW_KEYS = ['key', 'ref', 'terminalId', 'agent', 'ui', 'backend', 'name', 'named', 'taskTitle', 'taskIdentity', 'status', 'waiting', 'open', 'offline', 'current'];
+const sameRow = (a, b) => a.ui === b.ui && a.when === b.when && a.longWhen === b.longWhen && a.rename === b.rename && a.sheet === b.sheet && a.selected === b.selected
   && ROW_KEYS.every(key => a.row[key] === b.row[key]) && (a.row.device === b.row.device || shallowEqual(a.row.device, b.row.device));
 
 // One row, one line (ONE_LINE_ROW: 32px; 44px on a touch screen). It is drawn again only when what it shows changed, so one pushed activity draws one row.
 // `sheet`: { onOpen(), onRemove() } in the sheet, else null (the tab). `selected`: the keyboard selection of the sheet.
-export const RecentRow = React.memo(function RecentRow({ row, when, longWhen, ui, rename, sheet = null, selected = false, compact = false }) {
+export const RecentRow = React.memo(function RecentRow({ row, when, longWhen, ui, rename, sheet = null, selected = false }) {
   countRender('RecentRow');
   const target = { kind: 'terminal', id: row.terminalId };
   if (rename) return <RenameRow menu={rename} ui={ui} row={row} />;
@@ -93,19 +101,18 @@ export const RecentRow = React.memo(function RecentRow({ row, when, longWhen, ui
         <SessionKindIcon agent={kindOfSession(row)} title={t(kindName(row) || 'Terminal')} size={ONE_LINE_ROW.tile}>
           <TileState look={look} />
         </SessionKindIcon>
+        <TaskMark title={row.taskTitle} identity={row.taskIdentity} />
         <Box component="span" sx={VISUALLY_HIDDEN}>{`${t(kindName(row) || 'Terminal')}, `}</Box>
         <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', alignItems: 'center', gap: 0.75, whiteSpace: 'nowrap' }}>
-          <Box component="span" className="h5-recent-name" translate="no" sx={{ flex: '0 1 auto', minWidth: 0, typography: 'body2', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.named ? row.name : t(row.name)}</Box>
-          {/* The task's name takes what the name leaves, so it is cut first; empty, it still pushes the tags and the time to the right. */}
-          <Box component="span" sx={compact ? FIT_SLOT : CUT_FIRST.slot}>
-            {row.taskTitle ? <Box component="span" className="h5-recent-task" translate="no" title={row.taskTitle} sx={{ ...ON_ROW_CAPTION, ...(compact ? { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', lineHeight: '20px', ...taskFit(row.taskTitle) } : CUT_FIRST.text), typography: 'caption', ...(compact ? { lineHeight: '20px' } : {}), color: 'text.secondary' }}>{row.taskTitle}</Box> : null}
-          </Box>
+          {/* The name takes the room there is, so the tags and the time stand at the right. */}
+          <Box component="span" className="h5-recent-name" translate="no" sx={{ flex: '1 1 auto', minWidth: 0, typography: 'body2', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.named ? row.name : t(row.name)}</Box>
           {/* Only a linked engine is named: a row without a tag is on this page's engine, and the room goes to the two names (the owner, 2026-12-23). */}
           {row.device && !row.device.local ? <DeviceTag device={row.device} /> : null}
           <BackendBadge backend={row.backend} />
           {/* One 30px column, in the tab also the room of the "⋯" that takes its place; the hidden long text below is the one that is read out. */}
           <Box component="span" className="h5-recent-when" aria-hidden="true" title={longWhen || undefined} sx={{ ...ON_ROW_CAPTION, flex: '0 0 auto', minWidth: 30, fontVariantNumeric: 'tabular-nums', textAlign: 'right', typography: 'caption', color: 'text.secondary', transition: 'opacity 120ms ease-out' }}>{when}</Box>
         </Box>
+        {row.taskTitle ? <Box component="span" className="h5-recent-task-name" translate="no" sx={VISUALLY_HIDDEN}>{`${row.taskTitle}, `}</Box> : null}
         {longWhen ? <Box component="span" className="h5-recent-ago" sx={VISUALLY_HIDDEN}>{`${longWhen}, `}</Box> : null}
         <Box component="span" className="h5-recent-state" sx={VISUALLY_HIDDEN}>{state}</Box>
       </ListItemButton>

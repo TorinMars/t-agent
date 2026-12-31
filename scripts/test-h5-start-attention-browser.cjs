@@ -85,7 +85,7 @@ async function lastSession(browser, wide) {
   await context.close();
 }
 
-// Every kind of link lib/own-link.js knows. A link to a T-Attention task opens the panel by itself (its own target, with that task's edit view).
+// Every kind of link lib/own-link.js knows. A link to a T-Attention task opens the panel by itself (its own target, with that task selected on the desk).
 const LINKS = ['?openTerminal=local:2:t2', '?openTerminal=nonsense', '?map=abc%7Cdef', '?learn=coach', '?proto=pr-abcdefghij', '?mail=1', '?settings=shared-rules', '?settings=service', '?clipboard=1', '?restartList=abc'];
 async function linked(browser, wide) {
   for (const query of LINKS) {
@@ -97,7 +97,7 @@ async function linked(browser, wide) {
     await context.close();
   }
   const { context, page, label } = await openPage(browser, wide, { setting: 'session', query: '?openAttention=local:3' });
-  await page.locator('#h5-attention-edit').waitFor({ state: 'visible', timeout: 8000 });
+  await page.locator(wide ? '#h5-desk-pane .h5-desk-task[data-key="local:3"]' : '#h5-desk-page .h5-desk-task[data-key="local:3"]').waitFor({ state: 'visible', timeout: 8000 });
   assert.equal(await isOpen(page), true, `${label}: the link opens its task whatever the setting`);
   await context.close();
 }

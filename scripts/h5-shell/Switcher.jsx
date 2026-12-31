@@ -33,7 +33,7 @@ import { useReducedMotion } from './motion.mjs';
 import { useSheetDrag } from './BottomSheet.jsx';
 import { recentRowNode, useRowPull } from './RowPull.jsx';
 
-const OPEN_KEYS = ['recent', 'shownTarget', 'taskList', 'terminalActivity', 'terminalLive', 'attention', 'input', 'waitSince', 'waitNames'];
+const OPEN_KEYS = ['recent', 'shownTarget', 'taskList', 'sources', 'terminalActivity', 'terminalLive', 'attention', 'input', 'waitSince', 'waitNames'];
 const SHEET_WIDE = 560; // the sheet on a computer
 const SHEET_SHARE = 0.6; // at most this part of the screen's height, then the list scrolls
 const NO_TASKS = [];
@@ -121,7 +121,7 @@ function OpenSwitcher({ ui, switcher, closing, collapses, onGone }) {
   const tasks = (state.taskList && state.taskList.tasks) || NO_TASKS;
   const items = state.attention && state.attention.items;
   const current = useMemo(() => recentRows(entries, {
-    shown: state.shownTarget, tasks,
+    shown: state.shownTarget, tasks, sources: state.sources,
     statusOf: entry => columnStatus({ target: entry }, { activity: state.terminalActivity, items }).state,
     kindOf: entry => columnStatus({ target: entry }, { activity: state.terminalActivity, items }).kind,
     openOf: entry => openIn((state.terminalLive || {})[entry.sourceKey], entry.taskId, entry.terminalId),

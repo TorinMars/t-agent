@@ -122,7 +122,7 @@ const rows = page => page.evaluate(() => [...document.querySelectorAll('#h5-swit
   return {
     key: row.dataset.key, selected: row.dataset.selected === 'true', current: row.dataset.current === 'true', status: row.dataset.status,
     name: row.querySelector('.h5-recent-name')?.textContent, when: row.querySelector('.h5-recent-when')?.textContent || '', tag: row.querySelector('.h5-device-tag')?.textContent || null,
-    task: row.querySelector('.h5-recent-task')?.textContent || '', state: row.querySelector('.h5-recent-state')?.textContent || '', look: row.querySelector('.h5-ind')?.dataset.look, border: row.querySelector('.h5-ind') ? getComputedStyle(row.querySelector('.h5-ind')).borderTopColor : null,
+    task: row.querySelector('.h5-task-mark')?.title || '', state: row.querySelector('.h5-recent-state')?.textContent || '', look: row.querySelector('.h5-ind')?.dataset.look, border: row.querySelector('.h5-ind') ? getComputedStyle(row.querySelector('.h5-ind')).borderTopColor : null,
     remove: remove ? { label: remove.getAttribute('aria-label'), title: remove.getAttribute('title'), width: Math.round(rb.width), height: Math.round(rb.height), right: Math.round(rb.right) } : null,
     top: Math.round(box.top), bottom: Math.round(box.bottom), left: Math.round(box.left), right: Math.round(box.right), height: Math.round(box.height),
     focused: row.contains(document.activeElement),

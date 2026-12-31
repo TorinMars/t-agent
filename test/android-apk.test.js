@@ -113,6 +113,17 @@ test('the engine fetches the app of its own version from GitHub when its build i
   assert.equal(world.calls.length, 1);
 });
 
+test('the engine wants the app of android_version, and its release page is that version (app_version without the field)', () => {
+  const { androidVersion, meshVersion } = require('../lib/product-version');
+  assert.equal(androidVersion({ app_version: '2.216.0', android_version: '2.215.0' }), '2.215.0');
+  assert.equal(meshVersion({ app_version: '2.216.0', mesh_version: '2.200.0' }), '2.200.0');
+  assert.equal(androidVersion({ app_version: '2.216.0' }), '2.216.0');
+  assert.equal(meshVersion({ app_version: '2.216.0', mesh_version: 'main' }), '2.216.0');
+  const world = {};
+  const apk = androidApk.createAndroidApk({ dir: folder('product-none'), cacheDir: path.join(root, 'cache-product'), version: () => androidVersion({ app_version: '2.216.0', android_version: '2.215.0' }), repository: 'owner/repo', fetch: fakeFetch(world), now: () => 0, later: () => () => {} });
+  assert.equal(apk.info().release_url, 'https://github.com/owner/repo/releases/tag/v2.215.0');
+});
+
 test('release_url: the GitHub Release page of the engine version, null without a valid repository or version', () => {
   assert.equal(androidApk.releaseUrl('owner/repo', '2.215.0'), 'https://github.com/owner/repo/releases/tag/v2.215.0');
   for (const repository of ['', null, undefined, 'owner', 'a/b/c', 'owner/re po', 'https://x/y', '../x']) {

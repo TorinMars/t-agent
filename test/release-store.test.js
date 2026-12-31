@@ -40,6 +40,19 @@ test('the store takes only the known names, within their sizes, and keeps the ne
   assert.equal((await store.info('2.0.0', 't-agent-2.0.0.apk')).sha256, sha('2.0.0'));
 });
 
+test('the newest three folders with an app and the newest three with a helper are kept, so an old helper stays while newer apps arrive', async () => {
+  const store = newStore();
+  const app = version => store.put(version, `t-agent-${version}.apk`, Readable.from([version]));
+  const helper = version => store.put(version, 'tagent-mesh-darwin-arm64', Readable.from([version]));
+  await helper('1.0.0');
+  for (const version of ['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0']) await app(version);
+  assert.deepEqual(fs.readdirSync(store.dir).sort(), ['1.0.0', '1.2.0', '1.3.0', '1.4.0']);
+  assert.ok(store.file('1.0.0', 'tagent-mesh-darwin-arm64'), 'the helper stays');
+  // Three newer helpers push it out; its app is long gone from the newest three apps.
+  for (const version of ['1.2.0', '1.3.0', '1.4.0']) await helper(version);
+  assert.deepEqual(fs.readdirSync(store.dir).sort(), ['1.2.0', '1.3.0', '1.4.0']);
+});
+
 test('an asset comes from the own store, else from the main engine, else from GitHub', async () => {
   const store = newStore();
   const asked = [];
@@ -172,6 +185,14 @@ test('the relay takes an asset from a terminal of this machine, on the main engi
     assert.deepEqual(await post(good, { 'X-Forwarded-For': '10.0.0.1' }), [401, 'LOGIN']);
     assert.deepEqual(await post({ ...good, version: '1.0.1', name: 't-agent-1.0.1.apk' }), [409, 'RELEASE_VERSION_MISMATCH']);
     assert.deepEqual(await post({ ...good, name: 'server.js' }), [400, 'INVALID_RELEASE_ASSET']);
+    // A product version older than the release: its assets are taken under that version.
+    fs.writeFileSync(path.join(tree, 'VERSION.json'), JSON.stringify({ app_version: '1.0.5', android_version: '1.0.0', mesh_version: '0.9.0' }));
+    assert.deepEqual(await post(good), [200, undefined]);
+    assert.deepEqual(await post({ ...good, version: '0.9.0', name: 'tagent-mesh-darwin-arm64' }), [200, undefined]);
+    assert.deepEqual(await post({ ...good, version: '1.0.5', name: 't-agent-1.0.5.apk' }), [200, undefined]);
+    assert.deepEqual(await post({ ...good, version: '1.0.1', name: 't-agent-1.0.1.apk' }), [409, 'RELEASE_VERSION_MISMATCH']);
+    assert.deepEqual(await post({ ...good, version: '' }), [409, 'RELEASE_VERSION_MISMATCH']);
+    fs.writeFileSync(path.join(tree, 'VERSION.json'), JSON.stringify({ app_version: '1.0.0' }));
     state.mark = { instance_id: 'x' };
     assert.deepEqual(await post(good), [409, 'NOT_MAIN_ENGINE']);
     state.self = true;

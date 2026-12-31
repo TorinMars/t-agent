@@ -1,7 +1,7 @@
 'use strict';
 // The program of the private network's member, `tagent-mesh` ("Distribution" in docs/design/private-network.md). Installed engines are checkouts that update from GitHub and
 // have no Go, so the release carries it: `tagent-mesh-darwin-arm64` and `tagent-mesh-darwin-amd64` with a `.sha256` file each (scripts/release-publish.js, built by
-// `npm run build:mesh`). The engine fetches the file of its own version into <data home>/mesh/, checks the SHA-256 and makes it executable. In a development checkout
+// `npm run build:mesh`). The engine fetches the file of the version that last built it (`mesh_version` of VERSION.json) into <data home>/mesh/, checks the SHA-256 and makes it executable. In a development checkout
 // a program built here (apps/mesh/dist/tagent-mesh) is used as it is, and nothing is downloaded.
 const fs = require('node:fs');
 const path = require('node:path');

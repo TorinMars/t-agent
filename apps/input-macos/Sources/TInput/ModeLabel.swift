@@ -6,7 +6,7 @@ import TInputKit
 /// The small label under the text cursor that says the input language, shown as long as a field is typed in. It takes no
 /// focus and no click. Only rectangles and the selected range are asked of the app, never text.
 final class ModeLabel {
-    private var rules = ModeLabelRules()
+    private let looks = ModeLabelLook()
     private let modes: ModeState
     private weak var controller: TInputController?
     private lazy var view = ModeLabelView()
@@ -39,7 +39,7 @@ final class ModeLabel {
     /// The field was activated, or the controller got an event.
     func used(_ controller: TInputController) {
         self.controller = controller
-        let new = rules.used(field: ObjectIdentifier(controller).hashValue, at: Self.now)
+        let new = looks.rules.used(field: ObjectIdentifier(controller).hashValue, at: Self.now)
         watchMouse()
         // A new field waits for its cursor, also when a change of mode asked for a look at once.
         if new { timer?.invalidate() }
@@ -47,8 +47,8 @@ final class ModeLabel {
     }
 
     func left(_ controller: TInputController) {
-        rules.left(field: ObjectIdentifier(controller).hashValue, at: Self.now)
-        if rules.leaving { next(in: ModeLabelRules.leaveDelay) }
+        looks.rules.left(field: ObjectIdentifier(controller).hashValue, at: Self.now)
+        if looks.rules.leaving { next(in: ModeLabelRules.leaveDelay) }
     }
 
     /// Another input source is selected.
@@ -56,14 +56,14 @@ final class ModeLabel {
 
     /// The mode, the composing or voice input changed: what is not allowed now goes at once, the rest follows in a moment.
     func refresh(after delay: TimeInterval = ModeLabelRules.follow) {
-        guard rules.active else { return }
+        guard looks.rules.active else { return }
         if !allowed { hide() }
         next(in: delay)
     }
 
     private var allowed: Bool {
-        rules.visible(secure: IsSecureEventInputEnabled(), composing: controller?.composing ?? false,
-                      voice: AppContext.shared.voice.showing)
+        looks.rules.visible(secure: IsSecureEventInputEnabled(), composing: controller?.composing ?? false,
+                            voice: AppContext.shared.voice.showing)
     }
 
     /// A look that is already due sooner stays, so that a held key does not put it off for ever.
@@ -78,19 +78,25 @@ final class ModeLabel {
 
     private func look() {
         timer = nil
-        rules.expire(at: Self.now)
-        guard rules.active, let controller, let client = controller.client() as IMKTextInput? else { return stop() }
+        looks.rules.expire(at: Self.now)
+        guard looks.rules.active, let controller, let client = controller.client() as IMKTextInput? else { return stop() }
+        var placed = ModeLabelPlacement.skipped
         if !allowed {
             hide()
-        } else if !rules.leaving {
-            place(client)
+        } else if !looks.rules.leaving {
+            placed = place(client)
         }
-        next(in: rules.interval(at: Self.now))
+        // The field may have gone while the app was asked.
+        guard looks.rules.active else { return }
+        let interval = looks.rules.interval(at: Self.now)
+        // A dropped answer is asked for again soon.
+        next(in: placed == .stale ? min(ModeLabelRules.settle, interval) : interval)
     }
 
-    private func place(_ client: IMKTextInput) {
+    /// The calls into the app run the run loop: keys, a leave or another look can arrive before one of them returns.
+    private func place(_ client: IMKTextInput) -> ModeLabelPlacement {
         let screens = NSScreen.screens
-        let line = rules.anchor([
+        let placed = looks.look([
             {
                 var line = NSRect.zero
                 client.attributes(forCharacterIndex: 0, lineHeightRectangle: &line)
@@ -102,8 +108,18 @@ final class ModeLabel {
                 var actual = NSRange(location: NSNotFound, length: 0)
                 return client.firstRect(forCharacterRange: NSRange(location: selected.location, length: 0), actualRange: &actual)
             },
-        ], hasInsertionPoint: { client.selectedRange().location != NSNotFound }, screens: screens.map(\.frame), at: Self.now)
-        guard let line else { return hide() }
+        ], hasInsertionPoint: { client.selectedRange().location != NSNotFound }, screens: screens.map(\.frame),
+           allowed: { self.allowed }, now: { Self.now })
+        switch placed {
+        case .show(let line): show(at: line, screens: screens)
+        case .hide: hide()
+        case .stale: if !allowed { hide() }
+        case .skipped: break
+        }
+        return placed
+    }
+
+    private func show(at line: NSRect, screens: [NSScreen]) {
         view.label = Self.label(modes.mode)
         let size = view.fittingSize
         let point = NSPoint(x: line.minX, y: line.midY)
@@ -125,7 +141,7 @@ final class ModeLabel {
     }
 
     private func stop() {
-        rules.end()
+        looks.rules.end()
         timer?.invalidate()
         timer = nil
         if let monitor { NSEvent.removeMonitor(monitor) }
@@ -139,9 +155,9 @@ final class ModeLabel {
         monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]) { [weak self] event in
             guard let self else { return }
             if event.type == .scrollWheel {
-                self.rules.scrolled(at: Self.now)
+                self.looks.rules.scrolled(at: Self.now)
             } else {
-                self.rules.clicked(at: Self.now)
+                self.looks.rules.clicked(at: Self.now)
             }
             self.next(in: ModeLabelRules.follow)
         }

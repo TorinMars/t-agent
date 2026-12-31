@@ -76,6 +76,13 @@ public struct VoiceKey {
         return true
     }
 
+    /// Asked again after a call into the app, which lets key events through. False when recording must not start; a release
+    /// that came before there was anything to release ends here.
+    public mutating func stillRecording() -> Bool {
+        if state == .waiting { state = .idle }
+        return state == .recording
+    }
+
     /// A key press, and whether it is used up.
     public mutating func keyDown(keyCode: Int) -> (action: Action, handled: Bool) {
         let escape = keyCode == Self.escape

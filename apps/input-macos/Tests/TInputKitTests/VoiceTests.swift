@@ -73,6 +73,22 @@ final class VoiceTests: XCTestCase {
         XCTAssertFalse(letter.handled)
     }
 
+    func testAKeyLetGoWhileTheAppIsAskedRecordsNothing() {
+        var held = VoiceKey()
+        _ = press(&held)
+        XCTAssertTrue(held.held())
+        XCTAssertTrue(held.stillRecording())
+        XCTAssertEqual(release(&held), .release)
+        XCTAssertFalse(held.stillRecording())
+        XCTAssertEqual(held.state, .idle)
+        // Cancelled by Escape or a leave, then pressed again: the new press stays.
+        held.reset()
+        XCTAssertFalse(held.stillRecording())
+        _ = press(&held)
+        XCTAssertFalse(held.stillRecording())
+        XCTAssertEqual(held.state, .armed)
+    }
+
     func testText() {
         var text = VoiceText()
         text.result("hel", final: false)

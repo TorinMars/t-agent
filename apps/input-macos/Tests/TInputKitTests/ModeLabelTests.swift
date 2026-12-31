@@ -7,7 +7,27 @@ final class ModeLabelTests: XCTestCase {
 
     private func anchor(_ rules: inout ModeLabelRules, _ line: CGRect = .zero, insertionPoint: Bool = true,
                         at now: TimeInterval) -> CGRect? {
-        rules.anchor([{ line }], hasInsertionPoint: { insertionPoint }, screens: screens, at: now)
+        guard case .show(let shown) = place(&rules, [{ line }], insertionPoint: insertionPoint, at: now) else { return nil }
+        return shown
+    }
+
+    private func place(_ rules: inout ModeLabelRules, _ sources: [() -> CGRect], insertionPoint: Bool = true,
+                       allowed: Bool = true, at now: TimeInterval) -> ModeLabelPlacement {
+        guard let ticket = rules.beginLook() else { return .skipped }
+        let answer = ModeLabelAnswer.ask(sources, hasInsertionPoint: { insertionPoint }, screens: screens)
+        return rules.endLook(ticket, answer, allowed: allowed, at: now)
+    }
+
+    /// A look whose app lets events through while it is asked.
+    private func look(_ looks: ModeLabelLook, allowed: @escaping () -> Bool = { true }, at now: TimeInterval = 1,
+                      whileAsked: @escaping () -> Void = {}) -> ModeLabelPlacement {
+        looks.look([{ whileAsked(); return self.line }], hasInsertionPoint: { true }, screens: screens, allowed: allowed, now: { now })
+    }
+
+    private func looks() -> ModeLabelLook {
+        let looks = ModeLabelLook()
+        looks.rules.used(field: 1, at: 0)
+        return looks
     }
 
     private func active(at now: TimeInterval = 0) -> ModeLabelRules {
@@ -68,10 +88,9 @@ final class ModeLabelTests: XCTestCase {
         var rules = active()
         var asked = 0
         let second = { () -> CGRect in asked += 1; return self.line }
-        XCTAssertEqual(rules.anchor([{ self.line.offsetBy(dx: 5, dy: 0) }, second], hasInsertionPoint: { true }, screens: screens, at: 1),
-                       line.offsetBy(dx: 5, dy: 0))
+        XCTAssertEqual(place(&rules, [{ self.line.offsetBy(dx: 5, dy: 0) }, second], at: 1), .show(line.offsetBy(dx: 5, dy: 0)))
         XCTAssertEqual(asked, 0)
-        XCTAssertEqual(rules.anchor([{ .zero }, second], hasInsertionPoint: { true }, screens: screens, at: 1), line)
+        XCTAssertEqual(place(&rules, [{ .zero }, second], at: 1), .show(line))
         XCTAssertEqual(asked, 1)
     }
 
@@ -128,6 +147,62 @@ final class ModeLabelTests: XCTestCase {
         XCTAssertEqual(rules.interval(at: 10), ModeLabelRules.idleInterval)
         rules.scrolled(at: 11)
         XCTAssertEqual(rules.interval(at: 12), ModeLabelRules.busyInterval)
+    }
+
+    func testTheFieldCanBeUsedAndLeftWhileTheAppIsAsked() {
+        let cases: [(String, (ModeLabelLook) -> Void)] = [
+            ("left", { $0.rules.left(field: 1, at: 1) }),
+            ("another field", { $0.rules.used(field: 2, at: 1) }),
+            ("left and back", { $0.rules.left(field: 1, at: 1); $0.rules.used(field: 1, at: 1) }),
+            ("deselected", { $0.rules.end() }),
+            ("clicked", { $0.rules.clicked(at: 1) }),
+        ]
+        for (name, event) in cases {
+            let looks = looks()
+            XCTAssertEqual(look(looks, whileAsked: { event(looks) }), .stale, name)
+            // The stale answer was not remembered as the last cursor position.
+            looks.rules.used(field: 1, at: 1)
+            XCTAssertEqual(looks.look([], hasInsertionPoint: { true }, screens: screens, allowed: { true }, now: { 1.01 }), .hide, name)
+        }
+    }
+
+    func testAKeyOrAScrollWhileTheAppIsAskedKeepsTheAnswer() {
+        let looks = looks()
+        XCTAssertEqual(look(looks, whileAsked: {
+            looks.rules.used(field: 1, at: 1)
+            looks.rules.scrolled(at: 1)
+            looks.rules.left(field: 9, at: 1)
+        }), .show(line))
+    }
+
+    func testAnAnswerIsDroppedWhenTheLabelMayNoLongerShow() {
+        let looks = looks()
+        // Secure input, composing or voice input began while the app was asked.
+        var composing = false
+        XCTAssertEqual(look(looks, allowed: { !composing }, whileAsked: { composing = true }), .stale)
+        XCTAssertEqual(looks.look([], hasInsertionPoint: { true }, screens: screens, allowed: { true }, now: { 1.01 }), .hide)
+    }
+
+    func testNoSecondLookWhileOneIsAsking() {
+        let looks = looks()
+        var nested: ModeLabelPlacement?
+        var asked = 0
+        XCTAssertEqual(look(looks, whileAsked: {
+            nested = self.look(looks, whileAsked: { asked += 1 })
+            // Also not for a field that came meanwhile.
+            looks.rules.used(field: 2, at: 1)
+            XCTAssertEqual(self.look(looks, whileAsked: { asked += 1 }), .skipped)
+        }), .stale)
+        XCTAssertEqual(nested, .skipped)
+        XCTAssertEqual(asked, 0)
+        XCTAssertEqual(look(looks), .show(line))
+    }
+
+    func testNoLookWithoutAFieldOrOnceItIsLeft() {
+        XCTAssertEqual(look(ModeLabelLook()), .skipped)
+        let looks = looks()
+        looks.rules.left(field: 1, at: 1)
+        XCTAssertEqual(look(looks), .skipped)
     }
 
     func testUsableRectangles() {

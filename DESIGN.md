@@ -223,7 +223,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.412.0 Quick phrases above the chat input box: your own short texts, per task or for all sessions, synced everywhere; agents set them with tcli phrases
 > v2.412.1 A tap no longer flashes the browser's highlight over a whole block: with reading help on, a tap on a word tinted the whole reply before its card showed. The highlight is off for the whole page.
 > v2.413.0 T-Input on Android: a bubble shows the pressed key, a tap on the pinyin line fixes one mistyped letter, and a sideways swipe moves the cursor.
 > v2.414.0 Phone: swipe right on the session page's content to pull out the task list; the screen's far left is the system's Back again (the Android switch "Left edge opens the task list" is now off by default)
@@ -243,3 +242,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.418.1 Fixed a T-Input crash when keys or field switches arrived while the label asked an app for the cursor; screenshot shortcuts work while a T-Agent menu is open in the Mac app
 > v2.418.2 A click on the Mac menu bar mode icon switches Chinese and English; right, Control or Option click opens the menu
 > v2.419.0 A version that needs no restart now installs by itself, and an open page offers Refresh; an installed Mac T-Input is rebuilt and replaced by itself and loads the next time it is used
+> v2.419.1 T-Input is never restarted by itself: an update starts at the next login, and the menu's restart asks first

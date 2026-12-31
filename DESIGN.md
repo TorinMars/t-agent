@@ -223,7 +223,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.411.0 English learning mode: a message written in Chinese gets its English version under it ("In English", with "Ask about it"), and "Say it in English" among its actions
 > v2.411.1 The phone's Recent row is a strip of flat tiles: 4px corners, no fill, a 1px state border, 12px labels (the owner's request)
 > v2.411.2 The Mars app icon's planet is centred on the tile, with the sparkle beside it
 > v2.411.3 The T-Input icon's Moon is centred on the tile, its pen moved with it
@@ -243,3 +242,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.416.1 The Recent sessions sheet is pulled out of the Recent row in touch input mode: it follows the finger and collapses back into the row
 > v2.416.2 Mac input method: the Chinese or English label stays under the text cursor while a field is active (near the mouse pointer in apps that give no cursor position)
 > v2.416.3 Mac input method: back to English on every switch of app or text field
+> v2.416.4 Mac input method: no label in apps that report no text cursor (no more label by the mouse pointer or on plain clicks)

@@ -5,10 +5,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// The app version is the T-Agent version: app_version of ../../VERSION.json (for example 2.213.0).
-val appVersion: String = Regex("\"app_version\"\\s*:\\s*\"(\\d+\\.\\d+\\.\\d+)\"")
-    .find(rootProject.file("../../VERSION.json").readText())?.groupValues?.get(1)
-    ?: throw GradleException("VERSION.json has no app_version")
+// The app version is the T-Agent version of the release that last built the app: android_version of ../../VERSION.json (for example 2.213.0), else app_version
+// (the rule of lib/product-version.js).
+val versionText: String = rootProject.file("../../VERSION.json").readText()
+fun versionField(name: String): String? = Regex("\"$name\"\\s*:\\s*\"(\\d+\\.\\d+\\.\\d+)\"").find(versionText)?.groupValues?.get(1)
+val appVersion: String = versionField("android_version") ?: versionField("app_version") ?: throw GradleException("VERSION.json has no app_version")
 val appVersionCode: Int = appVersion.split(".").map { it.toInt() }.let { (major, minor, patch) -> major * 1_000_000 + minor * 1_000 + patch }
 
 // Release signing: apps/android/signing.properties (git-ignored; storeFile, storePassword, keyAlias, keyPassword), else the debug keystore,

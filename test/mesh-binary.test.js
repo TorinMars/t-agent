@@ -41,6 +41,18 @@ test('it fetches the checksum and the program of its version, checks the hash an
   assert.equal(urls.length, 2, 'a program in place is not fetched again');
 });
 
+test('the version the engine passes is mesh_version: the file of that release is fetched', async () => {
+  const dir = tmp();
+  const { meshVersion } = require('../lib/product-version');
+  const { request, urls } = fetcher({ 'tagent-mesh-darwin-arm64.sha256': { body: `${SUM}\n` }, 'tagent-mesh-darwin-arm64': { body: BODY } });
+  const binary = createMeshBinary({ dir, version: meshVersion({ app_version: '2.300.0', mesh_version: '2.279.0' }), repository: 'TorinMars/t-agent', request, platform: 'darwin', arch: 'arm64' });
+  assert.equal(await binary.ensure(), true);
+  assert.ok(urls.every(url => url.includes('/download/v2.279.0/')));
+  assert.equal(binary.path(), path.join(dir, 'tagent-mesh-2.279.0'));
+  // services/mesh.js reads it through the same rule.
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'services', 'mesh.js'), 'utf8'), /meshVersion\(JSON\.parse/);
+});
+
 test('a program that does not match its checksum is refused and not kept', async () => {
   const dir = tmp();
   const { request } = fetcher({ 'tagent-mesh-darwin-arm64.sha256': { body: `${'0'.repeat(64)}\n` }, 'tagent-mesh-darwin-arm64': { body: BODY } });

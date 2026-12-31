@@ -470,3 +470,195 @@ test('a helper build that fails, or leaves no record, attaches nothing old', t =
   assert.match(run().stdout, /was not attached: after the build, no record of what the build here was made from/);
   assert.deepEqual(uploads(), []);
 });
+
+// ---- Product versions: the app and the helper keep the version of the release that last built them ----
+
+// A tree with both products. `ship(version, fields)` commits and pushes a release; a fake `gh` keeps each release in its own folder and serves downloads; the
+// fake builders write builds of the product's own version with bytes that differ on every build, as real ones do.
+function productRelease(t) {
+  const { dir, git, release, run } = repository(t);
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-release-remote-'));
+  t.after(() => fs.rmSync(bare, { recursive: true, force: true }));
+  execFileSync('git', ['init', '-q', '--bare', bare]);
+  fs.mkdirSync(path.join(dir, 'apps', 'android'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'apps', 'mesh'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.gitignore'), 'dist/\n');
+  const appSource = path.join(dir, 'apps', 'android', 'README.md');
+  const meshSource = path.join(dir, 'apps', 'mesh', 'main.go');
+  fs.writeFileSync(appSource, 'android\n');
+  fs.writeFileSync(meshSource, 'package main\n');
+  git('remote', 'add', 'origin', bare);
+  const ship = (version, fields) => {
+    release(version, `Release ${version}`, fields);
+    git('push', '-q', 'origin', 'main');
+    git('fetch', '-q', 'origin');
+  };
+  const state = path.join(bare, 'gh-state');
+  fs.mkdirSync(state);
+  const gh = path.join(bare, 'fake-gh');
+  fs.writeFileSync(gh, `#!${process.execPath}
+const fs = require('node:fs');
+const path = require('node:path');
+const args = process.argv.slice(2);
+const state = ${JSON.stringify(state)};
+fs.appendFileSync(path.join(state, 'calls.txt'), args.map(arg => (arg.startsWith('/') ? path.basename(arg) : arg)).join(' ') + '\\n');
+const [, verb, tag] = args;
+const folder = path.join(state, tag);
+const flag = name => args[args.indexOf(name) + 1];
+if (verb === 'view') {
+  if (!fs.existsSync(folder)) { console.error('release not found'); process.exit(1); }
+  if (args.includes('--json')) console.log(JSON.stringify({ url: 'https://github.com/o/r/releases/tag/' + tag, assets: fs.readdirSync(folder).filter(name => name !== 'notes').map(name => ({ name })) }));
+}
+if (verb === 'create') { fs.mkdirSync(folder); fs.writeFileSync(path.join(folder, 'notes'), flag('--notes')); }
+if (verb === 'upload') fs.copyFileSync(args[3], path.join(folder, path.basename(args[3])));
+if (verb === 'download') fs.copyFileSync(path.join(folder, flag('--pattern')), path.join(flag('--dir'), flag('--pattern')));
+`, { mode: 0o755 });
+  const builds = path.join(state, 'builds.txt');
+  const script = (name, body) => {
+    const file = path.join(bare, name);
+    fs.writeFileSync(file, `const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const record = require(${JSON.stringify(record)});
+const root = process.cwd();
+const info = JSON.parse(fs.readFileSync(path.join(root, 'VERSION.json'), 'utf8'));
+const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+${body}
+fs.appendFileSync(${JSON.stringify(builds)}, '${name} ' + version + '\\n');
+`);
+    return file;
+  };
+  const android = script('android', `const version = info.android_version || info.app_version;
+const dist = path.join(root, 'apps', 'android', 'dist');
+fs.mkdirSync(path.join(dist, 'mapping'), { recursive: true });
+const inputs = record.inputDigest(root, 'android');
+const bytes = Buffer.from('apk ' + version + ' ' + crypto.randomUUID());
+fs.writeFileSync(path.join(dist, 't-agent.apk'), bytes);
+fs.writeFileSync(path.join(dist, 't-agent.json'), JSON.stringify({ version, version_code: 1, built_at: '2026-01-01T00:00:00Z', size: bytes.length, sha256: sha(bytes) }));
+const mapping = 'mapping/t-agent-' + version + '-mapping.txt.gz';
+fs.writeFileSync(path.join(dist, mapping), 'mapping of ' + sha(bytes));
+record.writeRecord(root, 'android', inputs, ['t-agent.apk', 't-agent.json', mapping]);`);
+  const mesh = script('mesh', `const version = info.mesh_version || info.app_version;
+const dist = path.join(root, 'apps', 'mesh', 'dist', 'release');
+fs.mkdirSync(dist, { recursive: true });
+const inputs = record.inputDigest(root, 'mesh');
+const made = [];
+for (const name of ['tagent-mesh-darwin-arm64', 'tagent-mesh-darwin-amd64']) {
+  const bytes = Buffer.from(name + ' ' + version + ' ' + crypto.randomUUID());
+  fs.writeFileSync(path.join(dist, name), bytes);
+  fs.writeFileSync(path.join(dist, name + '.sha256'), sha(bytes) + '  ' + name + '\\n');
+  made.push(name, name + '.sha256');
+}
+record.writeRecord(root, 'mesh', inputs, made);`);
+  run.env = { RELEASE_GH: gh, RELEASE_ANDROID_BUILD: android, RELEASE_MESH_BUILD: mesh };
+  const lines = () => fs.readFileSync(path.join(state, 'calls.txt'), 'utf8').split('\n').filter(Boolean);
+  const calls = verb => lines().filter(line => line.startsWith(`release ${verb}`));
+  const forget = () => { fs.writeFileSync(path.join(state, 'calls.txt'), ''); fs.writeFileSync(builds, ''); };
+  const built = () => (fs.existsSync(builds) ? fs.readFileSync(builds, 'utf8').split('\n').filter(Boolean) : []);
+  return { dir, git, run, ship, state, appSource, meshSource, calls, forget, built, assets: tag => fs.readdirSync(path.join(state, tag)).sort() };
+}
+
+const FIRST = { android_version: '1.0.0', mesh_version: '1.0.0' };
+
+test('a release that changed neither product builds and uploads nothing of them and links the release that holds them', t => {
+  const p = productRelease(t);
+  p.ship('1.0.0', FIRST);
+  const first = p.run();
+  assert.equal(first.status, 0, first.stderr);
+  assert.deepEqual(p.built(), ['android 1.0.0', 'mesh 1.0.0']);
+  p.ship('1.0.1', FIRST);
+  p.forget();
+
+  const dry = p.run('--dry-run');
+  assert.equal(dry.status, 0, dry.stderr);
+  assert.match(dry.stdout, /Android app: unchanged since v1\.0\.0 \(nothing built or uploaded\)/);
+  assert.match(dry.stdout, /Private network helper: unchanged since v1\.0\.0 \(nothing built or uploaded\)/);
+  assert.match(dry.stdout, /Would store in this T-Agent for the linked engines: t-agent-1\.0\.0\.apk, t-agent-1\.0\.0\.json, t-agent-1\.0\.0-mapping\.txt\.gz, tagent-mesh-darwin-arm64,/);
+  assert.deepEqual([p.calls('upload'), p.calls('create'), p.built()], [[], [], []], 'a dry run writes nothing');
+
+  const real = p.run();
+  assert.equal(real.status, 0, real.stderr);
+  assert.match(real.stdout, /The Android app is unchanged since v1\.0\.0\nThe private network helper is unchanged since v1\.0\.0/);
+  assert.deepEqual(p.built(), [], 'no builder is called');
+  assert.deepEqual(p.calls('upload'), [], 'nothing is uploaded');
+  assert.equal(fs.readFileSync(path.join(p.state, 'v1.0.1', 'notes'), 'utf8'),
+    'Release 1.0.1\n\nAndroid app: v1.0.0, unchanged (https://github.com/o/r/releases/tag/v1.0.0)\nPrivate network helper: v1.0.0, unchanged (https://github.com/o/r/releases/tag/v1.0.0)');
+});
+
+test('assets that are missing on the older release are built and uploaded there, not on the new one', t => {
+  const p = productRelease(t);
+  p.ship('1.0.0', FIRST);
+  p.run('--no-android');
+  p.ship('1.0.1', FIRST);
+  p.forget();
+  assert.match(p.run('--dry-run').stdout, /Android app: assets are missing on v1\.0\.0, would be built \(no build of 1\.0\.0 here\) and uploaded there/);
+
+  const real = p.run();
+  assert.equal(real.status, 0, real.stderr);
+  assert.match(real.stdout, /Attached the Android app 1\.0\.0 to v1\.0\.0/);
+  assert.match(real.stdout, /Attached the private network helper 1\.0\.0 to v1\.0\.0/);
+  assert.deepEqual(p.built(), ['android 1.0.0', 'mesh 1.0.0']);
+  assert.ok(p.calls('upload').every(line => line.startsWith('release upload v1.0.0 ')));
+  assert.deepEqual(p.assets('v1.0.0').filter(name => name.startsWith('t-agent-')), ['t-agent-1.0.0-mapping.txt.gz', 't-agent-1.0.0.apk', 't-agent-1.0.0.json']);
+  assert.deepEqual(p.assets('v1.0.1'), ['notes']);
+
+  // The release of the older version is not there at all: made with its tag, never as the latest.
+  fs.rmSync(path.join(p.state, 'v1.0.0'), { recursive: true });
+  p.forget();
+  const again = p.run();
+  assert.equal(again.status, 0, again.stderr);
+  assert.deepEqual(p.calls('create'), ['release create v1.0.0 --verify-tag --latest=false --title v1.0.0 --notes Release 1.0.0']);
+  assert.deepEqual(p.built(), [], 'the builds of 1.0.0 are still here');
+  assert.equal(p.assets('v1.0.0').length, 8);
+});
+
+test('a product changed without a new version stops the release before anything is written, unless it is left out', t => {
+  const p = productRelease(t);
+  p.ship('1.0.0', FIRST);
+  p.run();
+  fs.writeFileSync(p.appSource, 'android, changed\n');
+  p.ship('1.0.1', FIRST);
+  p.forget();
+  for (const args of [[], ['--dry-run']]) {
+    const result = p.run(...args);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /The Android app changed since v1\.0\.0 \(apps\/android\/README\.md\), but VERSION\.json still names 1\.0\.0 for it: make a new release with node scripts\/release\.js patch --android/);
+  }
+  assert.equal(p.git('tag', '-l', 'v1.0.1'), '', 'no tag');
+  assert.equal(fs.readFileSync(path.join(p.state, 'calls.txt'), 'utf8'), '');
+  assert.equal(p.run('--no-android').status, 0);
+
+  fs.writeFileSync(p.meshSource, 'package main // changed\n');
+  assert.match(p.run('--no-android').stderr, /The private network helper changed since v1\.0\.0 .*patch --mesh/);
+});
+
+test('a build here that is not the published one is neither stored nor attached', t => {
+  const p = productRelease(t);
+  p.ship('1.0.0', FIRST);
+  p.run();
+  p.ship('1.0.1', FIRST);
+  // The same version built again: other bytes. The mapping of 1.0.0 did not reach its release.
+  for (const product of ['android', 'mesh']) fs.rmSync(path.join(p.dir, 'apps', product, 'dist'), { recursive: true });
+  for (const name of ['RELEASE_ANDROID_BUILD', 'RELEASE_MESH_BUILD']) {
+    const env = { ...process.env, ...p.run.env };
+    execFileSync(process.execPath, [env[name]], { cwd: p.dir });
+  }
+  fs.rmSync(path.join(p.state, 'v1.0.0', 't-agent-1.0.0-mapping.txt.gz'));
+  p.forget();
+
+  const dry = p.run('--dry-run');
+  assert.doesNotMatch(dry.stdout, /Would store/);
+  const real = p.run();
+  assert.equal(real.status, 0, real.stderr);
+  assert.match(real.stdout, /Not stored for the other engines: the Android app 1\.0\.0 \(the build of 1\.0\.0 here is not the published one \(SHA-256\)\)/);
+  assert.match(real.stdout, /Not stored for the other engines: the private network helper 1\.0\.0 \(the helper 1\.0\.0 built here is not the published one/);
+  assert.match(real.stdout, /The mapping of 1\.0\.0 was not attached: the build of 1\.0\.0 here is not the published one/);
+  assert.doesNotMatch(real.stdout, /not inside a T-Agent terminal/, 'nothing to store');
+  assert.deepEqual(p.calls('upload'), []);
+
+  // The APK is missing on the release, its description is there: another build cannot complete it.
+  fs.rmSync(path.join(p.state, 'v1.0.0', 't-agent-1.0.0.apk'));
+  p.forget();
+  assert.match(p.run().stdout, /The Android app was not attached to v1\.0\.0: the build of 1\.0\.0 here is not the published one/);
+  assert.deepEqual(p.calls('upload'), []);
+});

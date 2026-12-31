@@ -80,6 +80,12 @@ class AppUpdateTest {
     }
 
     @Test
+    fun checkStateEngineNewerButTheSameApp() {
+        // A release that did not change the app offers the app that is installed: the engine is newer, the app is up to date.
+        assertEquals(UpdateCheck(UpdateCheckState.UP_TO_DATE, "2.215.0"), check(info("version" to "2.215.0"), current = "2.215.0", engineVersion = "2.216.0"))
+    }
+
+    @Test
     fun checkStateAvailableAndDownloaded() {
         assertEquals(UpdateCheck(UpdateCheckState.AVAILABLE, "2.215.0"), check())
         assertEquals("a download older than the offer does not count", UpdateCheck(UpdateCheckState.AVAILABLE, "2.215.0"), check(ready = "2.214.5"))

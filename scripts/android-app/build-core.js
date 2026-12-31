@@ -16,6 +16,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { androidVersion } = require('../../lib/product-version');
 
 const ROOT = path.join(__dirname, '..', '..');
 const APP_DIR = path.join(ROOT, 'apps', 'android');
@@ -90,9 +91,9 @@ function goEnv(core, { env = process.env, homedir = os.homedir() } = {}) {
   };
 }
 
-// The app version this build belongs to (VERSION.json): its release tag holds the exact source of the core.
+// The app version this build belongs to (android_version of VERSION.json, else app_version): its release tag holds the exact source of the core.
 function appVersion(places) {
-  return JSON.parse(fs.readFileSync(path.join(places.root || ROOT, 'VERSION.json'), 'utf8')).app_version;
+  return androidVersion(JSON.parse(fs.readFileSync(path.join(places.root || ROOT, 'VERSION.json'), 'utf8')));
 }
 
 function writeNotice(core, places) {

@@ -89,6 +89,10 @@ test('a build is static linux/arm64 with the versions stamped, put in place with
     core.buildCore({ places: s.places, go: null, run: s.run, env: { HOME: s.dir }, log: () => {} });
     assert.equal(s.runs.length, 1);
     assert.deepEqual(fs.readFileSync(s.places.lib), s.elf);
+    // android_version names the release tag that holds the source: the app may be older than the engine.
+    fs.writeFileSync(path.join(s.dir, 'VERSION.json'), JSON.stringify({ app_version: '3.1.4', android_version: '3.0.9' }));
+    core.buildCore({ places: s.places, go: null, run: s.run, env: { HOME: s.dir }, log: () => {} });
+    assert.match(JSON.parse(fs.readFileSync(path.join(s.places.licenses, 'tagent-core.json'), 'utf8')).source_url, /\/tree\/v3\.0\.9\/apps\/android\/core$/);
     // A changed source file is a new build.
     fs.appendFileSync(path.join(s.src, 'capture', 'a.go'), '// changed\n');
     core.buildCore({ places: s.places, go: '/x/go', run: s.run, env: { HOME: s.dir }, log: () => {} });

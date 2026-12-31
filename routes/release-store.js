@@ -3,11 +3,13 @@
 // (services/release-store.js; "The release store" in docs/design/update-check-and-versions.md).
 //   POST /api/tcli/release/asset?version=&name=&tree= (the file as the body) -> { version, name, size, sha256 }
 // The credential is the terminal's hook token, taken only from this machine (lib/terminal-relay-auth.js); a scheduled script is refused. Only the main
-// engine, or an engine without a main, takes assets (409 NOT_MAIN_ENGINE). `tree` is the release's working tree: its VERSION.json names `version`.
+// engine, or an engine without a main, takes assets (409 NOT_MAIN_ENGINE). `tree` is the release's working tree: its VERSION.json names `version` as
+// `app_version`, `android_version` or `mesh_version`.
 const fs = require('node:fs');
 const path = require('node:path');
 const express = require('express');
 const { fromThisMachine, isTerminalRequest, verifyTerminalRequest, refusal } = require('../lib/terminal-relay-auth');
+const { androidVersion, meshVersion } = require('../lib/product-version');
 
 const CODE = /^[A-Z0-9_]{1,64}$/;
 
@@ -32,11 +34,14 @@ function createReleaseRelayRouter({
   router.post('/release/asset', async (req, res) => {
     const { version = '', name = '', tree = '' } = req.query;
     try {
-      let built = null;
+      let built = [];
       if (typeof tree === 'string' && path.isAbsolute(tree)) {
-        try { built = JSON.parse(fs.readFileSync(path.join(tree, 'VERSION.json'), 'utf8')).app_version; } catch { /* refused below */ }
+        try {
+          const info = JSON.parse(fs.readFileSync(path.join(tree, 'VERSION.json'), 'utf8'));
+          built = [info.app_version, androidVersion(info), meshVersion(info)];
+        } catch { /* refused below */ }
       }
-      if (!built || built !== version) throw Object.assign(new Error('RELEASE_VERSION_MISMATCH'), { statusCode: 409 });
+      if (!version || !built.includes(version)) throw Object.assign(new Error('RELEASE_VERSION_MISMATCH'), { statusCode: 409 });
       res.set('Cache-Control', 'no-store').json(await store().put(String(version), String(name), req));
     } catch (error) {
       const known = Number.isInteger(error.statusCode) && CODE.test(error.message || '');

@@ -2,7 +2,8 @@
 // - build: `npm run build:android` (scripts/android-app/build.js) writes apps/android/dist/t-agent.apk and t-agent.json ({ version, version_code,
 //   built_at, size, sha256 }) in the install folder;
 // - github: the release assets t-agent-<version>.apk and t-agent-<version>.json that scripts/release-publish.js uploads to the GitHub Release of
-//   each version, fetched by this engine into its data folder (<data>/android-app/) when it has no app of its own version.
+//   the version that last built the app, fetched by this engine into its data folder (<data>/android-app/) when it has no app of that version. That version is
+//   VERSION.json's `android_version` (else `app_version`; lib/product-version.js), called "this engine's version" of the app below.
 // The newer of the two is offered (the page's "Download the app" in Settings › Apps › Android app, and the app's own update check), so an engine
 // that cannot build (no JDK or Android SDK, such as K01) still offers the app of its version, and every engine updates the phone after its own
 // update. A file whose size differs from its description (one still being written) counts as no app. The fetch checks the size and the SHA-256 of
@@ -17,6 +18,7 @@ const https = require('node:https');
 const { githubRequestOptions } = require('../lib/local-proxy');
 const crypto = require('node:crypto');
 const apkDelta = require('./apk-delta');
+const { androidVersion } = require('../lib/product-version');
 
 const DEFAULT_DIR = path.join(__dirname, '..', 'apps', 'android', 'dist');
 const APK = 't-agent.apk';
@@ -517,7 +519,7 @@ function defaultAndroidApk() {
     cacheDir,
     repository: config.updateRepository,
     fetch: args => fetchRelease({ ...args, open: assetOpener(require('./release-asset').sharedReleaseAssets(), args.repository, args.version) }),
-    version: () => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'VERSION.json'), 'utf8')).app_version,
+    version: () => androidVersion(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'VERSION.json'), 'utf8'))),
     ready: appVersion => require('./engine-events').emit('app-update', { data: { version: appVersion } }),
   });
 }

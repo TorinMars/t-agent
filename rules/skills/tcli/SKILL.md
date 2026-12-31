@@ -44,6 +44,7 @@ ${TA_TCLI:+node} "${TA_TCLI:-tcli}" help
 - `system`: update, restart. `tcli system help`
 - `task`: tasks, and the link bar's links (add, list, edit, move, remove). `tcli task help`
 - `phone`: the Android app's settings: list, change. `tcli phone help`
+- `phrases`: quick phrases above the chat box: list, add, edit, rm, move. `tcli phrases help`
 - `progress`: a long command says `done total`; the chat shows a bar. `tcli progress help`
 - `report`: report a T-Agent problem or missing feature. `tcli report help`
 

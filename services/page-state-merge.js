@@ -22,6 +22,14 @@
 //   stays cleared when another engine sends its older copy, also an entry this side never had (a task it may not see, an engine that was away
 //   longer than a tombstone lives); an entry noted after the clear (a newer version) stays. The tombstones also clear the list of an older engine
 //   that drops the unknown `cleared`. "Remove from Recent and Clear list" in docs/design/shared-page-state.md.
+// - `phrases` (only when there are any): the person's quick phrases of the chat view ("Quick phrases" in docs/design/claude-chat-composer.md), by a
+//   random id: { id, text, instance, task, order, at, by } (`instance` and `task` empty: for all sessions; else for that task only), or a tombstone
+//   { id, gone: true, at, by }. Merged per phrase (the later version wins), so two devices that add, edit or delete different phrases at once keep all
+//   of it. Live phrases are never cut by a merge (the limit is on adding one); tombstones live GONE_KEEP_MS. A moved task re-points its phrases.
+const PHRASE_MAX = 100;
+const PHRASE_TEXT_MAX = 500;
+const PHRASE_HARD_MAX = 1000; // a stored or peer state is read up to this many entries
+const PHRASE_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const RECENT_KEEP = 60; // the page shows RECENT_MAX (30) of the entries it can name; twice that here, so one side's cap never drops the other's latest
 const GONE_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 const GONE_MAX = 200;
@@ -138,6 +146,30 @@ function cleanRecent(raw) {
   return { ...change, at, by };
 }
 
+// One phrase change as a page, tcli or a peer sends it: { id, text, instance, task, order } or { id, gone: true }. null when malformed.
+function cleanPhraseChange(raw) {
+  if (!isObject(raw) || typeof raw.id !== 'string' || !PHRASE_ID.test(raw.id)) return null;
+  if (raw.gone === true) return { id: raw.id, gone: true };
+  const text = typeof raw.text === 'string' ? raw.text.trim() : '';
+  if (!text || [...text].length > PHRASE_TEXT_MAX) return null;
+  const instance = raw.instance === undefined || raw.instance === null ? '' : String(raw.instance);
+  const task = raw.task === undefined || raw.task === null ? '' : String(raw.task);
+  const scoped = Boolean(instance || task);
+  if (scoped && !(INSTANCE.test(instance) && TASK.test(task))) return null;
+  const order = Number.isFinite(raw.order) ? raw.order : 0;
+  return { id: raw.id, text, instance, task, order };
+}
+function cleanPhrase(raw) {
+  const change = cleanPhraseChange(raw);
+  const at = isObject(raw) ? time(raw.at) : null;
+  if (!change || at === null) return null;
+  return { ...change, at, by: typeof raw.by === 'string' && INSTANCE.test(raw.by) ? raw.by : '' };
+}
+// The phrases are carried along only when there are any, so a state without them reads, and digests, as before they existed.
+const withPhrases = (state, phrases) => (phrases && Object.keys(phrases).length ? { ...state, phrases } : state);
+const livePhrases = state => Object.values(state.phrases || {}).filter(entry => !entry.gone);
+const phraseSort = (x, y) => (x.order - y.order) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0);
+
 // A moved record (a peer's, stored, or one made here), checked: { to_instance, to_task, title, at, by } or null.
 function cleanMove(raw) {
   if (!isObject(raw)) return null;
@@ -228,7 +260,12 @@ function repoint(state) {
     }
     if (!keys[nextName] || later(next, keys[nextName])) keys[nextName] = next;
   }
-  return withCleared(withMoves({ recent, keys }, moves), state.cleared);
+  let phrases = state.phrases;
+  for (const [id, entry] of Object.entries(state.phrases || {})) {
+    const to = !entry.gone && entry.task && movedTo(moves, entry.instance, entry.task);
+    if (to) phrases = { ...phrases, [id]: { ...entry, instance: to.instance, task: to.task } };
+  }
+  return withCleared(withMoves(withPhrases({ recent, keys }, phrases), moves), state.cleared);
 }
 
 // A key's value, checked: any JSON of at most VALUE_MAX characters (null clears it). Throws for a value that is too large or not JSON.
@@ -280,7 +317,12 @@ function cleanState(raw) {
     const entry = validKeyName(name) ? cleanKey(value, name) : null;
     if (entry) state.keys[name] = entry;
   }
-  return withCleared(withMoves(state, moves), cleanCleared(raw.cleared));
+  const phrases = {};
+  for (const value of Object.values(isObject(raw.phrases) ? raw.phrases : {}).slice(0, PHRASE_HARD_MAX)) {
+    const entry = cleanPhrase(value);
+    if (entry && (!phrases[entry.id] || later(entry, phrases[entry.id]))) phrases[entry.id] = entry;
+  }
+  return withCleared(withMoves(withPhrases(state, phrases), moves), cleanCleared(raw.cleared));
 }
 
 // Whether version `a` beats `b` (both { at, by, ... }).
@@ -297,6 +339,7 @@ function newestAt(state) {
   for (const entry of Object.values(state.recent)) newest = Math.max(newest, entry.at);
   for (const entry of Object.values(state.keys)) newest = Math.max(newest, entry.at);
   for (const entry of Object.values(state.moves || {})) newest = Math.max(newest, entry.at);
+  for (const entry of Object.values(state.phrases || {})) newest = Math.max(newest, entry.at);
   if (state.cleared) newest = Math.max(newest, state.cleared.at);
   return newest;
 }
@@ -321,7 +364,11 @@ function trim(state, now) {
   const moves = {};
   Object.entries(state.moves || {}).filter(([, move]) => move.at >= now - MOVES_KEEP_MS).sort(([a, x], [b, y]) => (y.at - x.at) || (a < b ? -1 : 1)).slice(0, MOVES_MAX)
     .forEach(([id, move]) => { moves[id] = move; });
-  return withCleared(withMoves(out, moves), state.cleared);
+  const phrases = {};
+  const all = Object.values(state.phrases || {}).sort((x, y) => (x.id < y.id ? -1 : 1));
+  for (const entry of all.filter(entry => !entry.gone)) phrases[entry.id] = entry;
+  for (const entry of all.filter(entry => entry.gone && entry.at >= now - GONE_KEEP_MS).sort((x, y) => (y.at - x.at) || (x.id < y.id ? -1 : 1)).slice(0, GONE_MAX)) phrases[entry.id] = entry;
+  return withCleared(withMoves(withPhrases(out, phrases), moves), state.cleared);
 }
 
 // Two maps of times merged: every name with its later time (anything that is not such a map gives way to the other value).
@@ -458,7 +505,9 @@ function merge(local, incoming, now) {
       : SIGNED_TIME_MAPS.has(name) && mineNow ? { ...winner, value: mergeSigned(mineNow.value, entry.value) }
         : FLAT_SIGNED_MAPS.has(name) && mineNow ? { ...winner, value: mergeFlat(mineNow.value, entry.value) } : winner;
   }
-  const state = trim(applyClear(repoint(withCleared(withMoves({ recent: next.recent, keys: next.keys }, next.moves), cleared))), now);
+  const phrases = { ...(mine.phrases || {}) };
+  for (const [id, entry] of Object.entries(theirs.phrases || {})) if (later(entry, phrases[id])) phrases[id] = entry;
+  const state = trim(applyClear(repoint(withCleared(withMoves(withPhrases({ recent: next.recent, keys: next.keys }, phrases), next.moves), cleared))), now);
   return { state, changed: stableJson(state) !== stableJson(mine) };
 }
 
@@ -470,6 +519,15 @@ function changeState(body, { at, by }) {
   const bad = () => Object.assign(new Error('INVALID_PAGE_STATE'), { statusCode: 400 });
   if (!isObject(body)) throw bad();
   const state = { recent: {}, keys: {} };
+  const phrases = {};
+  if (body.phrases !== undefined) {
+    if (!Array.isArray(body.phrases) || body.phrases.length > PHRASE_MAX * 3) throw bad();
+    for (const raw of body.phrases) {
+      const change = cleanPhraseChange(raw);
+      if (!change) throw bad();
+      phrases[change.id] = { ...change, at, by };
+    }
+  }
   const add = (part, version) => {
     if (part === undefined || part === null) return;
     if (!isObject(part)) throw bad();
@@ -490,7 +548,8 @@ function changeState(body, { at, by }) {
   if (body.clear !== undefined && typeof body.clear !== 'boolean') throw bad();
   add(body.import, { at: 0, by });
   add({ recent: body.recent, keys: body.keys }, { at, by });
-  return body.clear === true ? withCleared(state, { at, by }) : state;
+  const whole = withPhrases(state, phrases);
+  return body.clear === true ? withCleared(whole, { at, by }) : whole;
 }
 
 // A task moved to another engine as a state of its own (services/page-state.js `recordMove`): { from: { instance, task }, to: { instance, task },
@@ -516,10 +575,11 @@ function pageView(state) {
     const cut = id.lastIndexOf('|');
     return { from: { instance: id.slice(0, cut), task: id.slice(cut + 1) }, to: { instance: move.to_instance, task: move.to_task }, title: move.title, at: move.at };
   });
-  return { recent, keys, moves };
+  const phrases = livePhrases(clean).sort(phraseSort).map(({ id, text, instance, task, order }) => ({ id, text, instance, task, order }));
+  return phrases.length ? { recent, keys, moves, phrases } : { recent, keys, moves };
 }
 
 module.exports = {
-  RECENT_KEEP, GONE_KEEP_MS, GONE_MAX, KEYS_MAX, VALUE_MAX, INSTANCE, MOVES_KEEP_MS, MOVES_MAX,
+  PHRASE_MAX, PHRASE_TEXT_MAX, cleanPhraseChange, RECENT_KEEP, GONE_KEEP_MS, GONE_MAX, KEYS_MAX, VALUE_MAX, INSTANCE, MOVES_KEEP_MS, MOVES_MAX,
   stableJson, recentId, cleanState, cleanRecent, later, newestAt, trim, merge, capTimes, changeState, moveState, pageView, repoint, movedTo, draftKey,
 };

@@ -109,6 +109,10 @@ Groups
            restore tasks, and their web links
            (tcli task help)
 
+  phrases  the user's quick phrases above the
+           chat view's input box: list, add,
+           edit, rm, move (tcli phrases help)
+
   report   report a problem in T-Agent itself
            or a missing feature; read and
            update the reports
@@ -519,6 +523,7 @@ GROUPS.proto = require('./tcli-proto').createProtoGroup({ ...helpers, parseArgs,
 GROUPS.mail = require('./tcli-mail').createMailGroup({ ...helpers, parseArgs, callJson });
 GROUPS.attention = require('./tcli-attention').createAttentionGroup();
 GROUPS.report = require('./tcli-report').createReportGroup({ ...helpers, parseArgs, callJson });
+GROUPS.phrases = require('./tcli-phrases').createPhrasesGroup({ ...helpers, parseArgs, callJson });
 GROUPS.session = require('./tcli-session').createSessionGroup({ ...helpers, parseArgs, callJson });
 GROUPS.engine = require('./tcli-engine').createEngineGroup({ ...helpers, parseArgs });
 GROUPS.mesh = require('./tcli-mesh').createMeshGroup({ ...helpers, parseArgs, callJson });

@@ -28,6 +28,7 @@ import { useBackSurface } from './use-back-surface.mjs';
 import { shallowEqual } from './store.mjs';
 import { useStore } from './use-store.mjs';
 import { setLearnMode, useLearnMode } from './learn-mode.mjs';
+import { phraseEditor } from './quick-phrases-state.mjs';
 
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 const TOOL = { flex: '0 0 auto', width: 36, height: 36, mb: '3px', color: 'text.secondary', [TOUCH]: { width: 44, height: 44, my: '-1px' } };
@@ -134,6 +135,8 @@ export function ChatMoreItems({ ui, onClose }) {
     // A computer's header has "Terminal | Chat"; a phone's has no room for it.
     state.viewSwitch && !state.wide ? item('h5-more-chat-terminal', 'terminalKeyboard', 'Switch to terminal', () => ui.actions.viewSwitch('terminal'), { disabled: Boolean(state.viewSwitch.off || state.viewBusy) }) : null,
     item('h5-more-chat-docs', 'designDoc', 'Docs', () => ui.actions.openDesign()),
+    // The only way to the phrases' editor while there are none (no row is drawn then).
+    item('h5-more-chat-phrases', 'commands', 'Quick phrases', () => phraseEditor.open('')),
     statusRow && statusRow.matches('[data-drop~="model"]') ? item('h5-more-chat-model', 'chatSession', 'Model and effort', () => document.getElementById('h5-chat-selector')?.click()) : null,
     // A phone's status line says the mode only when it is not the default one.
     statusRow && !state.wide && (info.permission_mode || 'default') === 'default' ? item('h5-more-chat-mode', 'shield', 'Permission mode', () => ui.actions.openChatMode?.(document.getElementById('h5-header-more')), { 'aria-haspopup': 'menu' }) : null,
@@ -225,6 +228,8 @@ function SlashSuggest({ ui }) {
   }, [ui]);
   const found = typed === null || !list ? [] : suggestions(list, typed);
   const open = found.length > 0;
+  // The quick phrases over the box are not seen while the list is (chat/QuickPhrases.jsx).
+  useEffect(() => { ui.set({ slashOpen: open }); return () => ui.set({ slashOpen: false }); }, [open, ui]);
   useEffect(() => { if (moved.current) document.querySelector('#h5-chat-slash-suggest [aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [mark]); // the list scrolls with the mark
   const take = entry => {
     const input = box();

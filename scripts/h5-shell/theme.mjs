@@ -299,6 +299,10 @@ const CHAT = {
     text: 12, line: 18, rule: 2, inset: 10, max: '92%', tintWeight: 600, button: 28, buttonTouch: 44, pressedRadius: 6, pressedInset: 11,
     sheet: '70dvh', coach: 11, question: { radius: 8 }, chip: 28, chipRadius: 14, box: 44, boxRadius: 12,
   },
+  // Quick phrases, one row of chips over the input box ("Quick phrases" in docs/design/claude-chat-composer.md; the owner's approved prototype
+  // pr-26k9se7shi): the row's height and the chip drawn in it (with a pointer, then `Touch`), its tap area, the chip's most width, the pencil at the
+  // right, the fade at the right edge, and the tint of this task's phrases.
+  phrases: { row: 34, rowTouch: 36, chip: 26, chipTouch: 28, tap: 44, radius: 8, text: 12, max: 220, gap: 6, pencil: 34, fade: 16, taskBorder: 'rgba(144, 202, 249, 0.45)', taskText: '#cfe6fb' },
   step: 32, status: 28, // the height of a step row, and of the classic composer's status line (its 1px hairline is on top of it)
 };
 

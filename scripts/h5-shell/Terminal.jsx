@@ -38,7 +38,7 @@ import { DURATION, EASING, play } from './motion.mjs';
 import { BLOCK, VOICE_SHORTCUT_LABEL, boxSize, inputRowKind, isOpenShortcut, onPromptRow, promptTap, requestPlace, rightInset, rowMode, rowOwner, QUESTION_SETTLE_MS, reopenAfterQuestion, clampBottom, createAwayGate, followWanted, keysWhenAway, tapBand, AWAY_TAP_MS, rowTakesFocus } from './input-block.mjs';
 import { FoldNote, LineEnd, RowPrompt, RowStop, focusBox, inBar, useLineVoice } from './InputLine.jsx';
 import { useTheme } from '@mui/material/styles';
-import { blockEnabled, blockOpen, boxRange, foldOf, handleBox, setBlockOpen, setBoxRange, setFooterSlot, subscribe as subscribeBlock, subscribeHandle, subscribeRange } from './input-block-state.mjs';
+import { blockEnabled, blockOpen, boxRange, foldOf, handleBox, setBlockOpen, setBoxRange, setFooterSlot, setPhraseSlot, subscribe as subscribeBlock, subscribeHandle, subscribeRange } from './input-block-state.mjs';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 import { useChatBoxRows } from './chat-box-rows.mjs';
@@ -529,6 +529,8 @@ const BLOCK_SURFACE = theme => ({
     // The room above and below the text is the field's, not the textarea's: a box that scrolls then clips at the edge of a line.
     '& #h5-translate .h5-translate-input': { py: `${(theme.chat.box.line - theme.chat.box.textLine) / 2}px`, [TOUCH]: { py: `${(theme.chat.box.lineTouch - theme.chat.box.textLineTouch) / 2}px` } },
     '& #h5-translate .h5-translate-input textarea': { caretColor: 'currentColor' },
+    // With the quick phrases over the box, the line about the draft stands over them.
+    '&:has(.h5-phrases) #h5-draft-note': { bottom: `calc(100% + ${theme.chat.box.padY + 1 + theme.chat.phrases.row}px)`, [TOUCH]: { bottom: `calc(100% + ${theme.chat.box.padY + 1 + theme.chat.phrases.rowTouch}px)` } },
     // Where the draft came from is said just above the box; the upload row, when both are there, stands above that line.
     '& #h5-draft-note': { bottom: `calc(100% + ${theme.chat.box.padY + 1}px)`, mb: 0.5, [TOUCH]: { left: -theme.chat.box.textTouch } }, // on the box's line
     '&:has(#h5-draft-note) #h5-upload-row': { mb: 4 },
@@ -923,6 +925,8 @@ export function BottomArea({ ui }) {
     >
       {list}
       <UploadRow ui={ui} />
+      {/* A chat's quick phrases are drawn into this by the chat view (chat/QuickPhrases.jsx): directly over the input box. */}
+      {state.chat ? <Box id="h5-chat-phrases" ref={setPhraseSlot} sx={{ flex: '0 0 auto', width: '100%', fontFamily: theme => theme.typography.fontFamily, letterSpacing: 'normal' }} /> : null}
       {/* A chat has no mark: its input box is its own. Over the program's input the mark is the program's own, with an invisible button on it; a dialog's field has none. */}
       {floating && !option ? <RowPrompt owner={owner} onTap={tapPrompt} /> : null}
       {block && mode === 'collapsed' ? <FoldNote onRule={state.promptText} since={foldedAt} ms={theme.inputRow.noteMs} /> : null}

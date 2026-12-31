@@ -7108,4 +7108,18 @@ I18n.add({
   "Last synced {1}": "上次同步：{1}",
   "Remove this phone?": "移除这部手机？",
   "It stops syncing bookmarks. To sync again, turn “Sync bookmarks with T-Agent” off and on in the browser on the phone.": "它将停止同步书签。要重新同步，请在手机浏览器里把“与 T-Agent 同步书签”关掉再打开。",
+  // Quick phrases over the chat's input box (scripts/h5-shell/chat/QuickPhrases.jsx). The phrases themselves are never translated.
+  "Quick phrases": "常用语",
+  "Edit quick phrases": "编辑常用语",
+  "Quick phrase": "常用语",
+  "Phrase deleted": "已删除常用语",
+  "Phrase": "常用语内容",
+  "For which sessions": "适用范围",
+  "All sessions": "所有会话",
+  "This task only": "仅此任务",
+  "This task": "当前任务",
+  "No phrases for this task": "当前任务还没有常用语",
+  "No phrases yet": "还没有常用语",
+  "Add phrase": "添加常用语",
+  "You can also ask an agent to add a phrase. The list is the same on every device.": "也可以让 agent 帮你添加常用语。每台设备上的列表相同。",
 });

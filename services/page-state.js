@@ -8,6 +8,8 @@
 //   older answer from a newer one.
 // - Live pages: follow(owner, listener) gives an open page of this engine the new answer 50 ms after any save (a change from a page, a merge from a
 //   peer), "The page push" in docs/design/shared-page-state.md; routes/tasks.js sends it on the page's activity stream (`event: page-state`).
+// - The quick phrases of the chat view ride on this state too (`phrases`, "Quick phrases" in docs/design/claude-chat-composer.md): same merge,
+//   push and sync; `tcli phrases` changes them through `change` like a page does (routes/tcli-phrases.js). Their text is never logged.
 // - Peers: one small document, so a round exchanges it whole. GET /v1/info must list `page-state:sync` (an older peer is skipped);
 //   GET /v1/page-state?public_key= gives the peer's digest (an HMAC of its state under the link's key); equal digests end the round; else the
 //   peer's state is pulled (POST /v1/page-state/pull), merged here, and the merged state is sent (PUT /v1/page-state) when it still differs. A side
@@ -75,7 +77,14 @@ function createPageState(options) {
       try { denied = entry.instance === self && rules.isDenied(Number(entry.task), linkId); } catch { denied = false; }
       if (!denied) recent[id] = entry;
     }
-    return { ...state, recent };
+    if (!state.phrases) return { ...state, recent };
+    const phrases = {};
+    for (const [id, entry] of Object.entries(state.phrases)) {
+      let denied = false;
+      try { denied = !entry.gone && entry.instance === self && rules.isDenied(Number(entry.task), linkId); } catch { denied = false; }
+      if (!denied) phrases[id] = entry;
+    }
+    return { ...state, recent, phrases };
   }
   const digestOf = (key, state) => crypto.createHmac('sha256', key).update(merge.stableJson(state)).digest('hex').slice(0, 32);
 
@@ -92,6 +101,9 @@ function createPageState(options) {
     const at = Math.max(now(), clock + 1);
     const result = merge.merge(state, merge.changeState(body, { at, by: me() }), now());
     if (!result.changed) return viewOf({ state, clock });
+    const count = value => Object.values(value.phrases || {}).filter(entry => !entry.gone).length;
+    // The limit is on adding: an already longer list (two devices that added at once) can still be edited and cut.
+    if (count(result.state) > merge.PHRASE_MAX && count(result.state) > count(state)) throw fault('PHRASE_LIMIT', 400);
     save(name, result.state, at);
     schedule();
     return viewOf({ state: result.state, clock: Math.max(at, merge.newestAt(result.state)) });

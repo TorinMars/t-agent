@@ -46,6 +46,16 @@ export function setFooterSlot(node) {
   tell();
 }
 
+// Where a chat's quick phrases are drawn: the element over the input box (Terminal.jsx `BottomArea`), in the classic composer too, or null outside a
+// chat. The chat view draws into it from its own root, as with the footer.
+let phrases = null;
+export const phraseSlot = () => phrases;
+export function setPhraseSlot(node) {
+  if (phrases === node) return;
+  phrases = node;
+  tell();
+}
+
 // The mouse handle's touch box { left, top, right, bottom } in page coordinates, or null while it is hidden (MouseBall.jsx publishes it where it places the handle).
 // The row reads it to keep clear of it (input-block.mjs). It is not a React state: a drag of the handle moves it every frame.
 let handle = null;

@@ -50,13 +50,22 @@ While a word is typed in English mode, the candidate bar completes it (prototype
 
 ## Swipe up for symbols (Android)
 
-On the letters page a swipe up on a letter types its symbol; a tap types the letter. Each letter shows its symbol small and dim at its top; past the threshold the symbol stands large above the key, and sliding back down returns to the letter.
+On the letters page a swipe up on a letter types its symbol; a tap types the letter. Each letter shows its symbol small and dim at its top; past the threshold the key bubble changes to the symbol, and sliding back down returns to the letter.
 
 - `q` to `p`: `1` to `0`; `a @`, `s #`, `d $`, `f _`, `g &`, `h -`, `j +`, `k (`, `l )`; `z *`, `x "`, `c '`, `v :`, `b ;`, `n !`, `m ?` (`core/Rows.kt`).
 - Chinese mode types the full-width brackets, colon, semicolon, exclamation and question marks, and curly quotes that open and close in turn (from the opening one in each new field). Digits and the other signs are the same in both.
 - What is composed goes in first, as with the symbols page: pinyin with its first candidate, an English word as typed.
 - A swipe is 18dp up or more, and more up than sideways. A letter is typed when the finger lifts, or as soon as another key goes down, so fast typing keeps its order.
 - Password fields: the same; nothing is learned.
+
+## The key bubble (Android)
+
+The owner's request (2026-12-31). A key that types a character shows it large above itself while the finger is down.
+
+- **Which keys:** letters (as on the cap: capitals with shift on) and the symbol and digit keys, comma and full stop included. Never Space, Shift, Delete, Enter, ?123 and ABC, 123 and #+=, CN/EN.
+- **When it goes:** when the finger lifts, but not before 70 ms (`core/BubbleHold.kt`), so that a fast tap is seen; at once when the touch is taken away, the key is removed or the keyboard is hidden. A new press takes the bubble over at once. It changes nothing about when a key types.
+- **Drawing** (`ime/KeyBubble.kt`): one view in the keyboard's overlay, not a window; it stays inside the screen at the edge keys.
+- **Password fields:** shown only when the system setting that shows typed password characters is on (`Settings.System.TEXT_SHOW_PASSWORD`). Nothing typed is logged or stored.
 
 ## Shift, caps lock and the comma (Android)
 

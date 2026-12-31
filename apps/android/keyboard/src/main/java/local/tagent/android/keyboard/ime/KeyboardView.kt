@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.LayerDrawable
+import android.provider.Settings
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -35,6 +36,7 @@ import local.tagent.android.keyboard.core.KeyboardController
 import local.tagent.android.keyboard.core.Language
 import local.tagent.android.keyboard.core.Page
 import local.tagent.android.keyboard.core.Shift
+import local.tagent.android.keyboard.core.bubbleAllowed
 import local.tagent.android.keyboard.core.packGrid
 import local.tagent.android.keyboard.core.rows
 import local.tagent.android.rime.RimeHost
@@ -60,6 +62,7 @@ class KeyboardView(
     }
     private val bar = FrameLayout(context)
     private val keys = FrameLayout(context)
+    private val bubble = KeyBubble(this)
     private var keysShown: Any? = null
     private var barShown: Any? = null
     // The letter keys as drawn: a change of shift or of the next quote relabels them without rebuilding the keys under a finger.
@@ -300,6 +303,7 @@ class KeyboardView(
         val hint = context.label("", 10f, R.color.input_dim).apply { setPadding(0, context.dp(2), context.dp(4), 0) }
         key.face(face)
         key.corner(hint)
+        key.bubbleText = { bubbled(face.text) }
         key.swipe = KeyView.Swipe({ controller.swipeText(letter) }) {
             clearNotice()
             controller.swipe(letter)
@@ -351,7 +355,7 @@ class KeyboardView(
         is Key.Letter -> letterKey(key.letter)
         is Key.Symbol -> textKey(key.text, 20f, R.color.input_text, if (key.fn || key.text == "\u3002" || key.text == ".") R.color.input_key_fn else R.color.input_key, key.text) {
             controller.symbol(key.text)
-        }
+        }.apply { bubbleText = { bubbled(key.text) } }
         is Key.Space -> spaceKey()
         is Key.Action -> actionKey(key.kind)
         is Key.Gap -> error("a gap is not a key")
@@ -391,10 +395,15 @@ class KeyboardView(
     }
 
     private fun key(background: Int, label: String, repeats: Boolean = false, onPress: () -> Unit) =
-        KeyView(context, context.color(background), context.color(R.color.input_key_pressed), repeats) {
+        KeyView(context, context.color(background), context.color(R.color.input_key_pressed), repeats, bubble) {
             clearNotice()
             onPress()
         }.apply { contentDescription = label }
+
+    // Read at each press: the person can change the setting while the keyboard is up.
+    private fun bubbled(text: CharSequence): CharSequence? = text.takeIf {
+        bubbleAllowed(controller.secure) { Settings.System.getInt(context.contentResolver, Settings.System.TEXT_SHOW_PASSWORD, 1) != 0 }
+    }
 
     private fun clearNotice() {
         if (notice == null) return

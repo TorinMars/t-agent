@@ -133,11 +133,12 @@ test('pool: starts in the given order, respects the worker count and at most two
 
 // ---------------------------------------------------------------- one file: the time limit
 
+// The child that ignores SIGTERM ends by itself after 180 s, so that a run that is cut off leaves none for good.
 test('time limit: the whole process group dies, even a child that ignores SIGTERM, and the leftovers are named', async () => {
   const box = fixture({
     'test/hang.test.js': `
 const { spawn } = require('node:child_process');
-const child = spawn(process.execPath, ['-e', "/* ta-grandchild-marker */ process.on('SIGTERM', () => {}); require('fs').writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000);", ${JSON.stringify(path.join(os.tmpdir(), 'ta-gc-pid-' + process.pid))}], { stdio: 'ignore' });
+const child = spawn(process.execPath, ['-e', "/* ta-grandchild-marker */ process.on('SIGTERM', () => {}); require('fs').writeFileSync(process.argv[1], String(process.pid)); setTimeout(() => process.exit(), 180000); setInterval(() => {}, 1000);", ${JSON.stringify(path.join(os.tmpdir(), 'ta-gc-pid-' + process.pid))}], { stdio: 'ignore' });
 require('node:test')('hangs', () => new Promise(() => setInterval(() => {}, 1000)));
 `,
   });

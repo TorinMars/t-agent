@@ -2,12 +2,14 @@
 // The program of the private network's member, `tagent-mesh` ("Distribution" in docs/design/private-network.md). Installed engines are checkouts that update from GitHub and
 // have no Go, so the release carries it: `tagent-mesh-darwin-arm64` and `tagent-mesh-darwin-amd64` with a `.sha256` file each (scripts/release-publish.js, built by
 // `npm run build:mesh`). The engine fetches the file of its own version into <data home>/mesh/, checks the SHA-256 and makes it executable. In a development checkout
-// a program built here (apps/mesh/dist/tagent-mesh) is used as it is, and nothing is downloaded.
+// a program built here (apps/mesh/dist/tagent-mesh) is used as it is, and nothing is downloaded. Once the program of the current
+// version is in place, older copies go: it and the newest of the others stay.
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { pipeline } = require('node:stream/promises');
 const { httpsRequest } = require('./vpn-core-binary');
+const { compareSemver, parseSemver } = require('../lib/version-utils');
 
 const MAX_SIZE = 64 * 1024 * 1024;
 const RETRY_FIRST_MS = 60_000;
@@ -16,9 +18,24 @@ const ARCH = { arm64: 'arm64', x64: 'amd64' };
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const VERSION = /^\d+\.\d+\.\d+$/;
 const SHA = /^[0-9a-f]{64}$/;
+const COPY = /^tagent-mesh-(\d+\.\d+\.\d+)$/;
 
 const assetName = (platform = process.platform, arch = process.arch) => (platform === 'darwin' && ARCH[arch] ? `tagent-mesh-${platform}-${ARCH[arch]}` : null);
 const assetUrl = (repository, version, name) => `https://github.com/${repository}/releases/download/v${version}/${name}`;
+
+// Removes the older copies of the program in `dir`, keeping the one of `current` and the newest of the others. Only files with
+// exactly the copy's name are looked at (the folder also holds keys, a config and downloads in progress). Best effort: never throws.
+function removeOldCopies(dir, current) {
+  let entries = [];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+  const others = entries.filter(entry => entry.isFile())
+    .map(entry => ({ name: entry.name, version: (COPY.exec(entry.name) || [])[1] }))
+    .filter(copy => copy.version !== current && parseSemver(copy.version))
+    .sort((a, b) => compareSemver(b.version, a.version));
+  for (const copy of others.slice(1)) {
+    try { fs.rmSync(path.join(dir, copy.name), { force: true }); } catch { /* stays for the next time */ }
+  }
+}
 
 class MeshBinaryError extends Error {
   constructor(code, message) { super(message); this.name = 'MeshBinaryError'; this.code = code; }
@@ -38,9 +55,12 @@ function readText(answer, limit) {
 function createMeshBinary({ dir = null, version, repository, devPath = null, request = httpsRequest, fetchAsset = null, platform = process.platform, arch = process.arch, now = Date.now, later = (fn, ms) => { const t = setTimeout(fn, ms); if (t.unref) t.unref(); return () => clearTimeout(t); } } = {}) {
   const name = assetName(platform, arch);
   const target = dir && name && VERSION.test(String(version)) ? path.join(dir, `tagent-mesh-${version}`) : null;
-  const state = { running: null, failed: null, progress: 0, pauseMs: RETRY_FIRST_MS, retryAt: 0, cancel: null };
+  const state = { running: null, failed: null, progress: 0, pauseMs: RETRY_FIRST_MS, retryAt: 0, cancel: null, tidied: false };
   const dev = () => { try { return devPath && fs.statSync(devPath).isFile() ? devPath : null; } catch { return null; } };
   const present = () => { try { return Boolean(target) && fs.statSync(target).isFile(); } catch { return false; } };
+
+  // Once per instance, as soon as the program of this version is there.
+  const tidy = () => { if (!state.tidied) { state.tidied = true; removeOldCopies(dir, String(version)); } };
 
   async function download() {
     if (!REPOSITORY.test(String(repository || '')) || String(repository).split('/').some(part => /^\.+$/.test(part))) throw new MeshBinaryError('MESH_FETCH_REPOSITORY', 'No repository to fetch from');
@@ -72,11 +92,13 @@ function createMeshBinary({ dir = null, version, repository, devPath = null, req
     if (hash.digest('hex') !== sum) { fs.rmSync(temp, { force: true }); throw new MeshBinaryError('MESH_HASH', 'The program does not match its SHA-256'); }
     fs.chmodSync(temp, 0o755);
     fs.renameSync(temp, target);
+    tidy();
   }
 
   // Starts the download unless the program is there or one runs. Resolves true when the program is ready.
   function ensure({ due = false } = {}) {
-    if (dev() || present()) return Promise.resolve(true);
+    if (present()) { tidy(); return Promise.resolve(true); }
+    if (dev()) return Promise.resolve(true);
     if (!target) return Promise.resolve(false);
     if (state.running) return state.running;
     if (!due && state.failed && now() < state.retryAt) return Promise.resolve(false);
@@ -93,7 +115,13 @@ function createMeshBinary({ dir = null, version, repository, devPath = null, req
   }
 
   // The path of the program to run, or null while there is none.
-  const path_ = () => dev() || (present() ? target : null);
+  const path_ = () => {
+    const built = dev();
+    if (built) return built;
+    if (!present()) return null;
+    tidy(); // the service asks for the path, not for ensure(), when the program is there already
+    return target;
+  };
   // { state: 'unsupported' | 'missing' | 'downloading' | 'ready' | 'failed', source: 'dev' | 'release', error? }
   function status() {
     if (dev()) return { state: 'ready', source: 'dev', version };

@@ -48,9 +48,12 @@ async function until(check, ms, what) {
 function alive(pid) {
   try { return !/^Z/.test(execFileSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).trim()); } catch { return false; }
 }
+// Every process below that ignores SIGHUP ends by itself after this, so that a run that is cut off (no test.after) leaves none for good.
+// Far longer than the time limits of the tests.
+const LIFE_S = 180;
 // A node job that ignores SIGHUP and SIGTERM, like Codex ignores SIGHUP. The marker is split in the typed text, so the echo never matches.
 const stubborn = marker => `${JSON.stringify(process.execPath)} -e "process.on('SIGHUP',()=>{});process.on('SIGTERM',()=>{});`
-  + `console.log('${marker.slice(0, 2)}'+'${marker.slice(2)}:'+process.pid);setInterval(()=>{},1000)"`;
+  + `console.log('${marker.slice(0, 2)}'+'${marker.slice(2)}:'+process.pid);setTimeout(()=>process.exit(),${LIFE_S * 1000});setInterval(()=>{},1000)"`;
 
 async function openShell(id = 'default') {
   const ws = new Socket();
@@ -65,7 +68,7 @@ async function startJobs(ws) {
   const pidFile = path.join(root, `bg-${Date.now()}-${jobCount += 1}.pid`);
   // A background job of the same shell: it is not the foreground group, so it must survive. Node resets the SIGHUP that nohup ignores,
   // so the job ignores it itself; it keeps the default SIGTERM, so a SIGTERM sent to the wrong group would end it and fail the test.
-  ws.emit('message', `nohup ${JSON.stringify(process.execPath)} -e "process.on('SIGHUP',()=>{});require('fs').writeFileSync(process.argv[1],String(process.pid));setInterval(()=>{},1000)" ${JSON.stringify(pidFile)} >/dev/null 2>&1 &\r`);
+  ws.emit('message', `nohup ${JSON.stringify(process.execPath)} -e "process.on('SIGHUP',()=>{});require('fs').writeFileSync(process.argv[1],String(process.pid));setTimeout(()=>process.exit(),${LIFE_S * 1000});setInterval(()=>{},1000)" ${JSON.stringify(pidFile)} >/dev/null 2>&1 &\r`);
   ws.emit('message', `${stubborn('REAPPID')}\r`);
   const background = Number(await until(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8').trim(), 10000, 'the background job'));
   strays.add(background);
@@ -114,10 +117,10 @@ test('closing a task with several terminals reads one process table, in the back
 });
 
 // A shell that missed its SIGHUP ("Shells that miss the hang-up" in docs/design/terminals.md: bash still starting, on Linux) is stood in for by a
-// shell that ignores SIGHUP. The marker is split in the typed text, so the echo never matches.
+// shell that ignores SIGHUP. TMOUT ends it (zsh and bash) when it idles at its prompt. The marker is split in the typed text, so the echo never matches.
 async function deafShell(id) {
   const ws = await openShell(id);
-  ws.emit('message', `trap '' HUP; echo DEAF''PID:$$\r`);
+  ws.emit('message', `TMOUT=${LIFE_S}; trap '' HUP; echo DEAF''PID:$$\r`);
   const pid = Number(await until(() => (ws.text().match(/DEAFPID:(\d+)/) || [])[1], 10000, 'the shell that ignores SIGHUP'));
   strays.add(pid);
   return pid;

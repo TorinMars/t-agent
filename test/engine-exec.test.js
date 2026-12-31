@@ -160,8 +160,9 @@ test('the time limit ends the command and what it started: SIGTERM to the proces
   await until(() => !alive(pid), 'the background process of the command ended');
 });
 
+// The command ends by itself after about 180 s, so that a run that is cut off leaves none for good.
 test('a command that ignores SIGTERM is killed after the grace time', async () => {
-  const run = await readRun(await post('', { command: "trap '' TERM; while true; do sleep 1; done", timeoutS: 0.3 }));
+  const run = await readRun(await post('', { command: "trap '' TERM; i=0; while [ $i -lt 180 ]; do sleep 1; i=$((i+1)); done", timeoutS: 0.3 }));
   assert.equal(run.exit.timed_out, true);
   assert.equal(run.exit.signal, 'SIGKILL');
 });

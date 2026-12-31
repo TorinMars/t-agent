@@ -6,6 +6,9 @@
 //   node scripts/nightly-test.js             run now (`--now` is the same)
 //   --files a,b        a trial: run only these test files
 //   --force-failure    a trial: report the run as failed, to check the notice
+//   --no-prune         do not remove the merged worktrees at the end
+//
+// At the end of every run `scripts/prune-worktrees.js --yes` of the main checkout runs; it never changes the result.
 //
 // The notice of a failed run goes through `tcli notify`, which needs the credential of a scheduled script (TA_SCHEDULE_TOKEN, with the
 // `notify` permission) or of a T-Agent terminal (TA_HOOK_TOKEN).
@@ -19,18 +22,19 @@ const { spawn, spawnSync, execFile, execFileSync } = require('node:child_process
 const HOUR = 3600 * 1000;
 // totalMs ends every phase, so that a schedule with "Stop after" 360 minutes still leaves time for the notice.
 // stopMs: the pause between SIGTERM and SIGKILL when the run is stopped. T-Agent gives 3 s at a time limit and 0.3 s when it restarts.
-const LIMITS = { totalMs: 345 * 60 * 1000, lockWaitMs: 2 * HOUR, lockPollMs: 30 * 1000, gitMs: HOUR / 6, installMs: HOUR / 3, testMs: 3 * HOUR, killGraceMs: 10 * 1000, stopMs: 100, keepDays: 14 };
+const LIMITS = { totalMs: 345 * 60 * 1000, lockWaitMs: 2 * HOUR, lockPollMs: 30 * 1000, gitMs: HOUR / 6, installMs: HOUR / 3, testMs: 3 * HOUR, pruneMs: HOUR / 6, killGraceMs: 10 * 1000, stopMs: 100, keepDays: 14 };
 const LOCKS = ['/tmp/tagent-release.lock', '/tmp/tagent-android-build.lock']; // taken in this order ("Shared machine" in AGENTS.md)
 const CHECKOUT_NAME = 'nightly-test-run'; // in <main checkout>-worktrees/, locked so that scripts/prune-worktrees.js keeps it
 const BASE = 'origin/main';
 const NOTICE_FILES = 8;
 
 function parseArgs(argv) {
-  const options = { forceFailure: false, files: [], help: false };
+  const options = { forceFailure: false, files: [], help: false, prune: true };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--now') continue; // the command of the schedule: every start runs
     else if (arg === '--force-failure') options.forceFailure = true;
+    else if (arg === '--no-prune') options.prune = false;
     else if (arg === '--help' || arg === '-h') options.help = true;
     else if (arg === '--files' && argv[i + 1]) options.files = argv[++i].split(',').map(x => x.trim()).filter(Boolean);
     else throw new Error(`Unknown argument: ${arg}`);
@@ -204,7 +208,7 @@ const git = (cwd, args, limitMs = LIMITS.gitMs) => new Promise((resolve, reject)
 /** Fetches, and puts the dedicated detached worktree on origin/main. -> { checkout, commit } */
 async function prepareCheckout({ from = __dirname, left = () => LIMITS.gitMs } = {}) {
   const run = (cwd, args) => git(cwd, args, Math.min(LIMITS.gitMs, left()));
-  const main = (await run(from, ['worktree', 'list', '--porcelain'])).split('\n')[0].slice('worktree '.length);
+  const main = await mainCheckout(from, Math.min(LIMITS.gitMs, left()));
   const checkout = path.join(`${main}-worktrees`, CHECKOUT_NAME);
   await run(main, ['fetch', '-q', 'origin']);
   if (!fs.existsSync(path.join(checkout, '.git'))) {
@@ -214,6 +218,25 @@ async function prepareCheckout({ from = __dirname, left = () => LIMITS.gitMs } =
   await run(checkout, ['reset', '-q', '--hard', BASE]);
   await run(checkout, ['clean', '-qfd']);
   return { checkout, commit: await run(checkout, ['rev-parse', 'HEAD']) };
+}
+
+/** The main checkout, the first of the worktrees git lists. */
+const mainCheckout = async (from, limitMs) => (await git(from, ['worktree', 'list', '--porcelain'], limitMs)).split('\n')[0].slice('worktree '.length);
+
+/** Removes the merged worktrees with the main checkout's scripts/prune-worktrees.js and notes its summary line. Never throws. */
+async function pruneWorktrees({ from = __dirname, findMain = mainCheckout, env = process.env, limitMs = LIMITS.pruneMs, say = () => {} } = {}) {
+  const until = Date.now() + limitMs;
+  try {
+    const main = await findMain(from, limitMs);
+    const output = await new Promise((resolve, reject) => {
+      execFile(process.execPath, [path.join(main, 'scripts', 'prune-worktrees.js'), '--yes'],
+        { cwd: main, env, encoding: 'utf8', timeout: Math.max(1, Math.round(until - Date.now())), killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024 },
+        (error, stdout, stderr) => (error ? reject(Object.assign(error, { stderr })) : resolve(stdout)));
+    });
+    say(`Pruning: ${output.split('\n').find(line => line.startsWith('Worktrees:')) || 'no summary line'}`);
+  } catch (error) {
+    say(`Pruning did not work: ${error.killed ? 'it did not end in time' : String(error.stderr || error.message).trim().slice(0, 300)}`);
+  }
 }
 
 /** `npm ci` when the lock file or the Node version changed since the last install here. */
@@ -247,7 +270,10 @@ const logName = date => {
 
 // ---------------------------------------------------------------- the run
 
-async function runNightly(options, { dir = stateDirOf(), env = process.env, say = console.log } = {}) {
+async function runNightly(options, {
+  dir = stateDirOf(), env = process.env, say = console.log, locks = LOCKS,
+  prepare = prepareCheckout, install = installDependencies, runTests = runGroup, prune = pruneWorktrees,
+} = {}) {
   const trial = options.forceFailure || options.files.length > 0;
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   pruneLogs(dir);
@@ -276,15 +302,15 @@ async function runNightly(options, { dir = stateDirOf(), env = process.env, say 
   const run = { at: started.toISOString(), status: 'error', commit: null, failed: [], reason: null, log, trial };
   const childEnv = testEnv(env);
   try {
-    await takeLocks(LOCKS, held, { waitMs: Math.min(LIMITS.lockWaitMs, left()), pollMs: LIMITS.lockPollMs, owner: `nightly-test.js pid ${process.pid} since ${run.at}` });
-    const { checkout, commit } = await prepareCheckout({ left });
+    await takeLocks(locks, held, { waitMs: Math.min(LIMITS.lockWaitMs, left()), pollMs: LIMITS.lockPollMs, owner: `nightly-test.js pid ${process.pid} since ${run.at}` });
+    const { checkout, commit } = await prepare({ left });
     run.commit = commit;
     note(`Testing ${commit} in ${checkout}`);
-    await installDependencies(checkout, { env: childEnv, fd, limitMs: Math.min(LIMITS.installMs, left()) });
+    await install(checkout, { env: childEnv, fd, limitMs: Math.min(LIMITS.installMs, left()) });
     // --all: also the expensive tests whose inputs did not change since they last passed.
     const args = options.files.length ? ['scripts/run-tests.js', '--jobs', '2', '--browser-jobs', '1', ...options.files] : ['test', '--', '--all', '--quiet'];
     const from = fs.fstatSync(fd).size;
-    const result = await runGroup(options.files.length ? process.execPath : 'npm', args, { cwd: checkout, env: childEnv, fd, limitMs: Math.min(LIMITS.testMs, left()) });
+    const result = await runTests(options.files.length ? process.execPath : 'npm', args, { cwd: checkout, env: childEnv, fd, limitMs: Math.min(LIMITS.testMs, left()) });
     sweep(checkout, fd);
     run.failed = failedFiles(fs.readFileSync(log).subarray(from).toString('utf8'));
     if (result.timedOut) run.reason = 'The tests were stopped at their time limit.';
@@ -304,6 +330,10 @@ async function runNightly(options, { dir = stateDirOf(), env = process.env, say 
     const sent = sendNotice(noticeText(run), { env, say: note });
     note(sent ? 'Notice sent.' : 'The notice was not sent (no T-Agent credential here, or tcli failed).');
   }
+  // Last, after the notice, so that it delays nothing and changes nothing of the result.
+  if (options.prune) {
+    try { await prune({ env: childEnv, limitMs: Math.min(LIMITS.pruneMs, left()), say: note }); } catch (error) { note(`Pruning did not work: ${error.message}`); }
+  }
   fs.closeSync(fd);
   return run.status === 'passed' ? 0 : 1;
 }
@@ -319,7 +349,7 @@ async function main(argv = process.argv.slice(2)) {
   return runNightly(options);
 }
 
-module.exports = { LIMITS, parseArgs, toolPath, testEnv, failedFiles, noticeText, sendNotice, takeLocks, releaseLocks, runGroup, stopRun, pruneLogs };
+module.exports = { LIMITS, parseArgs, toolPath, testEnv, failedFiles, noticeText, sendNotice, takeLocks, releaseLocks, runGroup, stopRun, pruneLogs, pruneWorktrees, runNightly };
 
 if (require.main === module) {
   main().then(code => { process.exitCode = code; }, error => { console.error(error.stack || error.message); process.exitCode = 1; });

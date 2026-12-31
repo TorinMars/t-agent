@@ -224,7 +224,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.413.0 T-Input on Android: a bubble shows the pressed key, a tap on the pinyin line fixes one mistyped letter, and a sideways swipe moves the cursor.
 > v2.414.0 Phone: swipe right on the session page's content to pull out the task list; the screen's far left is the system's Back again (the Android switch "Left edge opens the task list" is now off by default)
 > v2.415.0 A Git view in the VS Code extension (0.3.0): branch tree, commit graph with filters, changed files, checkout, Update, pull into the current branch, compare with current
 > v2.415.1 Hand-made buttons, rows and links tint while you hold them: the browser's tap flash is off, so they had no press feedback left.
@@ -244,3 +243,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.419.0 A version that needs no restart now installs by itself, and an open page offers Refresh; an installed Mac T-Input is rebuilt and replaced by itself and loads the next time it is used
 > v2.419.1 T-Input is never restarted by itself: an update starts at the next login, and the menu's restart asks first
 > v2.419.2 T-Input shows a notice after an update: one click restarts it and reopens the apps that used it
+> v2.420.0 News reader app with your RSS and Atom feeds

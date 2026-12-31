@@ -223,7 +223,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.410.9 Mac T-Input starts in English; Android themed icons show the three planets
 > v2.410.10 Rename T-Agent Browser to T-Browser in the page, tcli, the phone browser and the docs; fix the outdated browser extension test
 > v2.411.0 English learning mode: a message written in Chinese gets its English version under it ("In English", with "Ask about it"), and "Say it in English" among its actions
 > v2.411.1 The phone's Recent row is a strip of flat tiles: 4px corners, no fill, a 1px state border, 12px labels (the owner's request)
@@ -243,3 +242,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.415.5 The page's bundle files keep their names from one build to the next and are asked for by content hash through an import map: a release changes far fewer bytes, branches no longer conflict on built files, and only releases commit them.
 > v2.416.0 Claude chat: three editable favourite model and effort combinations at the top of the model menu, synced on every device
 > v2.416.1 The Recent sessions sheet is pulled out of the Recent row in touch input mode: it follows the finger and collapses back into the row
+> v2.416.2 Mac input method: the Chinese or English label stays under the text cursor while a field is active (near the mouse pointer in apps that give no cursor position)

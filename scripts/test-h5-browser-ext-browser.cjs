@@ -186,7 +186,12 @@ async function assertFits(page, label) {
       await page.waitForFunction(() => window.calls.some(call => call.url === '/api/browser-ext'));
       await page.waitForFunction(() => { const node = document.getElementById('h5-browser-ext'); return node && node.hidden; });
       assert.equal(await page.locator('#h5-sec-browser-ext').count(), 0);
-      assert.equal((await extCalls()).length, 1);
+      // The status once for all the parts that read it, and the list of the phones that sync bookmarks (BrowserPhoneApp.jsx, its own route),
+      // which draws nothing and says nothing when an older server has no such route.
+      await page.waitForFunction(() => window.calls.some(call => call.url === '/api/browser-ext/phones'));
+      assert.deepEqual((await extCalls()).map(call => `${call.method} ${call.url}`).sort(), ['GET /api/browser-ext', 'GET /api/browser-ext/phones']);
+      assert.equal(await page.getByText('Phones that sync bookmarks').isVisible(), false);
+      assert.equal((await page.locator('#h5-browser-phones-feedback').allTextContents()).join(''), '');
       assert.deepEqual(errors, []);
       await page.close();
     }

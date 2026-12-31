@@ -256,6 +256,12 @@ module.exports = {
       tests: ['scripts/test-h5-claude-chat-browser.cjs', 'scripts/test-h5-claude-chat-e2e-browser.cjs', 'scripts/test-h5-claude-chat-scroll-browser.cjs', 'scripts/test-h5-claude-chat-open-browser.cjs', 'scripts/test-h5-view-switch-browser.cjs', 'scripts/test-h5-recent-row-browser.cjs', 'scripts/test-h5-chat-state-browser.cjs', 'scripts/test-h5-chat-images-browser.cjs', 'scripts/test-h5-chat-row-browser.cjs', 'scripts/test-h5-chat-files-browser.cjs', 'scripts/test-h5-chat-decisions-browser.cjs', 'scripts/test-h5-chat-browser-approval-browser.cjs', 'scripts/test-h5-chat-sent-pictures-browser.cjs', 'scripts/test-h5-chat-queued-history-browser.cjs', 'scripts/test-h5-chat-reading-help-browser.cjs', 'scripts/test-h5-chat-lines-browser.cjs', 'scripts/test-h5-chat-learn-mode-browser.cjs', 'scripts/test-h5-chat-commands-browser.cjs', 'scripts/test-h5-chat-history-browser.cjs', 'scripts/test-h5-chat-select-browser.cjs', 'scripts/test-h5-chat-phrases-browser.cjs'],
     },
     {
+      // The webview of the VS Code plugin's Git view; its Node side is covered by test/vscode-git*.test.js.
+      name: 'vscode-git',
+      sources: ['plugins/vscode/t-agent-vscode/{git,media}/**'],
+      tests: ['scripts/test-vscode-git-browser.cjs'],
+    },
+    {
       name: 'login-page',
       sources: ['public/login.html', 'public/css/auth.css', 'public/js/auth.js', 'public/js/client-auth.js', 'routes/auth.js', 'lib/login-gate.js', 'services/client-auth.js'],
       tests: ['scripts/test-h5-sign-in-browser.cjs', 'scripts/test-login-handover-browser.cjs', 'scripts/test-h5-passkey-browser.cjs'],

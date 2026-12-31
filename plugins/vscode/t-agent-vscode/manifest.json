@@ -1,6 +1,6 @@
 {
   "name": "t-agent-vscode",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "kind": "vscode",
-  "description": "T-Agent extension for VS Code: Protocol Buffers (.proto) syntax highlighting, and Go to Definition for Java methods from the sources of the workspace. It runs code inside VS Code that only reads .java files."
+  "description": "T-Agent extension for VS Code: a Git view (commit graph, branches, update, pull and compare), Protocol Buffers (.proto) syntax highlighting, and Go to Definition for Java methods. It runs code inside VS Code; the Git view starts git, which may contact your remotes."
 }

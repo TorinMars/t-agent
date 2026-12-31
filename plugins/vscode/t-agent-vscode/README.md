@@ -1,6 +1,6 @@
 # T-Agent for VS Code
 
-A VS Code extension that ships with the T-Agent plugin marketplace (kind `vscode`). It has no dependencies. Since 0.2.0 it has code (the Java feature below) that runs in VS Code's extension host: it only reads files, and makes no network requests, starts no programs, writes nothing and collects nothing.
+A VS Code extension that ships with the T-Agent plugin marketplace (kind `vscode`). It has no dependencies. It has code that runs in VS Code's extension host. The Java feature only reads files. The Git view (since 0.3.0) starts `git`, which changes the repository when you ask it to and contacts your remotes when you Update, Pull or Fetch. The extension collects nothing and loads nothing from the network itself.
 
 ## Features
 
@@ -11,6 +11,24 @@ A VS Code extension that ships with the T-Agent plugin marketplace (kind `vscode
 - Comment toggling (`//`, `/* */`), bracket matching and auto-closing pairs.
 
 Colours come from your theme: the grammar uses standard TextMate scopes (`keyword.control`, `storage.type`, `entity.name.type`, `support.type`, `string.quoted`, `constant.numeric`, `comment`, `variable.other`).
+
+## Git view
+
+Open it from the bottom panel ("T-Agent Git") or with **T-Agent: Show Git**. It has three columns.
+
+- **Branches:** `HEAD`, local branches (the current one first, with incoming `↙` and outgoing `↗` counts), remote branches and tags, with a search box. Click a branch to filter the log; double-click a local branch to check it out.
+- **Log:** a commit graph with ref labels, author and date. Your own commits are bold, merges are dim, commits in `HEAD` are tinted. Filters by text or hash (regex, match case), branch, user, date and path; 500 commits at a time.
+- **Changes:** the files of the selected commit (a click opens a diff; for a merge commit you can pick the parent) and its message, author and branches.
+
+Right-click (or Shift+F10) a branch:
+
+- Local: **Checkout**, **Update** (the current branch fetches and merges its upstream; another branch only fast-forwards), **Compare with Current**.
+- Remote: **Checkout** (creates a tracking branch), **Pull into Current (Merge)**, **Compare with Current**.
+- Tag: **Checkout** (detached `HEAD`), **Compare with Current**.
+
+Compare with Current lists the files that differ; a click shows the selected branch on the left and your working file (editable, uncommitted changes included) on the right. A checkout that local changes would block offers **Stash and Checkout**. A merge with conflicts is left in place, with **Open Source Control** and **Abort Merge**.
+
+There is no push, reset, branch deletion or force option. It uses the `git.path` setting when set. It never asks for a password: a remote that needs one must already be signed in (credential helper or SSH agent). In an untrusted workspace the view is off.
 
 ## Java: Go to Definition
 

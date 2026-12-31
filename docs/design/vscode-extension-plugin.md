@@ -34,9 +34,13 @@ root `manifest.json`, `.install.json`, `.git`, `node_modules`, `*.vsix` and OS f
 than 20 MiB are refused (`VsixError`: `VSIX_*`). `node scripts/build-vsix.js <folder> [--out <file or folder>]` prints the path it wrote. A built `.vsix`
 is never committed.
 
+## The Git view
+
+Since 0.3.0 the extension also has a Git view in the bottom panel (branches, commit graph, update, pull and compare): [vscode-git.md](vscode-git.md). It starts `git`, so the sentence below about the Java part (no child processes) holds for Java only, and `untrustedWorkspaces` is "limited": the Git view is off in an untrusted workspace, Java works.
+
 ## Java: Go to Definition
 
-`main` is `extension.js` (plain CommonJS, no dependencies, no build), activated by the language `java`. It only reads files: no network, no child processes, no writes, no telemetry. `extensionKind` is `workspace`, `untrustedWorkspaces` supported, virtual workspaces not. Setting `tagent.java.definition.enabled` (default on), command `tagent.java.rebuildIndex`. Only sources of the open workspace are read: nothing from Maven, Gradle or the JDK (the owner's choice). The text is English only (a `package.nls.zh-cn.json` would break the repository's rule on where Chinese may be). What resolves and what does not is listed in the extension's `README.md`.
+`main` is `extension.js` (plain CommonJS, no dependencies, no build), activated by the language `java`. It only reads files: no network, no child processes, no writes, no telemetry. `extensionKind` is `workspace`, the Java part works in untrusted workspaces too, virtual workspaces not. Setting `tagent.java.definition.enabled` (default on), command `tagent.java.rebuildIndex`. Only sources of the open workspace are read: nothing from Maven, Gradle or the JDK (the owner's choice). The text is English only (a `package.nls.zh-cn.json` would break the repository's rule on where Chinese may be). What resolves and what does not is listed in the extension's `README.md`.
 
 | File | Part |
 |---|---|

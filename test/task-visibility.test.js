@@ -246,7 +246,12 @@ const REVIEWED_ROUTES = new Set([
 // task or terminal ids, and link tokens only.
 // /browser-remote: names no task of this engine (a linked computer's own session ids, and interrupting one of its sessions only reaches a session that used
 // that link's browser).
-const REVIEWED_MOUNTS = new Set(['/browser-bookmarks', '/update-source', '/clipboard', '/personal-home', '/linked-services', '/browser-remote', '/task-order', '/settings-sync', '/main-settings', '/learn-sync', '/usage-sync', '/usage-sync/time', '/attention-copy', '/mindmap-sync', '/page-state', '/updated-notice', '/device-settings', '/task-move', '/sign-in-handover', '/apps', '/agent-config', '/fs', '/peer-fs', '/exec', '/files', '/mindmaps', '/attention', '/attention/notify-relay', '/oss/files', '/agent-usage', '/browser/workflows', '/remote-adb', '/setting-requests']);
+// /uploaded-files: the uploaded files this computer keeps (routes/files.js `createFilesEngineRouter`, docs/design/upload-local.md): upload, the
+// list of kept files with signed links, one file, the backup's state and "back up now"; link tokens only. A stored file belongs to the person, not to
+// a task (it has no task or terminal id), so there is nothing to filter: a file pasted into a hidden task's terminal is served like any other. A linked
+// service already gets the storage keys of the settings group `oss` and reads any file through /fs, and per-task visibility is no boundary against it
+// (services/task-visibility.js).
+const REVIEWED_MOUNTS = new Set(['/uploaded-files', '/browser-bookmarks', '/update-source', '/clipboard', '/personal-home', '/linked-services', '/browser-remote', '/task-order', '/settings-sync', '/main-settings', '/learn-sync', '/usage-sync', '/usage-sync/time', '/attention-copy', '/mindmap-sync', '/page-state', '/updated-notice', '/device-settings', '/task-move', '/sign-in-handover', '/apps', '/agent-config', '/fs', '/peer-fs', '/exec', '/files', '/mindmaps', '/attention', '/attention/notify-relay', '/oss/files', '/agent-usage', '/browser/workflows', '/remote-adb', '/setting-requests']);
 const GUARDED = /^\/(tasks|terminal-sessions)\/:id(\/|$)/;
 
 test('every /v1 route has been reviewed, and the guard runs before all of them', () => {

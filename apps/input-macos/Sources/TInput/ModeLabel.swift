@@ -41,6 +41,8 @@ final class ModeLabel {
         self.controller = controller
         let new = rules.used(field: ObjectIdentifier(controller).hashValue, pointer: NSEvent.mouseLocation, at: Self.now)
         watchMouse()
+        // A new field waits for its cursor, also when a change of mode asked for a look at once.
+        if new { timer?.invalidate() }
         next(in: new ? ModeLabelRules.settle : ModeLabelRules.follow)
     }
 

@@ -7,6 +7,7 @@ final class AppContext {
     static let shared = AppContext()
 
     let modes = ModeState()
+    var fields = FieldReset()
     let panel = CandidatePanel()
     let voice = VoiceInput()
     private(set) lazy var words = Words()

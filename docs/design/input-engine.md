@@ -38,8 +38,11 @@ Built (phase 3); how to build and check it is in [mac/README.md](../../apps/inpu
   trace). A repeated press keeps the tap with its first time, a press with the same key and event time never starts a second tap, and both Shifts
   cancel until no Shift is held (`ShiftTap.swift`). The right Option key of voice input treats a repeated press the same way (`VoiceKey`), so it does
   not arm while left Option is already held. To read the real order, switch on the `traceShift` trace (apps/input-macos/README.md).
-- A newly started T-Input types **English**, as the Android keyboard does by default (the owner's decision, 2026-12-31). The chosen mode holds while
-  the process runs, across fields and apps, and is not stored. There is no setting for it on the Mac.
+- A newly started T-Input types **English**, as the Android keyboard does by default (the owner's decision, 2026-12-31). The mode goes back to
+  English at every switch of app or text field (the owner's decision, 2026-12-31): a switch by Shift or the menu holds until then, and is not stored.
+  There is no setting for it on the Mac. The signal is InputMethodKit's `activateServer`, one controller per field; the same controller activated again
+  less than 0.5 s after it was left, or without having been left, keeps the mode, since some apps leave and enter a field at once
+  (`FieldReset` in `TInputKit`).
 - A Command shortcut while composing inserts the typed letters first. In a secure field the composing text is dropped and keys pass through.
 - The candidate window is our own dark panel (`IMKCandidates` offers too little control), below the line, above it where there is no room.
 - A small label under the text cursor says the mode all the time a field is typed in ("The mode under the cursor" in [input.md](input.md)).

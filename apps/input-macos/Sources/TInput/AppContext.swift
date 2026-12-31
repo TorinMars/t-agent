@@ -2,7 +2,7 @@ import AppKit
 import TInputKit
 import TInputRime
 
-/// What the whole process shares: the engine, the mode, the candidate window and the input menu.
+/// What the whole process shares: the engine, the mode, the candidate window, the input menu and the label under the cursor.
 final class AppContext {
     static let shared = AppContext()
 
@@ -10,6 +10,7 @@ final class AppContext {
     let panel = CandidatePanel()
     let voice = VoiceInput()
     private(set) lazy var words = Words()
+    private(set) lazy var modeLabel = ModeLabel(modes: modes)
     private(set) lazy var inputMenu = InputMenu(modes: modes)
     private var rime: RimeLibrary?
     /// The controller of the text field being typed in.
@@ -25,7 +26,11 @@ final class AppContext {
     /// Loads librime and compiles the dictionaries in the background. Until that is done,
     /// keys type plain Latin letters.
     func start() {
-        modes.onChange = { [weak self] _ in self?.inputMenu.update() }
+        modes.onChange = { [weak self] _ in
+            self?.inputMenu.update()
+            self?.modeLabel.refresh(after: 0)
+        }
+        voice.onShowingChange = { [weak self] in self?.modeLabel.refresh() }
         do {
             try RimeLibrary.installPatches(from: Self.patches, into: Self.userData)
             rime = try RimeLibrary(sharedData: Self.sharedData, userData: Self.userData)

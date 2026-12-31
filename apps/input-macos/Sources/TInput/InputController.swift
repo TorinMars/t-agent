@@ -19,6 +19,7 @@ final class TInputController: IMKInputController {
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
         guard let event, let client = sender as? IMKTextInput else { return false }
         AppContext.shared.active = self
+        AppContext.shared.modeLabel.used(self)
         if event.type == .flagsChanged {
             traceShift(event, client: client)
             noteMouse(event)
@@ -83,6 +84,7 @@ final class TInputController: IMKInputController {
         guard result.changed else { return }
         let composition = result.composition
         composing = composition != nil
+        AppContext.shared.modeLabel.refresh()
         let preedit = composition?.preedit ?? ""
         let marked = NSAttributedString(string: preedit, attributes: [.underlineStyle: NSUnderlineStyle.single.rawValue])
         client.setMarkedText(marked, selectionRange: NSRange(location: composition?.cursor ?? 0, length: 0),
@@ -122,6 +124,7 @@ final class TInputController: IMKInputController {
         // Keys arrive as on a US keyboard, whatever the person's Latin layout is.
         (sender as? IMKTextInput)?.overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.ABC")
         AppContext.shared.inputMenu.show()
+        AppContext.shared.modeLabel.used(self)
     }
 
     override func deactivateServer(_ sender: Any!) {
@@ -129,6 +132,7 @@ final class TInputController: IMKInputController {
         commitComposition(sender)
         AppContext.shared.panel.hide()
         AppContext.shared.inputMenu.hideSoon()
+        AppContext.shared.modeLabel.left(self)
         super.deactivateServer(sender)
         // Word sync, when one is due: the text field is left, so nothing is being typed.
         composing = false

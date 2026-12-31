@@ -148,3 +148,11 @@ test('one menu bar icon of one size shows the mode while T-Input is the selected
   // The app reads the mode from the checked entry, by T-Input's command ids.
   for (const id of ['mode.pinyin', 'mode.english']) assert.ok(read('apps/macos/InputLink.swift').includes(`"${id}"`), id);
 });
+
+test('the label under the text cursor reads no text from the app and watches mouse events only', () => {
+  const label = read('apps/input-macos/Sources/TInput/ModeLabel.swift');
+  assert.match(label, /chinese \? "\\u\{4E2D\}" : "A"/);
+  assert.doesNotMatch(label, /attributedSubstring|attributedString\(from|client\.string\(|markedRange|length\(\)/);
+  const watched = label.match(/addGlobalMonitorForEvents\(matching: \[([^\]]*)\]/)[1];
+  assert.deepEqual(watched.split(',').map(name => name.trim()), ['.leftMouseDown', '.rightMouseDown', '.otherMouseDown', '.scrollWheel']);
+});

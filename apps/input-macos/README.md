@@ -6,7 +6,7 @@ The macOS input method (InputMethodKit, Swift). Design: [../../docs/design/input
 |---|---|
 | `Sources/TInputKit/` | Key handling and the Chinese/English mode; no engine, no window. |
 | `Sources/TInputRime/`, `Sources/CRime/` | The librime wrapper. |
-| `Sources/TInput/` | The app: input controller, candidate window, the input menu and the mode icon in the menu bar (both in T-Agent.app's item while it runs). |
+| `Sources/TInput/` | The app: input controller, candidate window, the label of the mode under the cursor, the input menu and the mode icon in the menu bar (both in T-Agent.app's item while it runs). |
 | `Sources/rime-check/` | Command-line check of the engine with the shipped data (spike S1). |
 | `Tests/TInputKitTests/` | Unit tests of the key handling. |
 | `Resources/` | `Info.plist` and the English and Chinese texts. |
@@ -23,7 +23,7 @@ apps/input-macos/scripts/build.sh   # apps/input-macos/dist/T-Input.app (also: n
 
 ## The mode
 
-A newly started T-Input types English. A Shift tap (or the menu) switches Chinese and English, and the chosen mode holds while it runs. While T-Input is the selected input source, the menu bar icon says which: T-Agent.app's one icon while it runs, else T-Input's own icon of the same size. "The mode in the menu bar" in [../../docs/design/input.md](../../docs/design/input.md).
+A newly started T-Input types English. A Shift tap (or the menu) switches Chinese and English, and the chosen mode holds while it runs. While T-Input is the selected input source, the menu bar icon says which: T-Agent.app's one icon while it runs, else T-Input's own icon of the same size. "The mode in the menu bar" in [../../docs/design/input.md](../../docs/design/input.md). While a field is typed in, a small label under the text cursor (or by the mouse pointer, when the app gives no cursor position) says it too: "The mode under the cursor" there.
 
 ### Tracing the Shift keys
 
@@ -54,7 +54,7 @@ Installing changes the Mac and **needs the owner's approval**; no script does it
 
 It keeps its compiled dictionaries and learned words in `~/Library/Application Support/T-Input/`.
 
-`apps/input-macos/dist/T-Input.app/Contents/MacOS/TInput --render-candidates <file.png>` draws the candidate window with sample words (also `--render-voice`).
+`apps/input-macos/dist/T-Input.app/Contents/MacOS/TInput --render-candidates <file.png>` draws the candidate window with sample words (also `--render-voice` and `--render-mode-label`).
 
 To replace an installed copy: choose another input method, `killall TInput`, repeat steps 1 and 2.
 

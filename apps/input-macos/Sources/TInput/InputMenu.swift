@@ -21,6 +21,7 @@ final class InputMenu: NSObject, NSMenuDelegate {
     func connect() {
         bridge.onQuery = { [weak self] in self?.changed() }
         bridge.onItemChange = { [weak self] in self?.refreshItem() }
+        bridge.onSelectionChange = { selected in if !selected { AppContext.shared.modeLabel.deselected() } }
         bridge.onCommand = { [weak self] command in
             // Not from inside the notification: a command may open a dialog that waits.
             RunLoop.main.perform(inModes: [.default]) {

@@ -131,6 +131,26 @@ test('the store step fills the store of a real server, keeps three versions, and
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(lines(result), ['Stored 7 release assets in this T-Agent for the linked engines'], result.stdout);
   }
+  // A release that changed neither product: the assets of 1.3.0 go to the store under 1.3.0 (the route takes a product version of the tree).
+  fs.writeFileSync(path.join(tree, 'VERSION.json'), JSON.stringify({ app_version: '1.3.1', android_version: '1.3.0', mesh_version: '1.3.0' }));
+  git('commit', '-qam', 'Release v1.3.1');
+  git('push', '-q', 'origin', 'main');
+  git('fetch', '-q', 'origin');
+  const published = path.join(temp, 'published');
+  fs.mkdirSync(published);
+  for (const [name, bytes] of Object.entries(files)) fs.writeFileSync(path.join(published, name), bytes);
+  const older = path.join(temp, 'fake-gh-older');
+  fs.writeFileSync(older, `#!${process.execPath}
+const fs = require('node:fs');
+const path = require('node:path');
+const [, verb, tag, , pattern] = process.argv.slice(2);
+if (verb === 'view' && tag === 'v1.3.0' && process.argv.includes('--json')) console.log(JSON.stringify({ assets: fs.readdirSync(${JSON.stringify(published)}).map(name => ({ name })) }));
+if (verb === 'download') fs.copyFileSync(path.join(${JSON.stringify(published)}, pattern), path.join(process.argv[process.argv.indexOf('--dir') + 1], pattern));
+`, { mode: 0o755 });
+  const unchanged = await publish({ ...env, RELEASE_GH: older });
+  assert.equal(unchanged.status, 0, unchanged.stderr);
+  assert.deepEqual(lines(unchanged), ['Stored 7 release assets in this T-Agent for the linked engines'], unchanged.stdout);
+
   const store = path.join(data, 'release-store');
   assert.deepEqual(fs.readdirSync(store).sort(), ['1.1.0', '1.2.0', '1.3.0']);
   const snapshot = () => fs.readdirSync(path.join(store, '1.3.0')).sort().map(name => [name, fs.statSync(path.join(store, '1.3.0', name)).size, sha(fs.readFileSync(path.join(store, '1.3.0', name)))]);

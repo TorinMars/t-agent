@@ -18,6 +18,9 @@ final class VoiceCapsule {
     }()
     private var line = NSRect.zero
     private var hiding: DispatchWorkItem?
+    private(set) var isShown = false
+    /// It appeared, changed or went.
+    var onChange: () -> Void = {}
 
     /// Shown at the caret's line from now on.
     func open(at line: NSRect) {
@@ -49,6 +52,8 @@ final class VoiceCapsule {
         hiding?.cancel()
         hiding = nil
         window.orderOut(nil)
+        isShown = false
+        onChange()
     }
 
     private func present(_ content: VoiceCapsuleView.Content) {
@@ -61,6 +66,8 @@ final class VoiceCapsule {
         view.needsDisplay = true
         window.orderFrontRegardless()
         window.invalidateShadow()
+        isShown = true
+        onChange()
     }
 }
 

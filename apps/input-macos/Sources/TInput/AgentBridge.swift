@@ -11,6 +11,8 @@ final class AgentBridge: NSObject {
     var onQuery: () -> Void = {}
     /// The selected input source or the app that shows the merged item changed.
     var onItemChange: () -> Void = {}
+    /// The selected input source changed: whether it is T-Input now.
+    var onSelectionChange: (Bool) -> Void = { _ in }
     var onCommand: (AgentCommand) -> Void = { _ in }
 
     func start() {
@@ -42,6 +44,7 @@ final class AgentBridge: NSObject {
 
     @objc private func selectionChanged(_ note: Notification) {
         readSelection()
+        onSelectionChange(merge.selected)
         onItemChange()
     }
 

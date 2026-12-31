@@ -21,6 +21,13 @@ final class VoiceInput {
     private var holding: DispatchWorkItem?
     private var watching: Timer?
 
+    /// A recording or its last words are under way, or the capsule says something.
+    var showing: Bool { take != nil || capsule.isShown }
+    var onShowingChange: () -> Void {
+        get { capsule.onChange }
+        set { capsule.onChange = newValue }
+    }
+
     /// One recording.
     private final class Take: SpeechListener {
         weak var owner: VoiceInput?

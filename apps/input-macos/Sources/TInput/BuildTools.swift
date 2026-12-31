@@ -37,6 +37,22 @@ enum BuildTools {
         finish(rep.representation(using: .png, properties: [:]), at: file)
     }
 
+    /// Both labels of the mode under the cursor, side by side.
+    static func renderModeLabel(to file: URL) -> Never {
+        let views = [InputMode.chinese, .english].map { mode -> ModeLabelView in
+            let view = ModeLabelView()
+            view.label = ModeLabel.label(mode)
+            view.frame = NSRect(origin: .zero, size: view.fittingSize)
+            return view
+        }
+        let all = NSView(frame: NSRect(x: 0, y: 0, width: views[0].frame.width + views[1].frame.width + 8, height: views[0].frame.height))
+        views[1].frame.origin.x = views[0].frame.width + 8
+        views.forEach(all.addSubview)
+        let rep = bitmap(size: all.bounds.size, scale: 4)
+        all.cacheDisplay(in: all.bounds, to: rep)
+        finish(rep.representation(using: .png, properties: [:]), at: file)
+    }
+
     /// librime from the bundle's Frameworks, its plugins and the bundled data.
     static func selfCheck(userData: URL) -> Never {
         // macOS creates the controller by the name in Info.plist.

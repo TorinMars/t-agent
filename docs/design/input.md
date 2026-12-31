@@ -111,7 +111,7 @@ The input menu icon (`icon.tiff`, 16px at 1x and 2x) is black with alpha only, a
 
 > Code: `StatusMark.swift` (the drawing, the same file in `apps/macos` and `apps/input-macos/Sources/TInput`), `apps/macos/InputLink.swift` and `StatusMenu.swift`, `Sources/TInput/InputMenu.swift` and `AgentBridge.swift`.
 
-One menu bar icon of one size (a square item, an 18 x 18 template image), never any text beside it, and nothing at the text cursor (the owner's decision, 2026-12-30: a mark that is sometimes there and sometimes not is worse than none).
+One menu bar icon of one size (a square item, an 18 x 18 template image), never any text beside it. The mode is also said at the text cursor ("The mode under the cursor" below).
 
 | Selected input source | Icon |
 |---|---|
@@ -124,6 +124,19 @@ One menu bar icon of one size (a square item, an 18 x 18 template image), never 
 - The tooltip and the accessibility label say the mode in words.
 - While no T-Agent.app runs, T-Input has its own item with the same two marks and the input menu, only while it is the selected source; it hides when the app answers. It waits 1 s after its own start for that answer.
 
+### The mode under the cursor
+
+> Code: `Sources/TInputKit/ModeLabelRules.swift` (when, where, how often; unit tested), `Sources/TInput/ModeLabel.swift` (the window, the queries, the timer and the mouse watch).
+
+A small label under the text cursor says U+4E2D or "A" all the time a field is typed in, not only after a switch (the owner's decision, 2026-12-31). It replaces the decision of 2026-12-30 to show nothing there: the bubble of then showed only for a moment and was sometimes missing, so reliability is what this one is built for.
+
+- **When.** While T-Input is the selected input source and a field is active. "Active" starts with `activateServer` or with any event the controller gets, so it also shows when no activation came (right after T-Input restarts). It goes 0.15 s after the field is left, so that moving between fields does not blink.
+- **Hidden** under Secure Event Input (password fields), while letters are composed (the candidate window is there), while voice input runs or its capsule shows, and while another input source is selected.
+- **Where.** Just under the cursor's line at the cursor's x, above the line where there is no room below (as the candidate window). The app is asked with `attributes(forCharacterIndex:lineHeightRectangle:)`, and when that rectangle is not usable with `selectedRange()` and `firstRect(forCharacterRange:actualRange:)`. No text is ever read.
+- **No usable rectangle** (the owner's choice): the label stands below and to the right of the mouse pointer, where the pointer was when the field became active or was last clicked; it does not follow the pointer's movement. A field that gave a rectangle before keeps that position when one query fails.
+- **Following the cursor.** The input method is not told when a click or a scroll moves it, so the app is asked again shortly after each event of the controller and after each mouse click and scroll (a global monitor of mouse events only, which needs no permission), and every 0.2 s, every 1 s after 10 s without input. No timer and no monitor while no field is active.
+- **Look.** 19 px high, 11.5 pt, in the candidate window's dark look and slightly translucent; no focus, no clicks, on all spaces and over full screen apps, no motion. A mode change shows at once. `T-Input --render-mode-label <file.png>` draws it.
+
 ### One menu bar item with T-Agent.app
 
 > Code: `Sources/TInputKit/AgentLink.swift` (names, command ids, the entries, when the own item shows), `Sources/TInput/AgentBridge.swift`, `InputMenu.swift`, `apps/macos/InputLink.swift`.
@@ -135,7 +148,7 @@ The two processes talk on this Mac only, with distributed notifications delivere
 - T-Input says its state (in use, mode, entries, process id) when it starts and at every change; "not in use" comes after 0.3 s, so the section does not come and go between text fields.
 - The app watches T-Input's process; when it ends, the section goes. The app asks for the state when it starts, so a running T-Input is merged without switching input sources. The app answers every state, and T-Input watches the app's process and shows its own item again when it ends.
 - The app reads the mode from the checked entry of the menu, which every version of T-Input sends.
-- Older copies of one side. A new T-Input sends an empty mode mark, so no older app writes text beside its icon. A new app with an older T-Input shows the mode in its icon; a T-Input of 2.409.2 also still shows its bubble at the cursor until it is replaced. An older app with a new T-Input answers, so T-Input hides its item and the mode is not shown until the app is updated.
+- Older copies of one side. A new T-Input sends an empty mode mark, so no older app writes text beside its icon. A new app with an older T-Input shows the mode in its icon; a T-Input of 2.409.2 also still shows its short-lived bubble at the cursor until it is replaced. An older app with a new T-Input answers, so T-Input hides its item and the mode is not shown until the app is updated.
 
 ## Learned words
 

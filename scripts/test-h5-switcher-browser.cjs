@@ -10,6 +10,7 @@
 // A session of another engine (K01) is a row too, and the list is remembered (the shared page state; here, without a server for it, in this browser).
 // A session made through the fan's New session (`addSession(ref, { replaceCurrent: true })`) takes the shown session's place in the list: the old entry is
 // forgotten (a tombstone in the shared page state), the new one is first, and a failed or cancelled creation, or the "+" of a row, removes nothing.
+// On a phone a close by a finger or Back leaves no focus outline on the title and no field focused; a hardware keyboard's close keeps the focus there.
 // H5_SHOT_DIR=<dir> saves screenshots there.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -394,6 +395,83 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       await waitClosed(page);
       await page.setViewportSize({ width: 390, height: 844 });
       assert.deepEqual(errors, [], 'no page errors on the phone');
+      await context.close();
+    }
+
+    // ── A finger leaves no focus box on the title; a hardware keyboard keeps it (the owner's report) ──
+    {
+      const { context, page, errors } = await openPage(browser, { width: 390, height: 844 }, { touch: true });
+      await page.locator('#h5-tasks').waitFor({ state: 'visible' });
+      await page.evaluate(() => window.H5UI.actions.closeTasks());
+      await visitAll(page);
+      const cdp = await context.newCDPSession(page);
+      await page.locator('#h5-recent-row').waitFor();
+      // The upward swipe on the Recent row, then the sheet at rest.
+      const pull = async () => {
+        await page.waitForFunction(() => !document.querySelector('.MuiModal-root:not(.MuiModal-hidden)'));
+        await settled(page);
+        const row = await page.locator('#h5-recent-row').boundingBox();
+        const y = row.y + 20;
+        await touchSwipe(page, cdp, { x: 360, y }, { x: 360, y: y - 260 });
+        await switcher(page).waitFor();
+        await page.waitForFunction(() => window.H5UI.get().switcher && !window.H5UI.get().switcher.pull);
+        await settled(page);
+      };
+      const title = () => page.evaluate(() => {
+        const node = document.getElementById('h5-title-switch');
+        return { visible: node.classList.contains('Mui-focusVisible'), outline: getComputedStyle(node).outlineStyle, focused: document.activeElement === node };
+      });
+      const clean = async what => {
+        await waitClosed(page);
+        await settled(page);
+        assert.deepEqual(await title(), { visible: false, outline: 'none', focused: false }, `${what}: no box on the title`);
+        assert.equal(await page.evaluate(() => Boolean(document.activeElement && document.activeElement.matches('input, textarea, [contenteditable="true"]'))), false, `${what}: no field takes the focus, so no keyboard opens`);
+      };
+      await pull();
+      const handle = await page.locator('#h5-switcher .h5-switcher-handle').boundingBox();
+      await touchSwipe(page, cdp, { x: 195, y: handle.y + 6 }, { x: 195, y: handle.y + 260 });
+      await clean('a swipe down');
+      await pull();
+      await page.touchscreen.tap(195, 60);
+      await clean('a tap on the scrim');
+      await pull();
+      await page.waitForFunction(() => history.state && history.state.h5Layer >= 1);
+      await page.goBack();
+      await clean('Back');
+      await pull();
+      await page.locator('#h5-switcher .h5-recent-row[data-current="true"] .h5-recent-main').tap();
+      await clean('a tap on the current row');
+      await pull();
+      await page.locator('#h5-switcher .h5-recent-row[data-key="local|2|d1"] .h5-recent-main').tap();
+      await waitShown(page, 'Write docs', 'd1');
+      await clean('a tap on another row');
+      await pull();
+      await page.locator('#h5-switcher .h5-recent-row[data-key="local|1|default"] .h5-recent-remove').tap();
+      await page.waitForFunction(() => !document.querySelector('#h5-switcher .h5-recent-row[data-key="local|1|default"]'));
+      await page.touchscreen.tap(195, 60);
+      await clean('removing a row, then closing');
+      // A hardware keyboard: Escape and Enter give the focus, and its outline, to the title. A finger that opened it does not change that.
+      await page.evaluate(() => window.H5UI.set({ hasKeyboard: true }));
+      const shortcut = await page.evaluate(() => (/Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '') ? 'Meta+j' : 'Control+Shift+J'));
+      for (const [key, open] of [['Escape', 'shortcut'], ['Enter', 'shortcut'], ['Escape', 'swipe']]) {
+        if (open === 'swipe') await pull();
+        else {
+          await page.keyboard.press(shortcut);
+          await switcher(page).waitFor();
+          await settled(page);
+        }
+        await page.keyboard.press(key);
+        await waitClosed(page);
+        await settled(page);
+        assert.deepEqual(await title(), { visible: true, outline: 'solid', focused: true }, `${key} after ${open}: the title keeps a visible focus`);
+      }
+      // Opened by the keys, closed by a finger: no box.
+      await page.keyboard.press(shortcut);
+      await switcher(page).waitFor();
+      await settled(page);
+      await page.touchscreen.tap(195, 60);
+      await clean('the shortcut, then a tap on the scrim');
+      assert.deepEqual(errors, [], 'no page errors');
       await context.close();
     }
 

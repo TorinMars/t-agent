@@ -138,16 +138,24 @@ function OpenSwitcher({ ui, switcher, closing, collapses, onGone }) {
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const leaving = useRef(false);
+  const byKey = useRef(false); // the last thing done to the sheet was a key that closes it (a finger on the sheet or its scrim clears it)
   // "Next session that needs you · <name>": the session that has waited longest (waiting.mjs); it opens that session.
   const next = nextWaitingRow({ terminalActivity: state.terminalActivity, shownTarget: state.shownTarget, waitSince: state.waitSince, recent: state.recent, waitNames: state.waitNames });
   useEffect(() => { if (next && !next.name && ui.actions.nameWaiting) void ui.actions.nameWaiting(next); }, [next && next.key, next && next.name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const close = () => ui.actions.closeSwitcher();
+  // The focus as the sheet goes. Touch input mode closed by a finger (or Back): the focus leaves the sheet and goes nowhere, so no outline is drawn on the
+  // title and no phone keyboard opens. With a pointer or a hardware keyboard it goes to the opener.
+  const leaveFocus = () => {
+    if (!touch || byKey.current) { opener()?.focus({ preventScroll: true }); return; }
+    const active = document.activeElement;
+    if (active && rootRef.current?.contains(active)) active.blur();
+  };
   const choose = index => {
     const row = rows[index];
     if (!row || leaving.current) { if (!row) close(); return; }
     leaving.current = true;
-    opener()?.focus({ preventScroll: true }); // the focus leaves the sheet before it goes (the terminal may take it next)
+    leaveFocus(); // the focus leaves the sheet before it goes (the terminal may take it next)
     if (!row.current) ui.actions.openRow(row.ref, { kind: 'terminal', id: row.terminalId });
     close();
   };
@@ -163,9 +171,10 @@ function OpenSwitcher({ ui, switcher, closing, collapses, onGone }) {
   useEffect(() => {
     if (switcher.press === pressSeen.current) return;
     pressSeen.current = switcher.press;
+    byKey.current = true; // in touch input mode only Cmd/Ctrl+J presses again
     choose(pressTarget(selectedRef.current, { touched: moved.current, touch, rows }));
   });
-  // The focus: onto the selected row when it opens and as the selection moves; back to the switch button when it closes (unless something else, the
+  // The focus: onto the selected row when it opens and as the selection moves; `leaveFocus` when it closes (unless something else, the
   // terminal after a switch, has taken it already). The selected row scrolls into view inside the list only (`showRow`): `scrollIntoView` scrolls every
   // box around the row, and while the sheet rises it is still below its place, so the box that holds the sheet was scrolled to reach the row; the sheet
   // then rose past its place and jumped back when the motion ended ("The sheet rises without a jump" in docs/design/session-switcher.md).
@@ -183,7 +192,7 @@ function OpenSwitcher({ ui, switcher, closing, collapses, onGone }) {
     gaveBack.current = true;
     const active = document.activeElement;
     const root = rootRef.current;
-    if (!active || active === document.body || (root && root.contains(active))) opener()?.focus({ preventScroll: true });
+    if (!active || active === document.body || (root && root.contains(active))) leaveFocus();
   };
   useLayoutEffect(() => giveFocusBack, []); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => { if (closing) giveFocusBack(); }, [closing]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -206,6 +215,7 @@ function OpenSwitcher({ ui, switcher, closing, collapses, onGone }) {
   const maxHeight = Math.max(160, Math.min(area.height, Math.round(window.innerHeight * SHEET_SHARE)));
 
   const onKeyDown = event => {
+    if (event.key === 'Escape' || event.key === 'Enter' || event.key === ' ') byKey.current = true;
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); return; }
     if (event.key === 'Tab') { event.preventDefault(); return; } // one stop: the selected row (a modal keeps the focus)
     if (leaving.current || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -269,7 +279,7 @@ function OpenSwitcher({ ui, switcher, closing, collapses, onGone }) {
     <Box
       ref={rootRef} id="h5-switcher" className="h5-switcher" role="dialog" aria-modal="true" aria-label={t('Recent sessions')} tabIndex={-1}
       data-phase={closing ? 'closing' : pull ? 'pull' : 'open'} inert={closing}
-      data-layout={touch ? 'touch' : 'pointer'} onKeyDown={onKeyDown}
+      data-layout={touch ? 'touch' : 'pointer'} onKeyDown={onKeyDown} onPointerDownCapture={() => { byKey.current = false; }}
       // `clip`, not only `hidden`: a hidden box can still be scrolled (a focus, a scroll into view), and the sheet below its place while it rises gives it
       // something to scroll to; a clipped box has no scroll position at all.
       sx={{ position: 'fixed', left: area.left, top: area.top, width: area.width, height: area.height, zIndex: 1100, overflow: 'hidden', '@supports (overflow: clip)': { overflow: 'clip' }, outline: 'none', color: 'text.primary', ...(closing ? { pointerEvents: 'none' } : null) }}

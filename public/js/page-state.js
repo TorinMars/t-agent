@@ -197,7 +197,25 @@
   // Every codec needs this page's own instance id (it names this machine's tasks).
   const canCode = sources => (Array.isArray(sources) ? sources : []).some(from => from.key === 'local' && from.instanceId);
 
-  const pure = { idOf, sourceOf, toShared, toPage, recentForPage, CODECS, MOVED };
+  // ---- Quick phrases (pure; "Quick phrases" in docs/design/claude-chat-composer.md): { id, text, instance, task, order }, `task` empty: all sessions.
+  const sameScope = (x, y) => (x.instance || '') === (y.instance || '') && String(x.task || '') === String(y.task || '');
+  const sortPhrases = list => [...list].sort((x, y) => (x.order - y.order) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+  // The new `order` that moves one phrase within its group (the same scope): `where` is 'up', 'down', 'top', 'bottom' or a position from 1. Only the
+  // moved phrase changes, so two devices that move different phrases keep both. null when it stays where it is.
+  function phraseOrder(list, id, where) {
+    const own = (list || []).find(entry => entry.id === id);
+    if (!own) return null;
+    const group = sortPhrases(list.filter(entry => sameScope(entry, own)));
+    const from = group.findIndex(entry => entry.id === id);
+    const to = Math.max(0, Math.min(group.length - 1, where === 'up' ? from - 1 : where === 'down' ? from + 1 : where === 'top' ? 0 : where === 'bottom' ? group.length - 1 : Number(where) - 1));
+    if (!Number.isInteger(to) || to === from) return null;
+    const rest = group.filter(entry => entry.id !== id);
+    if (to === 0) return rest[0].order - 1;
+    if (to >= rest.length) return rest[rest.length - 1].order + 1;
+    return (rest[to - 1].order + rest[to].order) / 2;
+  }
+
+  const pure = { idOf, sourceOf, toShared, toPage, recentForPage, sameScope, sortPhrases, phraseOrder, CODECS, MOVED };
   if (typeof module !== 'undefined' && module.exports) { module.exports = pure; return; }
 
   // ---- Storage of this browser (guarded: private mode or blocked storage only loses the cache) ----
@@ -206,8 +224,8 @@
   const local = { get: key => keysOf.get(key), set: (key, value) => keysOf.set(key, value) };
   const readJson = key => { try { return JSON.parse(local.get(key) || 'null'); } catch { return null; } };
 
-  const empty = () => ({ recent: {}, keys: {} });
-  let state = { recent: [], keys: {} }; // the last answer of the server
+  const empty = () => ({ recent: {}, keys: {}, phrases: {} });
+  let state = { recent: [], keys: {}, phrases: [] }; // the last answer of the server
   let pending = empty(); // changes the server has not taken: recent by id, keys by name
   let imports = empty(); // what this browser kept before the feature, sent once
   let localRecent = {}; // the entries of devices without an instance id: this browser only
@@ -221,7 +239,7 @@
     if (!cache || cache.v !== 1) return;
     if (cache.state && Array.isArray(cache.state.recent) && cache.state.keys && typeof cache.state.keys === 'object') state = cache.state;
     // The changes a page of this browser had not sent yet are sent by the next page that loads.
-    if (cache.pending && cache.pending.recent && cache.pending.keys) pending = cache.pending;
+    if (cache.pending && cache.pending.recent && cache.pending.keys) pending = { ...cache.pending, phrases: cache.pending.phrases || {} };
     if (cache.imports && cache.imports.recent && cache.imports.keys) imports = cache.imports;
     if (cache.local && typeof cache.local === 'object') localRecent = cache.local;
     if (Array.isArray(cache.sources)) sources = cache.sources;
@@ -248,6 +266,13 @@
     for (const [id, entry] of Object.entries(pending.recent)) { if (entry.gone) byId.delete(id); else byId.set(id, entry); }
     for (const [id, entry] of Object.entries(localRecent)) byId.set(id, entry);
     return [...byId.values()].sort(byUse);
+  }
+
+  // The quick phrases: the server's list with the changes not taken yet on top.
+  function phrases() {
+    const byId = new Map((state.phrases || []).map(entry => [entry.id, entry]));
+    for (const [id, entry] of Object.entries(pending.phrases)) { if (entry.gone) byId.delete(id); else byId.set(id, entry); }
+    return sortPhrases([...byId.values()]);
   }
 
   const emit = (what = null) => { for (const listener of listeners) { try { listener(what); } catch { /* one listener never stops the others */ } } };
@@ -292,7 +317,7 @@
     if (Number.isSafeInteger(given) && given < version) return true; // taken (a change sent is in it), but older than what this page shows
     if (Number.isSafeInteger(given)) version = given;
     answered = true;
-    state = { recent: answer.recent, keys: answer.keys };
+    state = { recent: answer.recent, keys: answer.keys, phrases: Array.isArray(answer.phrases) ? answer.phrases : [] };
     moves = Array.isArray(answer.moves) ? answer.moves : []; // tasks moved to another engine (services/task-move.js), newest first
     peers = Array.isArray(answer.peers) ? answer.peers : [];
     supported = true;
@@ -334,7 +359,7 @@
     emit(null);
     return true;
   }
-  const dirty = () => Boolean(pending.clear) || Object.keys(pending.recent).length + Object.keys(pending.keys).length + Object.keys(imports.recent).length + Object.keys(imports.keys).length > 0;
+  const dirty = () => Boolean(pending.clear) || Object.keys(pending.recent).length + Object.keys(pending.keys).length + Object.keys(pending.phrases).length + Object.keys(imports.recent).length + Object.keys(imports.keys).length > 0;
   let timer = null;
   let sending = null;
   let failures = 0;
@@ -345,9 +370,10 @@
   async function send({ keepalive = false } = {}) {
     if (supported === false || !dirty()) return;
     if (sending) { if (!keepalive) { await sending; schedule(); } return; }
-    const sent = { recent: { ...pending.recent }, keys: { ...pending.keys }, clear: pending.clear || 0 };
+    const sent = { recent: { ...pending.recent }, keys: { ...pending.keys }, phrases: { ...pending.phrases }, clear: pending.clear || 0 };
     const sentImports = { recent: { ...imports.recent }, keys: { ...imports.keys } };
     const body = { recent: Object.values(sent.recent), keys: sent.keys };
+    if (Object.keys(sent.phrases).length) body.phrases = Object.values(sent.phrases);
     if (sent.clear) body.clear = true;
     if (Object.keys(sentImports.recent).length || Object.keys(sentImports.keys).length) body.import = { recent: Object.values(sentImports.recent), keys: sentImports.keys };
     sending = (async () => {
@@ -367,6 +393,7 @@
       // What was sent is taken; a change made meanwhile (another value under the same name) stays.
       for (const [id, entry] of Object.entries(sent.recent)) if (pending.recent[id] === entry) delete pending.recent[id];
       for (const [name, entry] of Object.entries(sent.keys)) if (has(pending.keys, name) && pending.keys[name] === entry) delete pending.keys[name];
+      for (const [id, entry] of Object.entries(sent.phrases)) if (pending.phrases[id] === entry) delete pending.phrases[id];
       if (sent.clear && pending.clear === sent.clear) delete pending.clear; // a second clear meanwhile is sent next
       for (const id of Object.keys(sentImports.recent)) delete imports.recent[id];
       for (const name of Object.keys(sentImports.keys)) delete imports.keys[name];
@@ -384,6 +411,19 @@
     pending.keys[name] = shared;
     writeCache();
     emit([name]);
+    schedule();
+  }
+  // Quick phrases: changed entries ({ id, text, instance, task, order } or { id, gone: true }). The caller keeps to the limit (100 phrases).
+  function changePhrases(changes) {
+    let changed = false;
+    for (const entry of Array.isArray(changes) ? changes : []) {
+      if (!entry || !entry.id) continue;
+      pending.phrases[entry.id] = entry.gone ? { id: entry.id, gone: true } : { id: entry.id, text: entry.text, instance: entry.instance || '', task: entry.task || '', order: entry.order };
+      changed = true;
+    }
+    if (!changed) return;
+    writeCache();
+    emit(['phrases']);
     schedule();
   }
   // The localStorage-like door of the moved keys: the browser's key is written at once (the cache), the server's value follows.
@@ -509,7 +549,7 @@
   load();
 
   root.TAPageState = {
-    ...pure, store, get: value, set, importKey, recent, noteRecent, clearRecent, importRecent, setSources, load, send, pushed,
+    ...pure, store, get: value, set, importKey, recent, phrases, changePhrases, noteRecent, clearRecent, importRecent, setSources, load, send, pushed,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     supported: () => supported,
     answered: () => answered,

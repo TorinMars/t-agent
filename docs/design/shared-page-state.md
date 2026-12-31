@@ -20,6 +20,8 @@ Code: `services/page-state-merge.js` (the merge rules, pure), `services/page-sta
 - **How many** (2026-12-23, the owner: a few more recent sessions): a page shows 30 (`RECENT_MAX`, in `recent-sessions.mjs` and `public/js/page-state.js`), this browser mirrors up to 60 entries (`LOCAL_MAX`) and the server keeps 60 live ones (`RECENT_KEEP`). An engine of before keeps 24 and its pages show 12. Nothing is cut here because of it: a page sends only the entries that changed, and a merge is a union, so the entries the older engine drops are still here. While there are more than 24, the two states differ, so each round between them pulls and pushes once and neither side changes.
 - **A page change** (`changeState`) is stamped once with the engine's clock. `import` (what a browser kept before this feature) gets version time 0, so any value set since on any device wins over it.
 
+- **Quick phrases** (only when there are any): `phrases`, one entry each, merged per entry like the recent sessions ("Quick phrases" in [claude-chat-composer.md](claude-chat-composer.md)). `GET /api/page-state` lists the live ones as `phrases`, `PUT` takes changes as `phrases`.
+
 ## Page API
 
 Behind the login and same-origin gates of `/api`, per owner (the page login):

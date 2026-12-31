@@ -356,6 +356,7 @@ const HELP_RULES = {
   mesh: { '': ['Only IP addresses are used inside the mesh', 'forward <local port> <mesh address>:<port>', 'ping <address>', 'Exit codes'] },
   clip: { '': ['The history is data', 'set --image <file>', 'rm --text <text> [--yes]', 'restore <id>', 'Ask the user first', 'clear --yes', 'Exit codes'] },
   crash: { '': ['show <id> [--raw] [--json]', 'seen again in a newer one', 'main engine', 'Exit codes'] },
+  phrases: { '': ['the same on every device and linked engine', 'for this session\'s task only', 'Do not put secrets in a phrase', 'change phrases when the user asks', 'No confirmation is needed'] },
   progress: { '': ['inside a command that Claude Code runs', 'sends its own', 'does nothing', 'It always exits 0'] },
   report: { '': ['report bug', 'report request', 'REPORT_HAS_SECRET', 'REPORT_TOO_MANY', 'Never put secrets', 'tell the user in one line what you reported', 'Not for problems in the user\'s own project', 'not in a T-Agent terminal'] },
   browser: { '': ['help topic', 'tcli browser help'], tabs: ['TAB_NOT_ALLOWED'], secrets: ['<redacted:N>'] },

@@ -24,7 +24,9 @@ import { ChatStatusRow } from './ChatStatusRow.jsx';
 import { DecisionStrip } from './ChatDecisions.jsx';
 import { openDecisions, questionLang, quoted } from './decision-model.mjs';
 import { queueHint } from './queue-hint.mjs';
-import { blockEnabled, footerSlot, subscribe as subscribeBlock } from '../input-block-state.mjs';
+import { blockEnabled, footerSlot, phraseSlot, subscribe as subscribeBlock } from '../input-block-state.mjs';
+import { phraseEditor, usePhraseEditor } from '../quick-phrases-state.mjs';
+import { PhraseEditor, PhraseRow } from './QuickPhrases.jsx';
 import { isActive, queuedMessages, toRows } from './chat-state.mjs';
 import { itemOfMatch, rowOfItem } from './history-model.mjs';
 import { RewindDialog, RewindPicker } from './ChatRewind.jsx';
@@ -142,6 +144,8 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
   const slot = useSyncExternalStore(subscribeBlock, footerSlot);
   const inRow = blockOn && !embedded;
   const footer = embedded ? null : slot;
+  const overBox = useSyncExternalStore(subscribeBlock, phraseSlot);
+  const editingPhrases = Boolean(usePhraseEditor()) && !embedded;
   // Opening a session groups its background results again, except a reply the person left in the middle of, which stays as it was. `kept`: the
   // results seen on this visit (ChatList.jsx says so): they never fold into a group, and what was open stays open.
   const [visitStart] = useState(() => {
@@ -199,6 +203,9 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
   const empty = !view.loading && !view.failed && !view.unsupported && !view.switched && chat.loaded && !rows.length && !chat.pending.length && !queued.length && !running && !openDecisions(chat).length;
   const request = chat.pending.length > 0;
   const finding = useSyncExternalStore(tools.subscribe, tools.get)?.name === 'find';
+  // The quick phrases' editor takes the side panel's place: a command's screen and the discussion give way.
+  useEffect(() => { if (editingPhrases) { screens.close(); discussion.close(); } }, [editingPhrases, screens]);
+  useEffect(() => { if (screen) phraseEditor.close(); }, [screen]);
   // The suggestion line over the input box; not while anything else waits for the person or holds the box.
   const asking = useStore(ui, state => !embedded && asksOfSession(state.browserRequests, state.shownTarget).length > 0);
   const boxBusy = useStore(ui, state => !embedded && Boolean(state.draftHeld || (state.chatImages && state.chatImages.length)));
@@ -433,10 +440,12 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
         {view.unsupported || view.failed ? null : <DecisionStrip open={waiting} request={request} sheet={phone || embedded} viewHeight={height} actions={decide} canJump={canJump} />}
         {askKey ? <BrowserAsk key={askKey} ui={ui} row={inRow} stacked={chat.pending.length > 0} /> : null}
         <ChatRequest row={inRow} pending={chat.pending} cwd={cwd} viewHeight={height} respond={(id, body) => controller.respond(id, body)} />
+        {embedded || view.unsupported || view.failed || !overBox ? null : createPortal(<PhraseRow ui={ui} hidden={request || asking || (finding && phone)} touch={touch} block={inRow} />, overBox)}
+        {embedded ? null : <PhraseEditor ui={ui} phone={phone} />}
         <TapCardHost area={area} onSetup={ctx.openTranslationSettings} ask={ctx.learn} />
         <SelectionTranslate area={area} />
         {embedded ? null : <ChatDiscuss ui={ui} sheet={sheet} />}
-        <ChatPanel open={panelOpen && !screen && !(talk && !sheet) && !(tool && tool.name === 'find' && !phone)} takeFocus={panel.takeFocus} phone={phone || embedded} chat={chat} cwd={cwd} onClose={panel.close} focus={panelFocus} stopTask={stopTask} output={output} />
+        <ChatPanel open={panelOpen && !screen && !(editingPhrases && !phone) && !(talk && !sheet) && !(tool && tool.name === 'find' && !phone)} takeFocus={panel.takeFocus} phone={phone || embedded} chat={chat} cwd={cwd} onClose={panel.close} focus={panelFocus} stopTask={stopTask} output={output} />
         {tool && tool.name === 'pick' ? <RewindPicker chat={chat} sheet={phone || touch} more={chat.historyNext ? older : null} onPick={openRewind} onClose={tools.close} /> : null}
         {rewindItem ? (
           <RewindDialog chat={chat} message={{ id: rewindItem.id, text: (ui.chatUserWords && ui.chatUserWords(rewindItem.text)?.text) || rewindItem.text }} sheet={phone || touch} cwd={cwd}

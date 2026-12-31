@@ -581,3 +581,25 @@ test('a session switched back to the terminal says so explicitly: it beats the o
   assert.equal(pageSide.toPage(shared, sources).ui, 'terminal');
   assert.equal(pageSide.toShared({ sourceKey: 'local', taskId: 3, terminalId: 's1', agent: null, ui: 'terminal' }, sources).ui, undefined);
 });
+
+test('two linked engines: quick phrases merge per entry (adds and a delete on both sides at once), travel to the page and skip a hidden task', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']], denied: { B: [{ task: 9, from: 'A' }] } });
+  const put = (side, ...phrases) => side.page('PUT', { phrases });
+  const texts = async side => ((await side.page('GET')).body.phrases || []).map(item => item.text);
+  await put(A, { id: 'p-one', text: ZH, instance: '', task: '', order: 1 }, { id: 'p-two', text: 'two', instance: A.instanceId, task: '3', order: 2 });
+  await put(B, { id: 'p-hidden', text: 'private', instance: B.instanceId, task: '9', order: 3 });
+  await A.service.syncAll();
+  assert.deepEqual(await texts(A), [ZH, 'two'], 'the phrase of a task A may not see stays on B');
+  assert.deepEqual(await texts(B), [ZH, 'two', 'private']);
+  // Both change before either syncs: nothing is lost.
+  await put(A, { id: 'p-a', text: 'from A', order: 4 });
+  await put(B, { id: 'p-b', text: 'from B', order: 5 });
+  await put(B, { id: 'p-one', gone: true });
+  await A.service.syncAll();
+  assert.deepEqual(await texts(A), ['two', 'from A', 'from B']);
+  assert.deepEqual((await texts(B)).filter(text => text !== 'private'), ['two', 'from A', 'from B']);
+  // Undo of the delete: the same id again, a later version.
+  await put(A, { id: 'p-one', text: ZH, instance: '', task: '', order: 1 });
+  await A.service.syncAll();
+  assert.equal((await texts(B))[0], ZH);
+});

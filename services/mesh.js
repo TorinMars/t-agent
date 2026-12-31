@@ -279,7 +279,8 @@ function sharedMesh() {
   const download = config.updateCheckEnabled && !dataHome.runningTests();
   const { createMeshBinary } = require('./mesh-binary');
   const { createHub } = require('./mesh-hub');
-  const version = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'VERSION.json'), 'utf8')).app_version;
+  // The release that last built the helper (`mesh_version`), which holds its file.
+  const version = require('../lib/product-version').meshVersion(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'VERSION.json'), 'utf8')));
   const read = () => store.readState(db, STATE_KEY);
   shared = createMesh({
     readValue: read, writeValue: value => store.writeState(db, STATE_KEY, value), dir,

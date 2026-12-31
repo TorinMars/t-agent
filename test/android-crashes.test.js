@@ -16,7 +16,7 @@ process.env.T_AGENT_DATA_DIR = process.env.T_AGENT_DATA_DIR || path.join(root, '
 const servers = [];
 test.after(() => { for (const server of servers) { server.closeAllConnections(); server.close(); } fs.rmSync(root, { recursive: true, force: true }); });
 
-const { createAndroidCrashes, LIMITS } = require('../services/android-crashes');
+const { createAndroidCrashes, releaseDownloader, LIMITS } = require('../services/android-crashes');
 const { createVpnLog } = require('../services/vpn-log');
 const { createCrashRelayRouter } = require('../routes/android-crashes');
 const tcliCrash = require('../scripts/tcli-crash');
@@ -363,4 +363,16 @@ test('tcli crash formats a list and a show without a server', () => {
   const text = tcliCrash.formatShow({ id: 'abcd1234', title: 't', count: 1, first: iso(T0), last: iso(T0), versions: { '2.0.0': 1 }, devices: { P: 1 }, task: null, root: 'r.R', latest: { t: iso(T0), source: 'exit', app: '2.0.0', reason: 'crash', bare: true, stack: '' } });
   assert.match(text, /handler left no record/);
   assert.match(text, /No stack in this record/);
+});
+
+test('the mapping of an app older than the engine comes from the release of the app version: a release that left the app alone holds none', async () => {
+  const asked = [];
+  const download = releaseDownloader({
+    repository: 'o/r', open: version => async (name, onBody) => { asked.push([version, name]); const res = require('node:stream').Readable.from([gz(mappingOf('x.y'))]); return onBody(res); },
+  });
+  const { store } = setup({ download });
+  // The engine is 2.300.0, its phones run the app of 2.275.0 (android_version).
+  const entry = await store.ingest(crashLine({ app: '2.275.0', stack: stackOf('x.y', 3) }));
+  assert.equal(entry.frame, 'local.tagent.android.MusicAdapter.onCreateViewHolder(MusicRows.kt:82)');
+  assert.deepEqual(asked, [['2.275.0', 't-agent-2.275.0-mapping.txt.gz']]);
 });

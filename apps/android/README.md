@@ -346,7 +346,7 @@ node scripts/android-app/build.js --debug   # debug APK
 node scripts/android-app/build.js --test    # only the unit tests
 ```
 
-The version is the T-Agent version: `app_version` of `VERSION.json` is the `versionName`, and the `versionCode` is `major * 1000000 + minor * 1000 + patch`. A release is signed with `signing.properties` when it exists, else with the debug keystore `~/.android/debug.keystore`, so that every build made on one machine installs over the one before it. A phone refuses to update an app signed with another key: uninstall it first then.
+The version is the T-Agent version of the release that last built the app: `android_version` of `VERSION.json` (else `app_version`) is the `versionName`, and the `versionCode` is `major * 1000000 + minor * 1000 + patch`. A release is signed with `signing.properties` when it exists, else with the debug keystore `~/.android/debug.keystore`, so that every build made on one machine installs over the one before it. A phone refuses to update an app signed with another key: uninstall it first then.
 
 The release build runs R8 (the app's own classes kept whole, nothing renamed), removes unused library resources and keeps only English and Chinese (about 26.8 MB, of which the VPN core is 23.5 MB). After Gradle, `build.js` fails a release build that lost a class the manifest or the XML names, a native method's name or one of the app's resources, keeps R8's mapping as `dist/mapping/t-agent-<version>-mapping.txt.gz`, and prints what a phone with the previous build in `dist/` fetches by delta (`docs/design/android-app-delta.md`).
 

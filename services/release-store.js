@@ -52,7 +52,15 @@ function createReleaseStore({ dir, keep = KEEP_VERSIONS } = {}) {
   function prune() {
     let names = [];
     try { names = fs.readdirSync(dir, { withFileTypes: true }).filter(entry => entry.isDirectory() && VERSION.test(entry.name)).map(entry => entry.name); } catch { return; }
-    for (const version of names.sort((a, b) => compareSemver(b, a)).slice(keep)) fs.rmSync(path.join(dir, version), { recursive: true, force: true });
+    // The newest `keep` folders with app assets and the newest `keep` with helper assets (one folder may hold both): a helper that stays at one version for many
+    // releases is not removed by newer apps. A folder with neither (a refused asset left it) stays only while it is among the newest.
+    const versions = names.sort((a, b) => compareSemver(b, a));
+    const holds = (version, prefix) => { try { return fs.readdirSync(path.join(dir, version)).some(name => name.startsWith(prefix)); } catch { return false; } };
+    const apps = versions.filter(version => holds(version, 't-agent-'));
+    const helpers = versions.filter(version => holds(version, 'tagent-mesh-'));
+    const empty = versions.slice(0, keep).filter(version => !apps.includes(version) && !helpers.includes(version));
+    const kept = new Set([...apps.slice(0, keep), ...helpers.slice(0, keep), ...empty]);
+    for (const version of versions.filter(version => !kept.has(version))) fs.rmSync(path.join(dir, version), { recursive: true, force: true });
   }
 
   // Writes the bytes of `stream` as one asset: a temporary file first, renamed once all of it is there.

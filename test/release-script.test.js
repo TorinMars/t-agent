@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { spawnSync, execFileSync } = require('node:child_process');
 
 const script = path.join(__dirname, '..', 'scripts', 'release.js');
 const json = value => `${JSON.stringify(value, null, 2)}\n`;
@@ -80,4 +80,74 @@ test('the 21st note moves the oldest one to an archive that is created; a dry ru
   assert.match(result.stdout, /1\.2\.3 -> 1\.2\.4\nMoved 1 older version note to docs\/versions-archive\.md/);
   assert.deepEqual(notes(dir, 'DESIGN.md'), [...twenty.slice(1), '> v1.2.4 Newest.']);
   assert.deepEqual(notes(dir, archive), [twenty[0]]);
+});
+
+// ---- The product versions (android_version, mesh_version), in a throwaway git repository ----
+
+function productProject() {
+  const dir = project();
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+  const git = (...args) => execFileSync('git', args, { cwd: dir, env, encoding: 'utf8' }).trim();
+  for (const folder of ['android', 'mesh']) fs.mkdirSync(path.join(dir, 'apps', folder), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'apps', 'android', 'README.md'), 'android\n');
+  fs.writeFileSync(path.join(dir, 'apps', 'mesh', 'main.go'), 'package main\n');
+  git('init', '-q', '-b', 'main');
+  const commit = tag => { git('add', '-A'); git('commit', '-qm', tag || 'work'); if (tag) git('tag', tag); };
+  commit('v1.2.3');
+  const versions = () => { const info = read(dir, 'VERSION.json'); return [info.app_version, info.android_version, info.mesh_version]; };
+  const release = (...args) => { const result = run(dir, ...args); assert.equal(result.status, 0, result.stderr); return result.stdout; };
+  const android = text => fs.writeFileSync(path.join(dir, 'apps', 'android', 'README.md'), text);
+  return { dir, git, commit, versions, release, android };
+}
+
+test('the first release with product versions gives an unchanged product the version before the bump, a changed one the new version', () => {
+  const p = productProject();
+  p.android('android, changed\n');
+  p.commit();
+  const out = p.release('patch');
+  assert.deepEqual(p.versions(), ['1.2.4', '1.2.4', '1.2.3']);
+  assert.match(out, /1\.2\.3 -> 1\.2\.4\nAndroid app: 1\.2\.3 -> 1\.2\.4\n {2}apps\/android\/README\.md\nPrivate network helper: unchanged since v1\.2\.3/);
+});
+
+test('later releases keep the version of an unchanged product, however many there are, and raise a changed one', () => {
+  const p = productProject();
+  p.release('patch');
+  assert.deepEqual(p.versions(), ['1.2.4', '1.2.3', '1.2.3'], 'introducing the fields changes nothing');
+  p.commit('v1.2.4');
+  p.release('patch');
+  assert.deepEqual(p.versions(), ['1.2.5', '1.2.3', '1.2.3']);
+  p.commit('v1.2.5');
+  // Uncommitted and untracked files count too.
+  fs.writeFileSync(path.join(p.dir, 'apps', 'mesh', 'new.go'), 'package main\n');
+  const out = p.release('patch');
+  assert.deepEqual(p.versions(), ['1.2.6', '1.2.6', '1.2.6'], 'the APK holds the mesh member, so it changed as well');
+  assert.match(out, /apps\/mesh\/new\.go/);
+});
+
+test('a missing tag counts as changed and says so; --android and --mesh raise a version whatever the sources say; a dry run writes nothing', () => {
+  const p = productProject();
+  const dry = p.release('patch', '--mesh', '--dry-run');
+  assert.match(dry, /Android app: unchanged since v1\.2\.3\nPrivate network helper: 1\.2\.3 -> 1\.2\.4\n {2}raised by --mesh/);
+  assert.equal(read(p.dir, 'VERSION.json').android_version, undefined);
+  p.release('patch', 'A note.', '--mesh');
+  assert.deepEqual(p.versions(), ['1.2.4', '1.2.3', '1.2.4']);
+  assert.match(fs.readFileSync(path.join(p.dir, 'DESIGN.md'), 'utf8'), /> v1\.2\.4 A note\./);
+  p.git('tag', '-d', 'v1.2.3');
+  p.commit('v1.2.4');
+  const out = p.release('patch', '--android');
+  assert.deepEqual(p.versions(), ['1.2.5', '1.2.5', '1.2.4']);
+  assert.match(out, /raised by --android\n {2}counted as changed: there is no tag v1\.2\.3/);
+});
+
+test('git that cannot compare counts as changed and never fails the release; a tree without apps gets no field', () => {
+  const dir = project();
+  fs.mkdirSync(path.join(dir, 'apps', 'android'), { recursive: true });
+  const result = run(dir, 'patch');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(read(dir, 'VERSION.json').android_version, '1.2.4');
+  assert.equal(read(dir, 'VERSION.json').mesh_version, undefined);
+  assert.match(result.stdout, /counted as changed: there is no tag v1\.2\.3/);
+  const plain = project();
+  run(plain, 'patch');
+  assert.deepEqual(Object.keys(read(plain, 'VERSION.json')).filter(key => key.endsWith('_version')), ['app_version', 'api_version', 'schema_version']);
 });

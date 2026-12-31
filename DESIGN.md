@@ -223,7 +223,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.410.3 Chat accepts pictures up to 20 MB and scales large ones down before they reach Claude
 > v2.410.4 New icons for T-Agent and the phone browser
 > v2.410.5 New T-Input app icon on the Mac and Android
 > v2.410.6 All app icons are drawn from the owner's SVG files
@@ -243,3 +242,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.414.0 Phone: swipe right on the session page's content to pull out the task list; the screen's far left is the system's Back again (the Android switch "Left edge opens the task list" is now off by default)
 > v2.415.0 A Git view in the VS Code extension (0.3.0): branch tree, commit graph with filters, changed files, checkout, Update, pull into the current branch, compare with current
 > v2.415.1 Hand-made buttons, rows and links tint while you hold them: the browser's tap flash is off, so they had no press feedback left.
+> v2.415.2 Mac: Shift switches Chinese and English in apps that deliver each modifier change twice (likely VS Code and other Chromium apps); an off-by-default Shift trace

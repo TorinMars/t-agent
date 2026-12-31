@@ -2,10 +2,10 @@ import React from 'react';
 import Box from '@mui/material/Box';
 import { alpha } from '@mui/material/styles';
 import { t } from './common.jsx';
-import { badgeOf } from './agent-backend.mjs';
+import { badgeOf, tagOf } from './agent-backend.mjs';
 import { PRESS } from './theme.mjs';
 
-// The small blue tag of a Claude session that runs on another backend ("DeepSeek", "GLM"; "Tags" in docs/design/agent-backends.md). It is a tag of the
+// The small blue tag of a Claude session that runs on another backend ("DS" for DeepSeek, "GLM"; "Tags" in docs/design/agent-backends.md). It is a tag of the
 // terminal, not a state: it stays after a restart and a resume, and a session on Official has none. It sits after the engine tag in the session header, the
 // column header, the session rows, the Recent rows and the Recent sessions sheet. `backend` is the `backend` of a terminal row or a Recent entry;
 // the colour is the theme's info blue, so it follows the dark and the light theme.
@@ -14,11 +14,12 @@ import { PRESS } from './theme.mjs';
 export const BackendBadge = React.memo(function BackendBadge({ backend, onClick, sx }) {
   const label = badgeOf({ backend });
   if (!label) return null;
+  const tag = tagOf({ backend });
   const press = onClick ? {
     role: 'button', tabIndex: 0, 'aria-label': t('Switch backend'), 'aria-haspopup': 'dialog',
     onClick: event => { event.stopPropagation(); onClick(event); },
     onKeyDown: event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); onClick(event); } },
-  } : null;
+  } : tag !== label ? { role: 'img', 'aria-label': label } : null; // a screen reader hears the full name, not the short tag
   return (
     <Box
       component="span" className="h5-backend-badge" data-backend={label.toLowerCase()} translate="no" title={onClick ? t('Switch backend') : label} {...press}
@@ -36,7 +37,7 @@ export const BackendBadge = React.memo(function BackendBadge({ backend, onClick,
         } : null),
       }), ...(Array.isArray(sx) ? sx : sx ? [sx] : [])]}
     >
-      {label}
+      {tag}
     </Box>
   );
 });

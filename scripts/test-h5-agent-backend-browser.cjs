@@ -294,7 +294,7 @@ async function earlierChecks(t) {
   await t.press(chip('deepseek'));
   await more('Claude');
   await choices.filter({ hasText: 'Official session' }).waitFor(SHORT);
-  assert.equal(await choices.nth(1).locator('.h5-backend-badge').textContent(), 'DeepSeek', `${size}: New Claude session wears the chip's tag`);
+  assert.equal(await choices.nth(1).locator('.h5-backend-badge').textContent(), 'DS', `${size}: New Claude session wears the chip's tag`);
   await t.press(choices.filter({ hasText: 'Back' }));
   await chip('deepseek').waitFor(SHORT);
   assert.deepEqual(await t.checked(), ['deepseek'], `${size}: Back keeps the chip`);

@@ -222,7 +222,7 @@ async function tagChecks(t) {
   if (!(await list.isVisible().catch(() => false))) await press(page.locator('#h5-tasks .h5-task-item', { hasText: 'release-notes' }));
   const dsRow = page.locator('#h5-tasks .h5-terminal-row', { hasText: 'CLAUDE-DS' }).first();
   await dsRow.waitFor(SHORT);
-  assert.equal(await dsRow.locator('.h5-backend-badge').textContent(), 'DeepSeek', `${size}: the task row shows the tag`);
+  assert.equal(await dsRow.locator('.h5-backend-badge').textContent(), 'DS', `${size}: the task row shows the tag`);
   assert.equal(await page.locator('#h5-tasks .h5-terminal-row:has-text("Claude 1") .h5-backend-badge').count(), 0, `${size}: an Anthropic session has none`);
   assert.equal(await page.locator('#h5-tasks .h5-terminal-row:has-text("Terminal 1") .h5-backend-badge').count(), 0, `${size}: a plain terminal has none`);
   await shot(page, `${size}-4-task-rows.png`);
@@ -230,7 +230,7 @@ async function tagChecks(t) {
   await press(dsRow.locator('.h5-terminal-main'));
   await page.waitForFunction(() => (document.getElementById('h5-session-name') || {}).textContent === 'CLAUDE-DS', null, SHORT);
   if (!wide) await page.locator('#h5-tasks').waitFor({ state: 'hidden' });
-  assert.equal(await page.locator('.h5-header .h5-backend-badge').textContent(), 'DeepSeek', `${size}: the session header shows the tag`);
+  assert.equal(await page.locator('.h5-header .h5-backend-badge').textContent(), 'DS', `${size}: the session header shows the tag`);
   assert.equal(await page.locator('.h5-header .h5-backend-badge').getAttribute('data-backend'), 'deepseek');
   await shot(page, `${size}-5-header.png`);
   // Another session: no tag in the header; the Recent tab keeps the tag of the DeepSeek one.
@@ -243,7 +243,9 @@ async function tagChecks(t) {
   await press(page.locator('#h5-tab-recent'));
   const recent = page.locator('.h5-recent-row', { hasText: 'CLAUDE-DS' });
   await recent.waitFor(SHORT);
-  assert.equal(await recent.locator('.h5-backend-badge').textContent(), 'DeepSeek', `${size}: the Recent row shows the tag`);
+  assert.equal(await recent.locator('.h5-backend-badge').textContent(), 'DS', `${size}: the Recent row shows the tag`);
+  assert.equal(await recent.locator('.h5-backend-badge').getAttribute('aria-label'), 'DeepSeek', `${size}: a screen reader hears the full name`);
+  assert.equal(await recent.locator('.h5-backend-badge').getAttribute('title'), 'DeepSeek', `${size}: and the tooltip says it`);
   assert.equal(await page.locator('.h5-recent-row:has-text("Claude 1") .h5-backend-badge').count(), 0, `${size}: and the Anthropic row does not`);
   await shot(page, `${size}-6-recent.png`);
   await press(page.locator('#h5-tab-tasks'));

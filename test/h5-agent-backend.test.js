@@ -8,11 +8,14 @@ const load = () => import(pathToFileURL(path.join(__dirname, '..', 'scripts', 'h
 const loadOld = () => import(pathToFileURL(path.join(__dirname, '..', 'scripts', 'h5-shell', 'claude-backend.mjs')).href);
 
 test('a row names a backend for any agent and any known id; Official and unknown ids name none', async () => {
-  const { backendOf, badgeOf, CHOICES } = await load();
+  const { backendOf, badgeOf, tagOf, CHOICES } = await load();
   assert.deepEqual([...CHOICES], ['official', 'deepseek', 'glm']);
   assert.equal(backendOf({ backend: 'glm', agent: 'claude' }), 'glm');
   assert.equal(badgeOf({ backend: 'glm' }), 'GLM');
   assert.equal(badgeOf({ backend: 'deepseek' }), 'DeepSeek');
+  assert.equal(tagOf({ backend: 'deepseek' }), 'DS');
+  assert.equal(tagOf({ backend: 'glm' }), 'GLM');
+  assert.equal(tagOf({ backend: 'official' }), '');
   for (const row of [null, undefined, {}, { backend: 'official' }, { backend: 'other' }, { backend: null }, { backend: 5 }, { backend: 'toString' }]) { assert.equal(backendOf(row), null); assert.equal(badgeOf(row), ''); }
 });
 

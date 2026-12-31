@@ -70,12 +70,16 @@ remove and the card that grew into the page.
   keyboard selection.
 - **Choosing**: a tap or click on a row or Enter on the selected row opens that session (`ui.actions.openRow`, the
   task list's path; other engines too) and closes the sheet; the current session's row only closes it, so in touch input mode Enter right after opening only
-  closes. Another press of an opener is as in "Opening": in touch input mode it still goes to the previous session (the owner's decision, 2026-12-25). The focus goes to the button first, so on a
+  closes. Another press of an opener is as in "Opening": in touch input mode it still goes to the previous session (the owner's decision, 2026-12-25). The focus leaves the sheet first ("Where the focus goes" below), so on a
   computer the terminal takes it as after any switch.
 - **Closing without switching**: a tap or click on the scrim, Escape, the back button (`entry.jsx` names it as a back layer of back.mjs), or on a touch
   screen a swipe down on the handle and title (or anywhere on the sheet when the list does not scroll): more than 80px, or a quick flick; a shorter swipe
-  springs back (on the Recent row the swipe ends in the row, "The sheet and the Recent row"). The focus returns to the button. A change of the shown session by another path closes it too. While it is open
+  springs back (on the Recent row the swipe ends in the row, "The sheet and the Recent row"). A change of the shown session by another path closes it too. While it is open
   h5.js sends no typed key to the terminal (`modalOpen`).
+- **Where the focus goes** when the sheet closes, by any way: with a pointer to the Recent button (else a computer's field). In touch input mode it depends on
+  how it was closed (`leaveFocus` in `Switcher.jsx`): by a key of a hardware keyboard (Escape, Enter, Space, another Cmd/Ctrl+J) to the header's title, with
+  its outline; by a finger or Back (swipe down, scrim, a row, after removing rows) nowhere: the focus only leaves the sheet, so no outline stays on the title
+  and no phone keyboard opens (the owner's report, 2026-12-31).
 - **Keys** (a computer; the sheet holds the focus, one Tab stop): Up / Down move the selection and wrap (`moveSelection`), Home / End jump, Enter opens
   the selected row, Delete or Backspace removes it (not the current session; `selectionAfterRemove` hands the selection to the row that took its place),
   Escape closes.

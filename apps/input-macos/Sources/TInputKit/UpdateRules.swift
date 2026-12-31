@@ -8,10 +8,10 @@ public enum UpdateRules {
     /// key on disk, so no build writes it any more.
     public static let hashKey = "TAgentInputSourceHash"
 
-    /// The bundle on disk is this input method, built from other sources than the running process.
-    public static func newerOnDisk(running: String?, disk: [String: Any]?, bundleIdentifier: String?) -> Bool {
+    /// The hash of the bundle on disk when it is this input method, built from other sources than the running process.
+    public static func waiting(running: String?, disk: [String: Any]?, bundleIdentifier: String?) -> String? {
         guard let disk, let bundleIdentifier, disk["CFBundleIdentifier"] as? String == bundleIdentifier,
-              let hash = disk[hashKey] as? String, !hash.isEmpty else { return false }
-        return hash != running
+              let hash = disk[hashKey] as? String, !hash.isEmpty, hash != running else { return nil }
+        return hash
     }
 }

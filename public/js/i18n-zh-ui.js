@@ -3203,7 +3203,7 @@ I18n.add({
   "Version unknown: rebuild it": "版本未知：请重新构建",
   "Rebuilding the app for this version…": "正在为这个版本重新构建应用…",
   "The input method is being updated for this version…": "正在为这个版本更新输入法…",
-  "Updated. The new version starts at your next login. If you restart T-Input sooner, quit and reopen the apps that are open.": "已更新。新版本在下次登录时启用。如果提前重启 T-Input，需要退出并重新打开已经打开的应用。",
+  "Updated. The new version starts at your next login, or sooner with Restart in the notice or menu of the input method. Apps that are open must then be quit and opened again.": "已更新。新版本在下次登录时启用，也可以在输入法的通知或菜单中点“重新启动”提前启用。届时已打开的应用需要退出并重新打开。",
   "App": "应用",
   "Server": "服务",
   "Installed at": "安装位置",

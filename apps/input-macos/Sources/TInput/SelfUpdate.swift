@@ -1,17 +1,11 @@
 import AppKit
 import TInputKit
 
-/// A replaced bundle takes over the next time the input method starts. This ends the process when nothing would be lost,
-/// and offers "Restart to use the new version" meanwhile ("Updating" in docs/design/input.md). Nothing here reads typed text.
+/// A replaced bundle takes over at the next login. Nothing ends this process by itself: apps that are open lose an input method
+/// that was restarted (they type English only until they are quit and opened again). The person may choose the restart in the
+/// input menu, after being told that ("Updating" in docs/design/input.md). Nothing here reads typed text.
 final class SelfUpdate {
     private let running = Bundle.main.object(forInfoDictionaryKey: UpdateRules.hashKey) as? String
-    /// The controllers of the text fields that are in use.
-    private var fields = Set<ObjectIdentifier>()
-    private var timer: Timer?
-
-    func start() {
-        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.exitIfIdle() }
-    }
 
     /// A newer copy is on disk. Read each time: Bundle.main keeps the Info.plist of the running copy.
     var waiting: Bool {
@@ -21,30 +15,22 @@ final class SelfUpdate {
         return UpdateRules.newerOnDisk(running: running, disk: disk, bundleIdentifier: Bundle.main.bundleIdentifier)
     }
 
-    func activated(_ controller: AnyObject) { fields.insert(ObjectIdentifier(controller)) }
-
-    /// A moment later, so that moving between two fields does not count as not in use.
-    func left(_ controller: AnyObject) {
-        fields.remove(ObjectIdentifier(controller))
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.exitIfIdle() }
+    /// The menu item: asks first; then what is composed goes into the field as it is and the process ends.
+    func restartOnRequest() {
+        // Not from inside the menu's action: the question waits for an answer.
+        RunLoop.main.perform(inModes: [.default]) {
+            guard NSApp.modalWindow == nil else { return }
+            AppContext.shared.voice.cancel()
+            AppContext.shared.active?.commitForRestart()
+            let alert = NSAlert()
+            alert.messageText = NSLocalizedString("Restart T-Input now?", comment: "update")
+            alert.informativeText = NSLocalizedString("Apps that are already open can then type English only, until you quit and reopen them. If you do not restart, the new version starts at your next login.", comment: "update")
+            alert.addButton(withTitle: NSLocalizedString("Cancel", comment: "update"))
+            alert.addButton(withTitle: NSLocalizedString("Restart", comment: "update")).hasDestructiveAction = true
+            NSApp.activate(ignoringOtherApps: true)
+            if alert.runModal() == .alertSecondButtonReturn { NSApp.terminate(nil) }
+        }
     }
 
-    func closed(_ controller: AnyObject) { fields.remove(ObjectIdentifier(controller)) }
-
-    private func exitIfIdle() {
-        let context = AppContext.shared
-        guard UpdateRules.mayExit(newer: waiting, active: !fields.isEmpty, composing: context.composing, voice: context.voice.showing,
-                                  dialog: NSApp.modalWindow != nil, busy: context.words.syncing) else { return }
-        NSApp.terminate(nil)
-    }
-
-    /// The menu item: what is composed goes into the field as it is, then the process ends.
-    func restartNow() {
-        AppContext.shared.voice.cancel()
-        AppContext.shared.active?.commitForRestart()
-        // Not from inside the menu's action.
-        DispatchQueue.main.async { NSApp.terminate(nil) }
-    }
-
-    static var menuTitle: String { NSLocalizedString("Restart to use the new version", comment: "input menu") }
+    static var menuTitle: String { NSLocalizedString("Restart to use the new version…", comment: "input menu") }
 }

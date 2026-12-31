@@ -43,7 +43,6 @@ final class AppContext {
             NSLog("T-Input: the engine could not start")
         }
         inputMenu.connect()
-        update.start()
     }
 
     func makeEngine() -> InputEngine { rime?.makeSession() ?? NoEngine() }

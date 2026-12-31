@@ -89,9 +89,7 @@ export function inputAutobuildLine(state) {
   if (state.state === 'failed') return ['error.main', t(`Could not update the input method: ${state.reason || t('Unknown')}`)];
   if (state.state !== 'updated') return null;
   if (!state.restart_needed) return ['success.main', t(`Updated to ${state.version || ''}.`)];
-  return ['success.main', state.self_restart === false
-    ? t('Updated. The new version loads after you switch to another input method.')
-    : t('Updated. The new version loads when T-Input is not in use, or choose “Restart to use the new version” in its input menu.')];
+  return ['success.main', t('Updated. The new version starts at your next login. If you restart T-Input sooner, quit and reopen the apps that are open.')];
 }
 
 export function MacAppSection({ opened }) {

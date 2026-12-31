@@ -20,7 +20,10 @@
 "The speech service has no quota left." = "语音识别额度已用完。";
 "The speech service is busy. Try again later." = "语音识别服务繁忙，请稍后再试。";
 "Speech recognition failed. %@" = "语音识别失败。%@";
-"Restart to use the new version" = "重新启动以使用新版本";
+"Restart to use the new version…" = "重新启动以使用新版本…";
+"Restart T-Input now?" = "现在重新启动 T-Input 吗？";
+"Apps that are already open can then type English only, until you quit and reopen them. If you do not restart, the new version starts at your next login." = "重启后，已经打开的应用只能输入英文，需要退出并重新打开这些应用。不重启的话，新版本会在下次登录时启用。";
+"Restart" = "重新启动";
 "Words" = "词库";
 "Word sync" = "词库同步";
 "Sync now" = "立即同步";

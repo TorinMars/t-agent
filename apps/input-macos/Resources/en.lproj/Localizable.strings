@@ -20,7 +20,10 @@
 "The speech service has no quota left." = "The speech service has no quota left.";
 "The speech service is busy. Try again later." = "The speech service is busy. Try again later.";
 "Speech recognition failed. %@" = "Speech recognition failed. %@";
-"Restart to use the new version" = "Restart to use the new version";
+"Restart to use the new version…" = "Restart to use the new version…";
+"Restart T-Input now?" = "Restart T-Input now?";
+"Apps that are already open can then type English only, until you quit and reopen them. If you do not restart, the new version starts at your next login." = "Apps that are already open can then type English only, until you quit and reopen them. If you do not restart, the new version starts at your next login.";
+"Restart" = "Restart";
 "Words" = "Words";
 "Word sync" = "Word sync";
 "Sync now" = "Sync now";

@@ -1,5 +1,4 @@
 import AppKit
-import Carbon.HIToolbox
 import InputMethodKit
 
 // The T-Input input method. macOS starts it from ~/Library/Input Methods/.
@@ -10,18 +9,8 @@ import InputMethodKit
 //   --render-candidates <file.png>    the candidate window with fixed sample words
 //   --render-voice <file.png>         the voice capsule with fixed sample words
 //   --render-mode-label <file.png>    the two labels under the text cursor
-// And one serves T-Agent's automatic update: --selected-input-source prints "selected" or "not-selected".
 
 let arguments = Array(CommandLine.arguments.dropFirst())
-if arguments == ["--selected-input-source"] {
-    var selected = false
-    if let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
-       let raw = TISGetInputSourceProperty(source, kTISPropertyBundleID) {
-        selected = Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String == Bundle.main.bundleIdentifier
-    }
-    print(selected ? "selected" : "not-selected")
-    exit(0)
-}
 if arguments.count == 2 {
     switch arguments[0] {
     case "--write-icon": BuildTools.writeIcon(to: URL(fileURLWithPath: arguments[1]))

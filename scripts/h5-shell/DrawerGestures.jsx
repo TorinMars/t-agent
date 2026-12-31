@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { SPRING_EASING, SPRING_MS, prefersReducedMotion } from './motion.mjs';
 import { claimGesture, velocityOf } from './sheet-drag.mjs';
-import { appOffset, claimEdge, drawerOffset, inEdge, releaseDrawer, translateXOf } from './drag-model.mjs';
+import { appOffset, claimContent, claimEdge, drawerOffset, inEdge, releaseDrawer, rightOfEdge, translateXOf } from './drag-model.mjs';
 import { phoneViewOf } from './phone-nav.mjs';
 
 // The finger on the Sessions drawer of a phone ("The Sessions drawer follows the finger" in docs/design/page-navigation.md): a swipe from the left
@@ -25,6 +25,12 @@ import { phoneViewOf } from './phone-nav.mjs';
 // way. It is claimed only when the first 6px go mostly sideways to the right, and never starts while text is selected, on a slider, on something that scrolls
 // sideways, or on the voice button or while it listens.
 //
+// A third start, the main one on a phone (the owner's decision, 2026-12-31: the far left stays the system's Back): a swipe to the right that starts on
+// the session's content, right of the strip (`CONTENT`: a terminal in Fit mode, a chat's conversation, a notebook's cells). The person scrolls there, so it
+// is claimed only when the first 6px go right and at least twice as far sideways as up or down (`claimContent`). It never starts on anything that scrolls
+// sideways, at its start or not, on a terminal in Wide mode (its own pan has the sideways drag), while text is selected, in a field or on a slider, on the
+// voice button or while it listens, with anything open over the page, or on what is drawn over or beside the content (it is not inside `CONTENT`).
+//
 // In the Android app with "Left edge opens the task list" on (docs/design/android-edge-drawer.md) the app sets `window.tagentEdge` and the strip starts
 // at 0; a swipe the system took as a Back gesture drives the same drawer through `window.h5EdgeDrawer`.
 
@@ -34,6 +40,12 @@ const DRAWER_WIDTH = 320; // px: the drawer's width on a wide phone, min(320px, 
 const drawerWidth = () => Math.min(DRAWER_WIDTH, window.innerWidth - 56);
 const NO_EDGE = '#h5-mouse-handle, #h5-mouse-ball, #h5-recent-row, [data-no-edge-swipe]'; // the Recent row scrolls sideways and records; a notice is swept sideways
 const ROW_STARTS = '#h5-actions, .h5-chat-statusrow, #h5-chat-footer, #h5-bottom[data-block] #h5-translate, #h5-row-prompt, #h5-bottom[data-block="chat"] .h5-composer';
+// The session's content: where the swipe on the page may start. Only what is inside these counts, so a bar, a pill, a card or a handle that lies over
+// them does not. A terminal counts in Fit mode only (`.h5-wide`: it is wider than the screen and pans itself); `.h5-chat-hello` is a new chat's empty
+// conversation.
+const CONTENT = '#h5-terminal .h5-xterm:not(.h5-wide), #h5-terminal .h5-chat-scroll, #h5-terminal .h5-chat-hello, #h5-notebook .nb-scroll';
+// What keeps its own touch inside the content.
+const NO_CONTENT = `${NO_EDGE}, #h5-voice, [data-voice-mic], textarea, input:not([type="file"]), [contenteditable]:not([contenteditable="false"]), [role="slider"]`;
 
 // The drawer's root, paper and scrim, or null while none is drawn.
 function partsOf() {
@@ -78,13 +90,24 @@ function edgeAllowed(state, target) {
   return !(phoneViewOf(state) === 'sessions' && terminalPanned());
 }
 
+// Is the Sessions page shown with nothing open over it, no text selected (the terminal's own selection too) and nothing listening?
+function quietSession(state) {
+  if (state.wide || state.tasksOpen || phoneViewOf(state) !== 'sessions' || !onlyPages() || document.querySelector('.MuiModal-root:not(.MuiModal-hidden)')) return false;
+  if (String(window.getSelection?.() || '') !== '' || document.querySelector('.h5-xterm:not([hidden]) .xterm-selection > div')) return false;
+  return !document.querySelector('.h5-voice.starting, .h5-voice.listening');
+}
+
 // May a touch on the terminal's icon row or a chat's status line start it?
 function rowAllowed(state, target) {
-  if (state.wide || state.tasksOpen || !(target instanceof Element) || !target.closest(ROW_STARTS)) return false;
-  if (phoneViewOf(state) !== 'sessions' || !onlyPages() || document.querySelector('.MuiModal-root:not(.MuiModal-hidden)')) return false;
-  if (String(window.getSelection?.() || '') !== '') return false;
+  if (!(target instanceof Element) || !target.closest(ROW_STARTS) || !quietSession(state)) return false;
   // (A file input is a button: it lies over its icon.)
-  if (target.closest(`${NO_EDGE}, #h5-voice, [data-voice-mic], textarea:focus, [role="slider"], input:not([type="file"])`) || document.querySelector('.h5-voice.starting, .h5-voice.listening')) return false;
+  if (target.closest(`${NO_EDGE}, #h5-voice, [data-voice-mic], textarea:focus, [role="slider"], input:not([type="file"])`)) return false;
+  return !scrolledSideways(target, { anyScroll: true });
+}
+
+// May a touch on the session's content start it?
+function contentAllowed(state, target) {
+  if (!(target instanceof Element) || !target.closest(CONTENT) || target.closest(NO_CONTENT) || !quietSession(state)) return false;
   return !scrolledSideways(target, { anyScroll: true });
 }
 
@@ -118,7 +141,26 @@ function glide(parts, from) {
 
 export function DrawerGestures({ ui }) {
   useEffect(() => {
-    let g = null; // { kind: 'edge' | 'paper', id, x0, y0, dx, size, offset, current, origin, held, closing, samples, mode, parts, target }
+    let g = null; // { kind: 'edge' | 'paper', content, id, x0, y0, dx, size, offset, current, origin, held, closing, samples, mode, parts, target }
+    // A terminal's output and a reply that is being written replace the text under the finger, and the events of a touch on a node that left the page
+    // reach that node only, never `document`: the node is listened to as well, for that case alone.
+    let watched = null;
+    const unwatch = () => {
+      if (!watched) return;
+      watched.removeEventListener('touchmove', onLostMove);
+      watched.removeEventListener('touchend', onLostEnd);
+      watched.removeEventListener('touchcancel', onLostEnd);
+      watched = null;
+    };
+    const watch = target => {
+      unwatch();
+      watched = target;
+      target.addEventListener('touchmove', onLostMove, { passive: false });
+      target.addEventListener('touchend', onLostEnd);
+      target.addEventListener('touchcancel', onLostEnd);
+    };
+    const onLostMove = event => { if (!event.currentTarget.isConnected) onMove(event); };
+    const onLostEnd = event => { if (!event.currentTarget.isConnected) onEnd(event); };
     // The drawer's parts, once it is drawn (one that has just been opened is found by the next move, or the microtask after it).
     const attach = () => {
       if (!g) return false;
@@ -189,8 +231,11 @@ export function DrawerGestures({ ui }) {
         } else if (g.held) place(parts, offset, size);
         return;
       }
-      if (!(inEdge(touch.clientX, Boolean(appEdge()?.on)) && edgeAllowed(state, target)) && !rowAllowed(state, target)) return;
-      g = { kind: 'edge', id: touch.identifier, x0: touch.clientX, y0: touch.clientY, dx: 0, size: 0, offset: 0, current: 0, origin: 'closed', held: false, closing: false, samples: [], mode: null, parts: null, target };
+      const strip = (inEdge(touch.clientX, Boolean(appEdge()?.on)) && edgeAllowed(state, target)) || rowAllowed(state, target);
+      const content = !strip && rightOfEdge(touch.clientX) && contentAllowed(state, target);
+      if (!strip && !content) return;
+      watch(target);
+      g = { kind: 'edge', content, id: touch.identifier, x0: touch.clientX, y0: touch.clientY, dx: 0, size: 0, offset: 0, current: 0, origin: 'closed', held: false, closing: false, samples: [], mode: null, parts: null, target };
     };
     const onMove = event => {
       if (!g || g.mode === 'native') return;
@@ -199,7 +244,10 @@ export function DrawerGestures({ ui }) {
       g.dx = touch.clientX - g.x0;
       const dy = touch.clientY - g.y0;
       if (!g.mode) {
-        if (g.kind === 'edge') g.mode = claimEdge({ dx: g.dx, dy });
+        if (g.kind === 'edge') {
+          g.mode = (g.content ? claimContent : claimEdge)({ dx: g.dx, dy });
+          if (g.content && g.mode === 'drawer' && !quietSession(ui.get())) g.mode = 'native'; // a long press selected text or opened something meanwhile
+        }
         else if (document.body.classList.contains('h5-task-float-lifted')) g.mode = 'native'; // a row is lifted: the list drag has the finger
         else g.mode = claimGesture({ dx: dy, toward: -g.dx, grip: false, atEdge: true, offset: g.offset });
         if (!g.mode) return;
@@ -277,6 +325,7 @@ export function DrawerGestures({ ui }) {
     document.addEventListener('touchcancel', onEnd, { capture: true });
     return () => {
       delete window.h5EdgeDrawer;
+      unwatch();
       document.removeEventListener('touchstart', onStart, true);
       document.removeEventListener('touchmove', onMove, true);
       document.removeEventListener('touchend', onEnd, true);

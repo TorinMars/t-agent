@@ -43,6 +43,22 @@ test('an edge touch is the drawer\'s only when it goes mostly to the right', asy
   assert.equal(claimEdge({ dx: -20, dy: 2 }), 'native', 'left is not an opening');
 });
 
+test('a touch on the session\'s content is the drawer\'s only when it goes right, twice as far sideways as up or down', async () => {
+  const { CONTENT_SWIPE, EDGE, claimContent, rightOfEdge } = await load('drag-model.mjs');
+  assert.equal(CONTENT_SWIPE.ratio, 2);
+  assert.equal(claimContent({ dx: 2, dy: 3 }), null, 'inside the slop: too early');
+  assert.equal(claimContent({ dx: 12, dy: 0 }), 'drawer');
+  assert.equal(claimContent({ dx: 12, dy: 6 }), 'drawer', 'exactly twice');
+  assert.equal(claimContent({ dx: 12, dy: -6 }), 'drawer', 'up or down alike');
+  assert.equal(claimContent({ dx: 12, dy: 7 }), 'native', 'slanted: the page scrolls');
+  assert.equal(claimContent({ dx: 12, dy: -10 }), 'native', 'what the strip would claim');
+  assert.equal(claimContent({ dx: 1, dy: 8 }), 'native', 'a vertical scroll');
+  assert.equal(claimContent({ dx: -30, dy: 2 }), 'native', 'to the left is the side panel\'s');
+  assert.equal(rightOfEdge(EDGE.to), false, 'the strip keeps its own rule');
+  assert.equal(rightOfEdge(EDGE.to + 1), true);
+  assert.equal(rightOfEdge(EDGE.from - 1), false, 'the first px are the system\'s');
+});
+
 test('the drawer follows the finger 1:1 and never leaves its two ends', async () => {
   const { drawerOffset } = await load('drag-model.mjs');
   assert.equal(drawerOffset(0, 50, 300), 50, 'dragged toward closing');

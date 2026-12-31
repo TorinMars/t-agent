@@ -19,6 +19,17 @@ export function claimEdge({ dx = 0, dy = 0, slop = SHEET_DRAG.slop }) {
   return dx > 0 && Math.abs(dx) > Math.abs(dy) ? 'drawer' : 'native';
 }
 
+// ---- The swipe on the session's content ----
+// A swipe to the right that starts on the terminal, the conversation or the notebook's cells, right of the strip ("The swipe on the page's content" in
+// docs/design/page-navigation.md; the owner's decision, 2026-12-31). The person scrolls and reads there, so the claim is stricter than in the strip: the
+// move goes right and at least `ratio` times as far sideways as up or down. It is decided at the same moment as the strip's (the first `slop` px).
+export const CONTENT_SWIPE = { ratio: 2 };
+export const rightOfEdge = x => x > EDGE.to;
+export function claimContent({ dx = 0, dy = 0, slop = SHEET_DRAG.slop }) {
+  if (Math.abs(dx) < slop && Math.abs(dy) < slop) return null;
+  return dx > 0 && dx >= CONTENT_SWIPE.ratio * Math.abs(dy) ? 'drawer' : 'native';
+}
+
 // ---- The drawer ----
 // `offset`: how far the drawer is from its open place, in px to the left (0: open, `size`: gone). The finger moves it 1:1 and never past either end.
 export const drawerOffset = (start, toward, size) => Math.min(Math.max(0, size), Math.max(0, start + toward));

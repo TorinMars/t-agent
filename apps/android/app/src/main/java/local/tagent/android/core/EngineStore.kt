@@ -126,11 +126,12 @@ class EngineStore(private val store: KeyValueStore) {
         set(value) = store.putBoolean(AUTO_INSTALL_KEY, value)
 
     /**
-     * The switch "Left edge opens the task list" of App settings: on by default. Per device on purpose ("One experience on every device and engine" in
-     * AGENTS.md): whether a swipe from the edge means Back depends on this phone's navigation mode and its maker. It stays when the person signs out.
+     * The switch "Left edge opens the task list" of App settings: off by default (the owner's decision, 2026-12-31: the left edge stays the system's Back,
+     * and the page's swipe on its content brings out the task list). Per device on purpose ("One experience on every device and engine" in AGENTS.md):
+     * whether a swipe from the edge means Back depends on this phone's navigation mode and its maker. It stays when the person signs out.
      */
     var edgeDrawer: Boolean
-        get() = store.getBoolean(EDGE_DRAWER_KEY, true)
+        get() = store.getBoolean(EDGE_DRAWER_KEY, false)
         set(value) = store.putBoolean(EDGE_DRAWER_KEY, value)
 
     /**

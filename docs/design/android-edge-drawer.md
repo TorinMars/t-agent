@@ -8,7 +8,7 @@ The owner's request (2026-12-24): on the Android phone, block the Back gesture o
 
 ## The switch
 
-"Left edge opens the task list" on the first level of App settings, above "Service settings"; on by default. Per device on purpose (`EngineStore.edgeDrawer`): whether a swipe from the edge means Back depends on the phone's navigation mode and its maker. Off is the behaviour before the feature.
+"Left edge opens the task list" on the first level of App settings, above "Service settings"; off by default (the owner's decision, 2026-12-31: "Do not pull the task list out from the far left edge. The far left stays the system's Back"). The task list comes out by the page's own swipe to the right on the session's content, in the app as in every phone browser ("The swipe on the page's content" in [page-navigation.md](page-navigation.md)); the switch is for a person who wants the edge too, and with it on the feature works as below, beside that swipe. A phone that never changed the switch follows the new default. Per device on purpose (`EngineStore.edgeDrawer`): whether a swipe from the edge means Back depends on the phone's navigation mode and its maker. Off is the behaviour before the feature.
 
 The feature is **active** only while the switch is on, the engine's page is what is shown (not locked, not signing in) and the page's shell has said `edge:ready` (posted by `DrawerGestures.jsx` on `tagentApp`; forgotten at each page load). Not active: no exclusion, Back as always.
 

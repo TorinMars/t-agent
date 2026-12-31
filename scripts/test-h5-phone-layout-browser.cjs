@@ -284,8 +284,8 @@ async function drawerGestures(browser, reduced) {
   await flick(page, { x: 250, y: 300 }, { x: 190, y: 300 });
   await waitDrawerGone(page);
 
-  // Where the swipe does not start: inside the system's strip, beyond the strip, vertical, on the mouse handle, inside a page of another destination it does.
-  for (const [from, to, why] of [[{ x: 10, y: 400 }, { x: 250, y: 400 }, 'the first 24px are the system\'s'], [{ x: 120, y: 400 }, { x: 330, y: 400 }, 'beyond the strip'], [{ x: 40, y: 400 }, { x: 60, y: 650 }, 'a vertical move']]) {
+  // Where the swipe does not start: inside the system's strip, slanted right of the strip, vertical, on the mouse handle, inside a page of another destination it does.
+  for (const [from, to, why] of [[{ x: 10, y: 400 }, { x: 250, y: 400 }, 'the first 24px are the system\'s'], [{ x: 120, y: 400 }, { x: 220, y: 480 }, 'a slanted move on the content, right of the strip (a level one opens it: test-h5-drawer-swipe-browser.cjs)'], [{ x: 40, y: 400 }, { x: 60, y: 650 }, 'a vertical move']]) {
     await finger.drag(from, to, { steps: 8, hold: 100 });
     await page.waitForTimeout(150);
     assert.equal(await tasksOpen(page), false, `no drawer: ${why}`);

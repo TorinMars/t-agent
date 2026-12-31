@@ -322,7 +322,7 @@ module.exports = {
       // the round + of the T-Attention list, the calendar's sideways swipe. The drawer, the list, the calendar and the viewer are in their own areas too.
       name: 'phone-follow',
       sources: [H + 'DrawerGestures.jsx', H + 'drag-model.mjs', H + 'fab-scroll.mjs', H + 'AttentionFab.jsx', H + 'CalendarPager.jsx'],
-      tests: ['scripts/test-h5-phone-layout-browser.cjs', 'scripts/test-h5-drawer-rail-browser.cjs', 'scripts/test-h5-recent-row-browser.cjs', 'scripts/test-h5-phone-targets-browser.cjs',
+      tests: ['scripts/test-h5-phone-layout-browser.cjs', 'scripts/test-h5-drawer-swipe-browser.cjs', 'scripts/test-h5-drawer-rail-browser.cjs', 'scripts/test-h5-recent-row-browser.cjs', 'scripts/test-h5-phone-targets-browser.cjs',
         'scripts/test-h5-attention-browser.cjs', 'scripts/test-h5-attention-calendar-browser.cjs', 'scripts/test-h5-attention-calendar-views-browser.cjs', 'scripts/test-h5-design-outline-browser.cjs'],
     },
     {

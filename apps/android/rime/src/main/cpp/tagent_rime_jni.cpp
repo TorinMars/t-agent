@@ -100,6 +100,11 @@ JNI(jbyteArray, preedit)(JNIEnv* env, jobject, jlong session) {
 // The raw keys typed so far (what Enter commits).
 JNI(jbyteArray, input)(JNIEnv* env, jobject, jlong session) { return bytes(env, api()->get_input(static_cast<RimeSessionId>(session))); }
 
+// Puts [input] in place of the raw keys and leaves the caret at its end; parts chosen before the first changed key stay chosen.
+JNI(jboolean, setInput)(JNIEnv* env, jobject, jlong session, jbyteArray input) {
+  return api()->set_input(static_cast<RimeSessionId>(session), text(env, input).c_str()) ? JNI_TRUE : JNI_FALSE;
+}
+
 JNI(jobjectArray, candidates)(JNIEnv* env, jobject, jlong session, jint limit) {
   std::vector<std::string> found;
   RimeCandidateListIterator iterator = {};

@@ -53,6 +53,35 @@ class KeyboardOnDeviceTest {
     }
 
     @Test
+    fun aWrongLetterOfThePinyinIsPutRight() = withField { read ->
+        type("nigao")
+        // A tap on the line selects the letter under the finger: far to the right, the last one.
+        tap("ni gao")
+        screenshot("pinyin-editor")
+        tap("Letter g")
+        tap("h")
+        awaitNode("\u4f60\u597d")
+        awaitNode("ni hao")
+        tap("Space")
+        await { read() == "\u4f60\u597d" }
+    }
+
+    @Test
+    fun anEditAfterAChosenPartKeepsIt() = withField { read ->
+        type("nihaomq")
+        tap("\u4f60")
+        // The real engine, after a candidate that covered only the start: the chosen character stays and the rest is edited.
+        tap("\u4f60hao m q")
+        screenshot("pinyin-editor-chosen")
+        tap("Letter q")
+        tap("a")
+        awaitNode("\u4f60hao ma")
+        assertEquals("", read())
+        tap("Space")
+        await { read().startsWith("\u4f60\u597d") }
+    }
+
+    @Test
     fun englishAndSymbols() = withField { read ->
         tap("Chinese or English")
         tap("Shift")

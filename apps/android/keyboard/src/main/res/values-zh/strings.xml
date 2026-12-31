@@ -90,6 +90,9 @@
     <string name="input_bar_dictionary_offer">中文输入需要词库（约 16 MB，GPL-3.0）</string>
     <string name="input_bar_dictionary_failed">下载未完成。</string>
     <string name="input_bar_dictionary_retry">重试</string>
+    <string name="input_edit_pinyin">修改拼音</string>
+    <string name="input_edit_done">完成</string>
+    <string name="input_edit_letter">字母 %1$s</string>
     <string name="input_bar_words_offer">英文联想需要一个小下载（约 0.6 MB，CC BY-SA 4.0）</string>
     <string name="input_start_title">启动语言</string>
     <string name="input_start_chinese">中文</string>

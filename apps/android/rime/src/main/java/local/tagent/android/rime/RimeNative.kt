@@ -15,6 +15,7 @@ internal object RimeNative {
     external fun takeCommit(session: Long): ByteArray?
     external fun preedit(session: Long): ByteArray?
     external fun input(session: Long): ByteArray?
+    external fun setInput(session: Long, input: ByteArray): Boolean
     external fun candidates(session: Long, limit: Int): Array<ByteArray>
     external fun select(session: Long, index: Int): Boolean
     external fun clear(session: Long)

@@ -67,6 +67,18 @@ The owner's request (2026-12-31). A key that types a character shows it large ab
 - **Drawing** (`ime/KeyBubble.kt`): one view in the keyboard's overlay, not a window; it stays inside the screen at the edge keys.
 - **Password fields:** shown only when the system setting that shows typed password characters is on (`Settings.System.TEXT_SHOW_PASSWORD`). Nothing typed is logged or stored.
 
+## Editing the pinyin (Android)
+
+The owner's request (2026-12-31): put one mistyped letter right without deleting back to it.
+
+- **Start:** while pinyin is composed, a tap on the pinyin line selects the letter nearest the finger (counted from the end of the line).
+- **The editor** takes the candidate bar's place, at the same height: the typed keys as large cells that scroll sideways, the selected one filled, and "Done". A tap on another letter selects it; a tap on the selected one, or on "Done", leaves editing.
+- **A letter key** (or the "'" key) takes the selected letter's place and editing ends; the candidates of the whole corrected input are back.
+- **Delete** removes the selected letter and leaves a caret: the next key goes in there and ends editing, Delete again removes the letter before it. Removing the last letter ends the composition (a part chosen before it goes into the field).
+- **Space, Enter, symbols, page, language and another field** leave editing, then do what they always do.
+- **Chosen parts** (a candidate that covered only the start) are not edited: only the keys after them are shown.
+- **How:** the selection is in `KeyboardController` (`core/PinyinEdit.kt`); the engine's caret stays at the end and an edit sets the whole raw input (librime `set_input`, which keeps what was chosen before the first changed key). Nothing typed is logged.
+
 ## Shift, caps lock and the comma (Android)
 
 The owner's request (2026-12-30).

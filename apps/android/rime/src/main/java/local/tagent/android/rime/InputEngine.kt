@@ -11,6 +11,12 @@ interface InputEngine {
     /** The composing text as shown ("jin tian"); empty when nothing is being composed. */
     fun preedit(): String
 
+    /** The raw keys of what is being composed ("jintian"), the parts already chosen included. */
+    fun input(): String
+
+    /** Puts [text] in place of the raw keys; parts chosen before the first changed key stay chosen. */
+    fun replaceInput(text: String)
+
     fun candidates(limit: Int): List<String>
 
     /** Chooses the candidate at [index] of [candidates]; it may cover only the start of the composing text. */

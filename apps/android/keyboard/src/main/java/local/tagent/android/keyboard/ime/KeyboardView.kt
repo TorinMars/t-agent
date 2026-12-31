@@ -13,6 +13,7 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -35,9 +36,11 @@ import local.tagent.android.keyboard.core.Key
 import local.tagent.android.keyboard.core.KeyboardController
 import local.tagent.android.keyboard.core.Language
 import local.tagent.android.keyboard.core.Page
+import local.tagent.android.keyboard.core.PinyinEdit
 import local.tagent.android.keyboard.core.Shift
 import local.tagent.android.keyboard.core.bubbleAllowed
 import local.tagent.android.keyboard.core.packGrid
+import local.tagent.android.keyboard.core.pinyinKey
 import local.tagent.android.keyboard.core.rows
 import local.tagent.android.rime.RimeHost
 
@@ -77,6 +80,7 @@ class KeyboardView(
     private var notice: String? = null
 
     init {
+        tapToEdit()
         orientation = VERTICAL
         setBackgroundColor(context.color(R.color.input_keyboard))
         addView(line(), LayoutParams(MATCH_PARENT, context.dp(1)))
@@ -97,6 +101,7 @@ class KeyboardView(
 
     fun render() {
         pre.text = controller.preedit
+        pre.isClickable = controller.composing
         renderBar()
         renderKeys()
     }
@@ -111,13 +116,15 @@ class KeyboardView(
     private fun renderBar() {
         val state = listOf(
             controller.secure, controller.composing, controller.candidates, controller.grid, controller.language, RimeHost.state, notice,
-            DictionaryFetch.state, DictionaryFetch.wordsFailed, EnglishHost.state, controller.word, controller.suggests,
+            DictionaryFetch.state, DictionaryFetch.wordsFailed, EnglishHost.state, controller.word, controller.suggests, controller.edit,
         )
         if (state == barShown) return
         barShown = state
         bar.removeAllViews()
+        val edit = controller.edit
         bar.addView(
             when {
+                edit != null -> editor(edit)
                 controller.secure -> notice()
                 notice != null && !controller.composing && controller.word.isEmpty() -> said()
                 controller.composing && controller.grid -> gridTitle()
@@ -217,6 +224,85 @@ class KeyboardView(
             val width = resources.displayMetrics.widthPixels * percent / 100
             addView(View(context).apply { setBackgroundColor(context.color(R.color.input_primary)) }, FrameLayout.LayoutParams(width, context.dp(2), Gravity.BOTTOM))
         }
+    }
+
+    // A tap on the pinyin line starts editing at the letter nearest the finger; a screen reader's activation at the last one.
+    @SuppressLint("ClickableViewAccessibility")
+    private fun tapToEdit() {
+        var x: Float? = null
+        pre.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_UP) x = event.x
+            false
+        }
+        pre.setOnClickListener {
+            val at = x
+            x = null
+            controller.editPinyin(if (at == null) 0 else lettersAfter(at))
+        }
+        ViewCompat.replaceAccessibilityAction(pre, AccessibilityActionCompat.ACTION_CLICK, context.getString(R.string.input_edit_pinyin)) { view, _ -> view.performClick() }
+    }
+
+    // How many letters follow the one nearest [x]. Measured from the line's end, which stays in view when the start is cut off.
+    private fun lettersAfter(x: Float): Int {
+        val line = controller.preedit
+        val end = minOf(pre.paddingLeft + pre.paint.measureText(line), (pre.width - pre.paddingRight).toFloat())
+        var best = 0
+        var nearest = Float.MAX_VALUE
+        var after = 0
+        for (i in line.indices.reversed()) {
+            if (line[i] == ' ') continue
+            if (!pinyinKey(line[i])) break
+            val middle = end - pre.paint.measureText(line, i, line.length) + pre.paint.measureText(line, i, i + 1) / 2
+            val distance = kotlin.math.abs(middle - x)
+            if (distance < nearest) {
+                nearest = distance
+                best = after
+            }
+            after++
+        }
+        return best
+    }
+
+    // The typed letters, large, in place of the candidates.
+    private fun editor(edit: PinyinEdit) = row().apply {
+        val list = LinearLayout(context)
+        var shown: View? = null
+        fun caret() {
+            val mark = View(context).apply { setBackgroundColor(context.color(R.color.input_primary)) }
+            list.addView(mark, LayoutParams(context.dp(2), context.dp(28)).apply { gravity = Gravity.CENTER_VERTICAL })
+            shown = mark
+        }
+        for (index in edit.start until edit.input.length) {
+            if (edit.caret && edit.at == index) caret()
+            val selected = !edit.caret && edit.at == index
+            val letter = edit.input[index].toString()
+            val cell = context.label(letter, 20f, if (selected) R.color.input_on_primary else R.color.input_text).apply {
+                gravity = Gravity.CENTER
+                if (selected) setBackgroundColor(context.color(R.color.input_primary))
+                contentDescription = context.getString(R.string.input_edit_letter, letter)
+                isSelected = selected
+                isClickable = true
+                setOnClickListener { controller.selectLetter(index) }
+            }
+            list.addView(cell, LayoutParams(context.dp(36), MATCH_PARENT))
+            if (selected) shown = cell
+        }
+        if (edit.caret && edit.at == edit.input.length) caret()
+        val scroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(list, FrameLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
+        }
+        addView(scroll, LayoutParams(0, MATCH_PARENT, 1f))
+        scroll.post { shown?.let { scroll.scrollTo(it.left - (scroll.width - it.width) / 2, 0) } }
+        val done = context.label(context.getString(R.string.input_edit_done), 13f, R.color.input_primary).apply {
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            minWidth = context.dp(56)
+            setPadding(context.dp(12), 0, context.dp(12), 0)
+            isClickable = true
+            setOnClickListener { controller.finishEdit() }
+        }
+        addView(done, LayoutParams(WRAP_CONTENT, MATCH_PARENT))
     }
 
     private fun gridTitle() = row().apply {

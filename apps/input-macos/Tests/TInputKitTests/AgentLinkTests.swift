@@ -33,4 +33,12 @@ final class AgentLinkTests: XCTestCase {
         merge.selected = false
         XCTAssertFalse(merge.ownItemVisible)
     }
+
+    func testOnlyAPlainLeftClickOfTheOwnItemSwitches() {
+        XCTAssertTrue(ItemClick.switchesMode(leftButton: true, control: false, option: false, command: false))
+        XCTAssertFalse(ItemClick.switchesMode(leftButton: false, control: false, option: false, command: false))
+        XCTAssertFalse(ItemClick.switchesMode(leftButton: true, control: true, option: false, command: false))
+        XCTAssertFalse(ItemClick.switchesMode(leftButton: true, control: false, option: true, command: false))
+        XCTAssertFalse(ItemClick.switchesMode(leftButton: true, control: false, option: false, command: true))
+    }
 }

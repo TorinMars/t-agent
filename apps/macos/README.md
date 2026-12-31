@@ -1,6 +1,6 @@
 # T-Agent.app (macOS shell app)
 
-A native window for the T-Agent web service: the page in a WKWebView, a menu bar item (one icon, which shows T-Input's mode while that is the selected input source) with the service's state, its web addresses and Start / Restart / Stop, and `t-agent://` links. The Node server is not part of the app; PM2 or launchd keeps running it, and browsers, phones and linked devices keep using it. Quitting the app never stops the server. AppKit and WebKit (plus Carbon's input source and hot key calls; Vision, VisionKit and ScreenCaptureKit for the screenshot tools) only, built with the Command Line Tools. The design is in `docs/design/mac-app.md`.
+A native window for the T-Agent web service: the page in a WKWebView, a menu bar item (one icon, which shows T-Input's mode while that is the selected input source; then a left click switches Chinese and English and a right click opens the menu) with the service's state, its web addresses and Start / Restart / Stop, and `t-agent://` links. The Node server is not part of the app; PM2 or launchd keeps running it, and browsers, phones and linked devices keep using it. Quitting the app never stops the server. AppKit and WebKit (plus Carbon's input source and hot key calls; Vision, VisionKit and ScreenCaptureKit for the screenshot tools) only, built with the Command Line Tools. The design is in `docs/design/mac-app.md`.
 
 | File | What is in it |
 |------|---------------|

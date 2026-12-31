@@ -43,11 +43,14 @@ Built (phase 3); how to build and check it is in [mac/README.md](../../apps/inpu
   There is no setting for it on the Mac. The signal is InputMethodKit's `activateServer`, one controller per field; the same controller activated again
   less than 0.5 s after it was left, or without having been left, keeps the mode, since some apps leave and enter a field at once
   (`FieldReset` in `TInputKit`).
+  One refinement, so that a choice made from the menu bar is not lost: a mode chosen through `InputMenu.choose` (T-Agent.app's command, a click on
+  T-Input's own item, its menu) while no field is active (none entered yet, or the last one left) is kept by the next activation, once. With a field
+  active nothing changes. A Shift tap and the system's input menu are not affected.
 - A Command shortcut while composing inserts the typed letters first. In a secure field the composing text is dropped and keys pass through.
 - The candidate window is our own dark panel (`IMKCandidates` offers too little control), below the line, above it where there is no room.
 - A small label under the text cursor says the mode all the time a field is typed in, in apps that report their cursor ("The mode under the cursor" in [input.md](input.md)).
 - A menu bar icon that shows the mode while T-Input is the selected source, its own only while T-Agent.app does not run ("The mode in the menu bar" in [input.md](input.md)). The system's input menu has
-  Pinyin and English, voice input and the word entries, and so has T-Agent.app's menu while it runs.
+  Pinyin and English, voice input and the word entries, and so has T-Agent.app's menu while it runs. A left click on the icon switches the mode ("The mode in the menu bar" in [input.md](input.md)).
 - **Signing.** This Mac has no code-signing identity, so the build signs ad hoc. An ad-hoc signature changes with every build, and macOS may then ask
   for permissions again. A self-signed certificate made once, as t-browser does, is the proposal (needs the owner's approval). Whether macOS 27
   accepts such an input method is spike S5, not run.

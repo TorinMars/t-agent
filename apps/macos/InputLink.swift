@@ -96,6 +96,13 @@ final class InputLink {
         return english ? .english : .chinese
     }
 
+    /// The command that changes the mode: only while the icon shows it and T-Input has said its state. A text field does not
+    /// have to be active.
+    var toggleCommand: String? {
+        guard state != nil, mark != .app else { return nil }
+        return english ? "mode.pinyin" : "mode.english"
+    }
+
     private func received(_ info: [AnyHashable: Any]) {
         guard let text = info[Self.jsonKey] as? String, let next = parseInputState(text), transport.alive(next.pid) else { return }
         let changed = state != next

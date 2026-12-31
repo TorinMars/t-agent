@@ -6,6 +6,8 @@ import TInputKit
 final class InputMenu: NSObject, NSMenuDelegate {
     private let modes: ModeState
     private var item: NSStatusItem?
+    /// The own item's menu, attached to it only while it is open.
+    private let itemMenu = NSMenu()
     /// A running app has had its chance to answer.
     private var settled = false
     private var hiding: DispatchWorkItem?
@@ -58,15 +60,16 @@ final class InputMenu: NSObject, NSMenuDelegate {
         }
         if item == nil {
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-            let menu = NSMenu()
-            menu.delegate = self
-            item.menu = menu
+            itemMenu.delegate = self
+            item.button?.target = self
+            item.button?.action = #selector(itemClicked)
+            item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
             self.item = item
         }
         let words = "T-Input: \(modeName)"
         item?.isVisible = true
         item?.button?.image = modeStatusImage(chinese: modes.mode == .chinese)
-        item?.button?.toolTip = words
+        item?.button?.toolTip = words + "\n" + NSLocalizedString("Click to switch, right-click for the menu", comment: "menu bar tooltip")
         item?.button?.setAccessibilityLabel(words)
     }
 
@@ -167,7 +170,23 @@ final class InputMenu: NSObject, NSMenuDelegate {
             devices: #selector(wordDevices), clear: #selector(clearWords), wipe: #selector(wipeWords)))
     }
 
+    @objc private func itemClicked() {
+        let event = NSApp.currentEvent
+        let flags = event?.modifierFlags ?? []
+        if ItemClick.switchesMode(leftButton: event?.type == .leftMouseDown, control: flags.contains(.control),
+                                  option: flags.contains(.option), command: flags.contains(.command)) {
+            choose(modes.mode == .chinese ? .english : .chinese)
+            return
+        }
+        // With a menu attached, the press opens it as a menu bar menu; it returns once closed.
+        item?.menu = itemMenu
+        item?.button?.performClick(nil)
+        item?.menu = nil
+    }
+
     private func choose(_ mode: InputMode) {
+        // Kept by the next field when none is active now.
+        AppContext.shared.fields.chosen()
         if let controller = AppContext.shared.active {
             controller.switchMode(to: mode)
         } else {

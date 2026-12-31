@@ -9,15 +9,25 @@ public struct FieldReset {
 
     private var field: Int?
     private var leftAt: TimeInterval?
+    /// A mode was chosen while no field was active: the next activation keeps it.
+    private var held = false
 
     public init() {}
+
+    /// A mode was chosen in a menu or by a click on the menu bar icon. With a field active nothing changes: the next
+    /// switch of app or field resets the mode as before.
+    public mutating func chosen() {
+        if field == nil || leftAt != nil { held = true }
+    }
 
     /// The field was activated. True when the mode has to become English.
     public mutating func activated(field id: Int, at now: TimeInterval) -> Bool {
         defer {
             field = id
             leftAt = nil
+            held = false
         }
+        if held { return false }
         // Another field, also one activated before the old one is left.
         guard field == id else { return true }
         // Activated again without a leave: nothing happened in between.

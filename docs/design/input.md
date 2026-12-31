@@ -121,7 +121,8 @@ One menu bar icon of one size (a square item, an 18 x 18 template image), never 
 
 - "Selected" is the system's selected keyboard input source (`TISCopyCurrentKeyboardInputSource` and its change notification), not whether a text field is active, so a change of field or app does not switch between the T mark and T-Input's (the mode does go back to English then, "macOS" in [input-engine.md](input-engine.md)). When macOS switches the source by itself (a password field), the icon follows.
 - The mode is what T-Input last said. It says it when it starts and at every change, with or without an active field. Before it has said one, and after it ends, the icon shows English, the mode a new T-Input starts in.
-- The tooltip and the accessibility label say the mode in words.
+- The tooltip and the accessibility label say the mode in words; while a click switches, the tooltip also says "Click to switch, right-click for the menu".
+- **A click on the icon** (the owner's choice, 2026-12-31). While the icon shows T-Input's mode, a plain left click changes Chinese and English at once, with or without an active field; a right, Control- or Option-click opens the menu (Option with its alternate entries), and so does a press that is no mouse click (accessibility). While another source is selected, or T-Input has not said its state, a click opens the menu. T-Agent.app sends the `mode.pinyin` or `mode.english` id that every released T-Input takes; T-Input's own item does the same, so both behave alike. The item has no menu of its own: it is attached only while open, so a change of the mark cannot leave the click wiring in one state. The decisions are pure (`statusClickCommand`, `InputLink.toggleCommand`, `ItemClick`).
 - While no T-Agent.app runs, T-Input has its own item with the same two marks and the input menu, only while it is the selected source; it hides when the app answers. It waits 1 s after its own start for that answer.
 
 ### The mode under the cursor

@@ -544,3 +544,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.404.0 T-Input: export, import and sync of learned words on Android and Mac, off until turned on
 > v2.404.1 The Mac input method's input menu icon is marked as a template, so it is readable on a dark menu bar.
 > v2.405.0 Mac menu bar: T-Input's mode and menu are shown in T-Agent's item, one icon instead of two.
+> v2.405.1 Android: music that was playing starts again after an app update or restart, not after a pause or when the headphones are gone.

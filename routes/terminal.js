@@ -448,6 +448,9 @@ function bindReportedSession(taskId, id, report) {
   let naming = false; // the naming request of the live shell changed
   if (live) {
     live.currentAgentSessionId = sessionId;
+    // The session a `/clear` of this shell made, until another one runs: only there does a different custom title count as a rename (followCustomName).
+    if (report.source === 'clear') live.clearedSessionId = sessionId;
+    else if (live.clearedSessionId !== sessionId) live.clearedSessionId = null;
     live.pendingClearId = deferred && row.agent_session_id !== sessionId ? sessionId : null;
     // "Asking for a name after /clear" in docs/design/terminals.md: a /clear that moved the live id asks the person to name the new session
     // (once per session id: a repeated report of the same id does not ask again after an answer). Another session id from any other source ends the request.
@@ -546,9 +549,10 @@ const MAX_TERMINAL_TITLE = 40;
 // A `/rename` done inside Claude also reaches a terminal the person named ("Rename reaches the agent" in docs/design/terminals.md). Claude fires no hook for
 // it, so the session's custom title is compared with the one seen last (runtime only: the first look after a restart of the server only records). Names
 // T-Agent itself set are never adopted back, so a rename made here is not reverted by an older one that was still being typed.
-const customNames = new Map(); // session key -> { custom: the custom title seen last (null: not looked yet), own: names set here since }
+// session key -> { session: the Claude session looked at last, custom: the custom title seen last (null: not looked yet), own: names set here since }
+const customNames = new Map();
 function customNameEntry(key) {
-  if (!customNames.has(key)) customNames.set(key, { custom: null, own: new Set() });
+  if (!customNames.has(key)) customNames.set(key, { session: null, custom: null, own: new Set() });
   return customNames.get(key);
 }
 function rememberOwnName(taskId, id, title) {
@@ -556,12 +560,15 @@ function rememberOwnName(taskId, id, title) {
   own.add(title);
   try { own.add(cleanTitle(sanitizeAgentName(title))); } catch { /* nothing typeable */ }
 }
-// `custom`: the custom title of the session the terminal runs now ('' for none). -> the name the row took, else null.
-function followCustomName(taskId, id, row, custom) {
+// `session`: the one the terminal runs now; `custom`: its custom title ('' for none). Another session than last time brings its own title (`/resume`), which is
+// no rename and is only recorded, unless this shell's `/clear` made it. -> the name the row took, else null.
+function followCustomName(taskId, id, row, session, custom) {
   const key = sessionKey(taskId, id);
   if (agentRenames.pending(key)) return null;
   const seen = customNameEntry(key);
-  if (seen.custom === null) { seen.custom = custom; return null; }
+  const moved = seen.session !== session;
+  seen.session = session;
+  if (seen.custom === null || (moved && sessions.get(key)?.clearedSessionId !== session)) { seen.custom = custom; return null; }
   if (!custom || custom === seen.custom) return null; // none, or carried over (after /clear too)
   seen.custom = custom;
   const name = cleanTitle(custom);
@@ -580,7 +587,7 @@ function followCustomNameOnHook(taskId, id, live) {
   const sessionId = row && liveAgentSessionId(live, row.agent_session_id);
   if (!sessionId) return;
   const file = sessionFile('claude', row.work_dir || os.homedir(), sessionHome('claude'), sessionId);
-  if (file) followCustomName(taskId, id, row, customTitleOf(file));
+  if (file) followCustomName(taskId, id, row, sessionId, customTitleOf(file));
 }
 
 // Agent terminals show the name of their session (unless the person named the terminal: title_custom), read from the agent's own files on every listing so a rename done inside Claude follows.
@@ -607,7 +614,7 @@ function withAgentSessions(taskId, rows, names) {
       // The session the live shell really runs (after /clear, the cleared one).
       const running = liveAgentSessionId(sessions.get(sessionKey(taskId, row.terminal_id)), item.agent_session_id);
       const found = running && sessionsOf(item.agent, item.work_dir).find(entry => entry.id === running);
-      const taken = running && followCustomName(taskId, row.terminal_id, item, found?.custom_title || '');
+      const taken = running && followCustomName(taskId, row.terminal_id, item, running, found?.custom_title || '');
       if (taken) return { ...row, agent: item.agent, ...backend, title: taken };
     }
     if (item.title_custom) return { ...row, agent: item.agent, ...backend }; // a name the person gave (at creation or by a rename) wins over the session's name

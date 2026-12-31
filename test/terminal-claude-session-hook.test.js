@@ -372,8 +372,21 @@ test('a /rename done inside Claude reaches a named terminal; names set in T-Agen
   inside('After the clear', cleared);
   terminal.reportHook(task.id, row.terminal_id, token, 'stop');
   assert.equal(stored(), 'After the clear');
+
+  // `/resume` of another session brings that session's title: the row keeps its name, seen by a turn's end and by a listing. A `/rename` there is adopted.
+  const resumed = '0f0e0d0c-1111-4222-8333-4444555566c2';
+  fs.writeFileSync(sessionFile(resumed), named('Another conversation'));
+  assert.equal(terminal.reportHook(task.id, row.terminal_id, token, 'session', { session_id: resumed, source: 'resume', cwd: task.work_dir }), 204);
+  terminal.reportHook(task.id, row.terminal_id, token, 'stop');
+  assert.equal(stored(), 'After the clear');
+  assert.equal(listed(), 'After the clear');
+  inside('Renamed after resume', resumed);
+  assert.equal(listed(), 'Renamed after resume');
+  // Back to the cleared session by `/resume`: no rename either.
+  assert.equal(terminal.reportHook(task.id, row.terminal_id, token, 'session', { session_id: cleared, source: 'resume', cwd: task.work_dir }), 204);
+  assert.equal(listed(), 'Renamed after resume');
   terminal.controlSession(task.id, 'delete', row.terminal_id);
-  for (const session of [id, cleared]) fs.rmSync(sessionFile(session), { force: true });
+  for (const session of [id, cleared, resumed]) fs.rmSync(sessionFile(session), { force: true });
 });
 
 test('only Claude terminals take a session report', () => {

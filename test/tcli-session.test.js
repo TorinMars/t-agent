@@ -230,6 +230,9 @@ test('send to an idle session by title: typed at once with the origin line, reco
   const view = JSON.parse(json.stdout);
   assert.deepEqual([view.state, view.terminal_id, view.target.engine, view.target.task_title, view.recorded], ['sent', 't-fix', 'T01', 'Build server', true]);
   assert.ok(t01.sent[2].text.endsWith('\nfrom stdin'));
+  // `/rename <name>` is a command for the session: typed as it is, so it renames.
+  assert.equal((await inproc(t01.base, ['session', 'send', '2:t-fix', '/rename', 'New name'])).code, 0);
+  assert.equal(t01.sent[3].text, '/rename New name');
 });
 
 test('targets: an unknown, an ambiguous and the caller\'s own session; usage errors', async t => {

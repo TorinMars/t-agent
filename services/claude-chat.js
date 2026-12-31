@@ -7,6 +7,8 @@
 //   prepare(taskId, terminalId)      what a process of the session starts with (may throw, e.g. a missing API key): { sessionId, resume, cwd, env,
 //                                    runAs, executable, settings, mcpServers, name, permissionMode, allowDangerouslySkipPermissions, model, effort, backend }
 //   release(taskId, terminalId)      the process of the session ended (the T-Attention token of the start ends)
+//   renameRow(taskId, terminalId, name) -> the title saved (optional): `/rename <name>` renames the row and is not sent to Claude
+//   conversationCleared(taskId, terminalId, id) (optional)  `/clear` moved the row to a new conversation
 //   setSessionId(taskId, terminalId, id), saveSettings(taskId, terminalId, { model, permission_mode, effort }), modeChanged(taskId, terminalId, mode) (optional)
 //   historyFile(taskId, terminalId)  the transcript file, or null
 //   busyElsewhere(taskId, terminalId, sessionId)  true when a Claude terminal runs this conversation now
@@ -32,6 +34,7 @@ const { readAttachments, contentOf, fileView } = require('../lib/chat-attachment
 const { createUsage, createTodos, createTasks, cleanProgress } = require('../lib/chat-progress');
 const { readMonitorEvents } = require('../lib/chat-monitor-events');
 const { describeCommands, withPlaces } = require('../lib/chat-commands');
+const { renameCommand } = require('../lib/chat-command-places');
 const { runInWorker } = require('../lib/chat-transcript-worker');
 const { pictureSize, pictureType } = require('../lib/picture-size');
 const { MAX_QUERY } = require('../lib/chat-search');
@@ -236,7 +239,7 @@ function createClaudeChatHost({
       key, taskId: Number(taskId), terminalId: String(terminalId), log: createEventLog({ now, ...logLimits }), listeners: new Set(), closers: new Set(),
       gen: 0, query: null, input: null, starting: false, launch: null, heard: false, signedOut: false,
       state: 'none', error: null, opened: false, turnStartedAt: null, turnActive: false, stateEvents: false,
-      stderr: createStderrTail(), pending: new Map(), queue: [], sent: new Set(), sentQueue: '[]', calls: new Map(), sendNow: false, sendNowTimer: null, moving: null, background: new Map(), info: null, costBase: 0, resumable: false,
+      stderr: createStderrTail(), pending: new Map(), queue: [], sent: new Set(), renames: new Map(), sentQueue: '[]', calls: new Map(), sendNow: false, sendNowTimer: null, moving: null, background: new Map(), info: null, costBase: 0, resumable: false,
       records: new Set(), recycleTimer: null, delta: null, deltaTimer: null, messageIds: new Map(), lastActive: now(),
       shells: new Map(), quiet: 0, usage: null, todos: null, tasks: createTasks(now), commandInfo: { terminal: [], skills: [] }, commandList: null, child: null, leaf: null, leafTimer: null,
     };
@@ -472,8 +475,9 @@ function createClaudeChatHost({
     });
     setState(entry);
     noteLeaf(entry);
+    writePendingName(entry.taskId, entry.terminalId);
     cancelTimer(entry.leafTimer);
-    entry.leafTimer = later(LEAF_AFTER_MS, () => { if (!entry.turnActive) noteLeaf(entry); });
+    entry.leafTimer = later(LEAF_AFTER_MS, () => { if (!entry.turnActive) { noteLeaf(entry); writePendingName(entry.taskId, entry.terminalId); } });
     flushQueue(entry, 'idle');
     refreshSendNow(entry);
     armRecycle(entry);
@@ -811,7 +815,9 @@ function createClaudeChatHost({
       const id = message.new_conversation_id;
       emit(entry, { type: 'sdk', message });
       if (typeof id === 'string' && UUID.test(id)) {
+        const moved = id !== entry.info.session_id;
         adapter.setSessionId(entry.taskId, entry.terminalId, id);
+        if (moved) adapter.conversationCleared?.(entry.taskId, entry.terminalId, id);
         entry.info = { ...entry.info, session_id: id, context: null };
         if (entry.info.suggestion) entry.info.suggestion = null;
         entry.usage.reset();
@@ -1501,6 +1507,12 @@ function createClaudeChatHost({
     const message = readMessage(body, row.workDir);
     const entry = entryFor(taskId, terminalId);
     ensureInfo(entry, row);
+    // `/rename <name>` is T-Agent's own ("Rename" in docs/design/claude-chat.md): the row is renamed, during a turn and without a process too.
+    const renaming = adapter.renameRow && !message.images.length && !message.files.length ? renameCommand(message.text) : null;
+    if (renaming?.name) {
+      if (!entry.renames.has(message.id)) entry.renames.set(message.id, adapter.renameRow(entry.taskId, entry.terminalId, renaming.name));
+      return { id: message.id, queued: false, renamed: entry.renames.get(message.id) };
+    }
     if (entry.rewinding) throw fail('CHAT_SWITCHING', 409, REWINDING_MESSAGE);
     // The same id again is answered without a second send; one that still waits because no process started asks for the start again.
     const repeated = entry.sent.has(message.id);
@@ -2014,6 +2026,7 @@ function createClaudeChatHost({
 
   // The row is deleted.
   function forget(taskId, terminalId) {
+    pendingNames.delete(`${Number(taskId)}:${terminalId}`);
     const entry = known(taskId, terminalId);
     if (!entry) return;
     stop(taskId, terminalId);
@@ -2050,20 +2063,41 @@ function createClaudeChatHost({
   const holds = sessionId => [...entries.values()].some(entry => (entry.query || entry.starting) && busy(entry) && entry.info && entry.info.session_id === sessionId);
 
   // The person renamed the row: the conversation gets the name too, written the way the SDK writes it, into the transcript of this session's own
-  // Claude home (the SDK's own place is that of the server process). -> whether it was written (not before the conversation has a file).
+  // Claude home (the SDK's own place is that of the server process). A conversation without a file yet (a name given right after `/clear`) keeps the
+  // name here until the file exists. -> whether it was written now.
+  const pendingNames = new Map(); // `task:terminal` -> { sessionId, title }
   async function rename(taskId, terminalId, title) {
     const row = rowOf(taskId, terminalId);
+    const key = `${Number(taskId)}:${terminalId}`;
+    pendingNames.delete(key); // a newer name replaces the one that waits
     const file = adapter.historyFile(Number(taskId), String(terminalId));
-    if (!file) return false;
+    if (!file) {
+      pendingNames.set(key, { sessionId: row.sessionId, title });
+      return false;
+    }
+    return writeName(row.sessionId, file, title);
+  }
+  async function writeName(sessionId, file, title) {
     const sdk = await loadSdk();
     if (typeof sdk.renameSession !== 'function') return false;
-    await sdk.renameSession(row.sessionId, title, {
+    await sdk.renameSession(sessionId, title, {
       sessionStore: {
         append: async (key, rows) => { fs.appendFileSync(file, rows.map(item => `${JSON.stringify(item)}\n`).join('')); },
         load: async () => null,
       },
     });
     return true;
+  }
+  // The waiting name is written once the conversation has its file; it is dropped when the row is gone or moved to another conversation.
+  function writePendingName(taskId, terminalId) {
+    const key = `${Number(taskId)}:${terminalId}`;
+    const waiting = pendingNames.get(key);
+    if (!waiting) return;
+    if (adapter.row(Number(taskId), String(terminalId))?.sessionId !== waiting.sessionId) { pendingNames.delete(key); return; }
+    const file = adapter.historyFile(Number(taskId), String(terminalId));
+    if (!file) return;
+    pendingNames.delete(key);
+    writeName(waiting.sessionId, file, waiting.title).catch(error => log.warn(`[claude-chat] the name was not written to the conversation: ${cleanMessage(error)}`));
   }
 
   // A Claude terminal is about to continue this conversation: an idle chat process of it ends first.

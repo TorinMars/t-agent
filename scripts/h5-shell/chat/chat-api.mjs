@@ -1,6 +1,7 @@
 // The requests of one chat session and its controller: the state of the view (chat-state.mjs), the loading, the event stream with its reconnects,
 // and the actions ("Loading and the stream" in docs/design/claude-chat-page.md). `base` is `<tasksBase>/<task>/terminals/<terminal>/chat`, the same
 // for this machine and a linked engine. No React and no DOM here but `fetch`, which a test replaces.
+import places from '../../../lib/chat-command-places.js';
 import picture from '../../../lib/picture-size.js';
 import { createChat, reduce, toRows } from './chat-state.mjs';
 import { dropSent, keepSent } from './sent-pictures.mjs';
@@ -583,12 +584,19 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
     olderUntil: done => (done(state) ? Promise.resolve() : collect(done, 10)),
     async retryOlder() { if (!view.older) await readOlder(); },
     // Resolves when the server took the message; rejects with the sentence for the person (the box then keeps the text).
-    async send({ text, images = [], priority = 'next' }) {
+    // `renamed`: given when the engine answers `/rename <name>` itself; it is called with the new title, and no message row is shown.
+    async send({ text, images = [], priority = 'next', renamed = null }) {
       if (text.length > TEXT_MAX) throw new Error('The message is too long');
       // A message that starts with the quote of an open question ("Other…") answers it, so that the question closes.
       const hit = images.length ? null : matchQuote(text, openDecisions(state));
       if (hit) return answer(hit.decision.id, { text: hit.rest, message: text });
       const id = createId();
+      if (renamed && !images.length && places.renameCommand(text)?.name) {
+        let answered;
+        try { answered = await api.send({ id, text, images: [], priority }); } catch (error) { throw new Error(errorSentence(error)); }
+        if (typeof answered?.renamed === 'string') renamed(answered.renamed);
+        return id;
+      }
       // An engine that serves sent pictures: they are on the screen at once, from the data here.
       const shown = state.pictures && images.length > 0;
       if (shown) keepSent(id, images);

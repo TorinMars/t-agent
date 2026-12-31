@@ -424,6 +424,57 @@ test('a rename names the conversation through the SDK, running or not', async ()
   assert.equal(query.received.length, 1, 'nothing is typed into the conversation');
 });
 
+test('/clear in a chat asks for a name in the activity feed; a name, Skip, close, restart and delete end it', async () => {
+  const task = newTask('Cleared');
+  const chat = await newChat(task.id);
+  const base = chatUrl(task.id, chat.terminal_id);
+  const count = sdk.queries.length;
+  await call('POST', `${base}/messages`, { id: 'a', text: '/clear' });
+  const query = await started(count);
+  query.init();
+  const asked = () => terminal.activityExtra([task.id]).naming_requests?.[task.id]?.[chat.terminal_id]?.session_id;
+  const clear = async id => {
+    query.emit({ type: 'conversation_reset', new_conversation_id: id, trigger: 'clear' });
+    await waitFor(() => asked() === id, 'the naming request');
+  };
+  const patch = body => call('PATCH', `${api(task.id)}/terminals/${chat.terminal_id}`, body);
+  const next = n => `${n}${n}${n}${n}${n}${n}${n}${n}-2222-4333-8444-555555555555`;
+  assert.equal(asked(), undefined);
+  await clear(next(1));
+  assert.deepEqual((await patch({ dismiss_naming: true })).body, { terminal_id: chat.terminal_id, dismissed: true });
+  assert.equal(asked(), undefined, 'Skip');
+  await clear(next(2));
+  await clear(next(3));
+  assert.equal((await patch({ title: 'Named' })).status, 200);
+  assert.equal(asked(), undefined, 'a name');
+  const control = action => call('POST', `${api(task.id)}/terminal/control`, { action, terminal_id: chat.terminal_id });
+  for (const [action, id] of [['close', next(4)], ['restart-workdir', next(5)], ['delete', next(6)]]) {
+    if (action !== 'close') {
+      const again = sdk.queries.length;
+      await call('POST', `${base}/messages`, { id: action, text: 'hi' });
+      const running = await started(again);
+      running.init();
+      running.emit({ type: 'conversation_reset', new_conversation_id: id, trigger: 'clear' });
+    } else query.emit({ type: 'conversation_reset', new_conversation_id: id, trigger: 'clear' });
+    await waitFor(() => asked() === id, 'the naming request');
+    assert.equal((await control(action)).status, 200);
+    assert.equal(asked(), undefined, action);
+  }
+});
+
+test('/rename sent to a chat renames the row, from the page and from T-Agent itself; nothing goes to Claude', async () => {
+  const task = newTask('Slash rename');
+  const chat = await newChat(task.id);
+  const listed = async () => (await call('GET', `${api(task.id)}/terminals`)).body.find(row => row.terminal_id === chat.terminal_id).title;
+  const count = sdk.queries.length;
+  const answered = await call('POST', `${chatUrl(task.id, chat.terminal_id)}/messages`, { id: 'r1', text: '/rename Release notes' });
+  assert.deepEqual([answered.status, answered.body], [202, { id: 'r1', queued: false, renamed: 'Release notes' }]);
+  assert.equal(await listed(), 'Release notes');
+  host.submit(task.id, chat.terminal_id, { id: 'r2', text: '/name From a schedule' }, 'schedule');
+  assert.equal(await listed(), 'From a schedule');
+  assert.equal(sdk.queries.length, count, 'no process was started');
+});
+
 test('reading the plan usage does not touch a live chat query', async () => {
   const task = newTask('Usage');
   const chat = await newChat(task.id);

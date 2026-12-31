@@ -25,7 +25,7 @@ const ahead = createAhead();
 export const prefetch = base => { void preloadMarkdown(); ahead.ask(base); };
 
 // `embedded`: the view stands inside another page's pane (T-Attention's steward, AttentionSteward.jsx), which has its own input box (ChatView.jsx).
-export function createChatView(host, { ui, base, can = () => true, onStatus, openFile, fileSource, openChange, openLink, offerLink, offerCopy, onGone, onSwitched, notify, edit, quote, attach, embedded = false }) {
+export function createChatView(host, { ui, base, can = () => true, onStatus, openFile, fileSource, openChange, openLink, offerLink, offerCopy, onGone, onSwitched, notify, edit, quote, attach, onRename, onRenamed, embedded = false }) {
   const kept = cache.get(base);
   // What the view keeps for itself: the lines that are open and the place in the conversation (ChatView.jsx, ChatList.jsx).
   const memory = { ...(kept && kept.view) };
@@ -111,8 +111,9 @@ export function createChatView(host, { ui, base, can = () => true, onStatus, ope
     send: async message => {
       // Claude's own suggestion, sent from its line or taken into the box unchanged, is not the person's writing.
       const suggested = message.text.trim() === String(controller.state.info?.suggestion || '').trim();
-      const sent = await controller.send(message);
-      const typed = !embedded && !suggested && !message.translated && learnModeOn(ui) ? checkText((ui.chatUserWords && ui.chatUserWords(message.text)?.text) || message.text) : '';
+      let named = false;
+      const sent = await controller.send({ ...message, ...(can('rename') ? { renamed: title => { named = true; onRenamed?.(title); } } : {}) });
+      const typed = !embedded && !named && !suggested && !message.translated && learnModeOn(ui) ? checkText((ui.chatUserWords && ui.chatUserWords(message.text)?.text) || message.text) : '';
       if (typed) void checks.check(typed, window.I18n && window.I18n.get() === 'zh' ? 'zh' : 'en');
       return sent;
     },
@@ -120,6 +121,9 @@ export function createChatView(host, { ui, base, can = () => true, onStatus, ope
     runShell: command => controller.runShell(command),
     // A slash command typed alone that the page answers itself (lib/chat-command-places.js). false: it goes to Claude as typed.
     command(text) {
+      // Bare `/rename` or `/name` asks for the name; with a name it goes to the engine. An older linked engine keeps the words for Claude.
+      const rename = places.renameCommand(text);
+      if (rename && !rename.name) { if (embedded || !can('rename') || !onRename) return false; onRename(); return true; }
       const name = places.commandName(text);
       const place = name && places.placeOf(name);
       if (!place) return false;

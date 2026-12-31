@@ -841,6 +841,67 @@ test('conversation_reset stores the new id, empties the log and tells the pages'
   t.host.dispose();
 });
 
+test('/clear tells the adapter once, and an init or a repeated report does not', async () => {
+  const cleared = [];
+  const t = setup({ adapter: { conversationCleared: (taskId, id, sessionId) => cleared.push([taskId, id, sessionId]) } });
+  const events = t.watch();
+  await t.say('/clear');
+  const query = t.sdk.last();
+  query.init({ session_id: '88888888-2222-4333-8444-555555555555' });
+  await until(() => t.calls.sessionIds.length === 1, 'the id of init');
+  assert.deepEqual(cleared, []);
+  const next = '99999999-2222-4333-8444-555555555555';
+  query.emit({ type: 'conversation_reset', new_conversation_id: next, trigger: 'clear' });
+  query.emit({ type: 'conversation_reset', new_conversation_id: next, trigger: 'clear' });
+  await until(() => of(events, 'reset').length === 2, 'the resets');
+  assert.deepEqual(cleared, [[1, 'a', next]]);
+  t.host.dispose();
+});
+
+test('a name given before the conversation has a file is written when it does; a newer one replaces it', async () => {
+  const file = path.join(root, 'pending-name.jsonl');
+  let ready = false;
+  const t = setup({ adapter: { historyFile: () => (ready ? file : null) } });
+  const names = () => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line).customTitle).filter(Boolean) : []);
+  assert.equal(await t.host.rename(1, 'a', 'First'), false);
+  assert.equal(await t.host.rename(1, 'a', 'Second'), false);
+  // Another conversation than the named one: the name is dropped.
+  assert.equal(await t.host.rename(1, 'b', 'Lost'), false);
+  t.rows.get('1:b').sessionId = '44444444-2222-4333-8444-555555555555';
+  await t.say('hi', 'b');
+  ready = true;
+  t.sdk.last().init({ session_id: '44444444-2222-4333-8444-555555555555' });
+  t.sdk.last().result();
+  await until(() => t.host.snapshot(1, 'b').state === 'idle', 'the turn of b');
+  await t.say('hi', 'a');
+  t.sdk.last().init({ session_id: SESSION });
+  t.sdk.last().result();
+  await until(() => names().length > 0, 'the name');
+  assert.deepEqual(names(), ['Second']);
+  t.host.dispose();
+});
+
+test('/rename and /name rename the row and never reach Claude, during a turn and with no process', async () => {
+  const renamed = [];
+  const t = setup({ adapter: { renameRow: (taskId, id, name) => { renamed.push([id, name]); return name; } } });
+  assert.deepEqual(await t.say('/rename Before the start'), { id: 'm1', queued: false, renamed: 'Before the start' });
+  assert.equal(t.sdk.queries.length, 0, 'no process is started');
+  await t.say('hi');
+  const query = t.sdk.last();
+  query.init();
+  await until(() => query.received.length === 1, 'the first message');
+  assert.equal((await t.say('/name  During a turn ', 'a', { id: 'again' })).renamed, 'During a turn');
+  assert.equal((await t.say('/rename During a turn', 'a', { id: 'again' })).renamed, 'During a turn');
+  assert.deepEqual(renamed, [['a', 'Before the start'], ['a', 'During a turn']], 'a repeated id renames once');
+  assert.equal(t.host.snapshot(1, 'a').queue.length, 0);
+  assert.equal(query.received.length, 1, 'only the first message');
+  // Bare, or not the command: it is a message as before.
+  await t.say('/rename');
+  await t.say('/renamed x');
+  assert.equal(renamed.length, 2);
+  t.host.dispose();
+});
+
 test('a crashed process stops the session, and the next message resumes it', async () => {
   const t = setup();
   const events = t.watch();

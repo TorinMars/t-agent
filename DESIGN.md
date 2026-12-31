@@ -223,7 +223,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.411.2 The Mars app icon's planet is centred on the tile, with the sparkle beside it
 > v2.411.3 The T-Input icon's Moon is centred on the tile, its pen moved with it
 > v2.411.4 The T-Attention steward's pre-approved commands no longer ask for permission: T-Agent gives its chat session the list, which Claude Code ignored in the untrusted folder.
 > v2.411.5 The phone's Recent row: an open session's border is the state green at 40%, so running and waiting ones stand out (the owner's choice, prototype pr-r6odi24xt6)
@@ -243,3 +242,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.416.3 Mac input method: back to English on every switch of app or text field
 > v2.416.4 Mac input method: no label in apps that report no text cursor (no more label by the mouse pointer or on plain clicks)
 > v2.417.0 A notification click selects the task on the T-Attention desk instead of opening the edit dialog; the Translate button shows after any mouse selection in a chat reply; Recent rows show a round task icon in place of the task name; the DeepSeek tag reads DS
+> v2.418.0 Chat sessions ask for a name after /clear, and /rename changes the session name in chat and terminals

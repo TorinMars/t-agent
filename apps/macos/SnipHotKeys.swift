@@ -85,45 +85,201 @@ func snipCarbonModifiers(_ flags: NSEvent.ModifierFlags) -> UInt32 {
     return UInt32(value)
 }
 
+// MARK: - Keys while a menu of the app is open
+
+/// What a key press does while a menu of the app is tracking.
+enum SnipMenuKey: Equatable {
+    /// Not one of the registered keys: the menu handles it.
+    case pass
+    /// A repeat of a registered key: neither an action nor the menu's.
+    case swallow
+    case press(SnipHotKeyAction)
+}
+
+/// `registered` are the hot keys now registered. fn, Caps Lock and the keypad flag do not count.
+func snipMenuKey(keyCode: UInt32, flags: NSEvent.ModifierFlags, isRepeat: Bool, registered: [SnipHotKey]) -> SnipMenuKey {
+    let pressed = SnipShortcut(keyCode: keyCode, modifiers: flags)
+    guard let key = registered.first(where: { SnipShortcut(keyCode: $0.keyCode, modifiers: $0.modifiers) == pressed }) else { return .pass }
+    return isRepeat ? .swallow : .press(key.action)
+}
+
+/// The modifiers of a Carbon raw key event.
+func snipFlags(carbon: UInt32) -> NSEvent.ModifierFlags {
+    let pairs: [(Int, NSEvent.ModifierFlags)] = [(cmdKey, .command), (shiftKey, .shift), (optionKey, .option), (controlKey, .control)]
+    return pairs.reduce(into: []) { flags, pair in if carbon & UInt32(pair.0) != 0 { flags.insert(pair.1) } }
+}
+
 // MARK: - The real registrar
 
 private let snipHotKeySignature: OSType = 0x54_41_53_4E // "TASN"
 
 /// Carbon hot keys. `onPress` is called on the main thread.
+///
+/// While a menu is tracking, Carbon does not deliver a hot key, and the registered combination does not reach the menu either.
+/// So the hot keys are unregistered while a menu of the app is open and the raw key presses are matched against them instead,
+/// the way the MIT-licensed library sindresorhus/KeyboardShortcuts does it: from macOS 14 a run loop observer in the event
+/// tracking mode and a local event monitor, before that Carbon's raw key events.
 final class SnipHotKeyCenter {
     var onPress: (SnipHotKeyAction) -> Void = { _ in }
-    private var registered: [EventHotKeyRef] = []
+    /// The keys in effect; `reference` is nil while a menu is open.
+    private var registered: [(key: SnipHotKey, reference: EventHotKeyRef?)] = []
     private var handler: EventHandlerRef?
+    private var menuOpen = false
+    private weak var openMenu: NSMenu?
+    private var afterClose: [() -> Void] = []
+    private var observers: [NSObjectProtocol] = []
+    private var runLoopObserver: CFRunLoopObserver?
+    private var eventMonitor: Any?
+    private var rawEvents = false
+
+    init() {
+        let center = NotificationCenter.default
+        observers = [
+            center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { [weak self] note in
+                self?.menuChanged(open: true, menu: note.object as? NSMenu)
+            },
+            center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { [weak self] _ in
+                self?.menuChanged(open: false, menu: nil)
+            }
+        ]
+    }
 
     private func installHandler() {
         if handler != nil { return }
         var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
-            var id = EventHotKeyID()
-            let status = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
-                                           MemoryLayout<EventHotKeyID>.size, nil, &id)
-            guard status == noErr, id.signature == snipHotKeySignature, let context = context,
-                  let action = SnipHotKeyAction(rawValue: id.id) else { return OSStatus(eventNotHandledErr) }
-            Unmanaged<SnipHotKeyCenter>.fromOpaque(context).takeUnretainedValue().onPress(action)
-            return noErr
+        InstallEventHandler(GetEventDispatcherTarget(), { _, event, context in
+            guard let event = event, let context = context else { return OSStatus(eventNotHandledErr) }
+            let center = Unmanaged<SnipHotKeyCenter>.fromOpaque(context).takeUnretainedValue()
+            return center.handle(event)
         }, 1, &type, Unmanaged.passUnretained(self).toOpaque(), &handler)
+    }
+
+    private func handle(_ event: EventRef) -> OSStatus {
+        let unhandled = OSStatus(eventNotHandledErr)
+        if GetEventKind(event) == UInt32(kEventRawKeyDown) {
+            var code: UInt32 = 0
+            var modifiers: UInt32 = 0
+            guard GetEventParameter(event, EventParamName(kEventParamKeyCode), EventParamType(typeUInt32), nil,
+                                    MemoryLayout<UInt32>.size, nil, &code) == noErr,
+                  GetEventParameter(event, EventParamName(kEventParamKeyModifiers), EventParamType(typeUInt32), nil,
+                                    MemoryLayout<UInt32>.size, nil, &modifiers) == noErr else { return unhandled }
+            return menuKeyDown(keyCode: code, flags: snipFlags(carbon: modifiers), isRepeat: false) ? noErr : unhandled
+        }
+        var id = EventHotKeyID()
+        let status = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+                                       MemoryLayout<EventHotKeyID>.size, nil, &id)
+        guard status == noErr, id.signature == snipHotKeySignature, let action = SnipHotKeyAction(rawValue: id.id) else { return unhandled }
+        onPress(action)
+        return noErr
+    }
+
+    private func systemRegister(_ key: SnipHotKey) -> EventHotKeyRef? {
+        var reference: EventHotKeyRef?
+        let id = EventHotKeyID(signature: snipHotKeySignature, id: key.action.rawValue)
+        let status = RegisterEventHotKey(key.keyCode, snipCarbonModifiers(key.modifiers), id, GetEventDispatcherTarget(),
+                                         OptionBits(kEventHotKeyExclusive), &reference)
+        return status == noErr ? reference : nil
     }
 
     /// False when the key cannot be registered (another app holds it).
     func register(_ key: SnipHotKey) -> Bool {
         installHandler()
-        var reference: EventHotKeyRef?
-        let id = EventHotKeyID(signature: snipHotKeySignature, id: key.action.rawValue)
-        let status = RegisterEventHotKey(key.keyCode, snipCarbonModifiers(key.modifiers), id, GetApplicationEventTarget(),
-                                         OptionBits(kEventHotKeyExclusive), &reference)
-        guard status == noErr, let made = reference else { return false }
-        registered.append(made)
+        guard let made = systemRegister(key) else { return false }
+        // With a menu open the attempt only tells whether the key is free.
+        if menuOpen { UnregisterEventHotKey(made) }
+        registered.append((key, menuOpen ? nil : made))
+        watchRawKeys()
         return true
     }
 
     func unregisterAll() {
-        registered.forEach { UnregisterEventHotKey($0) }
+        registered.forEach { if let reference = $0.reference { UnregisterEventHotKey(reference) } }
         registered = []
+        watchRawKeys()
+    }
+
+    // MARK: Menus
+
+    /// Closes the open menu, then calls `done`; at once when none is open.
+    func closeMenus(_ done: @escaping () -> Void) {
+        guard menuOpen, let menu = openMenu else { done(); return }
+        afterClose.append(done)
+        menu.cancelTrackingWithoutAnimation()
+    }
+
+    private func menuChanged(open: Bool, menu: NSMenu?) {
+        openMenu = menu
+        guard open != menuOpen else { return }
+        menuOpen = open
+        for index in registered.indices {
+            if open {
+                if let reference = registered[index].reference { UnregisterEventHotKey(reference) }
+                registered[index].reference = nil
+            } else {
+                registered[index].reference = systemRegister(registered[index].key)
+            }
+        }
+        watchRawKeys()
+        if !open {
+            let waiting = afterClose
+            afterClose = []
+            // After the tracking loop has returned.
+            waiting.forEach { DispatchQueue.main.async(execute: $0) }
+        }
+    }
+
+    /// True when the press is used up.
+    private func menuKeyDown(keyCode: UInt32, flags: NSEvent.ModifierFlags, isRepeat: Bool) -> Bool {
+        switch snipMenuKey(keyCode: keyCode, flags: flags, isRepeat: isRepeat, registered: registered.map { $0.key }) {
+        case .pass: return false
+        case .swallow: return true
+        case .press(let action):
+            onPress(action)
+            return true
+        }
+    }
+
+    private func menuKeyDown(_ event: NSEvent) -> Bool {
+        menuKeyDown(keyCode: UInt32(event.keyCode), flags: event.modifierFlags, isRepeat: event.isARepeat)
+    }
+
+    /// Listens for raw key presses only while a menu is open and keys are in effect.
+    private func watchRawKeys() {
+        let wanted = menuOpen && !registered.isEmpty
+        if #available(macOS 14.0, *) {
+            if wanted { startMonitors() } else { stopMonitors() }
+        } else if wanted != rawEvents, let handler = handler {
+            var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventRawKeyDown))
+            if wanted { AddEventTypesToHandler(handler, 1, &type) } else { RemoveEventTypesFromHandler(handler, 1, &type) }
+            rawEvents = wanted
+        }
+    }
+
+    private func startMonitors() {
+        if runLoopObserver != nil { return }
+        // The menu takes some keys before AppKit dispatches them: the head of the queue is looked at on every turn of the
+        // tracking loop. Only a key press at the head is taken out, so that mouse moves are left to the menu.
+        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeSources.rawValue, true, 0) { [weak self] _, _ in
+            var others: [NSEvent] = []
+            while let head = NSApp.nextEvent(matching: .any, until: nil, inMode: .eventTracking, dequeue: false), head.type == .keyDown,
+                  let event = NSApp.nextEvent(matching: .keyDown, until: nil, inMode: .eventTracking, dequeue: true) {
+                if self?.menuKeyDown(event) != true { others.append(event) }
+            }
+            others.reversed().forEach { NSApp.postEvent($0, atStart: true) }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, CFRunLoopMode(RunLoop.Mode.eventTracking.rawValue as CFString))
+        runLoopObserver = observer
+        // Keys such as the function keys can come through NSApplication.sendEvent instead.
+        eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            self?.menuKeyDown(event) == true ? nil : event
+        }
+    }
+
+    private func stopMonitors() {
+        if let observer = runLoopObserver { CFRunLoopObserverInvalidate(observer) }
+        runLoopObserver = nil
+        if let monitor = eventMonitor { NSEvent.removeMonitor(monitor) }
+        eventMonitor = nil
     }
 }
 

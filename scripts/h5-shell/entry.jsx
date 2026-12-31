@@ -262,7 +262,7 @@ const back = createBackLayers({
     // sub-page counts as a step of its own (layer-subs.mjs), so the history keeps an entry for it and a quick second Back press does not leave the page.
     for (let i = 0; i < openSubs(); i += 1) layers.push({ close: () => {} });
     // The session switcher (Switcher.jsx) is not a modal either; it lies over the terminal.
-    if (s.switcher) layers.push({ close: () => ui.actions.closeSwitcher() });
+    if (s.switcher && !s.switcher.pull) layers.push({ close: () => ui.actions.closeSwitcher() });
     return layers;
   },
   over: openSurfaces, // menus drawn in place, side panels, the notices' list (use-back-surface.mjs)

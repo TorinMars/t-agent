@@ -1512,6 +1512,21 @@
     publishRecent();
     ui.set({ switcher: { seq: ++switcherSeq, press: 0 } });
   };
+  // A pull up on the Recent row (RecentStrip.jsx): the sheet is there while the finger draws it out, and nothing else changes yet. `settleSwitcher` is the
+  // opening: only then the keyboards close and the focus moves; a pull that goes back is `closeSwitcher`, which leaves both as they were.
+  ui.actions.pullSwitcher = pull => {
+    if (ui.get().switcher) return false;
+    publishRecent();
+    ui.set({ switcher: { seq: ++switcherSeq, press: 0, pull } });
+    return true;
+  };
+  ui.actions.settleSwitcher = pull => {
+    const open = ui.get().switcher;
+    if (!open || open.pull !== pull) return;
+    if (document.activeElement && document.activeElement !== document.body && typeof document.activeElement.blur === 'function') document.activeElement.blur();
+    setOsk(false);
+    ui.set({ switcher: { seq: open.seq, press: open.press } });
+  };
   ui.actions.closeSwitcher = () => { if (ui.get().switcher) ui.set({ switcher: null }); };
   // The switch button: the first press opens the sheet; a press while it is open switches to its selected row (Switcher.jsx watches `press`).
   ui.actions.pressSwitcher = () => {

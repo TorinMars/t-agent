@@ -428,10 +428,10 @@ const ASSIGNEES = Object.freeze({ column: 48, tile: 28, touchTile: 32, target: 4
 // of its border (which draws the session's state, `theme.sessionState`), the gap between tiles (the tap area is the tile and the gap wide and `height`
 // high, side by side), the room at the row's ends, the free room under the row (on top of the safe area; none while a keyboard or another bar is under
 // it), the tile's text, the bar of the current session, the hold that records, how far the finger goes from the tile to cancel, how far a press moves
-// before it is a scroll, how far up a swipe opens the sheet (and how far a quick flick), and the listening box's width.
+// before it is a scroll, how far up a pull must go for the sheet to open (`open`, or `openShare` of its way; a quick flick `flick`), and the listening box's width.
 // `openFade` is the opacity of the green border of a session that is only open and not the current one, so that running and waiting ones stand out
 // (the owner's decision, 2026-12-31, prototype pr-r6odi24xt6, variant "A, 40%"); the current one's stays full, as do the other places that draw it.
-const RECENT_ROW = Object.freeze({ height: 44, tile: 28, width: 34, inline: 6, radius: '4px', line: 1, openFade: 0.4, gap: 6, pad: 12, below: 8, font: 12, weight: 500, bar: 2, holdMs: 400, away: 60, slop: 8, swipe: 32, flick: 16, box: 280 });
+const RECENT_ROW = Object.freeze({ height: 44, tile: 28, width: 34, inline: 6, radius: '4px', line: 1, openFade: 0.4, gap: 6, pad: 12, below: 8, font: 12, weight: 500, bar: 2, holdMs: 400, away: 60, slop: 8, open: 96, openShare: 0.25, flick: 16, box: 280 });
 
 // The desk of T-Attention ("The desk on the page" in docs/design/attention-desk.md; the owner's request, 2026-12-27, prototypes pr-c5p75quc3u and
 // pr-hg12jcon0h). Read as `theme.desk`: the list column and the reading column of a computer, a row of one line with a pointer and in touch input

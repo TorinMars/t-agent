@@ -2,7 +2,8 @@
 // services/mac-app-autobuild.js (start, delay, lock, time limit, minimal environment, saved failure, off switches; TA_MAC_INPUT_AUTOBUILD=0),
 // for ~/Library/Input Methods/T-Input.app. An input method that is not installed stays not installed. See "Updating" in docs/design/input.md.
 //
-// A running T-Input is never ended from here: apps that are open lose an input method that was restarted. The new copy starts at the next login.
+// A running T-Input is never ended from here: apps that are open lose an input method that was restarted. The new copy starts at the next login,
+// or when the person presses Restart in T-Input's own notice, which also quits and reopens the apps that used it.
 // Until the old process is gone the state has `restart_needed`; it is looked at again when the state is asked for.
 const path = require('node:path');
 const { createMacAppAutobuild } = require('./mac-app-autobuild');

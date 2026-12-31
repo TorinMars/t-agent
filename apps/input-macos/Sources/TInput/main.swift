@@ -9,6 +9,7 @@ import InputMethodKit
 //   --render-candidates <file.png>    the candidate window with fixed sample words
 //   --render-voice <file.png>         the voice capsule with fixed sample words
 //   --render-mode-label <file.png>    the two labels under the text cursor
+//   --render-update-notice <file.png> the notice of a waiting version, with sample apps
 
 let arguments = Array(CommandLine.arguments.dropFirst())
 if arguments.count == 2 {
@@ -18,8 +19,14 @@ if arguments.count == 2 {
     case "--render-candidates": BuildTools.renderCandidates(to: URL(fileURLWithPath: arguments[1]))
     case "--render-voice": BuildTools.renderVoice(to: URL(fileURLWithPath: arguments[1]))
     case "--render-mode-label": BuildTools.renderModeLabel(to: URL(fileURLWithPath: arguments[1]))
+    case "--render-update-notice": BuildTools.renderUpdateNotice(to: URL(fileURLWithPath: arguments[1]))
     default: break
     }
+}
+// A build option that was not taken (unknown, or with the wrong number of arguments) never starts the input method.
+if arguments.first?.hasPrefix("--") == true {
+    print("unknown option")
+    exit(2)
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {

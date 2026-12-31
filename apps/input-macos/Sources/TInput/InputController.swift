@@ -11,6 +11,7 @@ final class TInputController: IMKInputController {
     private var shiftDownAt: TimeInterval = 0
     private static let shiftLog = Logger(subsystem: "com.torinmars.inputmethod.TInput", category: "shift")
     private(set) var composing = false
+    private var appNoted = false
     /// Counts the changes of the composing state shown to the app.
     private var revision = 0
 
@@ -22,6 +23,8 @@ final class TInputController: IMKInputController {
         guard let event, let client = sender as? IMKTextInput else { return false }
         AppContext.shared.active = self
         AppContext.shared.modeLabel.used(self)
+        // A field can get events with no activation, right after T-Input started.
+        if !appNoted { noteApp(client) }
         if event.type == .flagsChanged {
             traceShift(event, client: client)
             noteMouse(event)
@@ -90,6 +93,7 @@ final class TInputController: IMKInputController {
         let composition = result.composition
         composing = composition != nil
         AppContext.shared.modeLabel.refresh()
+        AppContext.shared.update.refresh()
         let preedit = composition?.preedit ?? ""
         let marked = NSAttributedString(string: preedit, attributes: [.underlineStyle: NSUnderlineStyle.single.rawValue])
         client.setMarkedText(marked, selectionRange: NSRange(location: composition?.cursor ?? 0, length: 0),
@@ -103,6 +107,12 @@ final class TInputController: IMKInputController {
         client.attributes(forCharacterIndex: 0, lineHeightRectangle: &line)
         guard mine == revision else { return }
         AppContext.shared.panel.show(composition, at: line, owner: self)
+    }
+
+    /// Which app has this field, for the restart after an update: its bundle identifier, nothing else.
+    private func noteApp(_ client: IMKTextInput) {
+        appNoted = true
+        AppContext.shared.update.use(client.bundleIdentifier())
     }
 
     /// Speech starts after what is being composed: the first candidate is taken.
@@ -132,6 +142,7 @@ final class TInputController: IMKInputController {
         if AppContext.shared.fields.activated(field: ObjectIdentifier(self).hashValue, at: ProcessInfo.processInfo.systemUptime) {
             AppContext.shared.modes.set(.english)
         }
+        if let client = sender as? IMKTextInput { noteApp(client) }
         // Keys arrive as on a US keyboard, whatever the person's Latin layout is.
         (sender as? IMKTextInput)?.overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.ABC")
         AppContext.shared.inputMenu.show()
@@ -173,7 +184,7 @@ final class TInputController: IMKInputController {
         return menu
     }
 
-    @objc private func restartForUpdate(_ sender: Any?) { AppContext.shared.update.restartOnRequest() }
+    @objc private func restartForUpdate(_ sender: Any?) { AppContext.shared.update.open() }
     @objc private func choosePinyin(_ sender: Any?) { switchMode(to: .chinese) }
     @objc private func chooseEnglish(_ sender: Any?) { switchMode(to: .english) }
     @objc private func toggleVoice(_ sender: Any?) {

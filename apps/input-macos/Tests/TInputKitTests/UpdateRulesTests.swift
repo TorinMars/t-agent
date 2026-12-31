@@ -5,7 +5,7 @@ final class UpdateRulesTests: XCTestCase {
     private let id = "com.torinmars.inputmethod.TInput"
 
     func testOnlyAnotherBuildOfThisInputMethodIsNewer() {
-        func newer(_ running: String?, _ disk: [String: Any]?) -> Bool { UpdateRules.newerOnDisk(running: running, disk: disk, bundleIdentifier: id) }
+        func newer(_ running: String?, _ disk: [String: Any]?) -> Bool { UpdateRules.waiting(running: running, disk: disk, bundleIdentifier: id) != nil }
         XCTAssertTrue(newer("a", ["CFBundleIdentifier": id, "TAgentInputSourceHash": "b"]))
         XCTAssertTrue(newer(nil, ["CFBundleIdentifier": id, "TAgentInputSourceHash": "b"]))
         XCTAssertFalse(newer("a", ["CFBundleIdentifier": id, "TAgentInputSourceHash": "a"]))

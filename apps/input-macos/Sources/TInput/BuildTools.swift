@@ -53,6 +53,13 @@ enum BuildTools {
         finish(rep.representation(using: .png, properties: [:]), at: file)
     }
 
+    static func renderUpdateNotice(to file: URL) -> Never {
+        let view = UpdateNoticeView(content: .offer(["Code", "Notes", "Safari", "Terminal"]), pressed: { _ in })
+        let rep = bitmap(size: view.bounds.size, scale: 2)
+        view.cacheDisplay(in: view.bounds, to: rep)
+        finish(rep.representation(using: .png, properties: [:]), at: file)
+    }
+
     /// librime from the bundle's Frameworks, its plugins and the bundled data.
     static func selfCheck(userData: URL) -> Never {
         // macOS creates the controller by the name in Info.plist.

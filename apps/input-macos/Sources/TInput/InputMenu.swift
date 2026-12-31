@@ -205,7 +205,7 @@ final class InputMenu: NSObject, NSMenuDelegate {
         changed()
     }
 
-    @objc private func restartForUpdate() { AppContext.shared.update.restartOnRequest() }
+    @objc private func restartForUpdate() { AppContext.shared.update.open() }
     @objc private func choosePinyin() { choose(.chinese) }
     @objc private func chooseEnglish() { choose(.english) }
     @objc private func toggleVoiceItem() { toggleVoice() }

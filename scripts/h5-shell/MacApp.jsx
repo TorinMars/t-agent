@@ -89,7 +89,7 @@ export function inputAutobuildLine(state) {
   if (state.state === 'failed') return ['error.main', t(`Could not update the input method: ${state.reason || t('Unknown')}`)];
   if (state.state !== 'updated') return null;
   if (!state.restart_needed) return ['success.main', t(`Updated to ${state.version || ''}.`)];
-  return ['success.main', t('Updated. The new version starts at your next login. If you restart T-Input sooner, quit and reopen the apps that are open.')];
+  return ['success.main', t('Updated. The new version starts at your next login, or sooner with Restart in the notice or menu of the input method. Apps that are open must then be quit and opened again.')];
 }
 
 export function MacAppSection({ opened }) {

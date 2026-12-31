@@ -174,15 +174,19 @@ test('the bundle carries its hash under a key no running copy of v2.419.0 and ea
   w.service.stop();
 });
 
-test('nothing ends the input method by itself: one terminate, after the person confirmed it in the menu', () => {
+test('nothing ends the input method by itself: only after Restart in its notice, and apps get the normal quit', () => {
   const folder = 'apps/input-macos/Sources/TInput';
   const sources = fs.readdirSync(path.join(ROOT, folder)).map(name => [name, fs.readFileSync(path.join(ROOT, folder, name), 'utf8')]);
   const ends = sources.flatMap(([name, text]) => (text.match(/\.terminate\(|forceTerminate|\bkill\((?!pid, 0\))|raise\(SIG/g) || []).map(() => name));
-  assert.deepEqual(ends, ['SelfUpdate.swift']);
+  // The apps' normal quit and the input method's own end.
+  assert.deepEqual(ends, ['SelfUpdate.swift', 'SelfUpdate.swift']);
   const update = sources.find(([name]) => name === 'SelfUpdate.swift')[1];
-  assert.match(update, /if alert\.runModal\(\) == \.alertSecondButtonReturn \{ NSApp\.terminate\(nil\) \}/);
-  assert.doesNotMatch(update, /Timer|asyncAfter/);
-  const callers = sources.filter(([, text]) => /update\.restartOnRequest\(\)/.test(text)).map(([name]) => name).sort();
+  // One way into the restart: the second button of the offer. One way to the end: after that restart's wait.
+  assert.match(update, /if case \.offer\(let listed, _\) = state, button == 1 \{ return restart\(listed\) \}/);
+  assert.equal(update.match(/\brestart\(/g).length, 2, 'the definition and the button');
+  assert.equal(update.match(/\bend\(asked:/g).length, 2, 'the definition and the end of the wait');
+  assert.equal(update.match(/NSApp\.terminate/g).length, 1);
+  const callers = sources.filter(([, text]) => /update\.open\(\)/.test(text)).map(([name]) => name).sort();
   assert.deepEqual(callers, ['InputController.swift', 'InputMenu.swift']);
   assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'services/mac-input-autobuild.js'), 'utf8'), /\.kill\(|SIGTERM|SIGKILL|killall|pkill/);
 });

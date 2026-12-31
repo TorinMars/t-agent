@@ -67,6 +67,7 @@ private class FakeEngine : InputEngine {
 private class FakeHost : Host {
     var text = ""
     var deleted = 0
+    var moved = 0
     var actions = mutableListOf<Int?>()
     var composing = ""
     override fun compose(word: String) {
@@ -86,6 +87,9 @@ private class FakeHost : Host {
     }
     override fun enter(action: Int?) {
         actions.add(action)
+    }
+    override fun moveCursor(steps: Int) {
+        moved += steps
     }
 }
 
@@ -591,5 +595,29 @@ class KeyboardControllerTest {
         controller.editPinyin(0)
         controller.start(Field())
         assertNull(controller.edit)
+    }
+
+    @Test
+    fun aDragMovesTheCursorWhenNothingIsComposed() {
+        controller.dragCursor(0)
+        controller.dragCursor(-3)
+        controller.dragCursor(1)
+        assertEquals(-2, host.moved)
+        assertEquals("", host.text)
+    }
+
+    @Test
+    fun aDragOverComposedPinyinMovesTheSelectedLetterNotTheCursor() {
+        type("nihao")
+        controller.dragCursor(0)
+        assertEquals(PinyinEdit("nihao", 0, 4), controller.edit)
+        controller.dragCursor(-2)
+        assertEquals(2, controller.edit?.at)
+        controller.dragCursor(-9)
+        assertEquals(0, controller.edit?.at)
+        controller.dragCursor(99)
+        assertEquals(4, controller.edit?.at)
+        assertEquals(0, host.moved)
+        assertEquals("nihao", controller.preedit)
     }
 }

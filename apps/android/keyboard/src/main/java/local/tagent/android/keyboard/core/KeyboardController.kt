@@ -16,6 +16,9 @@ interface Host {
     fun deleteBackward()
     fun enter(action: Int?)
 
+    /** Moves the field's cursor by [steps] characters, negative to the left. */
+    fun moveCursor(steps: Int)
+
     /** Writes the English word being typed as composing text, in place of what was written before. */
     fun compose(word: String)
 
@@ -332,6 +335,29 @@ class KeyboardController(
         }
         edit = PinyinEdit(input, start, (input.length - 1 - fromEnd).coerceIn(start, input.length - 1))
         onChange()
+    }
+
+    /**
+     * A finger dragged sideways over the keys: [steps] characters, negative to the left; 0 as the drag begins. While pinyin is composed it moves the
+     * selected letter instead, from the end; an English word ends as it is first.
+     */
+    fun dragCursor(steps: Int) {
+        touched = true
+        if (composing) {
+            if (edit == null) editPinyin(0)
+            val now = edit ?: return
+            val last = if (now.caret) now.input.length else now.input.length - 1
+            val at = (now.at + steps).coerceIn(now.start, last)
+            if (at == now.at) return
+            edit = now.copy(at = at)
+            onChange()
+            return
+        }
+        if (word.isNotEmpty()) {
+            endWord()
+            onChange()
+        }
+        if (steps != 0) host.moveCursor(steps)
     }
 
     /** A tap on a letter of the editor: it is selected, and the selected one leaves editing. */

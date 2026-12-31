@@ -79,6 +79,18 @@ The owner's request (2026-12-31): put one mistyped letter right without deleting
 - **Chosen parts** (a candidate that covered only the start) are not edited: only the keys after them are shown.
 - **How:** the selection is in `KeyboardController` (`core/PinyinEdit.kt`); the engine's caret stays at the end and an edit sets the whole raw input (librime `set_input`, which keeps what was chosen before the first changed key). Nothing typed is logged.
 
+## Moving the cursor (Android)
+
+The owner's request (2026-12-31): a sideways swipe on the keyboard moves the cursor.
+
+- **Start:** a drag from a letter key or the space bar that goes 24dp, more sideways than up or down (`core/CursorDrag.kt`). From then on every 10dp is one character, both ways, anywhere over the keyboard, with a light tick each, until the finger lifts. Keys that act as the finger goes down (symbols, Delete, Shift and the others) do not start it.
+- **The first direction wins** for the whole touch: a swipe up that passed its threshold never moves the cursor, and a drag never types the symbol.
+- **Nothing is typed** by that touch: no letter, no space, no key bubble. A drag before the hold time cancels the space bar's voice hold; once voice input has started, moving the finger never moves the cursor.
+- **Two thumbs:** only the key that went down last can start it; a key that goes down during a drag ends the drag and types as usual, in order.
+- **Arrow key events** (`KEYCODE_DPAD_LEFT` and `RIGHT`), so it works in terminal apps too.
+- **While pinyin is composed** the drag does not move the field's cursor: it opens the pinyin editor at the last letter and moves the selection, and the editor stays open when the finger lifts.
+- **While an English word is composed** the word ends as it is, then the cursor moves. Password fields: the same.
+
 ## Shift, caps lock and the comma (Android)
 
 The owner's request (2026-12-30).

@@ -390,6 +390,7 @@ class KeyboardView(
         key.face(face)
         key.corner(hint)
         key.bubbleText = { bubbled(face.text) }
+        key.cursor = ::dragCursor
         key.swipe = KeyView.Swipe({ controller.swipeText(letter) }) {
             clearNotice()
             controller.swipe(letter)
@@ -461,6 +462,7 @@ class KeyboardView(
         }
         key.corner(mark)
         key.hold = voice
+        key.cursor = ::dragCursor
         space = key to mark
         return key
     }
@@ -489,6 +491,11 @@ class KeyboardView(
     // Read at each press: the person can change the setting while the keyboard is up.
     private fun bubbled(text: CharSequence): CharSequence? = text.takeIf {
         bubbleAllowed(controller.secure) { Settings.System.getInt(context.contentResolver, Settings.System.TEXT_SHOW_PASSWORD, 1) != 0 }
+    }
+
+    private fun dragCursor(steps: Int) {
+        clearNotice()
+        controller.dragCursor(steps)
     }
 
     private fun clearNotice() {

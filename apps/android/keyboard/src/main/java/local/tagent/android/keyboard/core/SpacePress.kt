@@ -35,6 +35,13 @@ class SpacePress {
         return true
     }
 
+    /** The finger is moving the cursor: no space, and no voice any more. False while voice input is held, which a drag never turns into this. */
+    fun drag(): Boolean {
+        if (state == State.VOICE) return false
+        state = State.UP
+        return true
+    }
+
     /** The finger lifted, or the touch was taken away ([lifted] false). */
     fun end(lifted: Boolean): End {
         val was = state

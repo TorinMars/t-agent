@@ -82,6 +82,19 @@ class KeyboardOnDeviceTest {
     }
 
     @Test
+    fun aSidewaysDragMovesTheCursor() = withField { read ->
+        tap("Chinese or English")
+        type("abcd")
+        tap("Space")
+        await { read() == "abcd " }
+        // From the space bar two thirds of the screen to the left: far past the start of the field.
+        drag("Space", -600)
+        type("x")
+        await { read() == "xabcd " }
+        tap("Chinese or English")
+    }
+
+    @Test
     fun englishAndSymbols() = withField { read ->
         tap("Chinese or English")
         tap("Shift")
@@ -176,6 +189,16 @@ class KeyboardOnDeviceTest {
             if (action == MotionEvent.ACTION_UP) SystemClock.sleep(heldMillis)
             inject(MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, bounds.exactCenterX(), bounds.exactCenterY(), 0))
         }
+        instrumentation.waitForIdleSync()
+    }
+
+    private fun drag(label: String, byPixels: Int) {
+        val bounds = bounds(label)
+        val down = SystemClock.uptimeMillis()
+        fun touch(action: Int, x: Float) = inject(MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, bounds.exactCenterY(), 0))
+        touch(MotionEvent.ACTION_DOWN, bounds.exactCenterX())
+        for (step in 1..20) touch(MotionEvent.ACTION_MOVE, bounds.exactCenterX() + byPixels * step / 20)
+        touch(MotionEvent.ACTION_UP, bounds.exactCenterX() + byPixels)
         instrumentation.waitForIdleSync()
     }
 

@@ -31,7 +31,7 @@ function mockServer() {
   const routes = {
     '/auth/me': { work_dir: null, effective_work_dir: '/home/t/tasks', access_mode: 'remote', authenticator_bound: true, listen_host: '0.0.0.0' },
     '/api/apps': { platform: 'web', apps, pins: { order: ['learn'], bar: 'learn', rail: ['learn'], max_bar: 1, max_rail: 3 } },
-    '/api/usage-time/summary': { enabled: true, tiles: [], days: [], tasks: [], surfaces: { learn: 5400 }, data: { count: 5, first_at: Date.now() - 45 * 86400000, retention_days: 730 } },
+    '/api/usage-time/summary': { enabled: true, tiles: [], days: [], tasks: [], surfaces: { learn: 5400, 'usage-time': 600 }, data: { count: 5, first_at: Date.now() - 45 * 86400000, retention_days: 730 } },
     '/api/remote-servers': [], '/api/service-links': { supported: true, links: [] },
     '/api/system/version': { app_version: '2.109.0', boot_id: 'b1', restart: { supported: true } },
     '/api/plugin-market/status': { supported: true, instance_id: 'i-home', name: 'Home Mac', plugins: [
@@ -259,8 +259,11 @@ async function computer(browser) {
     window.H5UI.actions.closeUsageTime = () => window.H5UI.closeApp('usage-time');
     window.H5UI.actions.openUsageTime();
   });
+  // Usage time has a row of its own in the home (at most five apps have one: the pinned, then the most used; the mock gives it recorded use), so
+  // Escape on its page closes Settings.
   await page.locator('#h5-usage-time-settings').click();
   await shown(page, 'app:usage-time');
+  assert.equal(await page.locator('#h5-settings-app-usage-time').getAttribute('aria-current'), 'page', 'its row is marked');
   assert.equal(await page.locator('.h5-layer').count(), 1, 'the app’s screen went, Settings is the one panel');
   await page.keyboard.press('Escape');
   await settingsGone(page);

@@ -561,3 +561,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.410.4 New icons for T-Agent and the phone browser
 > v2.410.5 New T-Input app icon on the Mac and Android
 > v2.410.6 All app icons are drawn from the owner's SVG files
+> v2.410.7 New planet app icons: Mars, the Earth and the Moon with a pen

@@ -49,7 +49,8 @@ test('the t-agent-vscode plugin builds into a .vsix with the standard layout', (
   const names = [...zip.keys()];
   assert.equal(names[0], '[Content_Types].xml');
   assert.equal(names[1], 'extension.vsixmanifest');
-  for (const name of ['extension/package.json', 'extension/syntaxes/proto.tmLanguage.json', 'extension/language-configuration.json', 'extension/README.md', 'extension/CHANGELOG.md', 'extension/LICENSE.md']) {
+  for (const name of ['extension/package.json', 'extension/syntaxes/proto.tmLanguage.json', 'extension/language-configuration.json', 'extension/extension.js',
+    'extension/git/view.js', 'extension/media/git.js', 'extension/media/git.css', 'extension/media/git.svg', 'extension/README.md', 'extension/CHANGELOG.md', 'extension/LICENSE.md']) {
     assert.ok(zip.has(name), name);
   }
   assert.ok(!zip.has('extension/manifest.json'), "T-Agent's plugin manifest is not part of the extension");
@@ -68,7 +69,7 @@ test('the t-agent-vscode plugin builds into a .vsix with the standard layout', (
   assert.match(types, /<Default Extension="\.vsixmanifest" ContentType="text\/xml"\/>/);
   assert.match(types, /<Default Extension="\.md" /);
   const manifest = zip.get('extension.vsixmanifest').data.toString('utf8');
-  assert.match(manifest, /<Identity Language="en-US" Id="t-agent-vscode" Version="0\.2\.0" Publisher="t-agent" \/>/);
+  assert.match(manifest, /<Identity Language="en-US" Id="t-agent-vscode" Version="0\.3\.0" Publisher="t-agent" \/>/);
   assert.match(manifest, /Microsoft\.VisualStudio\.Code\.Engine" Value="\^1\.60\.0"/);
   assert.match(manifest, /<InstallationTarget Id="Microsoft\.VisualStudio\.Code" \/>/);
   assert.match(manifest, /Type="Microsoft\.VisualStudio\.Code\.Manifest" Path="extension\/package\.json"/);
@@ -118,7 +119,7 @@ test('the command line writes the file and reports problems with an exit code', 
   const ok = run(PLUGIN, '--out', out);
   assert.equal(ok.status, 0, ok.stderr);
   const written = ok.stdout.trim();
-  assert.equal(written, path.join(out, 't-agent-vscode-0.2.0.vsix'));
+  assert.equal(written, path.join(out, 't-agent-vscode-0.3.0.vsix'));
   assert.ok(readZip(fs.readFileSync(written)).has('extension/package.json'));
   assert.equal(run().status, 2);
   const bad = run(path.join(temp, 'nope'));

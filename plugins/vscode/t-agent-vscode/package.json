@@ -1,15 +1,16 @@
 {
   "name": "t-agent-vscode",
   "displayName": "T-Agent",
-  "description": "T-Agent tools for VS Code: Protocol Buffers (.proto) syntax highlighting and Go to Definition for Java methods in the sources of the workspace.",
-  "version": "0.2.0",
+  "description": "T-Agent tools for VS Code: a Git view with a commit graph and branch actions, Protocol Buffers (.proto) syntax highlighting and Go to Definition for Java methods in the sources of the workspace.",
+  "version": "0.3.0",
   "publisher": "t-agent",
   "license": "SEE LICENSE IN LICENSE.md",
   "engines": {
     "vscode": "^1.60.0"
   },
   "categories": [
-    "Programming Languages"
+    "Programming Languages",
+    "SCM Providers"
   ],
   "keywords": [
     "proto",
@@ -19,7 +20,10 @@
     "syntax",
     "highlighting",
     "java",
-    "go to definition"
+    "go to definition",
+    "git",
+    "git log",
+    "branches"
   ],
   "repository": {
     "type": "git",
@@ -27,14 +31,17 @@
   },
   "main": "./extension.js",
   "activationEvents": [
-    "onLanguage:java"
+    "onLanguage:java",
+    "onView:tagent.git.view",
+    "onCommand:tagent.git.show"
   ],
   "extensionKind": [
     "workspace"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
-      "supported": true
+      "supported": "limited",
+      "description": "The Git view is off in an untrusted workspace, because Git can run programs that a repository configures. Everything else works."
     },
     "virtualWorkspaces": false
   },
@@ -76,6 +83,11 @@
         "command": "tagent.java.rebuildIndex",
         "title": "Rebuild Java index",
         "category": "T-Agent"
+      },
+      {
+        "command": "tagent.git.show",
+        "title": "Show Git",
+        "category": "T-Agent"
       }
     ],
     "menus": {
@@ -83,6 +95,24 @@
         {
           "command": "tagent.java.rebuildIndex",
           "when": "editorLangId == java"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "panel": [
+        {
+          "id": "tagent-git",
+          "title": "T-Agent Git",
+          "icon": "media/git.svg"
+        }
+      ]
+    },
+    "views": {
+      "tagent-git": [
+        {
+          "type": "webview",
+          "id": "tagent.git.view",
+          "name": "T-Agent Git"
         }
       ]
     }

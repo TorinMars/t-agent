@@ -29,8 +29,10 @@ function fakeVscode() {
     Range: class { constructor(a, b, c, d) { this.start = { line: a, character: b }; this.end = { line: c, character: d }; } },
     Location: class { constructor(u, r) { this.uri = u; this.range = r; } },
     languages: { registerDefinitionProvider: (selector, provider) => { state.providers.push({ selector, provider }); return { dispose() {} }; } },
+    // The Git view registers beside the Java feature; test/vscode-git-actions.test.js covers it.
     commands: { registerCommand: (name, run) => { state.commands[name] = run; return { dispose() {} }; } },
     window: {
+      registerWebviewViewProvider: () => ({ dispose() {} }),
       createStatusBarItem: () => { const item = { text: '', shown: false, disposed: false, show() { this.shown = true; }, dispose() { this.disposed = true; } }; state.status.push(item); return item; },
       setStatusBarMessage: text => state.messages.push(text),
     },
@@ -45,6 +47,8 @@ function fakeVscode() {
         return walk(root).filter(f => f.endsWith('.java')).map(uri);
       },
       createFileSystemWatcher: () => ({ onDidCreate: event('create'), onDidDelete: event('delete'), dispose() {} }),
+      registerTextDocumentContentProvider: () => ({ dispose() {} }),
+      onDidSaveTextDocument: () => ({ dispose() {} }),
       onDidChangeWorkspaceFolders: event('folders'),
       onDidRenameFiles: event('rename'),
     },
@@ -150,12 +154,13 @@ test('the package: code only for Java, no dependencies, works without trust, the
   const manifest = JSON.parse(fs.readFileSync(path.join(EXTENSION, 'manifest.json'), 'utf8'));
   assert.equal(pkg.version, manifest.version);
   assert.equal(pkg.main, './extension.js');
-  assert.deepEqual(pkg.activationEvents, ['onLanguage:java']);
+  assert.ok(pkg.activationEvents.includes('onLanguage:java'));
   assert.equal(pkg.dependencies, undefined);
   assert.deepEqual(pkg.extensionKind, ['workspace']);
-  assert.equal(pkg.capabilities.untrustedWorkspaces.supported, true);
+  assert.equal(pkg.capabilities.untrustedWorkspaces.supported, 'limited', 'the Git view is off there, the Java part is not');
   assert.equal(pkg.contributes.configuration.properties['tagent.java.definition.enabled'].default, true);
   assert.equal(pkg.contributes.commands[0].command, 'tagent.java.rebuildIndex');
+  // The Java part only; git/ runs git and has its own tests.
   // It only reads: no module that runs programs or opens connections, and no writing call.
   for (const file of [path.join(EXTENSION, 'extension.js'), ...walk(path.join(EXTENSION, 'java'))]) {
     const code = fs.readFileSync(file, 'utf8');

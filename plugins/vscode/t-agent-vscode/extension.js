@@ -1,8 +1,9 @@
-// The VS Code side of "Go to Definition" for Java: registers the provider, keeps the path index of the workspace's .java files and hands requests to
-// java/resolve.js. Files are only read; nothing is written, run or sent anywhere.
+// The extension's entry: the Git view (git/) and the VS Code side of "Go to Definition" for Java. For Java it registers the provider, keeps the path
+// index of the workspace's .java files and hands requests to java/resolve.js; that part only reads files.
 'use strict';
 const fs = require('node:fs');
 const vscode = require('vscode');
+const gitView = require('./git/view');
 const { isIndexed, createPathIndex, normalize } = require('./java/index');
 const { createFileCache } = require('./java/files');
 const { createResolver, Cancelled } = require('./java/resolve');
@@ -121,6 +122,7 @@ function createProvider(indexer, cache) {
 }
 
 function activate(context) {
+  gitView.register(context, vscode); // git itself runs only when the view is opened
   const indexer = createIndexer();
   const cache = createFileCache({ openDocument: createOpenDocuments(), onMissing: path => indexer.deleted({ fsPath: path }) });
   const watcher = vscode.workspace.createFileSystemWatcher('**/*.java', false, true, false);

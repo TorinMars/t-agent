@@ -547,3 +547,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.405.1 Android: music that was playing starts again after an app update or restart, not after a pause or when the headphones are gone.
 > v2.405.2 Chat: selecting text in WebKit paints no bars between rows; a script for a nightly full test run (scripts/nightly-test.js)
 > v2.406.0 T-Input: hold the space bar for voice input (the mic key is gone), and a refused request shows the speech service's own code and reason.
+> v2.406.1 The nightly full test run is started by a T-Attention scheduled script and cleans up when stopped

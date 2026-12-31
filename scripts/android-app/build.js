@@ -23,6 +23,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const { spawnSync } = require('node:child_process');
 const { inputDigest, removeRecord, writeRecord } = require('../build-record');
+const { androidVersion } = require('../../lib/product-version');
 
 const ROOT = path.join(__dirname, '..', '..');
 const APP_DIR = path.join(ROOT, 'apps', 'android');
@@ -76,7 +77,8 @@ function findAndroidSdk({ env = process.env, homedir = os.homedir() } = {}) {
 
 function readAppVersion(root = ROOT) {
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'VERSION.json'), 'utf8'));
-  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(manifest.app_version || ''));
+  const version = androidVersion(manifest);
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(version || ''));
   if (!match) throw new Error('VERSION.json has no app_version like 1.2.3');
   return match[0];
 }

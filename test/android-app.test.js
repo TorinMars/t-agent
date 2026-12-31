@@ -162,7 +162,8 @@ test('the debug door of the clipboard bubble is in debug builds only', () => {
 test('app/build.gradle.kts: version from VERSION.json, SDK levels, dependencies, signing', () => {
   const gradle = read(path.join(FOLDER, 'app', 'build.gradle.kts'));
   assert.match(gradle, /\.\.\/\.\.\/VERSION\.json/);
-  assert.match(gradle, /app_version/);
+  // android_version of VERSION.json, else app_version (lib/product-version.js).
+  assert.match(gradle, /versionField\("android_version"\) \?: versionField\("app_version"\)/);
   assert.match(gradle, /major \* 1_000_000 \+ minor \* 1_000 \+ patch/);
   assert.match(gradle, /namespace = "local\.tagent\.android"/);
   assert.match(gradle, /applicationId = "local\.tagent\.android"/);
@@ -597,9 +598,21 @@ test('build.js: the SDK finder looks at ANDROID_HOME, ANDROID_SDK_ROOT, then the
 
 test('build.js: the version, the version code, local.properties text, the options and the Gradle tasks', () => {
   const manifest = JSON.parse(read(path.join(ROOT, 'VERSION.json')));
-  assert.equal(build.readAppVersion(), manifest.app_version);
-  const [major, minor, patch] = manifest.app_version.split('.').map(Number);
-  assert.equal(build.versionCodeOf(manifest.app_version), major * 1000000 + minor * 1000 + patch);
+  const current = manifest.android_version || manifest.app_version;
+  assert.equal(build.readAppVersion(), current);
+  const [major, minor, patch] = current.split('.').map(Number);
+  assert.equal(build.versionCodeOf(current), major * 1000000 + minor * 1000 + patch);
+  // The product version wins; without the field (older trees) the app is app_version.
+  const tree = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-version-'));
+  try {
+    const write = value => fs.writeFileSync(path.join(tree, 'VERSION.json'), JSON.stringify(value));
+    write({ app_version: '3.1.0', android_version: '3.0.2' });
+    assert.equal(build.readAppVersion(tree), '3.0.2');
+    write({ app_version: '3.1.0' });
+    assert.equal(build.readAppVersion(tree), '3.1.0');
+  } finally {
+    fs.rmSync(tree, { recursive: true, force: true });
+  }
   assert.equal(build.versionCodeOf('2.213.0'), 2213000);
   assert.equal(build.versionCodeOf('2.214.1'), 2214001);
   assert.equal(build.sdkLine('/Users/me/.local/android-sdk'), 'sdk.dir=/Users/me/.local/android-sdk\n');

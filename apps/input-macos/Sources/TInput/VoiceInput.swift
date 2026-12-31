@@ -94,6 +94,8 @@ final class VoiceInput {
     private func begin(_ client: IMKTextInput) {
         var line = NSRect.zero
         client.attributes(forCharacterIndex: 0, lineHeightRectangle: &line)
+        // The key may have been let go, or the field left, before the app answered.
+        guard take == nil, key.stillRecording() else { return }
         capsule.open(at: line)
         if IsSecureEventInputEnabled() { return refuse(.password) }
         switch AVCaptureDevice.authorizationStatus(for: .audio) {

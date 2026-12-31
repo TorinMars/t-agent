@@ -11,6 +11,8 @@ final class TInputController: IMKInputController {
     private var shiftDownAt: TimeInterval = 0
     private static let shiftLog = Logger(subsystem: "com.torinmars.inputmethod.TInput", category: "shift")
     private(set) var composing = false
+    /// Counts the changes of the composing state shown to the app.
+    private var revision = 0
 
     override func recognizedEvents(_ sender: Any!) -> Int {
         Int(NSEvent.EventTypeMask([.keyDown, .flagsChanged]).rawValue)
@@ -74,14 +76,17 @@ final class TInputController: IMKInputController {
         if clicked { handler.mouseUsed() }
     }
 
+    /// The next key can be handled while a call into the app waits, so after each one an older composition is dropped.
     private func apply(_ result: KeyResult, to client: IMKTextInput) {
+        if result.changed { revision += 1 }
+        let mine = revision
         let nowhere = NSRange(location: NSNotFound, length: NSNotFound)
         if let commit = result.commit {
             client.insertText(commit, replacementRange: nowhere)
             // Only counted, to know when word sync is due.
             AppContext.shared.words.typed()
         }
-        guard result.changed else { return }
+        guard result.changed, mine == revision else { return }
         let composition = result.composition
         composing = composition != nil
         AppContext.shared.modeLabel.refresh()
@@ -89,12 +94,14 @@ final class TInputController: IMKInputController {
         let marked = NSAttributedString(string: preedit, attributes: [.underlineStyle: NSUnderlineStyle.single.rawValue])
         client.setMarkedText(marked, selectionRange: NSRange(location: composition?.cursor ?? 0, length: 0),
                              replacementRange: nowhere)
+        guard mine == revision else { return }
         guard let composition, !composition.candidates.isEmpty else {
             AppContext.shared.panel.hide()
             return
         }
         var line = NSRect.zero
         client.attributes(forCharacterIndex: 0, lineHeightRectangle: &line)
+        guard mine == revision else { return }
         AppContext.shared.panel.show(composition, at: line, owner: self)
     }
 

@@ -63,7 +63,7 @@ const EXPORTED = new Map();
 for (const file of sources()) {
   for (const [, name, value] of fs.readFileSync(path.join(ROOT, file), 'utf8').matchAll(/export const ([A-Z_]+) = '([^']*)'/g)) EXPORTED.set(name, value);
 }
-const BUILDERS = { DRAFT_KEY: ['h5-mindmap-draft:*'] };
+const BUILDERS = { DRAFT_KEY: ['h5-mindmap-draft:*'], favouriteKey: ['h5-chat-combo-1', 'h5-chat-combo-2', 'h5-chat-combo-3'] };
 function patternsOf(arg, text) {
   const value = arg.trim();
   let match = /^'([^']*)'$/.exec(value) || /^"([^"]*)"$/.exec(value);

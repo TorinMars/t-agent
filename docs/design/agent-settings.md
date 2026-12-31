@@ -70,6 +70,9 @@ The person may work on engine K01 with a session that runs on engine TM1 (the ow
 | `skills.t-attention` | normal or confirm | shared | Skill: t-attention (confirm to turn on) |
 | `skills.tcli` | normal or confirm | shared | Skill: tcli (confirm to turn on) |
 | `skills.browser` | normal or confirm | shared | Skill: browser (confirm to turn on) |
+| `sessions.favourite-1` | normal | shared | Favourite combination 1 |
+| `sessions.favourite-2` | normal | shared | Favourite combination 2 |
+| `sessions.favourite-3` | normal | shared | Favourite combination 3 |
 | `sessions.status-line` | page | shared | Status line command (Settings, New sessions, Defaults for new sessions) |
 | `translation.enabled` | normal | shared | Translation |
 | `translation.provider` | normal | shared | Translation service |

@@ -124,6 +124,7 @@ Material Theming choices of this project, made through the theme and allowed by 
 ### Quick phrases
 
 - The chat's quick phrases (the owner's approved prototype pr-26k9se7shi; `theme.chat.phrases`): one scrolling row of 28px chips (26px with a pointer, 44px tap areas) with 8px corners over the input box, this task's first with a blue tinted border.
+- The model menu's favourite combinations (the owner's request, 2026-12-31; `theme.chat.favourites`): one row of three equal outlined buttons over the model rows, 32px high (44px to touch), 8px apart, 13px text; the session's own combination in the primary colour.
 
 ### Suggested message
 

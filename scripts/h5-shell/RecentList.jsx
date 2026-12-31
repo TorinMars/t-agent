@@ -1,6 +1,6 @@
 // The "Recent" tab of the task list ("Recent tab" in docs/design/page-task-list.md): the sessions this device used, most recent first, as one flat list:
-// the same entries and order as the session switcher (h5.js `state.recent`, recent-sessions.mjs). Each row: the session's tile with its state dot, its
-// name, when it was last used (short: "now", "5m", "2h"), and a line with the device tag, the task and the state word in the state's colour. A tap
+// the same entries and order as the session switcher (h5.js `state.recent`, recent-sessions.mjs). Each row is one line: the session's tile with its state,
+// its task's mark, its name, the device tag (a linked engine only) and when it was last used (short: "now", "5m", "2h"). A tap
 // opens the session the way the task list and the switcher do (`ui.actions.openRow`); the "⋯" opens the menu of a session row (`recentMore`) with
 // "Remove from Recent" (only the list changes), and Rename puts the rename field of the task list in place of the row. "Clear list" at the right of
 // the caption empties the list except the shown session. The search field of the list applies here too (`filterRecent`). A lazy chunk of its own (screen-recent.jsx, lazy-screens.jsx `RecentScreen`), loaded when
@@ -22,7 +22,7 @@ import { useListMotion } from './list-motion.mjs';
 
 const RECENT_MOTION = quiet => ({ rows: '.h5-recent-row[data-key]', key: el => el.dataset.key, quiet, scroller: '#h5-recent-list' });
 // What the tab reads; it is drawn only while the tab is shown (the By task tab reads none of it).
-const RECENT = state => ({ recent: state.recent, shownTarget: state.shownTarget, taskList: state.taskList, activity: state.terminalActivity, live: state.terminalLive, attention: state.attention, waitSince: state.waitSince, waitNames: state.waitNames, compact: isCompact(state) });
+const RECENT = state => ({ recent: state.recent, shownTarget: state.shownTarget, taskList: state.taskList, sources: state.sources, activity: state.terminalActivity, live: state.terminalLive, attention: state.attention, waitSince: state.waitSince, waitNames: state.waitNames, compact: isCompact(state) });
 
 // The tab's list: its caption, the rows the search keeps, or why there are none. Every recent session gets its task, device and state;
 // the state is the header's and the switcher's rule (session-state.mjs `columnStatus`: the activity feeds and the T-Attention items), so it follows the pushed
@@ -32,7 +32,7 @@ export function RecentList({ ui, query, rename }) {
   const now = useMinute();
   const items = state.attention && state.attention.items;
   const all = recentRows(state.recent, {
-    shown: state.shownTarget, tasks: state.taskList && state.taskList.tasks,
+    shown: state.shownTarget, tasks: state.taskList && state.taskList.tasks, sources: state.sources,
     statusOf: entry => columnStatus({ target: entry }, { activity: state.activity, items }).state,
     kindOf: entry => columnStatus({ target: entry }, { activity: state.activity, items }).kind,
     openOf: entry => openIn((state.live || {})[entry.sourceKey], entry.taskId, entry.terminalId),
@@ -71,7 +71,7 @@ export function RecentList({ ui, query, rename }) {
         <Box component="ul" ref={listRef} aria-labelledby={state.compact ? undefined : 'h5-recent-caption'} aria-label={state.compact ? t('Sessions you used, most recent first') : undefined} sx={{ position: 'relative', listStyle: 'none', m: 0, p: 0 }}>
           {rows.map(row => {
             const renaming = rename && rename.rename && rename.rename.task === row.ref && rename.rename.kind === 'terminal' && String(rename.rename.id) === row.terminalId ? rename : null;
-            return <RecentRow key={row.key} row={row} {...whenTexts(row, now)} ui={ui} rename={renaming} compact={state.compact} />;
+            return <RecentRow key={row.key} row={row} {...whenTexts(row, now)} ui={ui} rename={renaming} />;
           })}
         </Box>
       ) : <Typography className="h5-list-note" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>{t('No matching sessions')}</Typography>}

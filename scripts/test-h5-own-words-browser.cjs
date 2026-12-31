@@ -193,7 +193,7 @@ async function run(browser, seeded, wide) {
   if (await recentTab.count()) {
     await press(recentTab);
     await shows(page, '#h5-tasks .h5-recent-name', 'Delete', `${where} Recent`);
-    await shows(page, '#h5-tasks .h5-recent-task', 'Release notes', `${where} Recent`);
+    await shows(page, '#h5-tasks .h5-recent-task-name', 'Release notes', `${where} Recent`);
     await look('recent');
   }
   if (!wide && (await page.locator('#h5-close-tasks').isVisible())) await press(page.locator('#h5-close-tasks'));

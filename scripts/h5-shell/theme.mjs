@@ -12,6 +12,9 @@ export const TOUCH = 'html[data-input="touch"] &';
 // The one-line rows of the task list and of the Recent list (TaskDrawer.jsx, RecentRow.jsx): their height with a pointer and in touch input mode,
 // and the kind tile at their start ("Task list look" in docs/design/page-task-list.md).
 export const ONE_LINE_ROW = { height: 32, touchHeight: 44, tile: 20 };
+// The task mark of a Recent row (RecentRow.jsx): its diameter, the size of its two characters and of a lone CJK character or emoji, and the dark ink on
+// the mark's light colour (the 200 shades of task-order.mjs; test/h5-task-mark.test.js checks the contrast).
+export const TASK_MARK = Object.freeze({ size: ONE_LINE_ROW.tile, fontSize: 10, wideFontSize: 12, fontWeight: 700, ink: '#121212' });
 // The compact layout of a computer (wide layout with a pointer; `isCompact`), the owner's choice from prototypes pr-uabvx7wc98 and pr-ocy2nvb72j,
 // 2026-12-23 ("The compact layout" in docs/design/page-navigation.md): the session header and its buttons, the rail with icons only and its items,
 // the search field of the list, and the band behind a task row (the dark theme's 1dp surface, opaque because the row is sticky).
@@ -456,6 +459,7 @@ const OPTIONS = {
     columns: '28px minmax(64px, max-content) minmax(40px, max-content) minmax(0, 1fr) minmax(0, 128px) minmax(44px, max-content) minmax(76px, max-content)',
   }),
   recentRow: RECENT_ROW,
+  taskMark: TASK_MARK,
   settingsFrame: SETTINGS_FRAME,
   taskLinks: TASK_LINKS,
   ask: ASK,

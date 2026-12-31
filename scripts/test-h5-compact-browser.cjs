@@ -193,7 +193,7 @@ const places = page => page.evaluate(() => ['#h5-tasks-title', '#h5-sidebar-togg
       assert.ok(Math.abs((await box(page, head('local|4'))).y - top) < 1, 'the band stays at the top while its sessions scroll');
       await shot(page, 'compact-scrolled.png');
 
-      // The Recent tab: no caption line, short times in a 30px column, the task's name only where about five characters fit.
+      // The Recent tab: no caption line, short times in a 30px column, the task's mark in one column.
       await page.locator('#h5-tab-recent').click();
       await page.locator('.h5-recent-row').first().waitFor();
       assert.equal(await page.locator('#h5-recent-caption, #h5-recent-list #h5-recent-clear').count(), 0);
@@ -203,17 +203,13 @@ const places = page => page.evaluate(() => ['#h5-tasks-title', '#h5-sidebar-togg
       });
       await page.waitForFunction(() => [...document.querySelectorAll('.h5-recent-when')].some(node => node.textContent === '10h'));
       const rows = await page.evaluate(() => [...document.querySelectorAll('.h5-recent-row')].map(row => {
-        const task = row.querySelector('.h5-recent-task');
-        const slot = task?.parentElement.getBoundingClientRect();
-        const rect = task?.getBoundingClientRect();
+        const mark = row.querySelector('.h5-task-mark').getBoundingClientRect();
         return { when: row.querySelector('.h5-recent-when').textContent, width: row.querySelector('.h5-recent-when').getBoundingClientRect().width, height: row.getBoundingClientRect().height,
-          task: task ? (rect.top < slot.bottom - 1 ? Math.round(rect.width) : 0) : null, name: row.querySelector('.h5-recent-name').textContent };
+          mark: [mark.left, mark.width] };
       }));
       assert.deepEqual(rows.map(row => row.when), ['now', '1m', '10h', '1d']);
       assert.ok(rows.every(row => row.width === 30 && row.height === 32), JSON.stringify(rows));
-      assert.ok(rows.every(row => row.task === null || row.task === 0 || row.task >= 34), `a task's name is drawn with room to say something or not at all: ${JSON.stringify(rows)}`);
-      assert.equal(rows.find(row => row.name.startsWith('Merge and release')).task, 0, 'a long session name leaves no room: the task is left out');
-      assert.ok(rows.find(row => row.name === 'dev server').task >= 34);
+      assert.ok(rows.every(row => row.mark[1] === 20 && row.mark[0] === rows[0].mark[0]), `the task marks stand in one column: ${JSON.stringify(rows)}`);
       await shot(page, 'compact-recent.png');
       await page.locator('#h5-task-list-more').click();
       await page.locator('#h5-task-list-menu #h5-recent-clear').click();

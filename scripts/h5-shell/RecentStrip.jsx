@@ -9,7 +9,7 @@ import ButtonBase from '@mui/material/ButtonBase';
 import Paper from '@mui/material/Paper';
 import Portal from '@mui/material/Portal';
 import Typography from '@mui/material/Typography';
-import { useTheme } from '@mui/material/styles';
+import { alpha, useTheme } from '@mui/material/styles';
 import { Reveal, api, errorText, keep, t, tfill, confirmAsk } from './common.jsx';
 import { createRecorder } from './assignee-voice.mjs';
 import { blockEnabled, blockOpen, foldOf } from './input-block-state.mjs';
@@ -102,6 +102,8 @@ function Tile({ row, label, held, handlers }) {
             '& .h5-ind': { inset: -line, borderRadius: radius },
             '& .h5-ind[data-look="open"], & .h5-ind[data-look="need"]': { borderWidth: line },
             '& .h5-ind[data-look="run"]': { padding: `${line}px` },
+            // Only open and not the current one: the green is faded here, so that running and waiting stand out. This row only.
+            ...(row.current ? null : { '& .h5-ind[data-look="open"]': { borderColor: alpha(theme.sessionState.open, theme.recentRow.openFade) } }),
             '.h5-recent-tile:active &': { bgcolor: 'action.selected' },
             ...(held ? { boxShadow: `0 0 0 3px ${theme.palette.primary.main}` } : null),
           };

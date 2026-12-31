@@ -28,7 +28,7 @@ import { TranslateButton, Translation, useTranslation } from './ChatTranslation.
 import { HelpIcon, HelpLine, Marks, WordPopover, useReadingHelp, useWordTap } from './ReadingHelp.jsx';
 import { TapHint, TapLight, useTapTranslate } from './TapTranslate.jsx';
 import { CheckBlock, useCheck } from './CheckBlock.jsx';
-import { checkText } from './learn-mode-model.mjs';
+import { checkText, needsTranslation } from './learn-mode-model.mjs';
 import { checks, discussion } from './learn-mode-store.mjs';
 import { SentenceLight } from './LineTranslation.jsx';
 import { pairs } from './line-pairs.mjs';
@@ -537,10 +537,12 @@ function UserRow({ row, ctx }) {
   const text = own ? own.text : item.text;
   const [done, setDone] = useState(false);
   const copy = () => { void copyText(text).then(ok => { if (ok) { setDone(true); setTimeout(() => setDone(false), 1500); } }); };
-  // English learning mode: the check under the message, or "Check my English" among its actions.
+  // English learning mode: the check under the message, or "Check my English" (a Chinese message: "Say it in English") among its actions.
   const checked = ctx.learn ? checkText(text) : '';
   const entry = useCheck(checked);
   const offer = checked && !entry && !item.pending ? () => { void checks.check(checked, ctx.lang()).then(error => { if (error) ctx.notify(error); }); } : null;
+  const say = Boolean(offer) && needsTranslation(checked);
+  const offerWords = say ? 'Say it in English' : 'Check my English';
   const explainKey = `check:${row.key}`;
   // Rewind and fork start from a message the conversation holds.
   const rewind = ctx.rewind && !item.pending ? () => ctx.rewind(item.id) : null;
@@ -552,7 +554,7 @@ function UserRow({ row, ctx }) {
     ...(rewind ? [{ name: 'rewind', label: 'Rewind to here', icon: 'undo', run: rewind }] : []),
     ...(fork ? [{ name: 'fork', label: 'Fork from here', icon: 'fork', run: fork }] : []),
     ...(item.text ? [{ name: 'copy', label: 'Copy', icon: 'copy', run: copy }] : []),
-    ...(offer ? [{ name: 'check', label: 'Check my English', icon: 'learn', run: offer }] : []),
+    ...(offer ? [{ name: say ? 'say' : 'check', label: offerWords, icon: say ? 'translate' : 'learn', run: offer }] : []),
   ];
   const menu = ctx.touch && actions.length > 0;
   return (
@@ -564,7 +566,7 @@ function UserRow({ row, ctx }) {
           {rewind ? <IconButton size="small" className="h5-chat-rewind-to" {...named(t('Rewind to here'))} onClick={rewind} sx={SMALL}><Icon name="undo" size={14} /></IconButton> : null}
           {fork ? <IconButton size="small" className="h5-chat-fork-from" {...named(t('Fork from here'))} onClick={fork} sx={SMALL}><Icon name="fork" size={14} /></IconButton> : null}
           {item.text ? <CopyButton className="h5-chat-copy-message" text={text} size={14} sx={SMALL} /> : null}
-          {offer ? <IconButton size="small" className="h5-chat-check-mine" {...named(t('Check my English'))} onClick={offer} sx={SMALL}><Icon name="learn" size={14} /></IconButton> : null}
+          {offer ? <IconButton size="small" className={say ? 'h5-chat-say-english' : 'h5-chat-check-mine'} {...named(t(offerWords))} onClick={offer} sx={SMALL}><Icon name={say ? 'translate' : 'learn'} size={14} /></IconButton> : null}
         </Box>
       ) : null}
       {done ? <Box component="span" role="status" sx={{ fontSize: 12, lineHeight: '28px', color: 'success.light', mr: 1, flex: '0 0 auto' }}>{t('Copied')}</Box> : null}
@@ -587,7 +589,7 @@ function UserRow({ row, ctx }) {
       </Box>
       <MessageSheet open={Boolean(anchor)} onClose={close} actions={actions} />
     </Box>
-    {checked ? <CheckBlock text={checked} explained={ctx.open.has(explainKey)} onExplain={() => ctx.toggle(explainKey)} onAsk={(check, written) => discussion.open({ about: 'mine', uid: check.uid, text: check.text || written, ok: check.ok, better: check.better, also: check.also })} /> : null}
+    {checked ? <CheckBlock text={checked} explained={ctx.open.has(explainKey)} onExplain={() => ctx.toggle(explainKey)} onAsk={(check, written) => discussion.open({ about: 'mine', uid: check.uid, text: check.text || written, ok: check.ok, better: check.better, also: check.also, translation: check.kind === 'translation' })} /> : null}
     </>
   );
 }

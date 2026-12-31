@@ -11,6 +11,7 @@
 // of the person is kept in `learn_level_v1:<owner>` and synced like the settings.
 const { readState, writeState, isPlainObject } = require('./settings-sync-store');
 const syncStore = require('./learn-sync-store');
+const { codeLike } = require('../lib/learn-sentence');
 const review = require('./learn-review');
 const { createLearnStats } = require('./learn-stats');
 const schedule = require('./learn-schedule');
@@ -222,16 +223,6 @@ const normalize = text => collapse(text).toLowerCase();
 function wordForm(value) {
   const word = collapse(value).replace(/\u2019/g, "'");
   return (word.match(/[A-Z]/g) || []).length >= 2 ? word : word.toLowerCase();
-}
-
-// Text that is code, a command or a link rather than an English sentence: braces, two or more semicolons, an arrow or a shell operator, a fence, a
-// slash command, a prompt sign at the start, or more than one character in seven that is a symbol outside ordinary sentence punctuation.
-function codeLike(text) {
-  if (/[{}]/.test(text) || (text.match(/;/g) || []).length >= 2) return true;
-  if (/=>|&&|\|\||```|<\/|::|\$\(/.test(text)) return true;
-  if (/^\s*(?:[/$#>]|\w+\s*=\s)/.test(text)) return true;
-  const symbols = (text.replace(URL, '').match(/[^A-Za-z0-9\s.,!?'"\u2019()\-:]/g) || []).length;
-  return symbols * 7 > text.length;
 }
 
 // Checks the English text of a card of that kind and returns it as it is kept, or throws a LearnError with the reason.

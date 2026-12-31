@@ -237,6 +237,9 @@ const MAX_CHECK_TEXT = 2000;
 const MAX_CHECK_BETTER = 4000;
 const MAX_CHECK_CHANGES = 6;
 const MAX_CHECK_WHY = 80;
+// A translation of a Chinese message is a check with this lang: ok 0, no changes, `better` the English (longer than a correction may be).
+const TRANSLATION_LANG = 'translation';
+const MAX_TRANSLATION = 8000;
 const CHECK_UID = /^chk-[0-9a-f]{32}$/;
 const THREAD = /^(?:mine:chk-[0-9a-f]{32}|reply:[0-9a-f]{32})$/;
 const hash32 = value => require('crypto').createHash('sha256').update(collapseText(value)).digest('hex').slice(0, 32);
@@ -247,7 +250,9 @@ const replyThread = sentence => `reply:${hash32(sentence)}`;
 function checkFromPeer(raw, sender) {
   if (!raw || typeof raw !== 'object' || typeof raw.uid !== 'string' || !CHECK_UID.test(raw.uid) || !time(raw.at) || typeof raw.ok !== 'boolean') return null;
   if (typeof raw.text !== 'string' || !raw.text || raw.text.length > MAX_CHECK_TEXT || raw.uid !== checkUid(raw.text)) return null;
-  if (![raw.better, raw.also].every(value => typeof value === 'string' && value.length <= MAX_CHECK_BETTER) || (raw.lang !== 'zh' && raw.lang !== 'en')) return null;
+  if (raw.lang !== 'zh' && raw.lang !== 'en' && raw.lang !== TRANSLATION_LANG) return null;
+  const longest = raw.lang === TRANSLATION_LANG ? MAX_TRANSLATION : MAX_CHECK_BETTER;
+  if (![raw.better, raw.also].every(value => typeof value === 'string' && value.length <= longest)) return null;
   const changes = (Array.isArray(raw.changes) ? raw.changes : []).slice(0, MAX_CHECK_CHANGES)
     .filter(item => item && ['from', 'to', 'why'].every(key => typeof item[key] === 'string' && item[key].length <= MAX_CHECK_BETTER))
     .map(item => ({ from: item.from, to: item.to, why: item.why.slice(0, MAX_CHECK_WHY) }));
@@ -681,7 +686,7 @@ module.exports = {
   later, mergeCard, cardFromPeer, cardToPeer, resolved, reviewFromPeer, reviewToPeer, moveFromPeer, moveToPeer, settingsFromPeer, levelFromPeer,
   reportBody, reportFromPeer, reportToPeer, reportWins, chatFromPeer, chatToPeer, MAX_QUESTION, MAX_CHAT_TEXT,
   checkFromPeer, checkToPeer, sentenceChatFromPeer, sentenceChatToPeer, checkUid, replyThread, collapseText,
-  MAX_CHECK_TEXT, MAX_CHECK_BETTER, MAX_CHECK_CHANGES, MAX_CHECK_WHY,
+  MAX_CHECK_TEXT, MAX_CHECK_BETTER, MAX_CHECK_CHANGES, MAX_CHECK_WHY, TRANSLATION_LANG, MAX_TRANSLATION,
   cleanMeta, convoTitle, convoDeleted, convoFromPeer, convoToPeer, mergeConvo, convoMessageFromPeer, convoMessageToPeer, parseMeta,
   MAX_CONVO_QUESTION, MAX_CONVO_ANSWER, MAX_CONVO_TITLE, MAX_META_CARDS, MAX_META_MISTAKES, MAX_MISTAKE_TAG,
   COACH_UID, COACH_SCREENS, READABLE_SCREENS, PROPOSAL_KINDS, PROPOSAL_STATES, PLAN_KINDS, OFFER_KINDS, STEP_MODES, WORD_METHODS, COACH_CHANGES, MAX_NOTE, MAX_SUMMARY, MAX_BATCH, cleanChanges, cleanPlan, cleanProposal, cleanPractice, cleanPracticeExamples,

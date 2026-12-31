@@ -21,6 +21,7 @@ import { QUESTION_MAX, markedWord } from './learn-mode-model.mjs';
 import { discussion, threadKey, threads } from './learn-mode-store.mjs';
 
 const MINE_CHIPS = ['Why this change', 'Explain its grammar', 'Other ways to say it', 'Two more examples'];
+const TRANSLATION_CHIPS = ['Explain its grammar', 'Other ways to say it', 'Two more examples']; // nothing was changed
 const REPLY_CHIPS = ['Explain this word', 'Break down the sentence', 'Explain its grammar', 'Two more examples'];
 const WRAP = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' };
 
@@ -36,7 +37,13 @@ function About({ target }) {
           <Box component="small" sx={label}>{t('You wrote')}</Box>
           <Box translate="no" sx={{ color: 'text.secondary', ...WRAP }}>{target.text}</Box>
         </Box>
-        {!target.ok && target.better ? (
+        {target.translation ? (
+          <Box sx={{ mt: 0.75 }}>
+            <Box component="small" sx={label}>{t('In English')}</Box>
+            <Box translate="no" sx={WRAP}>{target.better}</Box>
+          </Box>
+        ) : null}
+        {!target.translation && !target.ok && target.better ? (
           <Box sx={{ mt: 0.75 }}>
             <Box component="small" sx={label}>{t('More natural')}</Box>
             <Better written={target.text} better={target.better} />
@@ -137,7 +144,7 @@ function Body({ ui, target, scroll, focus, side }) {
         ) : null}
       </Box>
       <Box className="h5-chat-ask-chips" data-sheet-grip="off" sx={{ flex: '0 0 auto', display: 'flex', gap: side ? 0.75 : 1, px: 1.5, pb: side ? 0.75 : 0, overflowX: side ? 'visible' : 'auto', flexWrap: side ? 'wrap' : 'nowrap', scrollbarWidth: 'none' }}>
-        {(target.about === 'mine' ? MINE_CHIPS : REPLY_CHIPS).map(words => (
+        {(target.about !== 'mine' ? REPLY_CHIPS : target.translation ? TRANSLATION_CHIPS : MINE_CHIPS).map(words => (
           <ButtonBase key={words} className="h5-chat-ask-chip" disabled={busy || !thread.translator} onClick={() => send(t(words))}
             sx={{ flex: '0 0 auto', height: set.chip, [TOUCH]: { height: 44 }, '&.Mui-disabled': { opacity: 0.5 }, '&.Mui-focusVisible > span': { outline: 2, outlineColor: 'primary.main' } }}>
             <Box component="span" sx={{ height: set.chip, lineHeight: `${set.chip - 2}px`, boxSizing: 'border-box', px: 1.25, border: 1, borderColor: 'divider', borderRadius: `${set.chipRadius}px`, fontSize: set.text, color: 'primary.main', whiteSpace: 'nowrap' }}>{t(words)}</Box>

@@ -41,6 +41,8 @@ const PICK_CAPABILITY = 'learn:pick';
 // there). An older peer drops them from a page, so what is here never leaves for one that lacks them.
 const WRITING_CAPABILITY = 'learn:writing-check';
 const WRITING_TABLES = ['learn_checks', 'learn_sentence_chats'];
+// learn:writing-translation: the peer also keeps the translations among the checks (lang 'translation'); one without it refuses them.
+const TRANSLATION_CAPABILITY = 'learn:writing-translation';
 // The kind of pull a normal machine keeps its `have` for. It was 'full' before schema 16, 'full-16' before schema 19, 'full-19' before schema 20 and
 // 'full-20' before schema 21, 'full-21' before schema 24 and 'full-24' before schema 35: a new name makes every link read the other side once from the start after the update, so what an older version left
 // out (the reports and the detail of wrong answers; the level, the picks of the sentences and the whole sentence of a picked word; the questions
@@ -193,7 +195,7 @@ function createLearnSync(options) {
   // The rows after change number `after`, at most `limit` (answers left out for a company computer): { cards, reviews, moves, settings, after, next,
   // more }. A card that an answer or a move in the page needs is added to the page, so the receiver always has it. `next` is the number to ask
   // after next time; with nothing more it is the newest number, so rows a page leaves out (answers) are not asked for again.
-  function exportPage(after, limit, { reviews = true } = {}) {
+  function exportPage(after, limit, { reviews = true, translations = true } = {}) {
     prepare();
     const name = o();
     const newest = syncStore.maxSeq(db);
@@ -214,7 +216,8 @@ function createLearnSync(options) {
     const summaries = reviews ? db.prepare('SELECT * FROM learn_coach_summary WHERE owner = ? AND sync_seq > ?').all(name, after) : [];
     // The unfinished practice series of the coach (services/learn-series.js): one row, personal too.
     const seriesRows = reviews ? db.prepare('SELECT * FROM learn_coach_series WHERE owner = ? AND sync_seq > ?').all(name, after) : [];
-    const checks = reviews ? db.prepare('SELECT * FROM learn_checks WHERE owner = ? AND sync_seq > ? ORDER BY sync_seq LIMIT ?').all(name, after, limit) : [];
+    const checks = reviews ? db.prepare('SELECT * FROM learn_checks WHERE owner = ? AND sync_seq > ? AND (? = 1 OR lang <> ?) ORDER BY sync_seq LIMIT ?')
+      .all(name, after, translations ? 1 : 0, merge.TRANSLATION_LANG, limit) : [];
     const sentenceChats = reviews ? db.prepare('SELECT * FROM learn_sentence_chats WHERE owner = ? AND sync_seq > ? ORDER BY sync_seq LIMIT ?').all(name, after, limit) : [];
     const version = settingsVersion(name);
     const settingsValue = version.seq > after ? readState(db, learnModule.settingsKey(name)) : null;
@@ -889,7 +892,7 @@ function createLearnSync(options) {
   // peer really holds, and it ends only when a page says that no rows follow. Every page must be answered with a count of 0 changed rows, i.e. the peer
   // already holds each row at an equal or later version by its own merge rules. `confirmed` is true only when all of that happened: the pass reached the
   // end, every answer carried the count and every count was 0. A pass that stops short (the page cap, no progress, an error) confirms nothing.
-  async function pushPages({ call, key, peer, from, strict = false }) {
+  async function pushPages({ call, key, peer, from, strict = false, translations = true }) {
     const self = me();
     const mine = linkKeys.publicKey();
     let sent = from;
@@ -897,7 +900,7 @@ function createLearnSync(options) {
       let confirmed = true;
       let complete = false;
       for (let pages = 0; pages < MAX_PAGES_PER_ROUND; pages += 1) {
-        const page = exportPage(sent, pageSize, { reviews: true });
+        const page = exportPage(sent, pageSize, { reviews: true, translations });
         const answer = await call(ROUTE, { method: 'PUT', body: { instance_id: self, public_key: mine, sealed: seal(key, page, aadOf('push', self, peer.id)) } });
         // A peer that does not say how many rows it changed (an odd answer) has not confirmed anything; the pass still goes on, so that the rows arrive.
         // A row the peer could not take (`rejected`, not valid or without its card) changes nothing there either: it is not "held" and confirms nothing.
@@ -909,7 +912,7 @@ function createLearnSync(options) {
       return { sent, confirmed: confirmed && complete };
     }
     for (let pages = 0; sent < syncStore.maxSeq(db) && pages < MAX_PAGES_PER_ROUND; pages += 1) {
-      const page = exportPage(sent, pageSize, { reviews: true });
+      const page = exportPage(sent, pageSize, { reviews: true, translations });
       const answer = await call(ROUTE, { method: 'PUT', body: { instance_id: self, public_key: mine, sealed: seal(key, page, aadOf('push', self, peer.id)) } });
       const have = int(answer && answer.have);
       if (have <= sent) break;
@@ -977,16 +980,17 @@ function createLearnSync(options) {
     })();
     return file;
   }
-  async function migrateToMain({ call, peer, theirs, key, writing = false }) {
+  // `translations`: false for a main engine that refuses them; they are not asked of it and leave with the rest (the backup keeps them).
+  async function migrateToMain({ call, peer, theirs, key, writing = false, translations = false }) {
     if (!leftover(writing)) return 0;
     prepare();
     const mark = syncStore.maxSeq(db);
     // 1. What the main engine lacks goes first (from the number it reports having).
     let from = int(theirs.have);
     if (from > mark) from = 0;
-    await pushPages({ call, key, peer, from });
+    await pushPages({ call, key, peer, from, translations });
     // 2. The check: everything again from the start; the main engine must change nothing.
-    const check = await pushPages({ call, key, peer, from: 0, strict: true });
+    const check = await pushPages({ call, key, peer, from: 0, strict: true, translations });
     // Something changed here meanwhile (a write that was in flight) or the main engine does not hold it all yet: nothing moves, the next round asks again.
     if (!check.confirmed || syncStore.maxSeq(db) !== mark) throw fault('LEARN_NOT_CONFIRMED', 409);
     moveToBackup(writing);
@@ -1002,6 +1006,7 @@ function createLearnSync(options) {
       const reports = Boolean(supported && info.capabilities.includes(REPORTS_CAPABILITY));
       const pick = Boolean(supported && info.capabilities.includes(PICK_CAPABILITY));
       const writing = Boolean(supported && info.capabilities.includes(WRITING_CAPABILITY));
+      const translations = Boolean(writing && info.capabilities.includes(TRANSLATION_CAPABILITY));
       const peerCompany = Boolean(info && info.company_computer === true);
       const peerInstance = info && typeof info.engine_id === 'string' && INSTANCE_ID.test(info.engine_id) ? info.engine_id : null;
       updatePeer(peer.id, current => ({ supported, reports, pick, company: peerCompany, instance_id: peerInstance || current.instance_id }));
@@ -1018,7 +1023,7 @@ function createLearnSync(options) {
         const theirsMain = await call(ROUTE);
         if (!theirsMain || typeof theirsMain.instance_id !== 'string' || !INSTANCE_ID.test(theirsMain.instance_id)) throw fault('LEARN_SYNC_BAD_ANSWER', 502);
         if (theirsMain.instance_id !== where.instance_id) throw fault('LEARN_NOT_MAIN', 409);
-        await migrateToMain({ call, peer, theirs: theirsMain, key: learnKey(peer, theirsMain.public_key), writing });
+        await migrateToMain({ call, peer, theirs: theirsMain, key: learnKey(peer, theirsMain.public_key), writing, translations });
         updatePeer(peer.id, () => ({ last_sync_at: new Date(now()).toISOString(), last_error: null }));
         report(peer.id, `sync with ${peer.name}`);
         return 0;
@@ -1298,4 +1303,4 @@ function keepsNoData() {
   return getLearnSync().holdsNoData();
 }
 
-module.exports = { createLearnSync, getLearnSync, keepsNoData, syncEnabled, aadOf, learnKeyFrom, CAPABILITY, REPORTS_CAPABILITY, PICK_CAPABILITY, WRITING_CAPABILITY, ROUTE, PEERS_KEY, HOME_KEY, PAGE_SIZE };
+module.exports = { createLearnSync, getLearnSync, keepsNoData, syncEnabled, aadOf, learnKeyFrom, CAPABILITY, REPORTS_CAPABILITY, PICK_CAPABILITY, WRITING_CAPABILITY, TRANSLATION_CAPABILITY, ROUTE, PEERS_KEY, HOME_KEY, PAGE_SIZE };

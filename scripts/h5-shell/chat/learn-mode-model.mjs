@@ -1,8 +1,11 @@
 // The rules of "English learning mode" ("English learning mode" in docs/design/claude-chat-page.md) that need no page: which messages are checked,
 // which words of the better sentence are tinted, the count of questions, and which reply is marked by itself. test/claude-chat-learn-mode.test.js.
+import sentence from '../../../lib/learn-sentence.js';
 import { segmentsOf } from './chat-translate.mjs';
 import { WORD, wordMatches } from './reading-help.mjs';
 
+// A message written in Chinese (no English sentence): it is said in English instead of checked. The same rule as the server's.
+export const needsTranslation = sentence.needsTranslation;
 export const LEARN_MODE_KEY = 'h5-learn-mode'; // shared page state: '1' on, anything else off
 export const CHECK_MAX = 2000;
 export const CHECK_WORDS = 3;
@@ -18,14 +21,15 @@ export const learnAvailable = state => Boolean(state) && state.learnEnabled !== 
 export const modeValue = raw => raw === '1';
 
 // What of a message is sent to be checked, or '' when it is not checked: the typed part (a quoted question of the chat at the start is left out),
-// outside fenced code blocks, with three English words or more, not a slash command, at most CHECK_MAX characters.
+// outside fenced code blocks, with three English words or more or written in Chinese (needsTranslation), not a slash or `!` command, at most
+// CHECK_MAX characters.
 export function checkText(message) {
   let text = String(message || '').replace(/\r\n?/g, '\n').trim();
   text = text.replace(/^(?:>[^\n]*(?:\n|$))+/, '').trim();
-  if (!text || text.startsWith('/')) return '';
+  if (!text || text.startsWith('/') || text.startsWith('!')) return '';
   const outside = segmentsOf(text).filter(part => part.type === 'text').map(part => part.text).join('\n').replace(/\n{3,}/g, '\n\n').trim();
   if (!outside || outside.length > CHECK_MAX) return '';
-  return (outside.match(WORD) || []).length >= CHECK_WORDS ? outside : '';
+  return (outside.match(WORD) || []).length >= CHECK_WORDS || needsTranslation(outside) ? outside : '';
 }
 
 const key = word => word.replace(/[^\p{L}\p{N}']+/gu, '').toLowerCase();

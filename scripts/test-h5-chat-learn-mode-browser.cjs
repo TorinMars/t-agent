@@ -39,21 +39,25 @@ const FINE = "Can you check the logs again after tonight's run?";
 const ALSO = "Could you check the logs again after tonight's run?";
 const EARLIER = 'Please look at the sync log from last night.';
 const WHY = ['want \u540e\u9762\u63a5 to do', 'yesterday \u7528\u8fc7\u53bb\u5f0f', 'look into\uff1a\u67e5\u4e00\u67e5'];
+const CHINESE = '\u5e2e\u6211\u770b\u770b\u4e3a\u4ec0\u4e48\u540c\u6b65\u4efb\u52a1\u6628\u5929\u5931\u8d25\u4e86';
+const SAID = 'Can you help me figure out why the sync job failed yesterday?';
+const CHINESE_BEFORE = '\u8bf7\u628a\u65e5\u5fd7\u53d1\u7ed9\u6211';
 const ANSWER = ['\u6539\u4e86\u4e09\u5904\uff1a\n1. **want to know**\u3002\n', '2. yesterday \u7528\u8fc7\u53bb\u5f0f failed\u3002\n', '3. look into it\u3002'];
 
-function history() {
+function history(chinese) {
   const entry = (n, type, message) => ({ uuid: `00000000-0000-4000-8000-${String(900 + n).padStart(12, '0')}`, type, message, parent_tool_use_id: null, timestamp: new Date(Date.now() - 600000 + n * 1000).toISOString() });
   const answer = (n, value) => entry(n, 'assistant', { id: `msg_r${n}`, role: 'assistant', content: [fx.text(value)] });
   return [
     entry(1, 'user', { role: 'user', content: EARLIER }),
     answer(2, OLDER),
     entry(3, 'user', { role: 'user', content: 'Find the cause.' }),
+    ...(chinese ? [entry(5, 'user', { role: 'user', content: CHINESE_BEFORE })] : []),
     answer(4, FIRST),
   ];
 }
 
-function createEngine() {
-  const chat = fx.createChatStub({ history: history(), info: { ...fx.INFO, cwd: CWD }, pageSize: 100 });
+function createEngine({ chinese = false } = {}) {
+  const chat = fx.createChatStub({ history: history(chinese), info: { ...fx.INFO, cwd: CWD }, pageSize: 100 });
   const db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
   db.exec(fs.readFileSync(path.join(root, 'db', 'schema.sql'), 'utf8'));
@@ -78,6 +82,7 @@ function createEngine() {
       const { text } = JSON.parse(user);
       state.checked.push(text);
       await new Promise(resolve => setTimeout(resolve, 300));
+      if (system.includes('"english"')) return JSON.stringify({ english: text === CHINESE ? SAID : 'Please send me the log.' });
       if (text !== WRONG) return JSON.stringify({ ok: true, better: '', also: text === FINE ? ALSO : '', changes: [] });
       return JSON.stringify({ ok: false, better: BETTER, also: '', changes: [{ from: 'want know', to: 'want to know', why: WHY[0] }, { from: 'is fail', to: 'failed', why: WHY[1] }, { from: 'look it', to: 'look into it', why: WHY[2] }] });
     },
@@ -320,6 +325,28 @@ async function flow(browser, base, engine, wide) {
   await page.keyboard.press('Escape');
   await pop.waitFor({ state: 'detached', ...WAIT });
 
+  // A message written in Chinese: how to say it in English, with the question about it; no changes, no "Explain".
+  await send(t, CHINESE);
+  const said = page.locator('.h5-chat-check[data-kind="translation"]');
+  await said.first().waitFor(WAIT);
+  assert.equal(await zh(page, '.h5-chat-check[data-kind="translation"] .h5-chat-check-better'), SAID);
+  assert.match(await zh(page, '.h5-chat-check[data-kind="translation"]'), /^\u82f1\u6587\u8bf4\u6cd5/);
+  assert.equal(await said.locator('.h5-chat-check-explain, .h5-chat-check-tint, .h5-chat-check-note').count(), 0);
+  await page.locator('#h5-translate-input').evaluate(node => node.blur());
+  await said.first().scrollIntoViewIfNeeded();
+  await shot(t, 'chinese');
+  await press(t, said.locator('.h5-chat-check-ask'));
+  await talk.waitFor(WAIT);
+  assert.match(await zh(page, '#h5-chat-discuss .h5-chat-ask-about'), /\u4f60\u5199\u7684.*\u82f1\u6587\u8bf4\u6cd5/);
+  assert.equal(await talk.locator('.h5-chat-ask-chip').count(), 3);
+  await closeTalk(t);
+  // A slash command and a message that is only code get nothing.
+  const asked = state.checked.length;
+  await send(t, `/compact ${CHINESE}`);
+  await send(t, `\`\`\`\n${CHINESE}\n\`\`\``);
+  await page.waitForTimeout(500);
+  assert.equal(state.checked.length, asked);
+
   // Claude's suggestion sent from its line is not the person's writing: no check.
   const checks = state.checked.length;
   engine.chat.info.suggestion = 'Show me what was changed in the last commit.';
@@ -366,6 +393,11 @@ async function again(browser, base, engine, wide) {
   if (wide) { await bubble.hover(); await bubble.locator('.h5-chat-check-mine').click(); }
   else { await bubble.locator('.h5-chat-bubble').tap(); await page.locator('.h5-chat-pop-check').tap(); }
   await page.waitForFunction(() => document.querySelectorAll('.h5-chat-check').length === 2, null, WAIT);
+  // A Chinese message without a block: "Say it in English" in the same place.
+  const chinese = page.locator('.h5-chat-user', { hasText: CHINESE_BEFORE });
+  if (wide) { await chinese.hover(); assert.equal(await chinese.locator('.h5-chat-check-mine').count(), 0); await chinese.locator('.h5-chat-say-english').click(); }
+  else { await chinese.locator('.h5-chat-bubble').tap(); await page.locator('.h5-chat-pop-say').tap(); }
+  await page.locator('.h5-chat-check[data-kind="translation"]', { hasText: 'Please send me the log.' }).waitFor(WAIT);
   state.model = false;
   await press(t, page.locator('.h5-chat-check-ask').first());
   await page.locator('.h5-chat-ask-setup', { hasText: '\u7ffb\u8bd1\u670d\u52a1' }).waitFor(WAIT);
@@ -381,7 +413,7 @@ async function again(browser, base, engine, wide) {
   try {
     for (const wide of [false, true]) {
       for (const run of [flow, again]) {
-        const engine = createEngine();
+        const engine = createEngine({ chinese: run === again });
         const server = engine.app.listen(0, '127.0.0.1');
         await new Promise(resolve => server.once('listening', resolve));
         const base = `http://127.0.0.1:${server.address().port}`;

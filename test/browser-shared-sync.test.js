@@ -1,4 +1,4 @@
-// The modules shared by the Chrome extension and the T-Agent Browser app live in lib/browser-shared/; the extension
+// The modules shared by the Chrome extension and the T-Browser app live in lib/browser-shared/; the extension
 // (loaded unpacked from extensions/chrome/) holds byte-identical copies made by scripts/sync-browser-shared.js.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');

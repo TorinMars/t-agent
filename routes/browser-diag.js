@@ -1,5 +1,5 @@
 'use strict';
-// The routes of the diagnostics of T-Agent Browser ("Diagnostics" in docs/design/browser-app-diagnostics.md; services/browser-diag.js).
+// The routes of the diagnostics of T-Browser ("Diagnostics" in docs/design/browser-app-diagnostics.md; services/browser-diag.js).
 //   createBrowserDiagHomeRouter: NOT a route of the web server. It is mounted only in the inner app of routes/main-settings.js, which the main
 //     engine runs for a linked engine through POST /v1/personal-home (a link token, sealed). The browser of this computer sends over its bridge
 //     (the request `diag.upload`), so no HTTP client can add events.

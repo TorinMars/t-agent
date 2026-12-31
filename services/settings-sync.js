@@ -699,7 +699,7 @@ function defaultRegistry({ db, sessionSecret }) {
     // The browser workflows (services/browser-workflows.js): the workflows, their tombstones and the run records travel as one value and are merged
     // per workflow on import (newest wins, a deletion beats an older edit); a null from a peer is a no-op.
     entry('browser-workflows', () => require('./browser-workflows')),
-    // The bookmarks of T-Agent Browser (services/browser-bookmarks.js): every record with its tombstones, merged per record (the newer wins);
+    // The bookmarks of T-Browser (services/browser-bookmarks.js): every record with its tombstones, merged per record (the newer wins);
     // a null from a peer is a no-op. The app of each engine reads and writes its engine's set.
     // Between two engines with `bookmarks:chunks` it is left out: services/bookmark-chunk-sync.js carries the whole set there, and this value is only
     // the bounded part for engines without it.

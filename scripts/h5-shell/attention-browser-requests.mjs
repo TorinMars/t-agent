@@ -208,7 +208,7 @@ export function askTitle(request, { tf = identityTf } = {}) {
 
 const ELEMENTS = { button: 'Button', link: 'Link', field: 'Field', checkbox: 'Checkbox', radio: 'Radio button', switch: 'Toggle switch', menu_item: 'Menu item', option: 'Option', tab: 'Tab', list: 'Drop-down list' };
 export const elementWord = request => ELEMENTS[actionOf(request).element] || '';
-export const BROWSER_NAMES = { app: 'T-Agent Browser', extension: 'Chrome' };
+export const BROWSER_NAMES = { app: 'T-Browser', extension: 'Chrome' };
 export const RULE_NOTE = '“Always allow” covers only this session, this site and this kind of action.';
 
 // The answers this page gave itself: their ends are not news here.

@@ -1,5 +1,5 @@
-// Browser test of the T-Agent Browser parts of the Browser extension's page (scripts/h5-shell/BrowserAppSettings.jsx, item 2.7 of t-browser's docs/design/browser-app.md), headless, routes mocked:
-// the app not installed (plain text, no default choice, no profile card); installed but not paired ("Pair T-Agent Browser" writes the pairing file, the page notices the new app row;
+// Browser test of the T-Browser parts of the Browser extension's page (scripts/h5-shell/BrowserAppSettings.jsx, item 2.7 of t-browser's docs/design/browser-app.md), headless, routes mocked:
+// the app not installed (plain text, no default choice, no profile card); installed but not paired ("Pair T-Browser" writes the pairing file, the page notices the new app row;
 // the typed code as the fallback); the paired rows with their kind and online state next to the Chrome extension's; the default choice as radios saved at once (PUT /default,
 // "Newest" sends null) and rolled back on a failure; the profile card; an older server (404) shows nothing; the Chinese page; nothing wider than the screen.
 // The profile card says where the app is installed and updated from, with the link, in English and Chinese; nothing about updates comes from the server.
@@ -14,7 +14,7 @@ const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').replace(/<link\b[^>]*>/g, '');
 const PROFILE = '/Users/t/Library/Application Support/T-Agent Browser/Default';
 const CHROME = { browser_id: 'br_ext', kind: 'extension', name: 'Chrome on macOS', version: '1.0.0', online: true, active: false, browser: { name: 'Chrome' }, last_seen_at: '2026-12-20T10:00:00.000Z' };
-const APP = { browser_id: 'br_app', kind: 'app', name: 'T-Agent Browser', version: '0.1.0', online: true, active: true, last_seen_at: '2026-12-21T09:00:00.000Z' };
+const APP = { browser_id: 'br_app', kind: 'app', name: 'T-Browser', version: '0.1.0', online: true, active: true, last_seen_at: '2026-12-21T09:00:00.000Z' };
 
 async function openPage(browser, { supported = true, installed = true, browsers = [], defaultKind = null, zh = false, viewport = { width: 390, height: 844 }, failDefault = false, remoteAccess = null, computers = null, defaultComputer = null } = {}) {
   const page = await browser.newPage({ viewport, hasTouch: viewport.width < 600 });
@@ -88,7 +88,7 @@ const shot = async (page, name, section = 'h5-sec-browser-app') => {
       const { page, errors, open } = await openPage(browser, { installed: false, browsers: [CHROME] });
       await open();
       await page.locator('#h5-browser-app-empty').waitFor();
-      assert.equal(await page.locator('#h5-browser-app-empty').textContent(), 'T-Agent Browser is not installed on this computer.');
+      assert.equal(await page.locator('#h5-browser-app-empty').textContent(), 'T-Browser is not installed on this computer.');
       assert.equal(await page.locator('#h5-browser-app-pair-button').count(), 0, 'nothing to pair');
       assert.equal(await page.locator('#h5-sec-browser-app-default').count(), 0);
       assert.equal(await page.locator('#h5-sec-browser-app-profile').count(), 0);
@@ -104,17 +104,17 @@ const shot = async (page, name, section = 'h5-sec-browser-app') => {
       const { page, errors, calls, open } = await openPage(browser, { browsers: [CHROME] });
       await open();
       await page.locator('#h5-browser-app-empty').waitFor();
-      assert.equal(await page.locator('#h5-browser-app-empty').textContent(), 'T-Agent Browser is not paired yet.');
+      assert.equal(await page.locator('#h5-browser-app-empty').textContent(), 'T-Browser is not paired yet.');
       await page.click('#h5-browser-app-pair-button');
       await page.locator('#h5-browser-app-file-note').waitFor();
-      assert.match(await page.locator('#h5-browser-app-file-note').textContent(), /^Open T-Agent Browser now\. It pairs by itself\. Valid for [45]:\d\d$/);
+      assert.match(await page.locator('#h5-browser-app-file-note').textContent(), /^Open T-Browser now\. It pairs by itself\. Valid for [45]:\d\d$/);
       assert.equal((await calls('POST /api/browser-ext/app-pairing-file')).length, 1);
       assert.equal(await page.locator('#h5-browser-app-code').count(), 0, 'the code is never shown for the file');
       await page.evaluate(app => { window.ext.browsers.push(app); }, APP);
       await page.locator('#h5-browser-app-paired').waitFor({ timeout: 8000 });
-      assert.equal(await page.locator('#h5-browser-app-paired').textContent(), 'Paired: T-Agent Browser');
+      assert.equal(await page.locator('#h5-browser-app-paired').textContent(), 'Paired: T-Browser');
       const row = page.locator('#h5-browser-app-list .h5-browser-row');
-      assert.equal(await row.locator('.h5-browser-kind').textContent(), 'T-Agent Browser');
+      assert.equal(await row.locator('.h5-browser-kind').textContent(), 'T-Browser');
       assert.equal(await row.locator('.h5-browser-state').textContent(), 'Online');
       assert.equal(await row.locator('.h5-browser-detail').textContent(), 'Version 0.1.0 · Connected now');
       assert.equal(await row.locator('.h5-browser-update-note').count(), 0, 'no extension update note for the app');
@@ -135,7 +135,7 @@ const shot = async (page, name, section = 'h5-sec-browser-app') => {
       await page.locator('#h5-browser-app-default-group').waitFor();
       const checked = () => page.evaluate(() => [...document.querySelectorAll('#h5-browser-app-default-group input')].find(input => input.checked).closest('label').dataset.choice);
       assert.equal(await checked(), 'extension');
-      assert.deepEqual(await page.locator('#h5-browser-app-default-group label').allTextContents(), ['Chrome extension', 'T-Agent Browser', 'The newest one that connectedThe default: the browser of this computer that connected last.']);
+      assert.deepEqual(await page.locator('#h5-browser-app-default-group label').allTextContents(), ['Chrome extension', 'T-Browser', 'The newest one that connectedThe default: the browser of this computer that connected last.']);
       await page.locator('#h5-browser-app-default-group label[data-choice="app"]').click();
       await page.waitForFunction(() => window.ext.defaultKind === 'app');
       await page.locator('#h5-browser-app-default-feedback').getByText('Saved').waitFor();
@@ -146,7 +146,7 @@ const shot = async (page, name, section = 'h5-sec-browser-app') => {
       // The card of the app: the profile folder as it is, that it stays here.
       assert.equal(await page.locator('#h5-browser-app-profile-dir').textContent(), PROFILE);
       assert.match(await page.locator('#h5-sec-browser-app-profile').textContent(), /stay on this computer/);
-      assert.equal(await page.locator('#h5-browser-app-source').textContent(), 'T-Agent Browser is installed and updated from its own repository: https://github.com/TorinMars/t-browser');
+      assert.equal(await page.locator('#h5-browser-app-source').textContent(), 'T-Browser is installed and updated from its own repository: https://github.com/TorinMars/t-browser');
       assert.equal(await page.locator('#h5-browser-app-source a').getAttribute('href'), 'https://github.com/TorinMars/t-browser');
       await assertFits(page, 'default');
       await shot(page, 'browser-settings-2-7-phone.png');
@@ -194,8 +194,8 @@ const shot = async (page, name, section = 'h5-sec-browser-app') => {
       await open();
       await page.locator('#h5-browser-app-default-group label[data-choice="linked:i-k01"]').waitFor();
       const row = value => page.locator(`#h5-browser-app-default-group label[data-choice="${value}"]`);
-      assert.equal(await row('linked:i-k01').textContent(), 'T-Agent Browser on K01Online');
-      assert.equal(await row('linked:i-b2').textContent(), 'T-Agent Browser on B02Not allowed on B02');
+      assert.equal(await row('linked:i-k01').textContent(), 'T-Browser on K01Online');
+      assert.equal(await row('linked:i-b2').textContent(), 'T-Browser on B02Not allowed on B02');
       assert.equal(await row('linked:i-b2').locator('input').isDisabled(), true);
       assert.match(await page.locator('#h5-sec-browser-app-default').textContent(), /OLD1 runs an older version/);
       assert.equal(await page.locator('#h5-browser-app-default-across').count(), 0);
@@ -241,10 +241,10 @@ const shot = async (page, name, section = 'h5-sec-browser-app') => {
       await zh.open();
       await zh.page.locator('#h5-browser-app-default-group').waitFor();
       const zhText = english => zh.page.evaluate(text => I18n.t(text), english);
-      assert.equal(await zh.page.locator('#h5-sec-browser-app-title').textContent(), await zhText('T-Agent Browser'));
+      assert.equal(await zh.page.locator('#h5-sec-browser-app-title').textContent(), await zhText('T-Browser'));
       assert.equal(await zh.page.locator('#h5-sec-browser-app-default-title').textContent(), '\u667a\u80fd\u4f53\u4f1a\u8bdd\u4f7f\u7528');
-      assert.equal(await zh.page.locator('#h5-browser-app-pair-button').textContent(), await zhText('Pair T-Agent Browser'));
-      assert.equal(await zh.page.locator('#h5-browser-app-list .h5-browser-kind').textContent(), await zhText('T-Agent Browser'));
+      assert.equal(await zh.page.locator('#h5-browser-app-pair-button').textContent(), await zhText('Pair T-Browser'));
+      assert.equal(await zh.page.locator('#h5-browser-app-list .h5-browser-kind').textContent(), await zhText('T-Browser'));
       assert.equal(await zh.page.locator('#h5-browser-list .h5-browser-kind').textContent(), 'Chrome \u6269\u5c55');
       assert.match(await zh.page.locator('#h5-browser-app-source').textContent(), /[\u4e00-\u9fff].*https:\/\/github\.com\/TorinMars\/t-browser$/);
       await assertFits(zh.page, 'zh');

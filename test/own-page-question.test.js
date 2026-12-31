@@ -1,6 +1,6 @@
 // A session's browser control on T-Agent's own page is always asked about ("own_page" in docs/design/browser-permissions.md), in both kinds of paired
 // browser, so it cannot give the answer to a request of `tcli settings` there unseen: whatever the mode of the handover, whoever opened the tab, and whatever
-// "Always allow" answers are kept. The extension (extensions/chrome) and T-Agent Browser (a t-browser checkout in
+// "Always allow" answers are kept. The extension (extensions/chrome) and T-Browser (a t-browser checkout in
 // T_BROWSER_DIR; its case is skipped without one).
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -33,7 +33,7 @@ test('the extension: every acting command on the own page is own_page, never "al
   }
 });
 
-test('T-Agent Browser: a click on the own page waits for the person, whatever the rules say', { skip: !BROWSER && 'set T_BROWSER_DIR to a t-browser checkout' }, async () => {
+test('T-Browser: a click on the own page waits for the person, whatever the rules say', { skip: !BROWSER && 'set T_BROWSER_DIR to a t-browser checkout' }, async () => {
   const { createCommands, loadShared } = require(path.resolve(BROWSER, 'main', 'bridge-commands'));
   const store = new Map([[1, { id: 1, windowId: 1, url: `${OWN}/`, title: 'T-Agent', active: true }]]);
   let mouse = 0;

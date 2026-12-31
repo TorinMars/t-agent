@@ -1,5 +1,5 @@
 'use strict';
-// The engine's copy of the bookmarks of T-Agent Browser (item E.2; "Bookmark sync" in docs/design/browser-app-data.md). The app on this computer
+// The engine's copy of the bookmarks of T-Browser (item E.2; "Bookmark sync" in docs/design/browser-app-data.md). The app on this computer
 // syncs with it (routes/browser-ext.js), engines that know buckets sync it with each other (services/bookmark-chunk-sync.js), and older engines get
 // a bounded part of it through settings sync (group `browser-bookmarks`). The record shape, the merge rule and the buckets are the app's own
 // (lib/browser-app-contract/bookmarks.js, a copy of the t-browser file): the newer `updatedAt` wins per record, a deletion is a record with

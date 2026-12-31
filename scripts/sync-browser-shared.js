@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Copy the modules shared by the Chrome extension and the T-Agent Browser app from lib/browser-shared/ (the canonical copies) into
+// Copy the modules shared by the Chrome extension and the T-Browser app from lib/browser-shared/ (the canonical copies) into
 // extensions/chrome/ ("Shared modules" in docs/design/browser-app-engine-connection.md). A Chrome extension cannot load files
 // outside its own folder and is loaded unpacked from extensions/chrome/, so the copies must sit there; they are byte-identical.
 //

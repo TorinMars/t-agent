@@ -1,4 +1,4 @@
-// The server side of the diagnostics of T-Agent Browser ("Diagnostics" in docs/design/browser-app-diagnostics.md): what is scrubbed
+// The server side of the diagnostics of T-Browser ("Diagnostics" in docs/design/browser-app-diagnostics.md): what is scrubbed
 // (lib/browser-app-contract/diag-scrub.js, a copy of t-browser's), the store's checks and its 14 days, who may send and read, the way to the
 // main engine, and the tcli output. All values are made up.
 const test = require('node:test');
@@ -149,7 +149,7 @@ test('another engine hands events to the main one and reads from it; nothing is 
   assert.equal(allowsHomeRequest('POST', '/browser-diag/other'), false);
 });
 
-test('only a paired T-Agent Browser sends over the bridge', async t => {
+test('only a paired T-Browser sends over the bridge', async t => {
   class BridgeError extends Error { constructor(code, message) { super(message); this.code = code; } }
   let handler = null;
   const bridge = { onRequest: (name, fn) => { assert.equal(name, 'diag.upload'); handler = fn; }, list: () => [{ browser_id: 'a', kind: 'app' }, { browser_id: 'e', kind: 'extension' }] };

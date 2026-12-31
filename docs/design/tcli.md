@@ -109,4 +109,4 @@
 
 ## `tcli browser diag`
 
-`tcli browser diag list | show <id> | summary` (`scripts/tcli-browser-diag.js`, relay `/api/tcli/browser/diag/*`) reads what T-Agent Browser recorded about its errors and extensions, from the main engine: [browser-app-diagnostics.md](browser-app-diagnostics.md).
+`tcli browser diag list | show <id> | summary` (`scripts/tcli-browser-diag.js`, relay `/api/tcli/browser/diag/*`) reads what T-Browser recorded about its errors and extensions, from the main engine: [browser-app-diagnostics.md](browser-app-diagnostics.md).

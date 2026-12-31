@@ -1,4 +1,4 @@
-// The search engines of T-Agent Browser's address field in lib/browser-app-contract/search-engines.js (a copy of t-browser's): the list, the
+// The search engines of T-Browser's address field in lib/browser-app-contract/search-engines.js (a copy of t-browser's): the list, the
 // check of a custom address and the address of a search. "Search engine" in t-browser's docs/design/browser-app-data.md.
 const test = require('node:test');
 const assert = require('node:assert/strict');

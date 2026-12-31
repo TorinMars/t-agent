@@ -1,4 +1,4 @@
-// The pure logic of T-Agent Browser's tabs in lib/browser-app-contract/tab-model.js (a copy of t-browser's, which the bookmarks of the server
+// The pure logic of T-Browser's tabs in lib/browser-app-contract/tab-model.js (a copy of t-browser's, which the bookmarks of the server
 // load): the address field, the window.open decision and the tab list.
 const test = require('node:test');
 const assert = require('node:assert/strict');

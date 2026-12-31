@@ -1,10 +1,10 @@
 'use strict';
-// `tcli browser diag ...`: what T-Agent Browser recorded about its own errors and its extensions, kept on the main engine ("Diagnostics" in
+// `tcli browser diag ...`: what T-Browser recorded about its own errors and its extensions, kept on the main engine ("Diagnostics" in
 // docs/design/browser-app-diagnostics.md), through the relay /api/tcli/browser/diag/* (routes/browser-diag.js). Part of the browser group
 // (scripts/tcli-browser.js hands over). Lines are short: the person reads them on a phone. Node built-ins only.
 
 const HELP = `tcli browser diag: the errors and extension events
-that T-Agent Browser sends to the main engine, kept
+that T-Browser sends to the main engine, kept
 14 days. Any engine can read them.
 
 Usage: tcli browser diag <command> [options]

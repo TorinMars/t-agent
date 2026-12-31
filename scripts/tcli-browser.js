@@ -402,7 +402,7 @@ function createBrowserGroup(h) {
       if (Array.isArray(active.features) && active.features.length && !active.features.includes('tab.cover')) {
         lines.push(`  This extension has no tab cover (it needs extension 1.6.0 or newer): a tab the person uses is still let go of (TAB_RELEASED). Reload the extension in chrome://extensions`);
       }
-    } else if (answer && answer.default_computer) lines.push(`Commands go to: T-Agent Browser on ${answer.default_computer.name}${answer.connected ? '' : ' (it cannot be used now)'}`);
+    } else if (answer && answer.default_computer) lines.push(`Commands go to: T-Browser on ${answer.default_computer.name}${answer.connected ? '' : ' (it cannot be used now)'}`);
     else lines.push('No browser is connected.');
     for (const browser of browsers.filter(item => !item.active)) {
       lines.push(`  ${browser.name} (${browser.browser_id}): ${browser.online ? 'online' : `offline, last seen ${when(browser.last_seen_at)}`}`);
@@ -424,14 +424,14 @@ function createBrowserGroup(h) {
     return lines.join('\n');
   }
 
-  // The T-Agent Browsers of a linked computer (--browser <id> sends a command there).
+  // The T-Browsers of a linked computer (--browser <id> sends a command there).
   function linkedLines(computer, answer) {
     const name = computer.computer;
     const current = answer.default_computer && answer.default_computer.instance_id === computer.instance_id ? ' · commands go here' : '';
-    if (computer.state === 'not_allowed') return [`  T-Agent Browser on ${name}: not allowed on ${name}${current}`];
+    if (computer.state === 'not_allowed') return [`  T-Browser on ${name}: not allowed on ${name}${current}`];
     if (computer.state === 'older') return [`  ${name}: runs an older T-Agent; update it to use its browser`];
-    if (!(computer.browsers || []).length) return [`  T-Agent Browser on ${name}: ${computer.state === 'online' ? 'online' : 'offline'}${current}`];
-    return computer.browsers.map(browser => `  T-Agent Browser on ${name} (${browser.browser_id}): ${computer.state !== 'offline' && browser.online ? 'online' : 'offline'}${current}`);
+    if (!(computer.browsers || []).length) return [`  T-Browser on ${name}: ${computer.state === 'online' ? 'online' : 'offline'}${current}`];
+    return computer.browsers.map(browser => `  T-Browser on ${name} (${browser.browser_id}): ${computer.state !== 'offline' && browser.online ? 'online' : 'offline'}${current}`);
   }
 
   const olderVersion = (a, b) => {
@@ -1063,7 +1063,7 @@ function createBrowserGroup(h) {
   const DOWNLOAD = require('./tcli-browser-downloads').createDownloadCommands(h, { cmd, request, print, common, timeoutOf, prune });
   const WORKFLOW = require('./tcli-browser-workflows').createWorkflowCommands(h, { cmd, request, print, common, timeoutOf, prune, oneLine, quote });
 
-  // tcli browser diag ... (scripts/tcli-browser-diag.js): what T-Agent Browser recorded, on the main engine.
+  // tcli browser diag ... (scripts/tcli-browser-diag.js): what T-Browser recorded, on the main engine.
   const DIAG = require('./tcli-browser-diag').createDiagCommands(h);
 
   const SUBGROUPS = { net: NET, record: RECORD, ...(Object.keys(DOWNLOAD).length ? { download: DOWNLOAD } : {}), ...(Object.keys(WORKFLOW).length ? { workflow: WORKFLOW } : {}) };

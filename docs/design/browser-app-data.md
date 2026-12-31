@@ -1,4 +1,4 @@
-# T-Agent Browser: bookmarks and their sync
+# T-Browser: bookmarks and their sync
 
 > The app itself is documented in t-browser (`TorinMars/t-browser`, `docs/design/`); this page is about the server's side. Part of the T-Agent design document; the index of all parts is [DESIGN.md](../../DESIGN.md).
 

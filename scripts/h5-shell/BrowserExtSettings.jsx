@@ -232,7 +232,7 @@ function BrowserExtPart({ opened }) {
   if (!status) {
     return <Section id="browser-ext" title="Browser extension"><Feedback id="h5-browser-ext-feedback" feedback={feedback} /></Section>;
   }
-  const extensions = status.browsers.filter(browser => browser.kind !== 'app'); // the app's own are in the T-Agent Browser part (BrowserAppSettings.jsx)
+  const extensions = status.browsers.filter(browser => browser.kind !== 'app'); // the app's own are in the T-Browser part (BrowserAppSettings.jsx)
   return (
     <Section id="browser-ext" title="Browser extension" aside={<ScopeLabel follow={false} />}>
       <LocalOnly id="h5-browser-ext-remote">

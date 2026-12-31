@@ -1,4 +1,4 @@
-// T-Agent Browser inside the T-Agent app ("The phone browser joins the app" in docs/design/app-merge.md): what must hold without Android, so CI checks it.
+// T-Browser inside the T-Agent app ("The phone browser joins the app" in docs/design/app-merge.md): what must hold without Android, so CI checks it.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

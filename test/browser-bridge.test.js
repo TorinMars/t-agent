@@ -839,7 +839,9 @@ test('kind: rows without one become extension (the rest of the row unchanged); a
     assert.equal(kinds[plain.browser_id], 'extension');
     assert.equal(kinds[app.browser_id], 'app');
     assert.equal(kinds[junk.browser_id], 'extension', 'an unknown kind is an extension');
-    assert.equal(bridge.list().find(item => item.browser_id === app.browser_id).name, 'T-Agent Browser');
+    assert.equal(bridge.list().find(item => item.browser_id === app.browser_id).name, 'T-Browser');
+    const before = bridge.pair({ code: bridge.createPairCode().code, kind: 'app', name: 'T-Agent Browser', version: '3.9.5' });
+    assert.equal(bridge.list().find(item => item.browser_id === before.browser_id).name, 'T-Browser', 'the old default name is shown as the new one');
   } finally { await close(); }
 });
 

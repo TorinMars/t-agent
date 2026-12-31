@@ -37,7 +37,7 @@ const router = express.Router();
 const taskVisibility = getTaskVisibility();
 router.use(createTaskVisibilityGuard({ visibility: taskVisibility, db, serviceLinks: getServiceLinks() }));
 router.use('/linked-services', require('./linked-services').createLinkedServicesRouter());
-// A linked computer's sessions using this computer's T-Agent Browser, and the way back (routes/browser-remote.js; link tokens only).
+// A linked computer's sessions using this computer's T-Browser, and the way back (routes/browser-remote.js; link tokens only).
 router.use('/browser-remote', require('./browser-remote').createBrowserRemoteEngineRouter());
 // The shared task order between linked services (routes/task-order.js), link tokens only. It holds keys, not tasks, so per-task visibility leaves it alone.
 router.use('/task-order', require('./task-order').createEngineTaskOrderRouter());
@@ -52,7 +52,7 @@ router.use('/main-settings', require('./main-settings').createEngineMainSettings
 router.use('/personal-home', require('./personal-home').createEnginePersonalHomeRouter());
 // The English learning sync between linked services (routes/learn-sync.js), link tokens only; the rows travel sealed for the link.
 router.use('/learn-sync', require('./learn-sync').createEngineLearnSyncRouter());
-// The bookmarks of T-Agent Browser between linked services (routes/bookmark-sync.js), link tokens only; the records travel sealed for the link.
+// The bookmarks of T-Browser between linked services (routes/bookmark-sync.js), link tokens only; the records travel sealed for the link.
 router.use('/browser-bookmarks', require('./bookmark-sync').createEngineBookmarkSyncRouter());
 // The usage data sync between linked services (routes/ui-events-sync.js), link tokens only; the rows travel sealed for the link.
 // The usage time and memories sync (routes/usage-time-sync.js), mounted first: its paths are under /usage-sync too.
@@ -459,7 +459,7 @@ function infoHandler(req, res) {
       // browser:approvals: the activity snapshot carries `browser_requests`, and GET /v1/browser/approvals and POST /v1/browser/approvals/:id/answer exist
       // (services/browser-approvals.js). A page shows and answers the browser requests of an engine only when it lists this.
       require('../services/browser-approvals').CAPABILITY,
-      // browser:remote: /v1/browser-remote, a linked computer's sessions using this computer's T-Agent Browser when its switch is on, and the
+      // browser:remote: /v1/browser-remote, a linked computer's sessions using this computer's T-Browser when its switch is on, and the
       // questions and "Interrupt the session" on the way back (docs/design/browser-app-remote.md). Without it that computer says this one is older.
       require('../lib/browser-remote-rules').CAPABILITY,
       'engine:update', 'agent-config:manage',

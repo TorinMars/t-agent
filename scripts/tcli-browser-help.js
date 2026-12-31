@@ -35,7 +35,7 @@ Commands
   activate <tab>           bring a tab to the front (only when the person asked to see it)
 
 The browser of a linked computer
-  "status" also lists "T-Agent Browser on <computer>" for linked computers. --browser <id> sends a command there;
+  "status" also lists "T-Browser on <computer>" for linked computers. --browser <id> sends a command there;
   the person can also choose it in Settings > Apps and plugins > Browser > Agent sessions use. It works
   only when the person turned on "Other computers" on that computer, on its own settings page. You use the tabs you
   open there. A question about a risky action shows on your computer's T-Agent pages and in that browser; the first

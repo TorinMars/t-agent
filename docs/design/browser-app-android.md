@@ -1,4 +1,4 @@
-# T-Agent Browser for Android
+# T-Browser for Android
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
@@ -213,7 +213,7 @@ The engine choice stands.
 
 `core/` holds the pure logic with its JVM tests. Pages are reached only through the `Engine` and `EngineTab` interfaces. CI runs the unit tests (`.github/workflows/android.yml`); the instrumented tests run on an emulator by hand.
 
-In the app: the launcher entry "T-Agent Browser" with its own icon and task (`taskAffinity`), the `VIEW` filters for `http` and `https`, the switch in App settings, Browser (`BrowserSettingsActivity.kt`) and in the phone settings catalog (`browser.on`), the process `:browser` with `WebView.setDataDirectorySuffix("browser")` (`TAgentApp.kt`). The browser never turns WebView debugging on; the app does only in debug builds. On a `userdebug` phone WebView turns it on by itself for every process, the app's page included. Kept apart from the app's data by name: preferences `tagent_browser`, `browser.db`, `browser_session.json`.
+In the app: the launcher entry "T-Browser" with its own icon and task (`taskAffinity`), the `VIEW` filters for `http` and `https`, the switch in App settings, Browser (`BrowserSettingsActivity.kt`) and in the phone settings catalog (`browser.on`), the process `:browser` with `WebView.setDataDirectorySuffix("browser")` (`TAgentApp.kt`). The browser never turns WebView debugging on; the app does only in debug builds. On a `userdebug` phone WebView turns it on by itself for every process, the app's page included. Kept apart from the app's data by name: preferences `tagent_browser`, `browser.db`, `browser_session.json`.
 
 Not covered by a test: camera and microphone, the file chooser, full-screen video, the certificate and HTTP sign-in dialogs, links to other apps, the default-browser request, a page process that ends. `blob:` downloads are not supported, and a download ends with the app. Site icons are not shown (a tile with two letters).
 

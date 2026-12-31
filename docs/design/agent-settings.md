@@ -208,7 +208,7 @@ Parts of the Settings pages without an entry:
 - `browser-skill`: the same choice as skills.browser.
 - `browser-workflows`: saved browser steps, not a setting (tcli browser workflow).
 - `browser-sites`: the site library, not a setting (tcli site).
-- `browser-app`: the pairing state of T-Agent Browser; pairing is done on the page.
+- `browser-app`: the pairing state of T-Browser; pairing is done on the page.
 - `browser-app-profile`: shows the profile folder; nothing to change.
 - `key-haptics`: kept in this browser only, so no server can change it.
 - `reminders`: kept in this browser only, so no server can change it.

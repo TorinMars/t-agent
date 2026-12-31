@@ -1,5 +1,5 @@
 'use strict';
-// The diagnostic events of T-Agent Browser on the engines ("Diagnostics" in docs/design/browser-app-diagnostics.md). The browser sends them over
+// The diagnostic events of T-Browser on the engines ("Diagnostics" in docs/design/browser-app-diagnostics.md). The browser sends them over
 // its bridge (the request `diag.upload`); the engine that is not the main one hands them to the main one through services/personal-home.js
 // (feature `browser-diag`), and only the main one stores them. An event is answered as accepted only when it is stored, so the browser keeps it
 // until then. Reading (`tcli browser diag`) goes the same way, so any engine shows the main one's record.
@@ -214,11 +214,11 @@ function createBrowserDiagService({ store, home = () => null, identity, now = Da
   };
 }
 
-// The request of the paired T-Agent Browser over the bridge (services/browser-bridge.js onRequest); an extension may not send it.
+// The request of the paired T-Browser over the bridge (services/browser-bridge.js onRequest); an extension may not send it.
 function register(bridge, { service = () => sharedBrowserDiag(), BridgeError = require('./browser-bridge').BridgeError } = {}) {
   return bridge.onRequest(REQUEST, async (params, { browserId }) => {
     const browser = bridge.list().find(item => item.browser_id === browserId);
-    if (!browser || browser.kind !== 'app') throw new BridgeError('DIAG_NOT_ALLOWED', 'Only T-Agent Browser sends diagnostics', 403);
+    if (!browser || browser.kind !== 'app') throw new BridgeError('DIAG_NOT_ALLOWED', 'Only T-Browser sends diagnostics', 403);
     try { return await service().upload(params.events); } catch (error) {
       throw new BridgeError(error.code || 'DIAG_FAILED', error.statusCode ? error.message : 'The events could not be stored', error.statusCode || 500);
     }

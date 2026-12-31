@@ -46,7 +46,7 @@ test('the note under a connected browser whose extension is older than the side 
 
 test('the kind of a browser, the default choice and the app fields of the status (item 2.7)', async () => {
   const { kindLabel, defaultChoice, defaultBody, browserDetail, normalizeStatus } = await load();
-  assert.equal(kindLabel({ kind: 'app' }), 'T-Agent Browser');
+  assert.equal(kindLabel({ kind: 'app' }), 'T-Browser');
   assert.equal(kindLabel({ kind: 'extension' }), 'Chrome extension');
   assert.equal(kindLabel({}), 'Chrome extension', 'a row without a kind is an extension');
   assert.deepEqual(['extension', 'app', null, 'x'].map(defaultChoice), ['extension', 'app', 'newest', 'newest']);

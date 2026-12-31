@@ -6,8 +6,8 @@ export const pairCodeText = code => (typeof code === 'string' && code.length ===
 // "2026-11-12 10:04" from an ISO time, or '' when there is none.
 export const shortTime = value => (typeof value === 'string' && value.length >= 16 ? value.slice(0, 16).replace('T', ' ') : '');
 
-// The name of a paired browser's kind: the Chrome extension or the T-Agent Browser app (`kind` of GET /api/browser-ext; a row without one is an extension).
-export const kindLabel = browser => (browser && browser.kind === 'app' ? 'T-Agent Browser' : 'Chrome extension');
+// The name of a paired browser's kind: the Chrome extension or the T-Browser app (`kind` of GET /api/browser-ext; a row without one is an extension).
+export const kindLabel = browser => (browser && browser.kind === 'app' ? 'T-Browser' : 'Chrome extension');
 
 // The default choice as a radio value and back: 'extension', 'app', or 'newest' for the bridge's own rule (browser_default_v1 null).
 export const defaultChoice = (kind, computer = null) => (computer && computer.instance_id ? `linked:${computer.instance_id}` : kind === 'extension' || kind === 'app' ? kind : 'newest');

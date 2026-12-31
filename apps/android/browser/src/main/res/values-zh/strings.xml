@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="browser_app_name">T-Agent 浏览器</string>
+    <string name="browser_app_name">T-Browser</string>
     <string name="browser_address_hint">搜索或输入网址</string>
     <string name="browser_reload">重新载入</string>
     <string name="browser_stop">停止</string>

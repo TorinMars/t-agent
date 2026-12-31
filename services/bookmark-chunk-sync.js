@@ -1,5 +1,5 @@
 'use strict';
-// The sync of T-Agent Browser's bookmarks between linked engines that know buckets ("Bookmark sync" in docs/design/browser-app-data.md). Engines
+// The sync of T-Browser's bookmarks between linked engines that know buckets ("Bookmark sync" in docs/design/browser-app-data.md). Engines
 // without the capability get a bounded part through settings sync instead. A round with one peer compares the digest of every bucket and
 // exchanges only the buckets that differ, in requests of a bounded size; the records travel sealed with a key of the link. Both sides merge per
 // record, so a round that stops in the middle loses nothing and the next one goes on.

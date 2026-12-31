@@ -1,4 +1,4 @@
-// The bookmarks of T-Agent Browser between linked engines (services/bookmark-chunk-sync.js; "Bookmark sync" in docs/design/browser-app-data.md).
+// The bookmarks of T-Browser between linked engines (services/bookmark-chunk-sync.js; "Bookmark sync" in docs/design/browser-app-data.md).
 // GET /v1/browser-bookmarks?public_key= -> { instance_id, public_key, sealed }, POST /v1/browser-bookmarks/exchange { instance_id, public_key,
 // sealed } -> { instance_id, sealed }. Only a token of a live service link gets in, like settings sync; off with it.
 const express = require('express');

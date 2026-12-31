@@ -10,7 +10,7 @@
     <uses-feature android:name="android.hardware.location" android:required="false" />
 
     <application>
-        <!-- T-Agent Browser: a task and a launcher entry of its own, in the process :browser with a WebView data folder of its own (TAgentApp). It is off
+        <!-- T-Browser: a task and a launcher entry of its own, in the process :browser with a WebView data folder of its own (TAgentApp). It is off
              until the person turns it on (BrowserComponent), and only Android 10 and later can turn it on. A disabled activity has no launcher icon and
              answers no link. -->
         <activity

@@ -200,7 +200,7 @@ The layer presentation (2026-12-16; "The layers" in [page-navigation.md](page-na
 
 ### Browser diagnostics (the gate, answered)
 
-T-Agent Browser sends its errors and its extensions' errors to the main engine ([browser-app-diagnostics.md](browser-app-diagnostics.md)). (1) **Core or app?** Part of the app T-Agent Browser; no new registry entry and no screen in the page. (2) **A pinned place?** none. (3) **Settings?** one switch on the browser's own settings page, on by default during the test period, for this computer's browser; the server cannot read it (listed with its reason in `lib/settings-registry.js`). Platforms: macOS (the browser). tcli group `browser` (`diag`), no test area of its own (its tests require its files), text in English and Chinese, data on the main engine in files.
+T-Browser sends its errors and its extensions' errors to the main engine ([browser-app-diagnostics.md](browser-app-diagnostics.md)). (1) **Core or app?** Part of the app T-Browser; no new registry entry and no screen in the page. (2) **A pinned place?** none. (3) **Settings?** one switch on the browser's own settings page, on by default during the test period, for this computer's browser; the server cannot read it (listed with its reason in `lib/settings-registry.js`). Platforms: macOS (the browser). tcli group `browser` (`diag`), no test area of its own (its tests require its files), text in English and Chinese, data on the main engine in files.
 
 ### Engine proxy (the gate, answered)
 
@@ -254,7 +254,7 @@ Mind map topics bound to sessions (2026-12-23, [mind-map-session-links.md](mind-
 
 ### Phone browser (the gate, answered)
 
-T-Agent Browser in the Android app ([browser-app-android.md](browser-app-android.md); the owner's decision, 2026-12-29). (1) **Core or app?** Part of the app `browser` (retitled "Browser"), now with `platforms: ['web', 'android']`; no second entry. (2) **A pinned place?** No: no page, `screen: 'none'`. (3) **Where are its settings?** The Browser app page (the part `browser-phone`, a line and a button that opens the native screen) and, on the phone, App settings, Browser; `tcli phone config` has `browser.on`. Off until the person turns it on (Android's component state, per phone, nothing on the server). tcli: none of its own. Test: `test/browser-android.test.js`, the module's JVM and instrumented tests.
+T-Browser in the Android app ([browser-app-android.md](browser-app-android.md); the owner's decision, 2026-12-29). (1) **Core or app?** Part of the app `browser` (retitled "Browser"), now with `platforms: ['web', 'android']`; no second entry. (2) **A pinned place?** No: no page, `screen: 'none'`. (3) **Where are its settings?** The Browser app page (the part `browser-phone`, a line and a button that opens the native screen) and, on the phone, App settings, Browser; `tcli phone config` has `browser.on`. Off until the person turns it on (Android's component state, per phone, nothing on the server). tcli: none of its own. Test: `test/browser-android.test.js`, the module's JVM and instrumented tests.
 
 ### Keyboard (the gate, answered)
 

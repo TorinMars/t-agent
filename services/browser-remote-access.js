@@ -2,7 +2,7 @@
 // `browser_remote_v1` (device scope, never synced):
 //  - enabled: the switch "Let my other computers use this browser" (this computer as the browser computer), off by default;
 //  - last_use: { computer, session, at } of the last command another computer sent here (names only, never page content);
-//  - seen: { <instance id>: { name, allowed } } of the linked computers that had a T-Agent Browser when they were last asked (this computer as the
+//  - seen: { <instance id>: { name, allowed } } of the linked computers that had a T-Browser when they were last asked (this computer as the
 //    session computer), so an offline one is still listed.
 const KEY = 'browser_remote_v1';
 const MAX_SEEN = 50;
@@ -43,7 +43,7 @@ function createBrowserRemoteAccess({ db, now = Date.now } = {}) {
     if (last && last.computer === next.computer && last.session === next.session && next.at - last.at < USE_WRITE_MS) return;
     write({ ...state, last_use: next });
   }
-  // `entry` null forgets the computer (it has no T-Agent Browser any more).
+  // `entry` null forgets the computer (it has no T-Browser any more).
   function noteSeen(instanceId, entry) {
     if (typeof instanceId !== 'string' || !instanceId) return;
     const state = read();

@@ -30,12 +30,13 @@ const { fromThisMachine, isTerminalRequest, verifyTerminalRequest, refusal } = r
 
 const EXTENSION_DIR = path.resolve(__dirname, '..', 'extensions', 'chrome');
 const CMD_BODY_LIMIT = '8mb';
-const APP_BUNDLE = 'T-Agent Browser.app';
+// The second name is the app before it was renamed (3.9.5 and older of t-browser); such a copy can still be installed.
+const APP_BUNDLES = ['T-Browser.app', 'T-Agent Browser.app'];
 
 // 2.7: where the app is on this computer (the folders t-browser's build script installs to), and its profile folder as the app itself makes it.
 function appFacts({ home = os.homedir(), platform = process.platform, exists = fs.existsSync } = {}) {
   const dirs = [path.join(home, 'Applications'), '/Applications'];
-  const installed = platform === 'darwin' && dirs.some(dir => exists(path.join(dir, APP_BUNDLE)));
+  const installed = platform === 'darwin' && dirs.some(dir => APP_BUNDLES.some(bundle => exists(path.join(dir, bundle))));
   return { app_installed: installed, app_profile_dir: installed ? path.join(home, 'Library', 'Application Support', 'T-Agent Browser', 'Default') : '' };
 }
 
@@ -63,7 +64,7 @@ function createBrowserPairRouter({ bridge, isLocal = fromThisMachine } = {}) {
     if (!isLocal(req)) return res.status(404).type('text').send('Not Found');
     const origin = req.get('origin');
     if (origin !== undefined && origin !== APP_ORIGIN && !/^chrome-extension:\/\/[a-z0-9-]{1,64}$/i.test(origin)) {
-      return res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED', message: 'Pairing is only accepted from the T-Agent browser extension or the T-Agent Browser app' });
+      return res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED', message: 'Pairing is only accepted from the T-Agent browser extension or the T-Browser app' });
     }
     if (origin) {
       res.set('Access-Control-Allow-Origin', origin);
@@ -94,11 +95,11 @@ function createBrowserBookmarksRouter({ bridge, bookmarks, isLocal = fromThisMac
     if (!isLocal(req)) return res.status(404).type('text').send('Not Found');
     res.set('Cache-Control', 'no-store');
     const origin = req.get('origin');
-    if (origin !== undefined && origin !== APP_ORIGIN) return res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED', message: 'Only the T-Agent Browser app may sync bookmarks' });
+    if (origin !== undefined && origin !== APP_ORIGIN) return res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED', message: 'Only the T-Browser app may sync bookmarks' });
     if (req.method !== 'POST' && req.method !== 'GET') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED', message: 'Use GET or POST' });
     const match = /^Bearer (\S{1,200})$/.exec(req.get('authorization') || '');
     try {
-      if (!match || !bridge().isAppToken(match[1])) return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Pair T-Agent Browser again' });
+      if (!match || !bridge().isAppToken(match[1])) return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Pair T-Browser again' });
     } catch (error) { return sendError(res, error); }
     return next();
   });
@@ -158,7 +159,7 @@ function createBrowserPageRouter({ bridge, extensionDir = EXTENSION_DIR, localUr
     try { res.json(bridge().createAppPairingFile()); } catch (error) { sendError(res, error); }
   });
   // 2.6: which kind of browser a session uses when both are online (browser_default_v1): { default: 'extension' | 'app' | null }.
-  // Also the T-Agent Browser of a linked computer: { default: 'linked', computer: '<its instance id>' }.
+  // Also the T-Browser of a linked computer: { default: 'linked', computer: '<its instance id>' }.
   router.put('/default', express.json({ limit: '1kb' }), async (req, res) => {
     try {
       const body = req.body || {};

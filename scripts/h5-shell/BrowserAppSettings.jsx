@@ -14,15 +14,15 @@ import { countdownText, secondsLeft } from './plugins-model.mjs';
 import { agoText, defaultBody, defaultChoice, linkedChoices, newlyPaired, normalizeStatus, pairCodeText } from './browser-ext-model.mjs';
 import { BrowserRow, RemoveDialog, RenameDialog, readStatus, say } from './BrowserExtSettings.jsx';
 
-// "T-Agent Browser" in the page of the Browser app (item 2.7 of t-browser's docs/design/browser-app.md; "The settings of the app" in docs/design/browser-app-engine-connection.md): the app as a second kind
+// "T-Browser" in the page of the Browser app (item 2.7 of t-browser's docs/design/browser-app.md; "The settings of the app" in docs/design/browser-app-engine-connection.md): the app as a second kind
 // of paired browser next to the Chrome extension. Three parts of the app's page, all about this computer (the app is a program on the computer that runs this T-Agent, so a linked device's
 // own page has its own):
-//   browser-app          the app's pairing state: its paired rows (Rename, Remove), "Pair T-Agent Browser" (POST /app-pairing-file: the app reads the one-time file in the data folder), a typed
+//   browser-app          the app's pairing state: its paired rows (Rename, Remove), "Pair T-Browser" (POST /app-pairing-file: the app reads the one-time file in the data folder), a typed
 //                        code as the fallback (POST /pair-code, the code the extension's options page takes too), and plain text when the app is not installed
-//   browser-app-default  "Agent sessions use": Chrome extension, T-Agent Browser or the newest that connected, saved at once (PUT /default, browser_default_v1)
+//   browser-app-default  "Agent sessions use": Chrome extension, T-Browser or the newest that connected, saved at once (PUT /default, browser_default_v1)
 //   browser-app-profile  the app card: where its profile folder is, that it stays on this computer, and that the app is installed and updated from
 //                        its own repository (docs/design/browser-app-updates.md)
-//   browser-app-remote   "Other computers": the switch that lets linked computers use this computer's T-Agent Browser, and who used it last
+//   browser-app-remote   "Other computers": the switch that lets linked computers use this computer's T-Browser, and who used it last
 //                        (docs/design/browser-app-remote.md). "Agent sessions use" also lists those computers' browsers (GET /linked).
 // Each part reads GET /api/browser-ext when the page opens; an older server (404) shows nothing.
 const BASE = '/api/browser-ext';
@@ -93,16 +93,16 @@ function AppPairing({ status, load, sayLine }) {
   return (
     <Box id="h5-browser-app-pair" sx={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-        <Button id="h5-browser-app-pair-button" variant="contained" disabled={busy} onClick={() => void begin('app-pairing-file')}>{t('Pair T-Agent Browser')}</Button>
+        <Button id="h5-browser-app-pair-button" variant="contained" disabled={busy} onClick={() => void begin('app-pairing-file')}>{t('Pair T-Browser')}</Button>
         <Button id="h5-browser-app-code-button" disabled={busy} onClick={() => void begin('pair-code', { kind: 'app' })}>{t('Use a typed code instead')}</Button>
       </Box>
       {state && state.file ? (
         <Typography id="h5-browser-app-file-note" role="status" variant="body2" color={expired ? 'error' : 'text.secondary'}>
-          {expired ? t('The code expired') : `${t('Open T-Agent Browser now. It pairs by itself.')} ${t('Valid for')} ${countdownText(left)}`}
+          {expired ? t('The code expired') : `${t('Open T-Browser now. It pairs by itself.')} ${t('Valid for')} ${countdownText(left)}`}
         </Typography>
       ) : null}
       {state && !state.file ? <CodeLine made={state} left={left} /> : null}
-      {state && !state.file ? <Hint>{t('Enter this code in T-Agent Browser when it asks to pair.')}</Hint> : null}
+      {state && !state.file ? <Hint>{t('Enter this code in T-Browser when it asks to pair.')}</Hint> : null}
       {paired ? <Typography id="h5-browser-app-paired" role="status" variant="body2">{t('Paired:')} <span translate="no">{paired}</span></Typography> : null}
     </Box>
   );
@@ -113,11 +113,11 @@ function BrowserAppPart({ opened }) {
   const [renaming, setRenaming] = useState(null);
   const [removing, setRemoving] = useState(null);
   if (!supported || (!status && !feedback.message)) return <span id="h5-browser-app" hidden />;
-  if (!status) return <Section id="browser-app" title="T-Agent Browser"><Feedback id="h5-browser-app-feedback" feedback={feedback} /></Section>;
+  if (!status) return <Section id="browser-app" title="T-Browser"><Feedback id="h5-browser-app-feedback" feedback={feedback} /></Section>;
   const apps = status.browsers.filter(browser => browser.kind === 'app');
   const known = status.appInstalled || apps.length > 0;
   return (
-    <Section id="browser-app" title="T-Agent Browser">
+    <Section id="browser-app" title="T-Browser">
       <LocalOnly id="h5-browser-app-remote">
         <Box id="h5-browser-app" sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0, '& > .h5-setting-hint:first-of-type': { mt: -0.75 } }}>
           <Hint>{t('The browser app of T-Agent for this computer. Agent sessions can use it like the Chrome extension, with the same permissions.')}</Hint>
@@ -125,7 +125,7 @@ function BrowserAppPart({ opened }) {
             <Box component="ul" id="h5-browser-app-list" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
               {apps.map(browser => <BrowserRow key={browser.browser_id} browser={browser} onRename={() => setRenaming(browser)} onRemove={() => setRemoving(browser)} />)}
             </Box>
-          ) : <Hint id="h5-browser-app-empty">{t(known ? 'T-Agent Browser is not paired yet.' : 'T-Agent Browser is not installed on this computer.')}</Hint>}
+          ) : <Hint id="h5-browser-app-empty">{t(known ? 'T-Browser is not paired yet.' : 'T-Browser is not installed on this computer.')}</Hint>}
           {known ? <AppPairing status={status} load={load} sayLine={sayLine} /> : null}
           <Feedback id="h5-browser-app-feedback" feedback={feedback} />
         </Box>
@@ -138,7 +138,7 @@ function BrowserAppPart({ opened }) {
 
 const CHOICES = [
   ['extension', 'Chrome extension', null],
-  ['app', 'T-Agent Browser', null],
+  ['app', 'T-Browser', null],
   ['newest', 'The newest one that connected', 'The default: the browser of this computer that connected last.'],
 ];
 
@@ -150,7 +150,7 @@ function LinkedChoice({ item, busy, chosen }) {
       value={item.value} disabled={busy || (refused && !chosen)} data-choice={item.value} data-state={item.state} control={<Radio />} sx={{ minHeight: 44, m: 0, '& .MuiFormControlLabel-label': { flex: 1, minWidth: 0 } }}
       label={<Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
         <Box component="span" sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-          <Typography variant="body1" component="span" sx={{ overflowWrap: 'anywhere' }}>{tfill('T-Agent Browser on {1}', keep(item.computer))}</Typography>
+          <Typography variant="body1" component="span" sx={{ overflowWrap: 'anywhere' }}>{tfill('T-Browser on {1}', keep(item.computer))}</Typography>
           {refused ? <Typography variant="caption" component="span" color="text.secondary">{tfill('Not allowed on {1}', keep(item.computer))}</Typography> : null}
         </Box>
         {refused ? null : <Typography variant="caption" component="span" sx={{ flexShrink: 0, color: item.state === 'online' ? 'success.main' : 'text.secondary' }}>{t(item.state === 'online' ? 'Online' : 'Offline')}</Typography>}
@@ -190,7 +190,7 @@ function BrowserAppDefaultPart({ opened }) {
   return (
     <Section id="browser-app-default" title="Agent sessions use">
       <LocalOnly id="h5-browser-app-default-remote">
-        <Hint>{t('Which browser a session on this computer uses when both the Chrome extension and T-Agent Browser are connected. A command that names a browser still goes there.')}</Hint>
+        <Hint>{t('Which browser a session on this computer uses when both the Chrome extension and T-Browser are connected. A command that names a browser still goes there.')}</Hint>
         <RadioGroup id="h5-browser-app-default-group" aria-label={t('Agent sessions use')} value={value || 'newest'} onChange={event => void choose(event.target.value)} sx={{ gap: 0 }}>
           {CHOICES.map(([id, label, note]) => (
             <FormControlLabel
@@ -252,11 +252,11 @@ function BrowserAppProfilePart({ opened }) {
   const [copied, setCopied] = useState(false);
   if (!supported || !status || !status.appInstalled) return <span id="h5-browser-app-profile" hidden />;
   return (
-    <Section id="browser-app-profile" title="T-Agent Browser data">
+    <Section id="browser-app-profile" title="T-Browser data">
       <LocalOnly id="h5-browser-app-profile-remote">
-        <Hint>{t('Cookies, history and saved logins of T-Agent Browser stay on this computer. Bookmarks sync with your own T-Agent.')}</Hint>
+        <Hint>{t('Cookies, history and saved logins of T-Browser stay on this computer. Bookmarks sync with your own T-Agent.')}</Hint>
         <Typography id="h5-browser-app-source" variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-          {t('T-Agent Browser is installed and updated from its own repository:')} <Link href={REPOSITORY} target="_blank" rel="noopener noreferrer" translate="no">{REPOSITORY}</Link>
+          {t('T-Browser is installed and updated from its own repository:')} <Link href={REPOSITORY} target="_blank" rel="noopener noreferrer" translate="no">{REPOSITORY}</Link>
         </Typography>
         {status.appProfileDir ? (
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }}>

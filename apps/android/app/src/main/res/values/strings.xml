@@ -947,16 +947,16 @@
 
     <!-- The shared clipboard (ClipboardActivity.kt and the one-tap send). -->
     <string name="settings_browser">Browser</string>
-    <string name="settings_browser_off">T-Agent Browser is off</string>
-    <string name="settings_browser_on">T-Agent Browser is on</string>
-    <string name="settings_browser_default">T-Agent Browser is the default browser</string>
+    <string name="settings_browser_off">T-Browser is off</string>
+    <string name="settings_browser_on">T-Browser is on</string>
+    <string name="settings_browser_default">T-Browser is the default browser</string>
     <string name="settings_browser_unsupported">Needs Android 10 or later</string>
-    <string name="settings_browser_switch">T-Agent Browser</string>
+    <string name="settings_browser_switch">T-Browser</string>
     <string name="settings_browser_switch_detail">A web browser with its own icon on the home screen</string>
     <string name="settings_browser_open">Open the browser</string>
     <string name="settings_browser_open_action">Open</string>
     <string name="settings_browser_default_title">Default browser</string>
-    <string name="settings_browser_is_default">Links from other apps open in T-Agent Browser</string>
+    <string name="settings_browser_is_default">Links from other apps open in T-Browser</string>
     <string name="settings_browser_not_default">Not the default. Tap to choose.</string>
     <string name="settings_browser_note">The browser runs apart from the T-Agent page and does not read its sign-in. It is part of the same app, so a serious flaw in a web page\'s browser engine could reach the app\'s data.</string>
     <string name="settings_keyboard">Keyboard</string>

@@ -51,7 +51,7 @@ import { AttentionFab } from './AttentionFab.jsx';
 import { BottomSheet } from './BottomSheet.jsx';
 import { AttentionSearch } from './AttentionSearch.jsx';
 import { Capture, DeskPhone, DeskSubPage, DeskTabs, DeskView, useDesk } from './AttentionDesk.jsx';
-import { stepKey } from './attention-desk-model.mjs';
+import { rowHolding, stepKey } from './attention-desk-model.mjs';
 import { wantLog } from './attention-runs.mjs';
 import { DENSE_SIZES, TOUCH } from './theme.mjs';
 import { REDUCED } from './motion.mjs';
@@ -525,7 +525,7 @@ function QuickAdd({ ui, engines, sources, line = false, sheet = false, draft = n
       setWhen(null);
       added = true;
       // "Added: <title>" with Edit, which opens the edit view of the new task (the panel waits for a task that is not listed yet).
-      if (item && item.id != null) ui.notify(t(`Added: ${text}`), 'info', { action: { label: 'Edit', run: () => ui.actions.openAttention({ item: keyOf(item) }) } });
+      if (item && item.id != null) ui.notify(t(`Added: ${text}`), 'info', { action: { label: 'Edit', run: () => ui.actions.openAttention({ item: keyOf(item), edit: true }) } });
     } catch (error) { ui.notify(`${t('Could not add the task')}: ${errorText(error)}`, 'error'); } // the typed text stays
     finally {
       sending.current = false;
@@ -802,6 +802,7 @@ export function AttentionPanel({ state, ui }) {
   const dense = state.input === 'pointer'; // the dense rows (AttentionDense.jsx)
   const [showClosed, setShowClosed] = useState(false);
   const [editing, setEditing] = useState(null); // the id of the task in the edit view
+  const unsaved = useRef(false); // the open edit view holds input that closing it would lose
   const [adding, setAdding] = useState(false); // a phone: the add sheet (opened by the round + of the list)
   const [draftTitle, setDraftTitle] = useState(''); // what was typed in it stays while it is closed
   const [draftWhen, setDraftWhen] = useState(null);
@@ -872,7 +873,7 @@ export function AttentionPanel({ state, ui }) {
   // The row of the session the page shows is marked on the wide layout only (on a phone the list is a page of its own).
   const shownOf = entry => side && isShownSession(contextOf(entry), engineOf(entry), state.shownTarget, localInstanceOf(state.sources));
   // A tap on a row of a session opens it: the same as "Open terminal" of the edit view. The task's status stays as it is. On a phone the T-Attention
-  // page closes (Sessions is shown again) and a notice names the task with a Details action that opens its edit view here again;
+  // page closes (Sessions is shown again) and a notice names the task with a Details action that shows it here again;
   // on a computer the panel stays open beside the session, whose row is then marked.
   const jump = (entry, session) => {
     if (!side) { setEditing(null); ui.actions.closeAttention(); }
@@ -897,7 +898,9 @@ export function AttentionPanel({ state, ui }) {
     const parsed = typeof ref === 'number' ? { engine: 'local', id: ref } : parseKey(ref);
     return items.find(entry => keyOf(entry) === ref) || (parsed ? items.find(entry => entry.id === parsed.id && engineOf(entry) === parsed.engine) : null) || null;
   };
-  // Opened for one task: its edit view. A task that is not listed yet opens when it comes; once its engine's list has answered (or its copies are there),
+  // Opened for one task: on the desk its row is selected (a sub-task: the row that holds it) and no dialog opens; an edit view that was left open closes
+  // unless it holds unsaved input. In the other views, for a task that no desk row holds and with `focusEdit` (the "Edit" of an "Added" notice): its
+  // edit view. This effect runs after useDesk's, so the desk's own first-row choice does not replace the row. A task that is not listed yet is shown when it comes; once its engine's list has answered (or its copies are there),
   // or after FOCUS_WAIT_MS (a connected service is listed only after its capabilities were read), nothing waits any more and the panel stays as it is
   // (the desktop window's click on a task that is gone, "Task details from the desktop window" in docs/design/page-attention.md).
   const focusSince = useRef(null); // { key, at }
@@ -906,7 +909,16 @@ export function AttentionPanel({ state, ui }) {
     if (!open || wanted == null) return undefined;
     const found = find(wanted);
     const drop = () => ui.set(s => (s.attention && s.attention.focus === wanted ? { attention: { ...s.attention, focus: null } } : null));
-    if (found) { setEditing(keyOf(found)); drop(); return undefined; }
+    if (found) {
+      const row = view === 'desk' && !attention.focusEdit ? rowHolding(desk.sections, keyOf(found)) : null;
+      if (row) {
+        desk.setSelected(row.key);
+        setSearching(false);
+        if (editing != null && !unsaved.current) setEditing(null);
+      } else setEditing(keyOf(found));
+      drop();
+      return undefined;
+    }
     if (!focusSince.current || focusSince.current.key !== wanted) focusSince.current = { key: wanted, at: Date.now() };
     const parsed = parseKey(wanted);
     const owner = parsed && (Array.isArray(attention.engines) ? attention.engines : []).find(engine => engine.key === parsed.engine);
@@ -1097,7 +1109,7 @@ export function AttentionPanel({ state, ui }) {
       <Held value={item}>
         {(shown, held) => (
           <EditDialog
-            key={keyOf(shown)} item={shown} items={items} fields={fieldsOf(engineOf(shown))} movable={movableOf(engineOf(shown))} tag={tagOf(engineOf(shown))} owner={tags.get(engineOf(shown)) || null} state={state} wide={side} ui={ui} onClose={() => setEditing(null)}
+            key={keyOf(shown)} item={shown} items={items} fields={fieldsOf(engineOf(shown))} movable={movableOf(engineOf(shown))} tag={tagOf(engineOf(shown))} owner={tags.get(engineOf(shown)) || null} state={state} wide={side} ui={ui} onClose={() => setEditing(null)} unsavedRef={unsaved}
             onLeave={() => { setEditing(null); ui.actions.closeAttention(); }} onOpen={setEditing} onMove={move} held={held}
           />
         )}

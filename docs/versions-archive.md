@@ -570,3 +570,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.411.2 The Mars app icon's planet is centred on the tile, with the sparkle beside it
 > v2.411.3 The T-Input icon's Moon is centred on the tile, its pen moved with it
 > v2.411.4 The T-Attention steward's pre-approved commands no longer ask for permission: T-Agent gives its chat session the list, which Claude Code ignored in the untrusted folder.
+> v2.411.5 The phone's Recent row: an open session's border is the state green at 40%, so running and waiting ones stand out (the owner's choice, prototype pr-r6odi24xt6)

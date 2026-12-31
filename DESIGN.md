@@ -222,7 +222,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.407.0 Agents in T-Agent terminals can create and run scheduled scripts and set their permissions
 > v2.407.1 Fix the desktop browser's bookmark sync, which failed with a server error on every request
 > v2.408.0 The update notice and dialog list what each newer version brings before you restart
 > v2.409.0 The phone browser syncs bookmarks with your T-Agent, both ways, with a switch on the phone and a list of phones on the Browser page
@@ -242,3 +241,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.411.0 English learning mode: a message written in Chinese gets its English version under it ("In English", with "Ask about it"), and "Say it in English" among its actions
 > v2.411.1 The phone's Recent row is a strip of flat tiles: 4px corners, no fill, a 1px state border, 12px labels (the owner's request)
 > v2.411.2 The Mars app icon's planet is centred on the tile, with the sparkle beside it
+> v2.411.3 The T-Input icon's Moon is centred on the tile, its pen moved with it

@@ -548,3 +548,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.405.2 Chat: selecting text in WebKit paints no bars between rows; a script for a nightly full test run (scripts/nightly-test.js)
 > v2.406.0 T-Input: hold the space bar for voice input (the mic key is gone), and a refused request shows the speech service's own code and reason.
 > v2.406.1 The nightly full test run is started by a T-Attention scheduled script and cleans up when stopped
+> v2.407.0 Agents in T-Agent terminals can create and run scheduled scripts and set their permissions

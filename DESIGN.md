@@ -225,7 +225,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.415.1 Hand-made buttons, rows and links tint while you hold them: the browser's tap flash is off, so they had no press feedback left.
 > v2.415.2 Mac: Shift switches Chinese and English in apps that deliver each modifier change twice (likely VS Code and other Chromium apps); an off-by-default Shift trace
 > v2.415.3 Maintenance: the WebSocket and mail libraries are updated (npm audit: 9 findings down to 3), old copies of the private network helper are removed by themselves, the nightly run removes merged worktrees, and AGENTS.md and DESIGN.md are a third smaller
 > v2.415.4 A release builds and uploads the Android app and the private network helper only when their sources changed: each has its own version (android_version and mesh_version in VERSION.json), and an unchanged one is a link to the release that holds it.
@@ -245,3 +244,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.420.0 News reader app with your RSS and Atom feeds
 > v2.421.0 Uploaded files can be kept on one of your own computers, with private signed links and a daily private backup to the bucket
 > v2.421.1 Fixed two tests that the uploaded-files route and script had not been added to
+> v2.421.2 News tries a source that fails to load again, up to three times

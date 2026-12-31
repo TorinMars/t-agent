@@ -1,10 +1,10 @@
 {
-  "app_version": "2.421.1",
+  "app_version": "2.421.2",
   "api_version": 1,
   "schema_version": 36,
   "min_remote_api_version": 1,
   "max_remote_api_version": 1,
-  "published_at": "2026-12-31T12:23:04.492Z",
+  "published_at": "2026-12-31T12:25:00.852Z",
   "release_url": "https://github.com/TorinMars/t-agent/releases",
   "android_version": "2.415.4",
   "mesh_version": "2.415.3"

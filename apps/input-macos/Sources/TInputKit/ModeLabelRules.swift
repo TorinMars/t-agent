@@ -15,19 +15,15 @@ public struct ModeLabelRules {
     public static let idleInterval: TimeInterval = 1
     /// Without input for this long, the looking slows down.
     public static let idleAfter: TimeInterval = 10
-
-    public enum Anchor: Equatable {
-        /// The rectangle of the cursor's line.
-        case cursor(CGRect)
-        /// The app gives no usable rectangle: the mouse pointer, as it was when the field became active or was last clicked.
-        case pointer(CGPoint)
-    }
+    /// The last cursor position stays this long after the app last gave it, so that one failed query does not blink.
+    public static let keep: TimeInterval = 0.3
 
     private var field: Int?
     private var leftAt: TimeInterval?
     private var lastInput: TimeInterval = 0
-    private var lastCursor: CGRect?
-    private var pointer = CGPoint.zero
+    private var lastCursor: (line: CGRect, at: TimeInterval)?
+    /// The last answer was a failed one and the label stands on the kept position.
+    private var holding = false
 
     public init() {}
 
@@ -38,13 +34,12 @@ public struct ModeLabelRules {
 
     /// The field was activated, or an event of it arrived. True when this is a field not seen until now.
     @discardableResult
-    public mutating func used(field id: Int, pointer: CGPoint, at now: TimeInterval) -> Bool {
+    public mutating func used(field id: Int, at now: TimeInterval) -> Bool {
         lastInput = now
         guard field != id || leftAt != nil else { return false }
         field = id
         leftAt = nil
-        lastCursor = nil
-        self.pointer = pointer
+        forget()
         return true
     }
 
@@ -57,7 +52,7 @@ public struct ModeLabelRules {
     public mutating func end() {
         field = nil
         leftAt = nil
-        lastCursor = nil
+        forget()
     }
 
     /// Ends a left field once its delay has passed.
@@ -65,9 +60,10 @@ public struct ModeLabelRules {
         if let leftAt, now - leftAt >= Self.leaveDelay - 0.001 { end() }
     }
 
-    public mutating func clicked(pointer: CGPoint, at now: TimeInterval) {
+    /// A click may have left the text field: the position from before it is not used again.
+    public mutating func clicked(at now: TimeInterval) {
         lastInput = now
-        self.pointer = pointer
+        forget()
     }
 
     public mutating func scrolled(at now: TimeInterval) { lastInput = now }
@@ -77,23 +73,39 @@ public struct ModeLabelRules {
         active && !secure && !composing && !voice
     }
 
-    /// Asks the sources in turn, stopping at the first usable rectangle. When none answers, the last cursor position of this
-    /// field stays; only a field that never gave one gets the label at the pointer.
-    public mutating func anchor(_ sources: [() -> CGRect], screens: [CGRect]) -> Anchor {
+    /// The rectangle of the cursor's line; nil shows nothing. Asks the sources in turn, stopping at the first usable one. When
+    /// none answers, the last position of this field stays for `keep`, unless there was a click since or the field has no
+    /// insertion point (no text field, though the session is active).
+    public mutating func anchor(_ sources: [() -> CGRect], hasInsertionPoint: () -> Bool, screens: [CGRect],
+                                at now: TimeInterval) -> CGRect? {
         for source in sources {
             let line = source()
             if Self.usable(line: line, screens: screens) {
-                lastCursor = line
-                return .cursor(line)
+                lastCursor = (line, now)
+                holding = false
+                return line
             }
         }
-        return lastCursor.map(Anchor.cursor) ?? .pointer(pointer)
+        guard hasInsertionPoint(), let last = lastCursor, now - last.at <= Self.keep else {
+            forget()
+            return nil
+        }
+        holding = true
+        return last.line
+    }
+
+    private mutating func forget() {
+        lastCursor = nil
+        holding = false
     }
 
     /// How long until the next look.
     public func interval(at now: TimeInterval) -> TimeInterval {
         if let leftAt { return max(0, leftAt + Self.leaveDelay - now) }
-        return now - lastInput < Self.idleAfter ? Self.busyInterval : Self.idleInterval
+        let interval = now - lastInput < Self.idleAfter ? Self.busyInterval : Self.idleInterval
+        // A kept position is looked at again as soon as it runs out.
+        guard holding, let lastCursor else { return interval }
+        return min(interval, max(0, lastCursor.at + Self.keep - now) + 0.001)
     }
 
     /// Whether the rectangle an app gave for its cursor line can be trusted: apps that do not know answer with zeros or with a
@@ -103,15 +115,5 @@ public struct ModeLabelRules {
         guard values.allSatisfy(\.isFinite), line.height > 0, line.height <= 200, line.width >= 0, line.origin != .zero else { return false }
         let point = CGPoint(x: line.minX, y: line.midY)
         return screens.contains { $0.insetBy(dx: -1, dy: -1).contains(point) }
-    }
-
-    /// Below and to the right of the pointer, clear of its arrow; above it where there is no room, and never off the side of
-    /// the screen. Screen coordinates, y upwards.
-    public static func beside(pointer: CGPoint, size: CGSize, within screen: CGRect?) -> CGPoint {
-        var origin = CGPoint(x: pointer.x + 14, y: pointer.y - 18 - size.height)
-        guard let screen else { return origin }
-        if origin.y < screen.minY { origin.y = pointer.y + 8 }
-        origin.x = max(screen.minX, min(origin.x, screen.maxX - size.width))
-        return origin
     }
 }

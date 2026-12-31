@@ -3,12 +3,16 @@ import XCTest
 
 final class ModeLabelTests: XCTestCase {
     private let screens = [CGRect(x: 0, y: 0, width: 1000, height: 800)]
-    private let pointer = CGPoint(x: 100, y: 100)
     private let line = CGRect(x: 300, y: 400, width: 1, height: 18)
+
+    private func anchor(_ rules: inout ModeLabelRules, _ line: CGRect = .zero, insertionPoint: Bool = true,
+                        at now: TimeInterval) -> CGRect? {
+        rules.anchor([{ line }], hasInsertionPoint: { insertionPoint }, screens: screens, at: now)
+    }
 
     private func active(at now: TimeInterval = 0) -> ModeLabelRules {
         var rules = ModeLabelRules()
-        rules.used(field: 1, pointer: pointer, at: now)
+        rules.used(field: 1, at: now)
         return rules
     }
 
@@ -38,7 +42,7 @@ final class ModeLabelTests: XCTestCase {
     func testTheNextFieldTakesOverWithoutABlink() {
         var rules = active()
         rules.left(field: 1, at: 5)
-        XCTAssertTrue(rules.used(field: 2, pointer: pointer, at: 5.05))
+        XCTAssertTrue(rules.used(field: 2, at: 5.05))
         XCTAssertFalse(rules.leaving)
         rules.expire(at: 6)
         XCTAssertTrue(rules.active)
@@ -46,7 +50,7 @@ final class ModeLabelTests: XCTestCase {
 
     func testALateLeaveOfAReplacedFieldChangesNothing() {
         var rules = active()
-        rules.used(field: 2, pointer: pointer, at: 1)
+        rules.used(field: 2, at: 1)
         rules.left(field: 1, at: 1)
         XCTAssertFalse(rules.leaving)
     }
@@ -55,38 +59,67 @@ final class ModeLabelTests: XCTestCase {
         var rules = active()
         rules.end()
         XCTAssertFalse(rules.active)
-        XCTAssertTrue(rules.used(field: 1, pointer: pointer, at: 2))
+        XCTAssertTrue(rules.used(field: 1, at: 2))
         XCTAssertTrue(rules.active)
-        XCTAssertFalse(rules.used(field: 1, pointer: pointer, at: 3))
+        XCTAssertFalse(rules.used(field: 1, at: 3))
     }
 
     func testTheFirstUsableSourceWins() {
         var rules = active()
         var asked = 0
         let second = { () -> CGRect in asked += 1; return self.line }
-        XCTAssertEqual(rules.anchor([{ self.line.offsetBy(dx: 5, dy: 0) }, second], screens: screens), .cursor(line.offsetBy(dx: 5, dy: 0)))
+        XCTAssertEqual(rules.anchor([{ self.line.offsetBy(dx: 5, dy: 0) }, second], hasInsertionPoint: { true }, screens: screens, at: 1),
+                       line.offsetBy(dx: 5, dy: 0))
         XCTAssertEqual(asked, 0)
-        XCTAssertEqual(rules.anchor([{ .zero }, second], screens: screens), .cursor(line))
+        XCTAssertEqual(rules.anchor([{ .zero }, second], hasInsertionPoint: { true }, screens: screens, at: 1), line)
         XCTAssertEqual(asked, 1)
     }
 
-    func testThePointerWhenNoRectangleWasEverGiven() {
+    func testNoLabelForAFieldThatNeverGaveARectangle() {
         var rules = active()
-        XCTAssertEqual(rules.anchor([{ .zero }], screens: screens), .pointer(pointer))
-        let clicked = CGPoint(x: 50, y: 60)
-        rules.clicked(pointer: clicked, at: 1)
-        XCTAssertEqual(rules.anchor([{ .zero }], screens: screens), .pointer(clicked))
-        XCTAssertEqual(rules.anchor([{ self.line }], screens: screens), .cursor(line))
+        XCTAssertNil(anchor(&rules, at: 0.1))
+        // Also after typing.
+        rules.used(field: 1, at: 1)
+        XCTAssertNil(anchor(&rules, at: 1.1))
     }
 
-    func testOneFailedQueryKeepsTheCursorPosition() {
+    func testAShortFailureKeepsThePosition() {
         var rules = active()
-        _ = rules.anchor([{ self.line }], screens: screens)
-        rules.clicked(pointer: CGPoint(x: 50, y: 60), at: 1)
-        XCTAssertEqual(rules.anchor([{ .zero }], screens: screens), .cursor(line))
-        // Another field starts anew.
-        rules.used(field: 2, pointer: pointer, at: 2)
-        XCTAssertEqual(rules.anchor([{ .zero }], screens: screens), .pointer(pointer))
+        XCTAssertEqual(anchor(&rules, line, at: 1), line)
+        XCTAssertEqual(anchor(&rules, at: 1.2), line)
+        XCTAssertEqual(rules.interval(at: 1.2), 0.101, accuracy: 0.001)
+        XCTAssertNil(anchor(&rules, at: 1.31))
+        XCTAssertEqual(rules.interval(at: 1.31), ModeLabelRules.busyInterval)
+        XCTAssertNil(anchor(&rules, at: 1.32))
+    }
+
+    func testAClickThenAFailedQueryHides() {
+        var rules = active()
+        XCTAssertEqual(anchor(&rules, line, at: 1), line)
+        rules.clicked(at: 1.05)
+        XCTAssertNil(anchor(&rules, at: 1.1))
+        // It comes back as soon as the app reports a cursor again.
+        XCTAssertEqual(anchor(&rules, line, at: 1.3), line)
+    }
+
+    func testNoInsertionPointHidesAtOnceAndForgets() {
+        var rules = active()
+        XCTAssertEqual(anchor(&rules, line, at: 1), line)
+        XCTAssertNil(anchor(&rules, insertionPoint: false, at: 1.05))
+        XCTAssertNil(anchor(&rules, at: 1.1))
+    }
+
+    func testAUsableRectangleShows() {
+        var rules = active()
+        XCTAssertEqual(anchor(&rules, line, at: 0.1), line)
+        XCTAssertEqual(anchor(&rules, line, insertionPoint: false, at: 5), line)
+    }
+
+    func testAnotherFieldStartsAnew() {
+        var rules = active()
+        XCTAssertEqual(anchor(&rules, line, at: 1), line)
+        rules.used(field: 2, at: 1.05)
+        XCTAssertNil(anchor(&rules, at: 1.1))
     }
 
     func testTheLooksSlowDownWithoutInput() {
@@ -104,11 +137,5 @@ final class ModeLabelTests: XCTestCase {
                     CGRect(x: CGFloat.nan, y: 400, width: 1, height: 18)] {
             XCTAssertFalse(ModeLabelRules.usable(line: bad, screens: screens), "\(bad)")
         }
-    }
-
-    func testBesideThePointer() {
-        let size = CGSize(width: 20, height: 19)
-        XCTAssertEqual(ModeLabelRules.beside(pointer: pointer, size: size, within: screens[0]), CGPoint(x: 114, y: 63))
-        XCTAssertEqual(ModeLabelRules.beside(pointer: CGPoint(x: 995, y: 10), size: size, within: screens[0]), CGPoint(x: 980, y: 18))
     }
 }

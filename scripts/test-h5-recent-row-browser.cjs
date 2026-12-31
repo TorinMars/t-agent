@@ -5,8 +5,9 @@
 // The handle's fan without its Recent button is checked in test/recent-row.test.js.
 // - 390x844 (touch, English and Chinese): the row is the last row at the bottom edge, in a chat and a terminal; tile size, pitch, text, state borders and the
 //   current mark; a tap switches and focuses the input, the current tile only focuses; a hold speaks to that session without switching (the capsule, a busy
-//   one, sliding away, a plain shell); a sideways drag scrolls and records nothing; a swipe up on the row (a tile, beside the tiles, a flick, over a keyboard) opens
-//   the sheet and switches and records nothing, a short one does nothing; no sheet on a swipe up from the composer; the title opens the task list; the terminal keyboard stands below the row; one recent session: no row.
+//   one, sliding away, a plain shell); a sideways drag scrolls and records nothing; a drag up on the row (a tile, beside the tiles, a flick, over a keyboard) pulls
+//   the sheet out of it, which follows the finger and switches and records nothing, a short one goes back and leaves the focus and keyboard; a swipe down, a tap
+//   on the scrim and a chosen session collapse it into the row; reduced motion; a chat and a terminal; no sheet on a swipe up from the composer; the title opens the task list; the terminal keyboard stands below the row; one recent session: no row.
 // - 1440x900 (a pointer): no row; the Recent button, the sheet and Cmd/Ctrl+J as before.
 // SCREENSHOTS=<dir> saves the pictures.
 const assert = require('node:assert/strict');
@@ -345,7 +346,7 @@ async function phone(browser, base, { zh, viewport }) {
   await drag(await centre(page, tile('t2')), { steps: 6, dy: 3 });
   await nothing('a drag down');
   // From a tile, from the room beside the tiles, and by a short quick flick.
-  await drag(await centre(page, tile('t2')), { steps: 8, dy: -10 });
+  await drag(await centre(page, tile('t2')), { steps: 12, dy: -10 });
   await opens('from a tile');
   await shot(page, `swipe-sheet-${zh ? 'zh-' : ''}${viewport.width}.png`);
   await page.goBack(); // Android's Back
@@ -583,6 +584,169 @@ async function motion(browser, base) {
   await t.context.close();
 }
 
+// The sheet is the row unfolded: it follows the finger out of the row and goes back into it.
+async function pulls(browser, base) {
+  const t = await openPage(browser, base, {});
+  const { page, cdp } = t;
+  for (const id of ['s1', 'a1', 't2', 't1']) await show(t, id);
+  await page.locator('#h5-recent-row').waitFor(WAIT);
+  await blur(page);
+  await page.waitForTimeout(600);
+  const own = SHOTS ? page : null;
+  const save = async name => { if (own) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, name) }); } };
+  await save('1-at-rest.png');
+  const row = await box(page, '#h5-recent-row');
+  const tiles = selector => page.locator(selector).evaluateAll(nodes => nodes.map(n => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.width].map(Math.round).join(); }));
+  const sheetTop = async () => (await box(page, '.h5-switcher-sheet')).top;
+  const opacity = selector => page.locator(selector).evaluate(node => Number(getComputedStyle(node).opacity));
+  const phase = () => page.evaluate(() => document.getElementById('h5-switcher')?.getAttribute('data-phase') || null);
+  const gone = () => page.waitForFunction(() => !document.getElementById('h5-switcher') && !window.H5UI.get().switcher, null, WAIT);
+  const opened = () => page.waitForFunction(() => document.getElementById('h5-switcher')?.getAttribute('data-phase') === 'open', null, WAIT);
+  const move = async (from, ys) => { for (const y of ys) { await touch(cdp, 'touchMove', { x: from.x, y: from.y + y }); await page.waitForTimeout(16); } };
+  const up = (n, step = 10) => Array.from({ length: n }, (_, i) => -step * (i + 1));
+  const lift = async () => { await page.waitForTimeout(150); await touch(cdp, 'touchEnd'); }; // a slow let-go: no flick
+
+  // Half a drag: the first frame is the row, then the sheet's top follows the finger (from where the direction was claimed).
+  const from = await centre(page, tile('t2'));
+  const before = await tiles('#h5-recent-row .h5-recent-tile');
+  await touch(cdp, 'touchStart', from);
+  await move(from, [-10]);
+  await page.locator('.h5-switcher-sheet').waitFor(WAIT);
+  await page.waitForFunction(() => document.querySelector('.h5-switcher-row-copy .h5-recent-tile'), null, WAIT);
+  assert.ok(Math.abs((await sheetTop()) - row.top) <= 1, `the sheet starts at the row's top (${await sheetTop()}, ${row.top})`);
+  assert.deepEqual(await tiles('.h5-switcher-row-copy .h5-recent-tile'), before, 'the copy of the tiles lies on the row\'s');
+  assert.equal(await opacity('.h5-switcher-row-copy'), 1);
+  assert.equal(await opacity('.h5-switcher-scrim'), 0);
+  await move(from, up(12).slice(1));
+  assert.ok(Math.abs((await sheetTop()) - (row.top - 110)) <= 1, `it follows the finger (${await sheetTop()}, ${row.top})`);
+  const half = [await opacity('.h5-switcher-row-copy'), await opacity('.h5-switcher-scrim')];
+  assert.ok(half[0] < 0.5 && half[1] > 0.2 && half[1] < 0.8, `copy going, scrim coming (${half})`);
+  assert.ok((await opacity('.h5-switcher-row-copy')) === 0 || (await opacity('.h5-switcher-head')) === 0, 'the copy and the header never show over each other');
+  assert.equal(await phase(), 'pull');
+  assert.equal(await page.evaluate(() => history.state && history.state.h5Layer || 0), 0, 'a pull is no layer yet');
+  await save('2-dragging.png');
+  await move(from, [-60]); // back down
+  assert.ok(Math.abs((await sheetTop()) - (row.top - 50)) <= 1, 'it follows down too');
+  await move(from, up(12));
+  await lift();
+  await opened();
+  await page.waitForTimeout(300);
+  const full = await box(page, '.h5-switcher-sheet');
+  assert.ok(Math.abs(full.bottom - 844) <= 1 && full.top < row.top - 100, `fully open (${JSON.stringify(full)})`);
+  assert.equal(await opacity('.h5-switcher-row-copy'), 0);
+  assert.equal(await opacity('.h5-switcher-scrim'), 1);
+  await save('3-open.png');
+
+  // A swipe down on the sheet follows the finger and ends in the row.
+  const head = await centre(page, '.h5-switcher-head h2');
+  await touch(cdp, 'touchStart', head);
+  await move(head, [20, 40, 60]);
+  assert.ok((await sheetTop()) > full.top + 40, 'the sheet follows down');
+  await move(head, [90, 120, 150, 180]);
+  assert.ok((await opacity('.h5-switcher-row-copy')) > 0, 'the row comes back into it');
+  await lift();
+  const last = await page.evaluate(() => new Promise(resolve => {
+    let top = 0;
+    const step = () => { const node = document.querySelector('.h5-switcher-sheet'); if (!node) { resolve(top); return; } top = node.getBoundingClientRect().top; requestAnimationFrame(step); };
+    step();
+  }));
+  assert.ok(Math.abs(last - row.top) <= 6, `it ends in the row, not off the screen (${last}, ${row.top})`);
+  await gone();
+
+  // A short slow drag goes back into the row and changes nothing: the focus and a keyboard that was up stay.
+  await page.locator('#h5-translate-input').focus();
+  await page.setViewportSize({ width: t.width, height: 500 });
+  await page.waitForFunction(() => window.H5UI.get().softKeyboard, null, WAIT);
+  await settled(page);
+  const low = await box(page, '#h5-recent-row');
+  const short = await centre(page, tile('t2'));
+  await touch(cdp, 'touchStart', short);
+  await move(short, [-10, -20, -30]);
+  await page.locator('.h5-switcher-sheet').waitFor(WAIT);
+  assert.ok(Math.abs((await sheetTop()) - (low.top - 20)) <= 1, `over a keyboard it starts at the row's place (${await sheetTop()}, ${low.top})`);
+  assert.equal(await focused(page), 'h5-translate-input', 'the focus stays while it is pulled');
+  await lift();
+  await gone();
+  assert.equal(await focused(page), 'h5-translate-input', 'and after it went back');
+  assert.equal(await page.evaluate(() => window.H5UI.get().softKeyboard), true);
+  // A long one over the keyboard opens, and only then the input lets go.
+  const long = await centre(page, tile('t2'));
+  await touch(cdp, 'touchStart', long);
+  await move(long, up(12));
+  assert.equal(await focused(page), 'h5-translate-input');
+  await lift();
+  await opened();
+  assert.notEqual(await focused(page), 'h5-translate-input');
+  await page.setViewportSize({ width: t.width, height: t.height });
+  await page.waitForTimeout(400);
+
+  // A tap on the scrim collapses it.
+  await page.touchscreen.tap(195, 60);
+  assert.equal(await phase(), 'closing', 'it collapses, it does not vanish');
+  await gone();
+  // Choosing a session collapses it into the row.
+  await page.evaluate(() => window.H5UI.actions.openSwitcher());
+  await opened();
+  await page.waitForTimeout(400);
+  await page.locator('#h5-switcher .h5-recent-row[data-key="local|1|t2"] .h5-recent-main').tap();
+  assert.equal(await phase(), 'closing');
+  await gone();
+  assert.equal(await shown(page), 't2');
+  await page.waitForTimeout(500);
+
+  // A terminal: the same.
+  await show(t, 'a1');
+  await page.waitForTimeout(3000);
+  await blur(page);
+  await page.waitForFunction(() => !document.querySelector('#h5-osk'));
+  await page.waitForTimeout(400);
+  const term = await box(page, '#h5-recent-row');
+  const at = await centre(page, tile('t1'));
+  await touch(cdp, 'touchStart', at);
+  await move(at, up(8));
+  assert.ok(Math.abs((await sheetTop()) - (term.top - 70)) <= 1, 'in a terminal too');
+  await move(at, up(12));
+  await lift();
+  await opened();
+  await page.evaluate(() => window.H5UI.actions.closeSwitcher());
+  await gone();
+
+  // With the terminal's own keyboard up the sheet starts above it, at the row's place.
+  await page.evaluate(() => window.H5UI.actions.rowKeyboard('terminal'));
+  await page.locator('#h5-osk').waitFor(WAIT);
+  await settled(page);
+  const over = await box(page, '#h5-recent-row');
+  const on = await centre(page, tile('t1'));
+  await touch(cdp, 'touchStart', on);
+  await move(on, up(4));
+  assert.ok(Math.abs((await sheetTop()) - (over.top - 30)) <= 1, `over the terminal keyboard (${await sheetTop()}, ${over.top})`);
+  assert.equal(await page.locator('#h5-osk').count(), 1, 'the keyboard is still up while it is pulled');
+  await move(on, up(14));
+  await lift();
+  await opened();
+  await page.waitForFunction(() => !document.querySelector('#h5-osk'));
+  await page.waitForTimeout(300);
+  assert.ok(Math.abs((await box(page, '.h5-switcher-sheet')).bottom - 844) <= 1, 'open, on the bottom edge');
+  await page.evaluate(() => window.H5UI.actions.closeSwitcher());
+  await gone();
+
+  // Reduced motion: the drag still follows the finger, the let-go and the closing have no animation.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForTimeout(400);
+  const moving = () => page.evaluate(() => document.getAnimations().filter(a => a.id.startsWith('h5-motion:row-pull')).length);
+  const still = await box(page, '#h5-recent-row');
+  const calm = await centre(page, tile('t1'));
+  await touch(cdp, 'touchStart', calm);
+  await move(calm, up(12));
+  assert.ok(Math.abs((await sheetTop()) - (still.top - 110)) <= 1, 'it follows the finger');
+  await lift();
+  await opened();
+  assert.equal(await moving(), 0, 'no animation on the let-go');
+  await page.evaluate(() => window.H5UI.actions.closeSwitcher());
+  await gone();
+  await t.context.close();
+}
+
 async function computer(browser, base) {
   const t = await openPage(browser, base, { wide: true });
   const { page } = t;
@@ -620,6 +784,7 @@ async function computer(browser, base) {
     await phone(browser, base, { zh: true, viewport: { width: 390, height: 844 } });
     console.log('recent row, 390x844 Chinese: ok');
     await motion(browser, base);
+    await pulls(browser, base);
     console.log('recent row, motion: ok');
     await computer(browser, base);
     console.log('recent row, computer: ok');

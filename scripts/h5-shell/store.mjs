@@ -207,7 +207,7 @@ export const initialState = () => ({
   updateDot: false, // the header updater (Update.jsx `UpdateButton`) sees an update or a needed restart: the red dot of the Update button
   // The Recent sessions sheet (Switcher.jsx, docs/design/session-switcher.md): `recent` the sessions shown on this device, most recent first, without the ones
   // that are gone ({ sourceKey, taskId, terminalId, title, agent }; h5.js "Recent sessions"); `switcher` null while closed, else { seq, press (counts the
-  // presses of the switch button while open) }.
+  // presses of the switch button while open), pull? (while a finger draws it out of the Recent row, recent-row.mjs `createPull`) }.
   recent: [],
   switcher: null,
   // Usage data (usage-track.mjs): whether this server records button use; null until the page has read the switch (Settings > Usage data sets it).

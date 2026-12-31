@@ -405,10 +405,9 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       await visitAll(page);
       await page.evaluate(() => window.H5UI.actions.openSwitcher());
       await switcher(page).waitFor({ state: 'visible' });
-      const style = await page.evaluate(() => { const s = document.querySelector('#h5-switcher .h5-switcher-sheet'); return { transition: s.style.transition, transform: s.style.transform, motion: s.getAttribute('data-motion') }; });
-      assert.ok(!style.transition.includes('transform') && !style.transform.includes('translate'), `reduced motion: no slide (${JSON.stringify(style)})`);
-      assert.ok(/opacity 150ms/.test(style.transition) && style.motion === 'keep', `reduced motion: the theme's short fade (${JSON.stringify(style)})`);
-      await page.waitForFunction(() => getComputedStyle(document.querySelector('#h5-switcher .h5-switcher-sheet')).opacity === '1', null, { timeout: 2000 });
+      // The sheet stands on the Recent row here: with reduced motion nothing slides, it is in its place with a short fade of the whole.
+      const style = await page.evaluate(() => ({ transform: document.querySelector('#h5-switcher .h5-switcher-pull').style.transform, moving: document.getAnimations().filter(a => a.id === 'h5-motion:row-pull').length }));
+      assert.deepEqual(style, { transform: 'translate(0px, 0px)', moving: 0 }, `reduced motion: no slide (${JSON.stringify(style)})`);
       await page.keyboard.press('Escape');
       await waitClosed(page);
       await context.close();
@@ -416,9 +415,16 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       await normal.page.locator('#h5-tasks').waitFor({ state: 'visible' });
       await normal.page.evaluate(() => window.H5UI.actions.closeTasks());
       await visitAll(normal.page);
-      await normal.page.evaluate(() => window.H5UI.actions.openSwitcher());
-      await normal.page.locator('#h5-switcher .h5-switcher-sheet').waitFor();
-      assert.equal(await normal.page.evaluate(() => document.querySelector('#h5-switcher .h5-switcher-sheet').style.transition.includes('transform')), true, 'the sheet rises with a transform transition');
+      const rises = await normal.page.evaluate(() => new Promise(resolve => {
+        window.H5UI.actions.openSwitcher();
+        const end = performance.now() + 3000;
+        const step = () => {
+          const found = document.getAnimations().some(a => a.id === 'h5-motion:row-pull' && a.effect.getKeyframes().some(f => f.transform));
+          if (found || performance.now() > end) resolve(found); else requestAnimationFrame(step);
+        };
+        step();
+      }));
+      assert.equal(rises, true, 'the sheet rises out of the row with a transform animation');
       assert.deepEqual(errors, []);
       await normal.context.close();
     }

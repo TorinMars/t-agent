@@ -22,20 +22,50 @@ test('a tile reads the first two characters of the name, in any language', async
   assert.deepEqual(await labelsOf([row('a', '***', 'Docs'), row('b', '', '')]), ['Do', '?'], 'a name with nothing to read takes the task\'s');
 });
 
-test('a swipe up on the row opens the sheet past its threshold or by a quick flick; other drags do not', async () => {
-  const { swipeUp } = await rulesModule;
-  const sizes = { slop: 8, swipe: 32, flick: 16 };
-  const at = move => swipeUp({ ...move, sizes });
+const sizes = { slop: 8, open: 96, openShare: 0.25, flick: 16 };
+
+test('a drag on the row is a pull only when it is claimed upward', async () => {
+  const { claimPull } = await rulesModule;
+  const at = move => claimPull({ ...move, sizes });
   assert.equal(at({ up: 5 }), null, 'not decided yet');
-  assert.equal(at({ up: 31 }), null, 'the finger may still go on');
-  assert.equal(at({ up: 32 }), 'open');
-  assert.equal(at({ up: 40, dx: 30 }), 'open', 'mostly upward');
+  assert.equal(at({ up: 8 }), 'pull');
+  assert.equal(at({ up: 40, dx: 30 }), 'pull', 'mostly upward');
   assert.equal(at({ up: 20, dx: 30 }), 'drop', 'the row\'s scroll');
   assert.equal(at({ up: -12 }), 'drop', 'downward');
-  assert.equal(at({ up: 20, lifted: true }), 'drop', 'a short drag');
-  assert.equal(at({ up: 20, velocity: 0.8, lifted: true }), 'open', 'a flick');
-  assert.equal(at({ up: 12, velocity: 2, lifted: true }), 'drop', 'too little to be a flick');
   assert.equal(at({ up: 2, lifted: true }), 'drop', 'a tap');
+  assert.equal(at({ up: 26, lifted: true }), 'pull', 'a flick seen only at its end');
+});
+
+test('a let-go opens past the smaller of 96px and a quarter of the way, or by a quick flick up; else it goes back', async () => {
+  const { releasePull } = await rulesModule;
+  const at = move => releasePull({ ...move, sizes });
+  assert.equal(at({ distance: 95, travel: 500 }), 'back');
+  assert.equal(at({ distance: 96, travel: 500 }), 'open');
+  assert.equal(at({ distance: 49, travel: 200 }), 'back', 'a short sheet: a quarter of the way');
+  assert.equal(at({ distance: 50, travel: 200 }), 'open');
+  assert.equal(at({ distance: 95 }), 'back', 'the chunk is not there: the travel is not known');
+  assert.equal(at({ distance: 96 }), 'open');
+  assert.equal(at({ distance: 16, travel: 500, velocity: 0.5 }), 'open', 'a flick');
+  assert.equal(at({ distance: 15, travel: 500, velocity: 2 }), 'back', 'too little to be a flick');
+  assert.equal(at({ distance: 300, travel: 500, velocity: -0.5 }), 'back', 'flicked down again');
+});
+
+test('the place of the sheet follows the finger between the row and open, and the row copy shows its share', async () => {
+  const { pullOffset, rowShare, fadeThrough, createPull } = await rulesModule;
+  assert.deepEqual([1, 0.75, 0.5, 0.25, 0].map(share => Object.values(fadeThrough(share))), [[1, 0], [0.5, 0], [0, 0], [0, 0.5], [0, 1]], 'the copy goes before the header comes');
+  assert.deepEqual([0, 100, 500, -20].map(distance => pullOffset(distance, 400)), [400, 300, 0, 400]);
+  assert.deepEqual([400, 200, 0].map(offset => rowShare(offset, 400)), [1, 0.5, 0]);
+  assert.equal(rowShare(0, 0), 0);
+  const pull = createPull();
+  pull.move(40);
+  assert.deepEqual([pull.attached, pull.travel(), pull.distance], [false, null, 40], 'moves before the sheet is there are kept');
+  const seen = [];
+  const detach = pull.attach({ travel: () => 300, move: distance => seen.push(distance), open: () => seen.push('open') });
+  pull.move(-5);
+  pull.open();
+  assert.deepEqual([pull.attached, pull.travel(), seen], [true, 300, [0, 'open']]);
+  detach();
+  assert.equal(pull.attached, false);
 });
 
 test('tiles that would read the same are told apart', async () => {

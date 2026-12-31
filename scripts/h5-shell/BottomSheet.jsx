@@ -111,11 +111,12 @@ function scrolledToTop(target, sheet) {
 // pointer events: only a non-passive touchmove can keep the browser from scrolling once the sheet has the gesture (iOS Safari included).
 // `scrim`: the element that dims the page, faded with the drag (the Drawer's backdrop by default). A close by a drag starts where the finger left the
 // sheet: MUI's Slide goes on from there, and with reduced motion the theme's fade (theme.mjs `SoftFade`) fades it there and then takes the move off.
+// `surface` (`{ place(offset), back() }`): the sheet draws its own place (the Recent sessions sheet that goes into its row, RowPull.jsx).
 // `stops`: the sheet has two stops (`BottomSheet`): T, the px below its full place, is the body's move up to the gap between the stops and the paper's
 // move beyond it, so a finger moves the whole sheet 1:1; the let-go is `releaseStops` (full, half or closed).
-export function useSheetDrag(node, { open, onClose, scrim = defaultScrim, stops = null }) {
-  const latest = useRef({ open, onClose, scrim, stops });
-  latest.current = { open, onClose, scrim, stops };
+export function useSheetDrag(node, { open, onClose, scrim = defaultScrim, stops = null, surface = null }) {
+  const latest = useRef({ open, onClose, scrim, stops, surface });
+  latest.current = { open, onClose, scrim, stops, surface };
   const timer = useRef(0); // the end of a spring back
   useEffect(() => {
     if (!node) return undefined;
@@ -130,6 +131,7 @@ export function useSheetDrag(node, { open, onClose, scrim = defaultScrim, stops 
       return Math.max(0, translateYOf(getComputedStyle(node).transform)) + (inner ? Math.max(0, translateYOf(getComputedStyle(inner).transform)) : 0);
     };
     const place = offset => {
+      if (latest.current.surface) { latest.current.surface.place(offset); return; }
       const back = shade();
       if (twoStops) {
         const inner = body();
@@ -146,6 +148,7 @@ export function useSheetDrag(node, { open, onClose, scrim = defaultScrim, stops 
     };
     const springBack = (stop = 0) => {
       clearTimeout(timer.current);
+      if (latest.current.surface) { latest.current.surface.back(); return; }
       const back = shade();
       if (twoStops) { glide(stop); return; }
       if (prefersReducedMotion()) { settle(); return; }

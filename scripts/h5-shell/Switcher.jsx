@@ -9,8 +9,9 @@
 // selected row, and a line at the bottom names the keys.
 // It is not a MUI modal (no focus trap over the whole page, no full-screen backdrop): the sheet and its scrim cover the terminal area only, so the tool
 // row with the pressed switch button stays visible and reachable (a touch screen: everything above `#h5-actions`; a computer: above `#h5-bottom`).
-// The list is h5.js's (`state.recent`, recent-sessions.mjs).
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+// The list is h5.js's (`state.recent`, recent-sessions.mjs). In touch input mode with a Recent row the sheet is pulled out of that row and collapses back
+// into it (RowPull.jsx, "The sheet and the Recent row" in docs/design/session-switcher.md).
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -30,6 +31,7 @@ import { nextWaitingRow } from './waiting.mjs';
 import { useStoreKeys } from './use-store.mjs';
 import { useReducedMotion } from './motion.mjs';
 import { useSheetDrag } from './BottomSheet.jsx';
+import { recentRowNode, useRowPull } from './RowPull.jsx';
 
 const OPEN_KEYS = ['recent', 'shownTarget', 'taskList', 'terminalActivity', 'terminalLive', 'attention', 'input', 'waitSince', 'waitNames'];
 const SHEET_WIDE = 560; // the sheet on a computer
@@ -51,10 +53,16 @@ export function showRow(list, li) {
   else if (row.bottom > box.bottom) list.scrollTop += row.bottom - box.bottom;
 }
 
-// Drawn by App.jsx from the lazy chunk (lazy-screens.jsx) with the `switcher` key only: closed, it draws nothing and reads nothing else.
+// Drawn by App.jsx from the lazy chunk (lazy-screens.jsx) with the `switcher` key only: closed, it draws nothing and reads nothing else. A sheet that
+// stands on the Recent row is kept, closed, while it collapses into the row (`closing`); every other one goes at once.
 export function Switcher({ state, ui }) {
-  if (!state.switcher) return null;
-  return <OpenSwitcher key={state.switcher.seq} ui={ui} switcher={state.switcher} />;
+  const [kept, setKept] = useState(null);
+  const collapses = useRef(false);
+  if (state.switcher && kept !== state.switcher) setKept(state.switcher);
+  const gone = useCallback(() => setKept(null), []);
+  const switcher = state.switcher || (collapses.current ? kept : null);
+  if (!switcher) return null;
+  return <OpenSwitcher key={switcher.seq} ui={ui} switcher={switcher} closing={!state.switcher} collapses={collapses} onGone={gone} />;
 }
 
 // The place of the sheet's scrim: the terminal area (computer) or the whole page with its bottom rows (touch), measured from the page itself, kept current.
@@ -86,10 +94,16 @@ function useArea(touch) {
   return area;
 }
 
-function OpenSwitcher({ ui, switcher }) {
+function OpenSwitcher({ ui, switcher, closing, collapses, onGone }) {
   const state = useStoreKeys(ui, OPEN_KEYS);
   const touch = state.input !== 'pointer';
-  const area = useArea(touch);
+  const measured = useArea(touch);
+  const pull = switcher.pull || null;
+  // In touch input mode with a Recent row the row is the sheet's collapsed state: it rises out of it and goes back into it (RowPull.jsx).
+  const [fromRow] = useState(() => touch && Boolean(recentRowNode()));
+  collapses.current = fromRow;
+  const wasOpen = useRef(false); // it has been open (not only pulled at): the focus is its own to give back
+  if (!pull && !closing) wasOpen.current = true;
   const reduced = useReducedMotion();
   const now = useMinute();
   const rootRef = useRef(null);
@@ -106,12 +120,15 @@ function OpenSwitcher({ ui, switcher }) {
   }, [opened, state.recent]);
   const tasks = (state.taskList && state.taskList.tasks) || NO_TASKS;
   const items = state.attention && state.attention.items;
-  const rows = useMemo(() => recentRows(entries, {
+  const current = useMemo(() => recentRows(entries, {
     shown: state.shownTarget, tasks,
     statusOf: entry => columnStatus({ target: entry }, { activity: state.terminalActivity, items }).state,
     kindOf: entry => columnStatus({ target: entry }, { activity: state.terminalActivity, items }).kind,
     openOf: entry => openIn((state.terminalLive || {})[entry.sourceKey], entry.taskId, entry.terminalId),
   }), [entries, state.shownTarget, tasks, state.terminalActivity, state.terminalLive, items]);
+  const rowsKept = useRef(current);
+  if (!closing) rowsKept.current = current; // while it collapses the rows stay as they were (the session chosen does not jump to the top)
+  const rows = rowsKept.current;
   const count = rows.length;
   const [sel, setSel] = useState(() => openingIndex(recentRows(opened, { shown: state.shownTarget }), { touch }));
   const moved = useRef(false); // the keys moved the selection
@@ -154,17 +171,22 @@ function OpenSwitcher({ ui, switcher }) {
   // then rose past its place and jumped back when the motion ended ("The sheet rises without a jump" in docs/design/session-switcher.md).
   useEffect(() => {
     const root = rootRef.current;
-    if (!root || leaving.current) return;
+    if (!root || leaving.current || pull || closing) return;
     const button = root.querySelector('[data-selected="true"] .h5-recent-main');
     const active = document.activeElement;
     if (!active || active === document.body || root.contains(active)) (button || root).focus({ preventScroll: true });
     showRow(listRef.current, button && button.closest('li'));
-  }, [selected, count, area]);
-  useLayoutEffect(() => () => {
+  }, [selected, count, measured, pull, closing]);
+  const gaveBack = useRef(false);
+  const giveFocusBack = () => {
+    if (gaveBack.current || !wasOpen.current) return;
+    gaveBack.current = true;
     const active = document.activeElement;
     const root = rootRef.current;
     if (!active || active === document.body || (root && root.contains(active))) opener()?.focus({ preventScroll: true });
-  }, []);
+  };
+  useLayoutEffect(() => giveFocusBack, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (closing) giveFocusBack(); }, [closing]); // eslint-disable-line react-hooks/exhaustive-deps
   // A list taller than the sheet scrolls; one that fits lets a swipe down anywhere on the sheet close it (touch-action).
   useLayoutEffect(() => {
     const list = listRef.current;
@@ -173,7 +195,11 @@ function OpenSwitcher({ ui, switcher }) {
 
   // A swipe down closes it (touch): from the handle and title, from a list scrolled to its top, or from anywhere on the sheet when the list does not
   // scroll; the sheet follows the finger ("Bottom sheets" in docs/design/page-dialogs.md).
-  useSheetDrag(sheetNode, { open: true, onClose: close, scrim: () => scrimRef.current });
+  // While pulled at, the sheet stands where the row stands (over a keyboard too); once open, on the bottom edge as ever.
+  const rowNow = fromRow && pull && measured ? recentRowNode() : null;
+  const area = rowNow ? { ...measured, height: Math.max(0, Math.round(rowNow.getBoundingClientRect().bottom - measured.top)) } : measured;
+  const rowPull = useRowPull({ enabled: fromRow, ready: Boolean(area), pull, closing, ui, onGone });
+  useSheetDrag(fromRow ? (pull || closing ? null : rowPull.layer) : sheetNode, { open: !closing, onClose: close, scrim: () => scrimRef.current, surface: fromRow ? rowPull.surface : null });
 
   if (!area) return null;
   const full = touch && area.width < 600; // a phone: the full width; else 560px, or the whole area when that is narrower
@@ -196,14 +222,15 @@ function OpenSwitcher({ ui, switcher }) {
   const left = area.left + Math.round((area.width - width) / 2);
   const sheet = (
     <Paper
-      ref={setSheetNode} className="h5-switcher-sheet" elevation={8} square
+      ref={fromRow ? rowPull.setSheet : setSheetNode} className="h5-switcher-sheet" elevation={8} square
       sx={{
+        ...(fromRow ? { boxShadow: 'none', position: 'relative' } : null), // the shadow is its own element, faded in (RowPull.jsx)
         width: '100%', maxHeight, display: 'flex', flexDirection: 'column', overflow: 'hidden', borderTopLeftRadius: 8, borderTopRightRadius: 8,
         '& .h5-switcher-head': { touchAction: 'none' },
         '& .h5-switcher-list': { touchAction: scrollable ? 'pan-y' : 'none' },
       }}
     >
-      <Box className="h5-switcher-head" data-sheet-grip="" sx={{ flex: '0 0 auto' }}>
+      <Box ref={fromRow ? rowPull.setHead : undefined} className="h5-switcher-head" data-sheet-grip="" sx={{ flex: '0 0 auto' }}>
         {/* The grip, as the shared sheet's: in touch input mode only (a computer closes with Escape or a click beside the sheet). */}
         <Box className="h5-switcher-handle" aria-hidden="true" sx={{ display: 'none', width: 32, height: 4, borderRadius: 2, bgcolor: 'action.disabled', mx: 'auto', mt: 1, [TOUCH]: { display: 'block' } }} />
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, pl: 2, pr: 1, minHeight: 48 }}>
@@ -241,19 +268,34 @@ function OpenSwitcher({ ui, switcher }) {
   const content = (
     <Box
       ref={rootRef} id="h5-switcher" className="h5-switcher" role="dialog" aria-modal="true" aria-label={t('Recent sessions')} tabIndex={-1}
+      data-phase={closing ? 'closing' : pull ? 'pull' : 'open'} inert={closing}
       data-layout={touch ? 'touch' : 'pointer'} onKeyDown={onKeyDown}
       // `clip`, not only `hidden`: a hidden box can still be scrolled (a focus, a scroll into view), and the sheet below its place while it rises gives it
       // something to scroll to; a clipped box has no scroll position at all.
-      sx={{ position: 'fixed', left: area.left, top: area.top, width: area.width, height: area.height, zIndex: 1100, overflow: 'hidden', '@supports (overflow: clip)': { overflow: 'clip' }, outline: 'none', color: 'text.primary' }}
+      sx={{ position: 'fixed', left: area.left, top: area.top, width: area.width, height: area.height, zIndex: 1100, overflow: 'hidden', '@supports (overflow: clip)': { overflow: 'clip' }, outline: 'none', color: 'text.primary', ...(closing ? { pointerEvents: 'none' } : null) }}
     >
-      {/* The scrim: the drawer's 32% black over the terminal area; a tap on it closes the sheet. */}
-      <Fading in appear timeout={motion}>
-        <Box ref={scrimRef} className="h5-switcher-scrim" onClick={close} sx={{ position: 'absolute', inset: 0, bgcolor: 'rgba(0, 0, 0, 0.32)' }} />
-      </Fading>
-      {/* The sheet rises from the bottom (MUI's standard sheet motion); with reduced motion it fades in. */}
-      <Box className="h5-switcher-pull" sx={{ position: 'absolute', left: left - area.left, bottom: 0, width }}>
-        {reduced ? <SoftFade in appear>{sheet}</SoftFade> : <Slide in appear direction="up" timeout={motion}>{sheet}</Slide>}
-      </Box>
+      {fromRow ? (
+        <>
+          {/* The sheet out of the Recent row: its scrim, shadow, the row's copy and its place are written by RowPull.jsx (transform and opacity only). */}
+          <Box ref={node => { scrimRef.current = node; rowPull.setScrim(node); }} className="h5-switcher-scrim" onClick={close} sx={{ position: 'absolute', inset: 0, bgcolor: 'rgba(0, 0, 0, 0.32)', opacity: 0 }} />
+          <Box ref={rowPull.setLayer} className="h5-switcher-pull" sx={{ position: 'absolute', left: left - area.left, bottom: 0, width, transform: 'translate(0px, 100%)' }}>
+            <Box ref={rowPull.setShadow} aria-hidden="true" sx={{ position: 'absolute', inset: 0, borderTopLeftRadius: 8, borderTopRightRadius: 8, boxShadow: 8, opacity: 0, pointerEvents: 'none' }} />
+            {sheet}
+            <Box ref={rowPull.setCopy} className="h5-switcher-row-copy" aria-hidden="true" sx={{ position: 'absolute', top: 0, left: -left, width: 0, opacity: 0, pointerEvents: 'none' }} />
+          </Box>
+        </>
+      ) : (
+        <>
+          {/* The scrim: the drawer's 32% black over the terminal area; a tap on it closes the sheet. */}
+          <Fading in appear timeout={motion}>
+            <Box ref={scrimRef} className="h5-switcher-scrim" onClick={close} sx={{ position: 'absolute', inset: 0, bgcolor: 'rgba(0, 0, 0, 0.32)' }} />
+          </Fading>
+          {/* The sheet rises from the bottom (MUI's standard sheet motion); with reduced motion it fades in. */}
+          <Box className="h5-switcher-pull" sx={{ position: 'absolute', left: left - area.left, bottom: 0, width }}>
+            {reduced ? <SoftFade in appear>{sheet}</SoftFade> : <Slide in appear direction="up" timeout={motion}>{sheet}</Slide>}
+          </Box>
+        </>
+      )}
     </Box>
   );
   return createPortal(content, document.body);

@@ -1,19 +1,53 @@
 // The pure rules of the Recent row, the last row of the session page in touch input mode ("Recent row" in docs/design/session-switcher.md): the two
-// characters of a tile, when there is a row (the order is that of the Recent list, recent-rows.mjs) and when a swipe up opens the sheet. RecentStrip.jsx
+// characters of a tile, when there is a row (the order is that of the Recent list, recent-rows.mjs) and the pull that draws the sheet out of it. RecentStrip.jsx
 // draws it.
 import { SHEET_DRAG, claimGesture } from './sheet-drag.mjs';
 
 // Fewer than two recent sessions: there is nothing to switch to, so there is no row.
 export const rowShown = ({ input, count }) => input !== 'pointer' && count >= 2;
 
-// A drag that came down on the row, as far as it has gone: `dx` sideways, `up` upward (px from where the finger came down), `velocity` upward (px/ms),
-// `lifted` when the finger has left. -> 'open' (the sheet of the Recent sessions), 'drop' (another gesture: the row's scroll, a move downward, or a
-// short drag that ended), or null (not decided yet). `sizes`: theme.recentRow ("Swipe up" in "Recent row").
-export function swipeUp({ dx = 0, up = 0, velocity = 0, lifted = false, sizes }) {
+// The Recent row is the collapsed state of the sheet with the names: an upward drag on it pulls the sheet out of the row ("Swipe up" in "Recent row").
+// What a drag that came down on the row is, once it has moved: `dx` sideways, `up` upward (px from where the finger came down), `lifted` when the finger
+// has left. -> 'pull' (the sheet follows the finger), 'drop' (another gesture: the row's scroll, a move downward, or a tap), or null (not decided yet).
+export function claimPull({ dx = 0, up = 0, lifted = false, sizes }) {
   const claim = claimGesture({ dx, toward: up, grip: true, slop: sizes.slop });
+  if (claim === 'sheet' && up > 0) return 'pull';
   if (claim === 'native') return 'drop';
-  if (claim && (up >= sizes.swipe || (lifted && up >= sizes.flick && velocity >= SHEET_DRAG.flick))) return 'open';
   return lifted ? 'drop' : null;
+}
+
+// The let-go of a pull: `distance` how far the finger is above where it came down, `travel` how far the sheet goes from the row to fully open (null while
+// its chunk is not there yet), `velocity` upward (px/ms). -> 'open' or 'back' (into the row). A quick flick up opens, a quick flick down goes back, else it
+// opens from min(sizes.open, a sizes.openShare of the travel).
+export function releasePull({ distance, travel = null, velocity = 0, sizes }) {
+  if (velocity >= SHEET_DRAG.flick && distance >= sizes.flick) return 'open';
+  if (velocity <= -SHEET_DRAG.flick) return 'back';
+  const need = travel === null ? sizes.open : Math.min(sizes.open, travel * sizes.openShare);
+  return distance >= need ? 'open' : 'back';
+}
+
+// Where the sheet is, in px below its open place (0 open, `travel` in the row), when the finger has dragged it `distance` px up out of the row.
+export const pullOffset = (distance, travel) => Math.max(0, Math.min(travel, travel - distance));
+// How much of the way is left in that place: 1 in the row, 0 open. The scrim and the shadow have the rest as their opacity.
+export const rowShare = (offset, travel) => (travel > 0 ? Math.max(0, Math.min(1, offset / travel)) : 0);
+
+// The row's copy and the sheet's header stand in the same place and change over one after the other, so that their words never lie over each other: the
+// copy is gone at half of the way, where the header starts to come (MD2's fade through).
+export const fadeThrough = share => ({ copy: Math.max(0, 2 * share - 1), head: Math.max(0, 1 - 2 * share) });
+
+// One pull, shared by the row (which follows the finger) and the sheet (which draws it, once its chunk is there): the row calls `move` and `open`, the
+// sheet `attach`es { travel(), move(distance), open() }.
+export function createPull() {
+  let distance = 0;
+  let view = null;
+  return {
+    get distance() { return distance; },
+    get attached() { return Boolean(view); },
+    travel: () => (view ? view.travel() : null),
+    move(next) { distance = Math.max(0, next); if (view) view.move(distance); },
+    open() { if (view) view.open(); },
+    attach(next) { view = next; return () => { if (view === next) view = null; }; },
+  };
 }
 
 const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;

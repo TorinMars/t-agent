@@ -34,7 +34,8 @@ Material Theming choices of this project, made through the theme and allowed by 
 - A phone's last row is the Recent row, a flat tab strip (the owner's request, 2026-12-31; 44px; 28px tiles of two characters with 4px corners and no fill, as wide as the text and 34px at least, 6px apart).
 - In the Recent row the state is the tile's 1px border as in `theme.sessionState`, the divider colour without one; an open session's border there is the state green at 40%, the current one's stays full (the owner's decision, 2026-12-31, prototype pr-r6odi24xt6).
 - In the Recent row the current one is in the primary text colour on the hover overlay, marked by a 2px primary bar.
-- In the Recent row a tap switches and opens the keyboard, a hold speaks to that session, a swipe up opens the Recent sessions sheet (the owner's request, 2026-12-30).
+- In the Recent row a tap switches and opens the keyboard, a hold speaks to that session, a drag up pulls the Recent sessions sheet out of the row (the owner's request, 2026-12-30).
+- In touch input mode the Recent row and the sheet are one surface (the owner's request, 2026-12-31): the sheet starts in the row's place under a copy of its tiles, takes its own colour, shadow and 8px corners as it rises, and collapses back into the row.
 - Under the Recent row there is 8px of free room on top of the safe area, none while a keyboard or another bar is there, the owner's request of 2026-12-28, prototype pr-dme1lm7ua2.
 - The Recent row: the owner's decision, 2026-12-28, prototype pr-5zs3j4ys2b; `theme.recentRow`.
 

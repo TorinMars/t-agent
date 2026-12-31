@@ -121,6 +121,10 @@ final class TInputController: IMKInputController {
     override func activateServer(_ sender: Any!) {
         super.activateServer(sender)
         AppContext.shared.active = self
+        // Another app or field starts in English; before the menu and the label, which show the mode.
+        if AppContext.shared.fields.activated(field: ObjectIdentifier(self).hashValue, at: ProcessInfo.processInfo.systemUptime) {
+            AppContext.shared.modes.set(.english)
+        }
         // Keys arrive as on a US keyboard, whatever the person's Latin layout is.
         (sender as? IMKTextInput)?.overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.ABC")
         AppContext.shared.inputMenu.show()
@@ -128,6 +132,7 @@ final class TInputController: IMKInputController {
     }
 
     override func deactivateServer(_ sender: Any!) {
+        AppContext.shared.fields.left(field: ObjectIdentifier(self).hashValue, at: ProcessInfo.processInfo.systemUptime)
         AppContext.shared.voice.cancel()
         commitComposition(sender)
         AppContext.shared.panel.hide()

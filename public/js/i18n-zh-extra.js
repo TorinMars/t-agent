@@ -227,6 +227,7 @@ I18n.add({
   'Updated to {1}. Quit and reopen the app to use it.': '已更新到 {1}。退出应用再重新打开后生效。',
   'Updated to {1}.': '已更新到 {1}。',
   'Could not rebuild the app: {1}': '无法重新构建应用：{1}',
+  'Could not update the input method: {1}': '无法更新输入法：{1}',
 
   // ---- Durations ----
   '{1} min {2}s': '{1} 分 {2} 秒',

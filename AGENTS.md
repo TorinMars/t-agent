@@ -20,7 +20,7 @@
 - Privacy: never log, print, store in a test fixture or send what a person types. Password fields: no engine, no learning, no voice. A new thing that leaves the device is added to `docs/design/input-privacy.md` first and needs the owner's decision.
 - The keyboard runs in `:ime`: it must not read the login cookie or create a WebView there. Its resources start with `input_`.
 - Do not copy code from Squirrel or Trime (GPL-3.0). A new dependency or data set is pinned in `apps/input-shared/pins.json` and listed with its licence; no third-party data is committed.
-- Do not install or replace the Mac input method (identifier `com.torinmars.inputmethod.TInput`) without the owner's approval. On the emulator, put the previous keyboard back after a run.
+- Do not install or replace the Mac input method (identifier `com.torinmars.inputmethod.TInput`) by hand without the owner's approval. The engine's automatic rebuild replaces only an installed copy (the owner's request, 2026-12-31; "Updating" in `docs/design/input.md`). On the emulator, put the previous keyboard back after a run.
 
 ## Language
 

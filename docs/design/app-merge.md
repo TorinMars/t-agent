@@ -189,6 +189,7 @@ The first feature after the move, with voice. Android lets the selected keyboard
 
 ### The Mac input method
 
+- **Built (2026-12-31):** the automatic update of an installed copy ("Updating" in [input.md](input.md)); the "Install" button is not.
 - **Recommendation:** T-Agent builds, installs and updates it, not the T-Agent Mac app itself. `npm run build:mac-input`, an "Install" button on the app's page for the first time, and afterwards an automatic rebuild when its sources changed, the same pattern as `services/mac-app-autobuild.js`. It keeps its own bundle (macOS requires it in `~/Library/Input Methods`).
 - It needs the command line tools and the pinned librime download (the official universal binary; no Boost).
 - **Installed now:** version 0.1.0 in `~/Library/Input Methods/T-Input.app` on TM1 and K01. The identifier is `com.torinmars.inputmethod.TInput` on both (the Mac one is not `local.*`; only the Android package was).

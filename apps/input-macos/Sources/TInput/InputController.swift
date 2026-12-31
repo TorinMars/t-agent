@@ -121,6 +121,7 @@ final class TInputController: IMKInputController {
     override func activateServer(_ sender: Any!) {
         super.activateServer(sender)
         AppContext.shared.active = self
+        AppContext.shared.update.activated(self)
         // Another app or field starts in English; before the menu and the label, which show the mode.
         if AppContext.shared.fields.activated(field: ObjectIdentifier(self).hashValue, at: ProcessInfo.processInfo.systemUptime) {
             AppContext.shared.modes.set(.english)
@@ -142,7 +143,15 @@ final class TInputController: IMKInputController {
         // Word sync, when one is due: the text field is left, so nothing is being typed.
         composing = false
         AppContext.shared.words.maybeSync()
+        AppContext.shared.update.left(self)
     }
+
+    override func inputControllerWillClose() {
+        AppContext.shared.update.closed(self)
+        super.inputControllerWillClose()
+    }
+
+    func commitForRestart() { commitComposition(client()) }
 
     override func commitComposition(_ sender: Any!) {
         if let client = sender as? IMKTextInput { apply(handler.commitRaw(), to: client) }
@@ -155,9 +164,16 @@ final class TInputController: IMKInputController {
         AppContext.shared.words.addItems(to: menu, target: self, actions: Words.Actions(
             sync: #selector(toggleWordSync(_:)), now: #selector(syncWords(_:)), export: #selector(exportWords(_:)), load: #selector(importWords(_:)),
             devices: #selector(wordDevices(_:)), clear: #selector(clearWords(_:)), wipe: #selector(wipeWords(_:))))
+        if AppContext.shared.update.waiting {
+            menu.addItem(.separator())
+            let item = NSMenuItem(title: SelfUpdate.menuTitle, action: #selector(restartForUpdate(_:)), keyEquivalent: "")
+            item.target = self
+            menu.addItem(item)
+        }
         return menu
     }
 
+    @objc private func restartForUpdate(_ sender: Any?) { AppContext.shared.update.restartNow() }
     @objc private func choosePinyin(_ sender: Any?) { switchMode(to: .chinese) }
     @objc private func chooseEnglish(_ sender: Any?) { switchMode(to: .english) }
     @objc private func toggleVoice(_ sender: Any?) {

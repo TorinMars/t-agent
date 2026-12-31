@@ -1257,6 +1257,9 @@ I18n.add({
   "The server stopped first": "服务先停止了",
   "No build for the architecture {1}": "没有适用于 {1} 架构的构建",
   "Could not take the build lock: {1}": "无法获得构建锁：{1}",
+  "Another T-Agent server is rebuilding an app": "另一个 T-Agent 服务正在重新构建应用",
+  "The input method can only be built on macOS": "输入法只能在 macOS 上构建",
+  "Building T-Input failed: {1}": "构建 T-Input 失败：{1}",
   // ---- Browser extension ----
   "BROWSER_NOT_CONNECTED": "没有连接装有 T-Agent 扩展的浏览器",
   "BROWSER_TIMEOUT": "浏览器没有及时响应",

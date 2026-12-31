@@ -165,6 +165,12 @@ final class InputMenu: NSObject, NSMenuDelegate {
         AppContext.shared.words.addItems(to: menu, target: self, actions: Words.Actions(
             sync: #selector(toggleWordSync), now: #selector(syncWords), export: #selector(exportWords), load: #selector(importWords),
             devices: #selector(wordDevices), clear: #selector(clearWords), wipe: #selector(wipeWords)))
+        if AppContext.shared.update.waiting {
+            menu.addItem(.separator())
+            let item = NSMenuItem(title: SelfUpdate.menuTitle, action: #selector(restartForUpdate), keyEquivalent: "")
+            item.target = self
+            menu.addItem(item)
+        }
     }
 
     private func choose(_ mode: InputMode) {
@@ -180,6 +186,7 @@ final class InputMenu: NSObject, NSMenuDelegate {
         changed()
     }
 
+    @objc private func restartForUpdate() { AppContext.shared.update.restartNow() }
     @objc private func choosePinyin() { choose(.chinese) }
     @objc private func chooseEnglish() { choose(.english) }
     @objc private func toggleVoiceItem() { toggleVoice() }

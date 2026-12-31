@@ -20,6 +20,10 @@ around the cursor except what one editing action needs at that moment.
    devices' snapshots back. Deleted words go as a deletion mark, so that they are deleted on the other devices too. Nothing else of what was typed goes.
 5. A word file the person saves themselves ("Export"): it goes only where the person saves it.
 
+On a Mac with T-Input installed, T-Agent's automatic update of it ("Updating" in [input.md](input.md)) may fetch the pinned librime and rime-ice files of
+`apps/input-shared/pins.json` from their GitHub release pages, when they are not already in the vendor folder, and checks their SHA-256. The request carries
+nothing about the person or what they type.
+
 Nothing typed reaches a model.
 
 ## Sensitive fields

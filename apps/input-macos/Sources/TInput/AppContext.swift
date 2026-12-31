@@ -10,6 +10,7 @@ final class AppContext {
     var fields = FieldReset()
     let panel = CandidatePanel()
     let voice = VoiceInput()
+    let update = SelfUpdate()
     private(set) lazy var words = Words()
     private(set) lazy var modeLabel = ModeLabel(modes: modes)
     private(set) lazy var inputMenu = InputMenu(modes: modes)
@@ -42,6 +43,7 @@ final class AppContext {
             NSLog("T-Input: the engine could not start")
         }
         inputMenu.connect()
+        update.start()
     }
 
     func makeEngine() -> InputEngine { rime?.makeSession() ?? NoEngine() }

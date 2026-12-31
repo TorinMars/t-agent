@@ -6,6 +6,12 @@ Newest first. The current version is in `VERSION.json`; the "Recent versions" li
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## The Mac input method updates itself (2026-12-31, branch `feat/mac-input-autoupdate`)
+
+- Built: an installed T-Input is rebuilt, signed with the local identity and replaced after an update ("Updating" in `docs/design/input.md`).
+- Checked: unit tests, `check.sh`, `build.sh`, and `build-mac-input.js --install` into a temporary home.
+- NOT verified: that macOS starts the new copy after the process ends (InputMethodKit), the input source staying enabled, the microphone prompt after the change of signature, the menu item on screen, a build under PM2.
+
 ## The clipboard history panel of the Mac (2026-12-24, branch `feat/clip-history`, released in v2.349.0)
 
 - Built: pins and the panel's API (schema 33), and the native panel in the desktop window on Shift+Command+V (`widgets/macos/ClipHistory*.swift`; "The history panel on the Mac" in `docs/design/shared-clipboard.md`). The tick has `clips.app`.

@@ -82,6 +82,18 @@ export function autobuildLine(autobuild, needed = null, installedVersion = '') {
   return null;
 }
 
+// The input method's line (`input_autobuild`; "Updating" in docs/design/input.md), or null.
+export function inputAutobuildLine(state) {
+  if (!state || typeof state !== 'object') return null;
+  if (state.state === 'waiting' || state.state === 'building') return ['text.secondary', t('The input method is being updated for this version…')];
+  if (state.state === 'failed') return ['error.main', t(`Could not update the input method: ${state.reason || t('Unknown')}`)];
+  if (state.state !== 'updated') return null;
+  if (!state.restart_needed) return ['success.main', t(`Updated to ${state.version || ''}.`)];
+  return ['success.main', state.self_restart === false
+    ? t('Updated. The new version loads after you switch to another input method.')
+    : t('Updated. The new version loads when T-Input is not in use, or choose “Restart to use the new version” in its input menu.')];
+}
+
 export function MacAppSection({ opened }) {
   const { remote } = useDeviceTarget();
   const [info, setInfo] = useState(null);
@@ -103,6 +115,7 @@ export function MacAppSection({ opened }) {
   const needed = inApp ? reopenState({ userAgent: navigator.userAgent, hostname: window.location.hostname, info }).needed : null;
   const handler = needed ? reopenHandler(window) : null;
   const rebuildLine = app.installed ? autobuildLine(info.autobuild, needed, app.version || server.version) : null;
+  const inputLine = inputAutobuildLine(info.input_autobuild);
   const addresses = Array.isArray(info.addresses) ? info.addresses.filter(entry => entry && typeof entry.url === 'string') : [];
   return (
     <SettingsPart
@@ -126,6 +139,12 @@ export function MacAppSection({ opened }) {
           </Box>
         ) : null}
       />
+      {inputLine ? (
+        <SettingRow
+          title={<span translate="no">T-Input</span>} titleClassName="h5-mac-input-name"
+          desc={<Box component="span" id="h5-mac-input-autobuild" data-state={info.input_autobuild.state} sx={{ color: inputLine[0] }}>{inputLine[1]}</Box>}
+        />
+      ) : null}
       {app.installed && app.path ? (
         <SettingRow title={t('Installed at')} desc={<span id="h5-mac-app-path" translate="no">{app.path}</span>} />
       ) : null}

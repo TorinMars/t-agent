@@ -1041,8 +1041,14 @@ function startAppInfo(listeningPort) {
 // An installed T-Agent.app is rebuilt and reinstalled after an update when its shell code changed (services/mac-app-autobuild.js; "Automatic
 // rebuild after an update" in docs/design/mac-app.md). Off with NODE_ENV=test, TA_MAC_APP_AUTOBUILD=0, in CI and off macOS.
 const macAppAutobuild = require('./services/mac-app-autobuild');
-const macAppRebuild = macAppAutobuild.createMacAppAutobuild({ dataDir: dataHome.paths().root });
+// The same for an installed T-Input.app, the Mac input method (services/mac-input-autobuild.js; "Updating" in docs/design/input.md). Off with
+// TA_MAC_INPUT_AUTOBUILD=0. The shared queue keeps two Swift builds from running at once.
+const swiftBuilds = macAppAutobuild.createBuildQueue();
+const macAppRebuild = macAppAutobuild.createMacAppAutobuild({ dataDir: dataHome.paths().root, queue: swiftBuilds });
 macAppAutobuild.setShared(macAppRebuild);
+const macInputAutobuild = require('./services/mac-input-autobuild');
+const macInputRebuild = macInputAutobuild.createMacInputAutobuild({ dataDir: dataHome.paths().root, queue: swiftBuilds });
+macInputAutobuild.setShared(macInputRebuild);
 
 server.listen(config.port, config.host, () => {
   // The token the Mac input method reads from the data folder (services/input-local.js).
@@ -1189,6 +1195,8 @@ server.listen(config.port, config.host, () => {
   startAppInfo(listeningPort);
   // T-Agent.app: looked at now, rebuilt about a minute later when its shell code changed; never delays or stops the server.
   void macAppRebuild.start().catch(() => {});
+  // T-Input, the same way.
+  void macInputRebuild.start().catch(() => {});
   console.log(`             LAN: http://${getLocalIP()}:${listeningPort}`);
   const clientAuth = getClientAuth();
   if (clientAuth.accessMode() === 'local') {
@@ -1236,5 +1244,5 @@ server.listen(config.port, config.host, () => {
 });
 
 // Do not let a terminal's foreground job (an agent that ignores SIGHUP holds its session lock) become an orphan after the Client exits.
-process.on('exit', () => { try { require('./services/mesh').sharedMesh().shutdownSync(); } catch { /* the helper ends with its parent's pipes */ } try { require('./services/vpn-core').sharedVpnCore().shutdownSync(); } catch { /* the next start kills a twin left behind */ } usageClock.stop(); const publisher = appInfo.sharedPublisher(); if (publisher) publisher.stop(); terminal.shutdownTerminals(); require('./services/agent-usage').stopShared(); browserBridge.closeAll(); attentionWidget.stop(); macAppRebuild.stop(); attentionMarket.stop(); serviceLinks.stop(); require('./services/task-order').getTaskOrder().stop(); require('./services/settings-sync').getSettingsSync().stop(); if (config.settingsSyncEnabled) require('./services/bookmark-chunk-sync').getBookmarkChunkSync().stop(); if (config.learnSyncEnabled) require('./services/learn-sync').getLearnSync().stop(); if (config.usageSyncEnabled) usageSync().stop(); if (config.usageSyncEnabled) usageTimeSync().stop(); usageDigest.stop(); if (config.attentionCopyEnabled) require('./services/attention-copy').getAttentionCopy().stop(); if (config.mindmapSyncEnabled) require('./services/mindmap-sync').getMindmapSync().stop(); require('./services/attention-main').getAttentionMain().stop(); require('./services/personal-home').getPersonalHome().stop(); require('./services/learn-analysis').stopShared(); require('./services/learn-pick').stopShared(); require('./services/learn-prefill').stopShared(); require('./services/attention-scheduler').sharedScheduler().stop(); });
+process.on('exit', () => { try { require('./services/mesh').sharedMesh().shutdownSync(); } catch { /* the helper ends with its parent's pipes */ } try { require('./services/vpn-core').sharedVpnCore().shutdownSync(); } catch { /* the next start kills a twin left behind */ } usageClock.stop(); const publisher = appInfo.sharedPublisher(); if (publisher) publisher.stop(); terminal.shutdownTerminals(); require('./services/agent-usage').stopShared(); browserBridge.closeAll(); attentionWidget.stop(); macAppRebuild.stop(); macInputRebuild.stop(); attentionMarket.stop(); serviceLinks.stop(); require('./services/task-order').getTaskOrder().stop(); require('./services/settings-sync').getSettingsSync().stop(); if (config.settingsSyncEnabled) require('./services/bookmark-chunk-sync').getBookmarkChunkSync().stop(); if (config.learnSyncEnabled) require('./services/learn-sync').getLearnSync().stop(); if (config.usageSyncEnabled) usageSync().stop(); if (config.usageSyncEnabled) usageTimeSync().stop(); usageDigest.stop(); if (config.attentionCopyEnabled) require('./services/attention-copy').getAttentionCopy().stop(); if (config.mindmapSyncEnabled) require('./services/mindmap-sync').getMindmapSync().stop(); require('./services/attention-main').getAttentionMain().stop(); require('./services/personal-home').getPersonalHome().stop(); require('./services/learn-analysis').stopShared(); require('./services/learn-pick').stopShared(); require('./services/learn-prefill').stopShared(); require('./services/attention-scheduler').sharedScheduler().stop(); });
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { terminal.markStopping(); process.exit(0); });

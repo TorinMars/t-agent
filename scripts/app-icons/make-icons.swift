@@ -364,10 +364,10 @@ func earthMark() -> CGPath {
 
 // The Moon: five craters, and the pen with a gap around it, its cap and its nib apart.
 func moonMark() -> CGPath {
-    let turned = CGAffineTransform(translationX: 724, y: 708).rotated(by: 45 * .pi / 180)
+    let turned = CGAffineTransform(translationX: 740, y: 708).rotated(by: 45 * .pi / 180)
     let outline = polygon([(-38, -150), (38, -150), (38, 110), (0, 188), (-38, 110)], turned)
-    var moon = oval(496, 512, 356, 356).subtracting(outline.union(line(outline, 70)))
-    for crater in [oval(395, 330, 74, 74), oval(594, 378, 92, 92), oval(354, 578, 62, 62), oval(486, 690, 48, 48), oval(690, 530, 52, 52)] {
+    var moon = oval(512, 512, 356, 356).subtracting(outline.union(line(outline, 70)))
+    for crater in [oval(411, 330, 74, 74), oval(610, 378, 92, 92), oval(370, 578, 62, 62), oval(502, 690, 48, 48), oval(706, 530, 52, 52)] {
         moon = moon.subtracting(crater)
     }
     var shift = turned

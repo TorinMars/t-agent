@@ -251,6 +251,46 @@ async function selectorMenu(engine, page) {
   await shot(page, 'chat-menu-no-effort.png');
   await page.keyboard.press('Escape');
   await gone();
+  // Favourite combinations: Fable with Max and Sonnet with High until saved, the third empty; a tap applies both and closes the menu.
+  const kept = { model: engine.chat.info.model, effort: engine.chat.info.effort };
+  setInfo(engine, { models: LIST, model: 'sonnet', effort: 'high', backend: null });
+  await open();
+  const slot = n => page.locator(`#h5-chat-settings [data-favourite="${n}"]`);
+  assert.deepEqual([await slot(1).textContent(), await slot(2).textContent(), await slot(3).textContent()], ['Fable \u00b7 Max', 'Sonnet \u00b7 High', '']);
+  assert.deepEqual([await slot(1).getAttribute('aria-pressed'), await slot(2).getAttribute('aria-pressed')], ['false', 'true']);
+  assert.equal((await slot(1).boundingBox()).height, 32);
+  await shot(page, 'favourites-menu.png');
+  const applied = sent().length;
+  await slot(1).click();
+  await gone();
+  await until(() => sent().length > applied, 'a favourite is sent');
+  assert.deepEqual(sent().slice(applied), [{ model: 'fable', effort: 'max' }], 'one call with both');
+  await open();
+  await slot(3).click(); // empty: the editor
+  const editor = page.locator('#h5-chat-favourites-dialog');
+  await editor.waitFor(WAIT);
+  await gone();
+  assert.equal(await page.locator('#h5-chat-favourites-save').isDisabled(), true);
+  await page.locator('#h5-chat-favourite-model-3').selectOption('haiku');
+  await page.locator('#h5-chat-favourite-effort-3').selectOption('low');
+  await page.locator('#h5-chat-favourite-model-2').selectOption('');
+  await settled(page);
+  await shot(page, 'favourites-dialog.png');
+  await page.locator('#h5-chat-favourites-save').click();
+  await editor.waitFor({ state: 'detached', ...WAIT });
+  assert.deepEqual(await page.evaluate(() => [1, 2, 3].map(n => window.TAPageState.get(`h5-chat-combo-${n}`) || null)),
+    [null, '{"model":"","effort":""}', '{"model":"haiku","effort":"low"}'], 'only the changed slots are written');
+  await open();
+  assert.deepEqual([await slot(1).textContent(), await slot(2).textContent(), await slot(3).textContent()], ['Fable \u00b7 Max', '', 'Haiku \u00b7 Low']);
+  setInfo(engine, { models: LIST.filter(entry => entry.id !== 'fable') });
+  await until(() => slot(1).isDisabled(), 'a model not listed is off');
+  assert.match(await slot(1).getAttribute('aria-label'), /does not list this model/);
+  await page.locator('#h5-chat-favourites-edit').click();
+  await editor.waitFor(WAIT);
+  assert.equal(await page.locator('#h5-chat-favourite-model-1').inputValue(), 'fable', 'the stored model stays shown');
+  await page.locator('#h5-chat-favourites-cancel').click();
+  await editor.waitFor({ state: 'detached', ...WAIT });
+  setInfo(engine, { models: LIST, ...kept });
   // Another provider with no list: one line, the effort off, no More models.
   setInfo(engine, { models: [], model: 'glm-9', backend: 'glm' });
   await page.locator('.h5-chat-selector', { hasText: 'glm-9' }).waitFor(WAIT);
@@ -632,6 +672,21 @@ async function phone(browser, base, engine) {
   await shot(page, 'chat-phone.png');
   await page.locator('#h5-translate-input').fill('');
   await sendNowButton(page, engine, 'phone');
+  const models = engine.chat.info.models;
+  setInfo(engine, { models: LIST });
+  await page.locator('#h5-chat-selector').tap();
+  await page.locator('#h5-chat-settings [data-favourite="1"]').waitFor(WAIT);
+  assert.ok((await page.locator('#h5-chat-settings [data-favourite="1"]').boundingBox()).height >= 44);
+  await settled(page);
+  await shot(page, 'favourites-phone.png');
+  await page.locator('#h5-chat-favourites-edit').tap();
+  await page.locator('#h5-chat-favourites-dialog').waitFor(WAIT);
+  await page.locator('#h5-chat-settings').waitFor({ state: 'detached', ...WAIT });
+  await settled(page);
+  await shot(page, 'favourites-phone-dialog.png');
+  await page.goBack(); // the system's Back closes the dialog
+  await page.locator('#h5-chat-favourites-dialog').waitFor({ state: 'detached', ...WAIT });
+  setInfo(engine, { models });
   await page.locator('#h5-chat-selector').tap();
   // The sheet shows a row's list in place, under a back arrow; Back returns to the first list; a choice leaves the sheet open, Done closes it.
   await page.locator('#h5-chat-effort').tap();

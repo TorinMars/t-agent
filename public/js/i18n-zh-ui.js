@@ -217,6 +217,11 @@ I18n.add({
   "Domain": "域名",
   "Done": "完成",
   "Done{1}": "完成{1}", // the button that closes the chat's model menu (ChatModelMenu.jsx)
+  "Favourite combinations": "常用组合",
+  "Favourite combination {1}": "常用组合 {1}",
+  "Edit favourites": "编辑常用组合",
+  "Add a favourite combination": "添加常用组合",
+  "This session does not list this model": "本会话没有这个模型",
   "Download recovery codes": "下载恢复码",
   "Downloaded update package has an invalid structure": "下载的更新包结构不正确",
   "e.g. /Users/yourname/tasks": "例如 /Users/yourname/tasks",

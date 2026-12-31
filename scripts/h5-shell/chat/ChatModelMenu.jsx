@@ -17,6 +17,7 @@ import { keep, named, t, tfill } from '../common.jsx';
 import { BottomSheet } from '../BottomSheet.jsx';
 import { Icon } from '../Icons.jsx';
 import { TOUCH } from '../theme.mjs';
+import { FavouriteRow, FavouritesDialog } from './ChatFavourites.jsx';
 import { effortLabel, effortsOf, modeLabel, modeLine, modelLabel, modelMenu, modelName, modesOf, shortModel } from './chat-format.mjs';
 
 const MODE_NOTES = {
@@ -38,8 +39,8 @@ const PLAIN = {
   minWidth: 0, height: 28, px: 0.5, gap: 0.5, borderRadius: 1, fontSize: 12, whiteSpace: 'nowrap', [TOUCH]: { minWidth: 44, height: 44 },
   '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } }, '&[aria-expanded="true"]': { bgcolor: 'action.hover' },
 };
-// The model menu's one button, under the lists and in reach while they scroll. The paper's surface is behind it.
-const FOOT = { position: 'sticky', bottom: 0, zIndex: 1, display: 'flex', justifyContent: 'flex-end', px: 1, py: 0.5, background: 'inherit', borderTop: 1, borderColor: 'divider' };
+// The model menu's two buttons, under the lists and in reach while they scroll. The paper's surface is behind it.
+const FOOT = { position: 'sticky', bottom: 0, zIndex: 1, display: 'flex', justifyContent: 'space-between', gap: 1, px: 1, py: 0.5, background: 'inherit', borderTop: 1, borderColor: 'divider' };
 // A press leaves the focus where it is (the draft), so the input box keeps its shape and the menu gives the focus back to it.
 const keepFocus = event => event.preventDefault();
 const HOVER_OPEN_MS = 150;
@@ -66,6 +67,7 @@ export function Selector({ ui, chat, phone, short = false, bare = false, line = 
   const [anchor, setAnchor] = useState(null);
   const [sub, setSub] = useState(null); // a computer's second surface: { id, row, focus }
   const [view, setView] = useState(null); // the list a phone's sheet shows in place of the first one
+  const [editing, setEditing] = useState(false); // the dialog of the favourite combinations
   const timer = useRef(0);
   const panel = useRef(null);
   const popover = useRef(null);
@@ -85,6 +87,9 @@ export function Selector({ ui, chat, phone, short = false, bare = false, line = 
   const close = () => { hold(); setAnchor(null); setSub(null); };
   // A choice leaves the menu open: the model first, then its effort. Done, a press elsewhere or Escape closes it.
   const choose = change => { ui.actions.chatSettings(change); };
+  // A favourite is a model and its effort at once, and nothing is left to choose: the menu closes.
+  const apply = change => { choose(change); close(); };
+  const edit = () => { close(); setEditing(true); };
   // Rows come and go with a choice while the menu is open: both surfaces keep their place above the words that opened it.
   useLayoutEffect(() => {
     popover.current?.updatePosition();
@@ -98,6 +103,7 @@ export function Selector({ ui, chat, phone, short = false, bare = false, line = 
   };
   const openSub = (id, row, focus) => { hold(); setSub(was => ({ id, row, focus: focus || Boolean(was && was.id === id && was.focus) })); };
   const enter = () => { if (!phone && sub) wait(HOVER_CLOSE_MS, () => closeSub(false)); };
+  const favourites = <FavouriteRow info={info} onApply={apply} onEdit={edit} onMouseEnter={enter} />;
 
   const modelRow = entry => {
     const on = Boolean(current) && entry.id === current.id;
@@ -151,6 +157,7 @@ export function Selector({ ui, chat, phone, short = false, bare = false, line = 
   const doneWords = tfill('Done{1}', '');
   const done = (
     <Box className="h5-chat-model-foot" sx={FOOT}>
+      <Button id="h5-chat-favourites-edit" onClick={edit}>{t('Edit favourites')}</Button>
       <Button id="h5-chat-model-done" {...named(doneWords)} onClick={close}>{doneWords}</Button>
     </Box>
   );
@@ -186,7 +193,7 @@ export function Selector({ ui, chat, phone, short = false, bare = false, line = 
                 </Box>
                 <MenuList id="h5-chat-submenu" aria-label={t(TITLES[view])}>{listOf(view)}</MenuList>
               </>
-            ) : <>{quiet}{firstList(false)}</>}
+            ) : <>{quiet}{favourites}{firstList(false)}</>}
             {done}
           </Box>
         </BottomSheet>
@@ -196,7 +203,7 @@ export function Selector({ ui, chat, phone, short = false, bare = false, line = 
             open={Boolean(anchor)} anchorEl={anchor} action={popover} onClose={close} disableEnforceFocus anchorOrigin={{ vertical: 'top', horizontal: side }} transformOrigin={{ vertical: 'bottom', horizontal: side }}
             slotProps={{ paper: { id: 'h5-chat-settings', role: 'dialog', 'aria-label': t('Model and effort'), sx: theme => ({ width: 300, maxHeight: '80vh', overflowY: 'auto', borderRadius: `${theme.chat.radius.card}px` }) } }}
           >
-            <Box className="h5-chat-settings-menu" sx={{ background: 'inherit' }}>{quiet}{firstList(Boolean(anchor) && !sub)}{done}</Box>
+            <Box className="h5-chat-settings-menu" sx={{ background: 'inherit' }}>{quiet}{favourites}{firstList(Boolean(anchor) && !sub)}{done}</Box>
           </Popover>
           <Popper open={Boolean(anchor && sub)} popperRef={popper} anchorEl={sub && sub.row} placement="right-start" sx={{ zIndex: theme => theme.zIndex.modal + 1 }}>
             {sub ? (
@@ -215,6 +222,7 @@ export function Selector({ ui, chat, phone, short = false, bare = false, line = 
           </Popper>
         </>
       )}
+      {editing ? <FavouritesDialog info={info} onClose={() => setEditing(false)} /> : null}
     </>
   );
 }

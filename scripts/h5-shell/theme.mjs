@@ -310,6 +310,9 @@ const CHAT = {
   // pr-26k9se7shi): the row's height and the chip drawn in it (with a pointer, then `Touch`), its tap area, the chip's most width, the pencil at the
   // right, the fade at the right edge, and the tint of this task's phrases.
   phrases: { row: 34, rowTouch: 36, chip: 26, chipTouch: 28, tap: 44, radius: 8, text: 12, max: 220, gap: 6, pencil: 34, fade: 16, taskBorder: 'rgba(144, 202, 249, 0.45)', taskText: '#cfe6fb' },
+  // The three favourite combinations over the model menu's rows ("Favourite combinations" in docs/design/claude-chat-page.md): the outlined buttons'
+  // height with a pointer and to touch, the room between them and their text.
+  favourites: { height: 32, heightTouch: 44, gap: 8, text: 13 },
   step: 32, status: 28, // the height of a step row, and of the classic composer's status line (its 1px hairline is on top of it)
 };
 

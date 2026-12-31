@@ -549,4 +549,5 @@ async function main(argv = process.argv.slice(2), { env = process.env, log = mes
 
 if (require.main === module) main().then(code => { process.exitCode = code; });
 
-module.exports = { FRAMEWORKS, SIGNING_NAME, signingFolder, buildApp, installApp, main, parseArgs, infoPlist, infoDictionary, appSources, BuildError, ARCHS, BUNDLE_ID, APP_NAME, ICON_FILES, NO_TOOLS };
+// The signing and runner helpers are shared with scripts/build-mac-input.js.
+module.exports = { signWithLocalIdentity, designatedRequirement, createRunner, bundleIdOf, errorLines, FRAMEWORKS, SIGNING_NAME, signingFolder, buildApp, installApp, main, parseArgs, infoPlist, infoDictionary, appSources, BuildError, ARCHS, BUNDLE_ID, APP_NAME, ICON_FILES, NO_TOOLS };

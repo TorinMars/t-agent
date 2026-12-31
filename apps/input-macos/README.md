@@ -44,7 +44,8 @@ Hold right Option, speak, release; Esc cancels. "Voice input" in [../../docs/des
 
 ## Installing
 
-Installing changes the Mac and **needs the owner's approval**; no script does it.
+The **first** install changes the Mac and **needs the owner's approval**; no script does it. After that T-Agent keeps the installed copy up to date by
+itself (below).
 
 1. `npm run build:mac-input`
 2. `mkdir -p "$HOME/Library/Input Methods" && ditto apps/input-macos/dist/T-Input.app "$HOME/Library/Input Methods/T-Input.app"`
@@ -56,7 +57,15 @@ It keeps its compiled dictionaries and learned words in `~/Library/Application S
 
 `apps/input-macos/dist/T-Input.app/Contents/MacOS/TInput --render-candidates <file.png>` draws the candidate window with sample words (also `--render-voice` and `--render-mode-label`).
 
-To replace an installed copy: choose another input method, `killall TInput`, repeat steps 1 and 2.
+### Updates
+
+At server start T-Agent compares the installed copy's `TAgentSourceHash` (in its `Info.plist`) with the current sources. When they differ it builds, signs the
+new copy with this Mac's own certificate (the one of T-Agent.app) and puts it in place of the installed one (`node scripts/build-mac-input.js --install`). It never
+installs where nothing is installed; `TA_MAC_INPUT_AUTOBUILD=0` turns it off. Settings, the Mac app part, shows what happened. A running copy ends by itself when
+it is not in use, or with "Restart to use the new version" in its input menu. See "Updating" in [../../docs/design/input.md](../../docs/design/input.md).
+
+The first replacement changes the signature (ad hoc to the certificate), so macOS may ask once more for the microphone. Replacing by hand still works (choose
+another input method, `killall TInput`, repeat steps 1 and 2), but needs the owner's approval like the first install, and the engine replaces the copy again.
 
 To remove it: remove it in System Settings (step 4, with the - button), `killall TInput`, delete `~/Library/Input Methods/T-Input.app` and, to forget
 the learned words, `~/Library/Application Support/T-Input/`.

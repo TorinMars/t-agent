@@ -155,6 +155,7 @@ The page inside the app is always the server's, so most updates need nothing fro
 - **State** (`state()`, in `GET /api/system/app-info` as `autobuild`; null off macOS): `{ state: 'idle'|'waiting'|'building'|'updated'|'failed'|'skipped', at, version, reason, restart_needed, log_tail? }`. `version` is the `app_version` being built. `log_tail` is the last 20 lines (at most 2000 characters) of the build's output. The reason and the tail name no folder outside the install and data folders: the home folder is shown as `~`, the temporary folder as `<tmp>`, and terminal escapes are removed.
 - **Off.** Never with `NODE_ENV=test`, `TA_MAC_APP_AUTOBUILD=0` (also `false` / `off`), `CI` set (not `false` / `0`), or in a server started by hand in a T-Agent terminal (`TA_PEER_TASK` or `TA_HOOK_TOKEN` without `pm_id`, the rule of the T-Attention desktop window); the state is then `idle` with the reason. Not on other platforms.
 - **Tests** inject the platform, the environment, the home folder, spawn, execFile, the plist reader, the timers and the clock: no build runs and the real `~/Applications` is never touched.
+- **The input method** is rebuilt on the same rules ("Updating" in [input.md](input.md)); one queue (`createBuildQueue`) keeps the two Swift builds apart.
 
 ## Running app: reopen it after a replaced bundle
 

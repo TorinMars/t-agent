@@ -103,7 +103,20 @@ The owner's request (2026-12-30).
 
 ## On the Mac
 
-`npm run build:mac-input` builds `apps/input-macos/dist/T-Input.app`; installing is done by the person ([apps/input-macos/README.md](../../apps/input-macos/README.md)). Building, installing and updating it from T-Agent's page is not built yet.
+`npm run build:mac-input` builds `apps/input-macos/dist/T-Input.app`; the first install is done by the person ([apps/input-macos/README.md](../../apps/input-macos/README.md)). Installing from T-Agent's page is not built.
+
+### Updating
+
+> Code: `services/mac-input-autobuild.js` (on the rules of `services/mac-app-autobuild.js`), `lib/mac-input-source.js` (the hash), `scripts/build-mac-input.js`, `apps/input-macos/Sources/TInput/SelfUpdate.swift` and `Sources/TInputKit/UpdateRules.swift`. Tests: `test/mac-input-autobuild.test.js`, `UpdateRulesTests`.
+
+The owner's request (2026-12-31): the Mac input method upgrades silently; the new version loads when it is next started, or with a button. (The Android keyboard updates with the Android app.)
+
+- **Rebuild.** At server start on macOS, only when `~/Library/Input Methods/T-Input.app` is installed with the bundle id `com.torinmars.inputmethod.TInput` and its Info.plist `TAgentSourceHash` differs from the hash of the current build inputs (a missing hash counts as different). Start delay, lock file, 10 minute limit, minimal environment, saved failure and "off" rules are those of "Automatic rebuild after an update" in [mac-app.md](mac-app.md) (`mac-input-autobuild.json`; the lock file is shared, and one queue keeps the two Swift builds apart). Its switch is `TA_MAC_INPUT_AUTOBUILD=0`.
+- **Build and replace.** `scripts/build-mac-input.js --install` runs `build.sh` (with its self-check), signs `dist/T-Input.app` with the local identity of "The local signing identity" in mac-app.md, verifies it and puts it in place by copy and rename, so a failure leaves the old copy. There is no ad hoc fallback: the update fails instead.
+- **Permissions.** With the certificate the designated requirement is `identifier "com.torinmars.inputmethod.TInput" and certificate leaf = H"..."`, the same for every build. A copy installed by hand is signed ad hoc (the requirement is one build's hash), so after the first automatic replacement macOS is expected to ask for the microphone once more; if it does not ask and voice input says it may not use the microphone, allow T-Input in System Settings. Not yet seen on a Mac.
+- **A running copy** built from this change on compares its own hash with the Info.plist on disk. It ends itself (2 s after its last field was left, else within 30 s) when no field is in use, nothing is composed, no voice take, dialog or word sync runs; macOS is expected to start the new copy at the next use. Meanwhile the input menu has "Restart to use the new version".
+- **An older running copy** (installed without the hash) has none of this. The engine ends it only while T-Input is not the selected input source (`TInput --selected-input-source`), else the state says a restart is needed and it looks again every minute.
+- **State.** `input_autobuild` in `GET /api/system/app-info`: the fields of `autobuild` plus `self_restart`. Settings shows one line in the Mac app part.
 
 The input menu icon (`icon.tiff`, 16px at 1x and 2x) is black with alpha only, and `TISIconIsTemplate` in `Info.plist` makes macOS colour it for dark and light menu bars.
 

@@ -36,6 +36,9 @@ final class Words {
     private var running = false { didSet { onChange() } }
     private var timer: Timer?
 
+    /// A round with T-Agent is running.
+    var syncing: Bool { running }
+
     private var enabled: Bool {
         get { UserDefaults.standard.bool(forKey: Self.enabledKey) }
         set {

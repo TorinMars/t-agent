@@ -288,6 +288,7 @@ test('GET /api/system/app-info: the addresses of app.json, the installed app and
     app: { installed: true, path: '/Users/me/Applications/T-Agent.app', version: '2.133.0', matches_server: false },
     server: { version: '2.133.1', install_dir: '/opt/t-agent' },
     autobuild: null,
+    input_autobuild: null,
   });
   assert.equal(probes, 1);
 

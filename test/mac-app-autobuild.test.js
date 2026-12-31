@@ -335,7 +335,8 @@ test('off switches: test mode, TA_MAC_APP_AUTOBUILD=0, CI, a T-Agent terminal wi
 
 test('server.js starts it after listen and stops it at exit; the build script is the one --install runs', () => {
   const server = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
-  assert.match(server, /createMacAppAutobuild\(\{ dataDir: dataHome\.paths\(\)\.root \}\)/);
+  assert.match(server, /createMacAppAutobuild\(\{ dataDir: dataHome\.paths\(\)\.root, queue: swiftBuilds \}\)/);
+  assert.match(server, /createMacInputAutobuild\(\{ dataDir: dataHome\.paths\(\)\.root, queue: swiftBuilds \}\)/);
   assert.match(server, /void macAppRebuild\.start\(\)\.catch\(\(\) => \{\}\);/);
   assert.match(server, /macAppRebuild\.stop\(\);/);
   assert.ok(server.indexOf('void macAppRebuild.start()') > server.indexOf('server.listen('), 'started after listen');

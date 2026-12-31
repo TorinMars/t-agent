@@ -27,6 +27,14 @@ final class FakeSnip {
     var registered: [String] = []
     var unregisters = 0
     var apps: [String] = []
+    var menuOpen = false
+    var menuClosing: [() -> Void] = []
+    func finishClosingMenu() {
+        menuOpen = false
+        let waiting = menuClosing
+        menuClosing = []
+        waiting.forEach { $0() }
+    }
     var settingsOpened = 0
     var reopens = 0
 
@@ -63,6 +71,9 @@ final class FakeSnip {
             unregisterAll: { [unowned self] in
                 self.unregisters += 1
                 self.registered = []
+            },
+            closeMenus: { [unowned self] done in
+                if self.menuOpen { self.menuClosing.append(done) } else { done() }
             },
             runningBundleIds: { [unowned self] in self.apps },
             keyCharacter: snipPreviewCharacter,
@@ -370,6 +381,8 @@ func runSnipSelfTest(check: (String, Bool) -> Void) {
     check("snip permission: the system is asked once, the alert opens the settings or reopens", denied.requests == 1 && asking.asks == 2
           && denied.settingsOpened == 1 && denied.reopens == 1 && denied.captures == 0)
 
+    runSnipMenuOpenSelfTest(check: check, shot: shot)
+
     // Copy, save, pin.
     let picture = plain!
     controller.finish(.cancel, image: nil, frame: nil)
@@ -491,6 +504,57 @@ func runSnipSelfTest(check: (String, Bool) -> Void) {
     check("snip text mode: Cmd+C copies the chosen lines", copied.last == reading.textView?.lines.first?.text)
     reading.perform(.cancel)
     check("snip text mode: Esc leaves it first", reading.textView == nil && !reading.toolbar.isHidden)
+}
+
+// MARK: - Keys while a menu is open
+
+private func runSnipMenuOpenSelfTest(check: (String, Bool) -> Void, shot: SnipShot) {
+    let keys = SnipPreset.standard.keys
+    func press(_ code: Int, _ flags: NSEvent.ModifierFlags, repeated: Bool = false, _ registered: [SnipHotKey]) -> SnipMenuKey {
+        snipMenuKey(keyCode: UInt32(code), flags: flags, isRepeat: repeated, registered: registered)
+    }
+    check("snip menu keys: the registered combinations act", press(kVK_ANSI_A, [.option], keys) == .press(.capture)
+          && press(kVK_F3, [.function], keys) == .press(.pin) && press(kVK_F3, [.shift, .function, .capsLock], keys) == .press(.togglePins))
+    check("snip menu keys: other keys stay with the menu", press(kVK_ANSI_A, [], keys) == .pass && press(kVK_ANSI_A, [.option, .shift], keys) == .pass
+          && press(kVK_DownArrow, [.numericPad, .function], keys) == .pass)
+    check("snip menu keys: a repeat is used up without an action", press(kVK_ANSI_A, [.option], repeated: true, keys) == .swallow)
+    check("snip menu keys: without registered keys nothing is taken", press(kVK_ANSI_A, [.option], []) == .pass)
+    check("snip menu keys: Carbon's modifiers", snipFlags(carbon: snipCarbonModifiers([.command, .shift, .option, .control])) == [.command, .shift, .option, .control]
+          && snipFlags(carbon: UInt32(kEventKeyModifierFnMask)) == [])
+
+    let fake = FakeSnip()
+    let presenter = FakeSnipPresenter()
+    let controller = SnipController(services: fake.services, preferences: MemoryPreferences())
+    controller.presenter = presenter
+    fake.shots = [shot]
+    fake.menuOpen = true
+    fake.deferCapture = true
+    controller.hotKey(.capture)
+    check("snip menu open: the screens are frozen while the menu is still open", fake.captures == 1 && fake.menuClosing.isEmpty)
+    fake.delayed?([shot])
+    controller.hotKey(.capture)
+    check("snip menu open: then the menu closes, the overlay waits and no second capture starts", fake.menuClosing.count == 1
+          && presenter.overlays.isEmpty && fake.captures == 1)
+    fake.finishClosingMenu()
+    check("snip menu open: then the overlay is shown", presenter.overlays.count == 1)
+    presenter.overlayShown = false
+    fake.clipboard = shot.image
+    fake.menuOpen = true
+    controller.hotKey(.pin)
+    let waited = presenter.pins.isEmpty
+    fake.finishClosingMenu()
+    check("snip menu open: pinning closes the menu first", waited && presenter.pins.count == 1)
+    fake.menuOpen = true
+    controller.hotKey(.togglePins)
+    let shown = !presenter.pinsHidden
+    fake.finishClosingMenu()
+    check("snip menu open: hiding pins closes the menu first", shown && presenter.pinsHidden)
+    fake.granted = false
+    fake.menuOpen = true
+    controller.hotKey(.capture)
+    let asked = presenter.asks
+    fake.finishClosingMenu()
+    check("snip menu open: without the permission the menu closes before the question", asked == 0 && presenter.asks == 1 && fake.captures == 1)
 }
 
 // MARK: - Several texts, moving the area

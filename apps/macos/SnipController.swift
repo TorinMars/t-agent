@@ -32,6 +32,8 @@ struct SnipServices {
     var write: (Data, URL) -> Bool
     var register: (SnipHotKey) -> Bool
     var unregisterAll: () -> Void
+    /// Closes a menu of the app that is open, then calls the block; at once when none is open.
+    var closeMenus: (@escaping () -> Void) -> Void
     var runningBundleIds: () -> [String]
     /// What a letter, digit or symbol key types in the person's keyboard layout.
     var keyCharacter: (UInt32) -> String?
@@ -206,8 +208,9 @@ final class SnipController {
         guard toolsOn else { return }
         switch action {
         case .capture: capture()
-        case .pin: pinClipboard()
-        case .togglePins: togglePins()
+        // A menu that is open closes first, as when one of its items is chosen.
+        case .pin: services.closeMenus { [weak self] in self?.pinClipboard() }
+        case .togglePins: services.closeMenus { [weak self] in self?.togglePins() }
         }
     }
 
@@ -254,30 +257,43 @@ final class SnipController {
         }
     }
 
+    /// With a menu open the screens are frozen first, so that the picture shows it, and the menu closes before the overlay.
     func capture() {
-        guard toolsOn, services.captureSupported, !capturing, presenter?.overlayShown == false else { return }
+        guard canCapture else { return }
+        if services.hasPermission() {
+            takePicture()
+        } else {
+            // The system's question and the alert need the menu gone.
+            services.closeMenus { [weak self] in self?.captureAfterAsking() }
+        }
+    }
+
+    private var canCapture: Bool { toolsOn && services.captureSupported && !capturing && presenter?.overlayShown == false }
+
+    private func captureAfterAsking() {
+        guard canCapture else { return }
         switch snipPermissionStep(granted: services.hasPermission(), asked: askedPermission) {
-        case .capture: break
+        case .capture: takePicture()
         case .requestThenAlert:
             askedPermission = true
-            if !services.requestPermission() {
-                explainPermission()
-                return
-            }
-        case .alert:
-            explainPermission()
-            return
+            if services.requestPermission() { takePicture() } else { explainPermission() }
+        case .alert: explainPermission()
         }
+    }
+
+    private func takePicture() {
         capturing = true
         // Read before the overlay windows exist.
         let windows = services.windows()
         services.capture { [weak self] shots in
-            guard let self = self else { return }
-            self.capturing = false
-            if shots.isEmpty {
-                self.presenter?.showProblem("Could not take the screenshot", "macOS returned no picture of the screen.")
-            } else {
-                self.presenter?.showOverlay(shots, windows: windows)
+            self?.services.closeMenus {
+                guard let self = self else { return }
+                self.capturing = false
+                if shots.isEmpty {
+                    self.presenter?.showProblem("Could not take the screenshot", "macOS returned no picture of the screen.")
+                } else {
+                    self.presenter?.showOverlay(shots, windows: windows)
+                }
             }
         }
     }

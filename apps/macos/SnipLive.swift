@@ -118,6 +118,7 @@ func liveSnipServices(hotKeys: SnipHotKeyCenter, reopen: @escaping () -> Void) -
         write: { data, url in (try? data.write(to: url, options: .atomic)) != nil },
         register: { hotKeys.register($0) },
         unregisterAll: { hotKeys.unregisterAll() },
+        closeMenus: { hotKeys.closeMenus($0) },
         runningBundleIds: { NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier } },
         keyCharacter: snipLayoutCharacter,
         openSystemSettings: {

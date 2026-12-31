@@ -22,7 +22,7 @@ A native window for the T-Agent web service: the page in a WKWebView, a menu bar
 | `Reopen.swift` | Starting the installed app again from the page (`tagentReopen`): which bundle, the detached waiter command, then quit |
 | `AppDelegate.swift` | The wiring, the Apple Event for links, the alerts, the preferences, the real services |
 | `SnipGeometry.swift` | Screenshot tools: the selection and its handles, toolbar, badge and magnifier placement, window picking, pin zoom and opacity limits, the colour text |
-| `SnipHotKeys.swift` | The shortcut presets, the Snipaste rule, the Carbon hot keys, what a key does in the capture overlay |
+| `SnipHotKeys.swift` | The shortcut presets, the Snipaste rule, the Carbon hot keys and the raw keys while a menu is open, what a key does in the capture overlay |
 | `SnipShortcuts.swift` | Recorded shortcuts: the accepted keys, their names in the keyboard layout, the saved text, what a key does while recording |
 | `SnipShortcutView.swift` | The content of the "Screenshot Shortcuts" window |
 | `SnipDrawing.swift` | The drawings as objects with undo and redo, how they are drawn, the finished picture at pixel size |

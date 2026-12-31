@@ -34,6 +34,10 @@ Built (phase 3); how to build and check it is in [mac/README.md](../../apps/inpu
 - Key handling is in `TInputKit`, apart from the engine and the windows, and unit tested.
 - **Shift** (either one) tapped alone, within half a second, switches Chinese and English; letters being composed are inserted as typed. Shift used
   with a key or a mouse click does not switch. The mode is one for the whole input method. In English mode keys never reach the engine.
+  Some applications seem to deliver each modifier change twice (likely the Chromium ones: VS Code, T-Browser's address bar; not yet observed with the
+  trace). A repeated press keeps the tap with its first time, a press with the same key and event time never starts a second tap, and both Shifts
+  cancel until no Shift is held (`ShiftTap.swift`). The right Option key of voice input treats a repeated press the same way (`VoiceKey`), so it does
+  not arm while left Option is already held. To read the real order, switch on the `traceShift` trace (apps/input-macos/README.md).
 - A newly started T-Input types **English**, as the Android keyboard does by default (the owner's decision, 2026-12-31). The chosen mode holds while
   the process runs, across fields and apps, and is not stored. There is no setting for it on the Mac.
 - A Command shortcut while composing inserts the typed letters first. In a secure field the composing text is dropped and keys pass through.

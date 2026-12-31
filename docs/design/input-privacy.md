@@ -6,7 +6,7 @@ An input method sees everything a person types. These rules are fixed; a change 
 
 ## Stays on the device
 
-Keys, composing text, candidates, committed text, the text around the cursor, which app is in front. None of it is sent, logged or
+Keys, composing text, candidates, committed text, the text around the cursor, which app is in front (one exception, off by default and only on this Mac: the Shift trace, apps/input-macos/README.md, writes the Shift changes and the app to the system log). None of it is sent, logged or
 kept beyond the user dictionary and the custom phrases. Copied text and, with word sync on, the learned words are the exceptions, listed below. There is no telemetry, no crash upload and no analytics. The app does not read the text
 around the cursor except what one editing action needs at that moment.
 

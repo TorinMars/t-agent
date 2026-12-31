@@ -162,6 +162,68 @@ final class KeyHandlerTests: XCTestCase {
         XCTAssertEqual(modes.mode, .chinese)
     }
 
+    /// Sends one Shift change and says whether it switched the mode.
+    private func switches(_ modifiers: Modifiers, _ keyCode: Int = 56, at time: Double) -> Bool {
+        let before = modes.mode
+        _ = send(flags(modifiers, keyCode, at: time))
+        return modes.mode != before
+    }
+
+    func testRepeatedShiftEventsSwitchOnce() {
+        XCTAssertFalse(switches(.shift, at: 1))
+        XCTAssertFalse(switches(.shift, at: 1))
+        XCTAssertTrue(switches([], at: 1.1))
+        XCTAssertFalse(switches([], at: 1.1))
+    }
+
+    func testRepeatedShiftPressKeepsTheFirstTime() {
+        _ = send(flags(.shift, at: 1))
+        _ = send(flags(.shift, at: 1.4))
+        XCTAssertFalse(switches([], at: 1.6))
+    }
+
+    func testShiftTapDeliveredAgainSwitchesOnce() {
+        _ = send(flags(.shift, at: 1))
+        XCTAssertTrue(switches([], at: 1.1))
+        XCTAssertFalse(switches(.shift, at: 1))
+        XCTAssertFalse(switches([], at: 1.1))
+    }
+
+    func testRepeatedShiftPressAfterALetterDoesNotSwitch() {
+        _ = send(flags(.shift, at: 1))
+        _ = send(key("A", 0, .shift))
+        XCTAssertFalse(switches(.shift, at: 1))
+        XCTAssertFalse(switches([], at: 1.1))
+        XCTAssertFalse(switches([], at: 1.1))
+    }
+
+    func testRepeatedEventsOfBothShiftsDoNotSwitch() {
+        for (modifiers, keyCode, time) in [(Modifiers.shift, 56, 1.0), (.shift, 60, 1.05), (.shift, 56, 1.1)] {
+            XCTAssertFalse(switches(modifiers, keyCode, at: time))
+            XCTAssertFalse(switches(modifiers, keyCode, at: time))
+        }
+        XCTAssertFalse(switches([], 60, at: 1.15))
+        XCTAssertFalse(switches([], 60, at: 1.15))
+    }
+
+    func testTwoRealShiftTapsSwitchTwice() {
+        for time in [1.0, 2.0] {
+            XCTAssertFalse(switches(.shift, at: time))
+            XCTAssertFalse(switches(.shift, at: time))
+            XCTAssertTrue(switches([], at: time + 0.1))
+            XCTAssertFalse(switches([], at: time + 0.1))
+        }
+        XCTAssertEqual(modes.mode, .chinese)
+    }
+
+    func testALostShiftReleaseCostsOneTapAtMost() {
+        _ = send(flags(.shift, at: 1))
+        XCTAssertFalse(switches(.shift, at: 5))
+        XCTAssertFalse(switches([], at: 5.1))
+        _ = send(flags(.shift, at: 6))
+        XCTAssertTrue(switches([], at: 6.1))
+    }
+
     func testModeChangeIsReported() {
         var seen: [InputMode] = []
         modes.onChange = { seen.append($0) }

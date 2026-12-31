@@ -33,6 +33,31 @@ final class VoiceTests: XCTestCase {
         XCTAssertEqual(held.flagsChanged(keyCode: 58, modifiers: [.option]), .none, "left Option does nothing")
     }
 
+    func testRepeatedEventsOfTheVoiceKey() {
+        var key = VoiceKey()
+        XCTAssertEqual(press(&key), .arm)
+        XCTAssertEqual(press(&key), .none)
+        XCTAssertTrue(key.held())
+        XCTAssertEqual(release(&key), .release)
+        XCTAssertEqual(release(&key), .none)
+        var tapped = VoiceKey()
+        _ = press(&tapped)
+        XCTAssertEqual(release(&tapped), .disarm)
+        XCTAssertEqual(release(&tapped), .none)
+        XCTAssertFalse(tapped.held())
+    }
+
+    func testRightOptionWhileLeftOptionIsHeld() {
+        var key = VoiceKey()
+        for _ in 0..<2 { XCTAssertEqual(key.flagsChanged(keyCode: 58, modifiers: [.option]), .none) }
+        for _ in 0..<2 { XCTAssertEqual(press(&key), .none) }
+        // Right Option is released, left is still held.
+        for _ in 0..<2 { XCTAssertEqual(press(&key), .none) }
+        XCTAssertFalse(key.held())
+        _ = key.flagsChanged(keyCode: 58, modifiers: [])
+        XCTAssertEqual(press(&key), .arm)
+    }
+
     func testEscapeAndOtherKeys() {
         var key = VoiceKey()
         _ = press(&key)

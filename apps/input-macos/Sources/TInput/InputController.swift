@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import InputMethodKit
+import os
 import TInputKit
 
 /// One per text field of each application (named in Info.plist).
@@ -8,6 +9,7 @@ import TInputKit
 final class TInputController: IMKInputController {
     private let handler = KeyHandler(engine: AppContext.shared.makeEngine(), modes: AppContext.shared.modes)
     private var shiftDownAt: TimeInterval = 0
+    private static let shiftLog = Logger(subsystem: "com.torinmars.inputmethod.TInput", category: "shift")
     private(set) var composing = false
 
     override func recognizedEvents(_ sender: Any!) -> Int {
@@ -17,7 +19,10 @@ final class TInputController: IMKInputController {
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
         guard let event, let client = sender as? IMKTextInput else { return false }
         AppContext.shared.active = self
-        if event.type == .flagsChanged { noteMouse(event) }
+        if event.type == .flagsChanged {
+            traceShift(event, client: client)
+            noteMouse(event)
+        }
         let key = input(from: event)
         let used = AppContext.shared.voice.handle(key, client: client) { [weak self] in self?.commitForVoice() }
         if used { return true }
@@ -40,6 +45,19 @@ final class TInputController: IMKInputController {
                         characters: isKey ? event.characters ?? "" : "",
                         plainCharacters: isKey ? event.charactersIgnoringModifiers ?? "" : "",
                         modifiers: modifiers, time: event.timestamp)
+    }
+
+    /// Off unless the user default `traceShift` is true (apps/input-macos/README.md): the Shift keys only,
+    /// to read the order in which an application delivers them. Never in a password field.
+    private func traceShift(_ event: NSEvent, client: IMKTextInput) {
+        guard event.keyCode == 56 || event.keyCode == 60,
+              UserDefaults.standard.bool(forKey: "traceShift"), !IsSecureEventInputEnabled() else { return }
+        let code = Int(event.keyCode)
+        // "down" means a Shift is held after this change.
+        let state = event.modifierFlags.contains(.shift) ? "down" : "up"
+        let time = String(format: "%.6f", event.timestamp)
+        let app = client.bundleIdentifier() ?? "unknown"
+        Self.shiftLog.notice("key \(code, privacy: .public) \(state, privacy: .public) at \(time, privacy: .public) in \(app, privacy: .public)")
     }
 
     /// Shift held for a mouse click is not a tap of Shift.

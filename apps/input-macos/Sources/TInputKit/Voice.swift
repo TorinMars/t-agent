@@ -30,17 +30,22 @@ public struct VoiceKey {
     }
 
     public private(set) var state = State.idle
+    /// Left Option is held: a change of right Option that still shows Option is then not a repeat of its press.
+    private var leftHeld = false
 
     public init() {}
 
     public mutating func flagsChanged(keyCode: Int, modifiers: Modifiers) -> Action {
         let others = modifiers.subtracting([.option, .capsLock])
+        if !modifiers.contains(.option) { leftHeld = false } else if keyCode == 58, state == .idle { leftHeld = true }
         if keyCode == Self.keyCode {
             switch state {
-            case .idle where modifiers.contains(.option) && others.isEmpty:
+            case .idle where modifiers.contains(.option) && others.isEmpty && !leftHeld:
                 state = .armed
                 return .arm
             case .armed:
+                // Some applications deliver the press twice.
+                if modifiers.contains(.option), others.isEmpty { return .none }
                 state = .idle
                 return .disarm
             case .recording:

@@ -25,6 +25,19 @@ apps/input-macos/scripts/build.sh   # apps/input-macos/dist/T-Input.app (also: n
 
 A newly started T-Input types English. A Shift tap (or the menu) switches Chinese and English, and the chosen mode holds while it runs. While T-Input is the selected input source, the menu bar icon says which: T-Agent.app's one icon while it runs, else T-Input's own icon of the same size. "The mode in the menu bar" in [../../docs/design/input.md](../../docs/design/input.md).
 
+### Tracing the Shift keys
+
+For a Shift tap that does not switch in some application. Off by default. When on, each modifier change of a Shift key (key codes 56 and 60) writes one line to the macOS log: key code, down or up ("down": a Shift is held after the change), event timestamp and the application's bundle identifier. No other key, no characters, no text, and nothing while Secure Event Input is on.
+
+```sh
+defaults write com.torinmars.inputmethod.TInput traceShift -bool true     # on
+# tap Shift in the application, then
+log show --last 5m --style compact --predicate 'subsystem == "com.torinmars.inputmethod.TInput" AND category == "shift"'
+defaults delete com.torinmars.inputmethod.TInput traceShift               # off
+```
+
+The lines use the default (notice) level, so `log show` lists them without `--info` or `--debug`. If none appear right after switching it on, choose another input method, `killall TInput` and choose T-Input again.
+
 ## Voice input
 
 Hold right Option, speak, release; Esc cancels. "Voice input" in [../../docs/design/input.md](../../docs/design/input.md). It needs T-Agent running on the same Mac with voice input set up there, and macOS asks for the microphone at the first use (not yet tried with an installed copy).

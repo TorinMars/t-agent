@@ -560,3 +560,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.410.3 Chat accepts pictures up to 20 MB and scales large ones down before they reach Claude
 > v2.410.4 New icons for T-Agent and the phone browser
 > v2.410.5 New T-Input app icon on the Mac and Android
+> v2.410.6 All app icons are drawn from the owner's SVG files

@@ -1,0 +1,1 @@
+import{e as r}from"/js/chunks/shared-lezer-javascript.js";import"/js/chunks/shared-codemirror-autocomplete.js";import"/js/chunks/shared-lezer-lr.js";import"/js/chunks/shared-codemirror-view.js";import"/js/chunks/shared-runtime.js";export{r as javascript};

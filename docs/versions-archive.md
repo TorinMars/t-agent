@@ -564,3 +564,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.410.7 New planet app icons: Mars, the Earth and the Moon with a pen
 > v2.410.8 Larger planet app icons on light backgrounds
 > v2.410.9 Mac T-Input starts in English; Android themed icons show the three planets
+> v2.410.10 Rename T-Agent Browser to T-Browser in the page, tcli, the phone browser and the docs; fix the outdated browser extension test

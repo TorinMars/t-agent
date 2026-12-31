@@ -261,7 +261,8 @@ async function waitGone(group) {
 }
 
 test('reapSync kills a real foreground group that ignores SIGHUP and SIGTERM', { skip: process.platform === 'win32' }, async t => {
-  const stubborn = await startGroup(t, "process.on('SIGHUP',()=>{});process.on('SIGTERM',()=>{});setInterval(()=>{},1000);console.log('ready')");
+  // It ends by itself after 180 s, so that a run that is cut off leaves none for good.
+  const stubborn = await startGroup(t, "process.on('SIGHUP',()=>{});process.on('SIGTERM',()=>{});setTimeout(()=>process.exit(),180000);setInterval(()=>{},1000);console.log('ready')");
   const polite = await startGroup(t, "setInterval(()=>{},1000);console.log('ready')");
   const fakeShell = 999990;
   const ps = [row(fakeShell, 1, fakeShell, stubborn), row(fakeShell + 1, 1, fakeShell + 1, polite)].join('\n');

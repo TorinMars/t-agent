@@ -227,6 +227,8 @@ const HANDLE_FAN = {
 // the prompt" off) uses `radius.composerTouch` and `status`.
 // The family the terminal draws with (h5.js `TERMINAL_FONT_FAMILY`, the same literal).
 const TERMINAL_FONT = 'Menlo, Monaco, "Courier New", monospace';
+// The same family for the small fact lines of a screen (News: source, time, addresses).
+export const MONO_FONT = TERMINAL_FONT;
 // The size of the chat's text with a pointer and in touch input mode: the same numbers as h5.js `terminalFontSize`, so that a terminal session and a
 // chat session have text of one size (test/chat-text-size.test.js keeps them equal). `CHAT_TEXT` is that size as a style, for a part of the chat that
 // sets no typography variant.

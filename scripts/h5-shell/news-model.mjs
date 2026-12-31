@@ -19,3 +19,6 @@ export function withRead(articles, ids, read) {
 
 // The names of the feeds that could not be read, as one text; only feeds that are on.
 export const failedFeeds = feeds => (feeds || []).filter(item => item.enabled && item.error);
+
+// The unread articles of every feed that is on.
+export const unreadTotal = feeds => (feeds || []).reduce((sum, item) => sum + (item.enabled ? item.unread || 0 : 0), 0);

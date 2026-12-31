@@ -4,7 +4,7 @@
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 const { readState, writeState } = require('./settings-sync-store');
-const { parseFeed, decodeBytes } = require('./news-feed');
+const { parseFeed, decodeBytes, decodeEntities } = require('./news-feed');
 const mailHtml = require('../lib/mail-html');
 
 const SEED_KEY = 'news_seeded_v1';
@@ -44,6 +44,16 @@ function unpack(body, encoding) {
   const inflate = UNPACK[String(encoding || '').trim().toLowerCase()];
   if (!inflate) return body;
   try { return inflate(body, { maxOutputLength: MAX_FEED_BYTES }); } catch { throw new NewsError(422, 'NEWS_FEED_UNREADABLE', 'The feed could not be read'); }
+}
+
+// A link-only item as hnrss.org writes it (Hacker News): the two addresses, the points and the number of comments, and no text of its own.
+const LINK_ONLY = /^Article URL: \S+ Comments URL: (https?:\/\/\S+) Points: (\d+) # Comments: (\d+)$/;
+// What the reader draws of a cleaned body: { html, link }. `html` is empty when there is nothing to show (no text and no picture).
+function readable(html) {
+  const text = decodeEntities(String(html).replace(/<style\b[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+  const only = LINK_ONLY.exec(text);
+  if (only) return { html: '', link: { comments: only[1], points: Number(only[2]), count: Number(only[3]) } };
+  return { html: text || /<img\b/i.test(html) ? html : '', link: null };
 }
 
 // One feed over the network: -> { title, items }. `fetch` is lib/safe-fetch.js safeFetch.
@@ -233,7 +243,7 @@ function createNewsService({ db, read = readFeed, now = Date.now, log = message 
     if (!found) throw notFound('article');
     // The feed's content is shown as given; it is cleaned like the HTML of a message, and drawn in a sandboxed frame.
     const cleaned = mailHtml.sanitize(found.content || found.summary);
-    return { ...row(found), author: found.author, html: cleaned.html };
+    return { ...row(found), author: found.author, ...readable(cleaned.html) };
   }
   function mark(id, read) {
     seed();

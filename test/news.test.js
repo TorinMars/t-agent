@@ -145,6 +145,21 @@ test('pages, filters, mark all and undo, the content cleaned on the way out', ()
   assert.throws(() => service.mark(page.articles[0].id, 'yes'), { code: 'NEWS_INVALID' });
 });
 
+test('a link-only item answers its discussion and points instead of text; a body with nothing to show is empty', () => {
+  const db = database();
+  const service = createNewsService({ db });
+  const id = service.feeds().feeds[0].id;
+  const hn = '<p>Article URL: <a href="https://a.example/x">https://a.example/x</a></p> <p>Comments URL: <a href="https://news.example/item?id=1&amp;p=2">https://news.example/item?id=1&amp;p=2</a></p> <p>Points: 141</p> <p># Comments: 27</p>';
+  const item = (guid, summary) => ({ guid, url: `https://a.example/${guid}`, title: guid, author: '', published: guid.length, summary, content: '' });
+  service.store(id, [item('h', hn), item('nn', '<p> </p>'), item('ask', `<p>A question</p>${hn}`), item('pict', '<p><img src="https://a.example/i.png"></p>')]);
+  const opened = Object.fromEntries(service.list({}).articles.map(row => [row.title, service.article(row.id)]));
+  assert.deepEqual([opened.h.html, opened.h.link], ['', { comments: 'https://news.example/item?id=1&p=2', points: 141, count: 27 }]);
+  assert.deepEqual([opened.nn.html, opened.nn.link], ['', null]);
+  assert.match(opened.ask.html, /A question/);
+  assert.equal(opened.ask.link, null);
+  assert.match(opened.pict.html, /<img/);
+});
+
 test('refresh: only stale feeds unless forced, one failing feed keeps its error, concurrent refreshes share one run', async () => {
   const db = database();
   let at = 10_000_000;

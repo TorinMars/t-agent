@@ -1,8 +1,8 @@
 // The News app (scripts/h5-shell/NewsApp.jsx, NewsSettings.jsx) in real Chromium against a mocked /api/news (no network; docs/design/news.md):
 // - phone 390x844 (touch) and computer 1440x900: the link ?news=1 opens the app; the cached list shows, then a refresh is asked for; the failed feed is
-//   named; a source chip and "Unread only" filter; opening an article marks it read and shows it in a sandboxed frame whose script does not run; "Open
+//   named; a source (a column with counts on a computer, chips on a phone) and "Unread only" filter; a link-only item shows its link, discussion and points; opening an article marks it read and shows it in a sandboxed frame whose script does not run; "Open
 //   original" opens a new tab; "Mark all read" and its Undo; "Load more"; nothing is wider than the page.
-// - the settings page: the feeds with their switches, a switch takes effect at once, a removed feed comes back with Undo, adding a feed shows the
+// - "News settings" in the panel (the gear): the feeds with their switches, a switch takes effect at once, a removed feed comes back with Undo, adding a feed shows the
 //   server's refusal and then adds it.
 // H5_SHOT_DIR=<dir> saves screenshots (phones at 3x).
 const { chromium } = require('playwright');
@@ -56,7 +56,8 @@ async function openPage(browser, { wide = false, model, query = '?news=1' }) {
     if (pathname.startsWith('/api/news')) {
       model.calls.push(`${method} ${pathname} ${request.postData() || ''}`.trim());
       const shown = () => model.articles.filter(item => model.feeds.some(one => one.id === item.feed && one.enabled));
-      if (pathname === '/api/news/feeds' && method === 'GET') return json({ feeds: model.feeds });
+      const counted = () => model.feeds.map(one => ({ ...one, unread: model.articles.filter(item => item.feed === one.id && !item.read).length }));
+      if (pathname === '/api/news/feeds' && method === 'GET') return json({ feeds: counted() });
       if (pathname === '/api/news/feeds' && method === 'POST') {
         if (body().url.includes('bad')) return json({ error: 'NEWS_FEED_UNREADABLE', message: 'This address did not answer with an RSS or Atom feed' }, 422);
         model.feeds.push(feed('nf-ddddddd4', body().name || 'Delta'));
@@ -89,7 +90,8 @@ async function openPage(browser, { wide = false, model, query = '?news=1' }) {
         const found = model.articles.find(item => item.id === Number(article[1]));
         if (article[2]) { found.read = body().read; return json({ id: found.id, read: found.read }); }
         const html = found.id === 3 ? '' : '<p>Body of the article with a <a href="https://example.test/more">link</a>.</p><img src="x" onerror="window.parent.__pwned = 1">';
-        return json({ ...found, author: 'Ada Writer', html });
+        const link = found.id === 4 ? { comments: 'https://news.example/item?id=4', points: 141, count: 27 } : null;
+        return json({ ...found, author: 'Ada Writer', html: link ? '' : html, link });
       }
     }
     return json({ error: 'not mocked' }, 404);
@@ -118,6 +120,16 @@ async function run(browser, wide) {
   assert.ok(model.calls.includes('POST /api/news/refresh {"force":false}'), `${label}: a refresh is asked for`);
   assert.match(await page.locator('.h5-news-failed').textContent(), /Gamma/);
   assert.equal(await page.locator('.h5-news-row').first().getAttribute('data-unread'), 'true');
+  assert.equal(await page.locator('.h5-news-source-all .h5-news-count').textContent(), '60', `${label}: the unread of every source`);
+  assert.equal(await page.locator('.h5-news-source-chip[data-feed="nf-ccccccc3"] .h5-news-source-warning').count(), 1, `${label}: the failed source is marked`);
+  assert.match(await page.locator('.h5-news-failed').textContent(), /1 source could not be loaded: Gamma/);
+  const column = await page.locator('.h5-news-sources').boundingBox();
+  const list = await page.locator('.h5-news-left').boundingBox();
+  if (wide) assert.ok(column.width === 192 && list.width === 440 && column.x < list.x, 'three columns: sources, list, reader');
+  else assert.ok(column.height < 60 && column.y < (await page.locator('.h5-news-tools').boundingBox()).y, 'one row of chips over the tools');
+  await press(page.locator('#h5-news-retry'));
+  await page.getByText('Still could not be loaded').first().waitFor();
+  assert.ok(model.calls.includes('POST /api/news/refresh {"force":true}'));
   await assertFits(page, label);
   await shot(`${label}-list`);
 
@@ -147,7 +159,13 @@ async function run(browser, wide) {
   }
   await press(page.locator('.h5-news-row[data-id="3"]'));
   await page.locator('.h5-news-no-text').waitFor();
+  assert.equal(await page.locator('.h5-news-frame').count(), 0, 'no text: the title, the original and the link');
+  assert.equal(await page.locator('.h5-news-reading a[href="https://example.test/3"]').count(), 2);
   if (!wide) { await press(page.locator('.h5-news-reader-back')); await page.locator('#h5-news-reader').waitFor({ state: 'hidden' }); }
+  await press(page.locator('.h5-news-row[data-id="4"]'));
+  await page.locator('.h5-news-reading[data-id="4"] .h5-news-comments').waitFor();
+  assert.match(await page.locator('.h5-news-reading').textContent(), /This feed item is only a link.*Discussion.*141 points · 27 comments when fetched/);
+  if (!wide) { await settled(); await shot('phone-link-only'); await press(page.locator('.h5-news-reader-back')); await page.locator('#h5-news-reader').waitFor({ state: 'hidden' }); }
 
   // Mark all read and Undo.
   await press(page.locator('#h5-news-mark-all'));
@@ -161,8 +179,9 @@ async function run(browser, wide) {
   await press(page.locator('#h5-news-settings'));
   await page.locator('.h5-news-feed').first().waitFor();
   assert.equal(await page.locator('.h5-news-feed').count(), 3);
-  assert.match(await page.locator('.h5-news-feed-error').textContent(), /500/);
-  await press(page.locator('.h5-news-feed[data-feed="nf-aaaaaaa1"] .h5-switch-row'));
+  assert.match(await page.locator('.h5-news-feed-error').textContent(), /Last fetch: .*500/);
+  await settled();
+  await press(page.locator('.h5-news-feed[data-feed="nf-aaaaaaa1"] .h5-news-feed-switch'));
   await page.waitForFunction(() => !document.querySelector('.h5-news-feed[data-feed="nf-aaaaaaa1"] input').checked);
   assert.ok(model.calls.includes('PATCH /api/news/feeds/nf-aaaaaaa1 {"enabled":false}'));
   await press(page.locator('.h5-news-feed[data-feed="nf-bbbbbbb2"] .h5-news-feed-remove'));
@@ -177,6 +196,13 @@ async function run(browser, wide) {
   await page.waitForFunction(() => document.querySelectorAll('.h5-news-feed').length === 4);
   await settled();
   await shot(`${label}-settings`);
+  // Back to the news, which read the sources again; then the same part as the app's own page in Settings.
+  await press(page.locator('.h5-news-settings-back'));
+  await page.waitForFunction(() => !document.querySelector('.h5-news-settings') && document.querySelector('.h5-news-source-chip[data-feed="nf-ddddddd4"]') && !document.querySelector('.h5-news-source-chip[data-feed="nf-aaaaaaa1"]'));
+  await page.evaluate(() => { window.H5UI.actions.closeNews(); window.H5UI.actions.openSettings('app:news'); });
+  await page.locator('.h5-plugin-page .h5-news-feed').first().waitFor();
+  await settled();
+  await shot(`${label}-app-page`);
   assert.deepEqual(errors, [], `${label}: no page error`);
   await context.close();
 }

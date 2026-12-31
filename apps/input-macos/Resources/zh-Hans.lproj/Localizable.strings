@@ -57,3 +57,4 @@
 "This Mac was removed from T-Agent, so word sync turned off." = "这台 Mac 已从 T-Agent 移除，词库同步已关闭。";
 "T-Agent holds 16 devices already: remove one first." = "T-Agent 上已有 16 台设备：请先移除一台。";
 "Word sync did not work. Try again." = "词库同步没有成功，请重试。";
+"Click to switch, right-click for the menu" = "点击切换，右键点击打开菜单";

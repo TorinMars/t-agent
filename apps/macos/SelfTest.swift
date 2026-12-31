@@ -611,6 +611,17 @@ func runSelfTest() -> Never {
           && statusLabel(.app) == "T-Agent" && drawn[1].accessibilityDescription == "T-Agent, T-Input Chinese"
           && drawn[2].accessibilityDescription == "T-Agent, T-Input English")
 
+    check("menu: the tooltip says how to switch while a click switches", statusToolTip("Up", mark: .english, switches: true)
+          == "Up\nT-Input: English\nClick to switch, right-click for the menu" && statusToolTip("Up", mark: .app, switches: true) == "Up")
+    check("menu: a plain left click switches", statusClickCommand(.leftMouseDown, modifiers: [], toggle: "mode.pinyin") == "mode.pinyin"
+          && statusClickCommand(.leftMouseDown, modifiers: [.capsLock, .shift], toggle: "mode.english") == "mode.english")
+    check("menu: a right, Control- or Option-click and an accessibility press open the menu",
+          statusClickCommand(.rightMouseDown, modifiers: [], toggle: "mode.pinyin") == nil
+          && statusClickCommand(.leftMouseDown, modifiers: [.control], toggle: "mode.pinyin") == nil
+          && statusClickCommand(.leftMouseDown, modifiers: [.option], toggle: "mode.pinyin") == nil
+          && statusClickCommand(nil, modifiers: [], toggle: "mode.pinyin") == nil)
+    check("menu: with nothing to switch a click opens the menu", statusClickCommand(.leftMouseDown, modifiers: [], toggle: nil) == nil)
+
     // T-Input in the menu bar item.
     final class FakeLink {
         var posts: [(String, [String: Any])] = []
@@ -651,19 +662,21 @@ func runSelfTest() -> Never {
     link.start()
     check("input: the app asks for the state when it starts", fakeLink.posts.count == 1 && fakeLink.posts[0].0 == InputLink.queryName
           && inputMenuEntries(link.state).isEmpty)
-    check("input: another input source shows the app's icon", link.mark == .app)
+    check("input: another input source shows the app's icon", link.mark == .app && link.toggleCommand == nil)
     fakeLink.selected = true
     fakeLink.selectionChanged()
     check("input: T-Input selected before it said anything shows English, and the change is told", link.mark == .english && linkChanges == 1)
+    check("input: before T-Input said its state there is nothing to switch", link.toggleCommand == nil)
     fakeLink.selected = false
     linkChanges = 0
     fakeLink.say(inputJSON(pid: 501, inUse: true, label: "\u{4E2D}"))
     check("input: the state is answered with the app's process id", fakeLink.posts.last?.0 == InputLink.shownName
           && fakeLink.posts.last?.1[InputLink.pidKey] as? Int == 77)
     check("input: the mark an older T-Input sends is read past", link.state?.mode == "English" && linkChanges == 1)
-    check("input: the mode alone does not change the icon while another source is selected", link.mark == .app)
+    check("input: the mode alone does not change the icon while another source is selected", link.mark == .app && link.toggleCommand == nil)
     fakeLink.selected = true
     check("input: selected shows the checked mode", link.mark == .english)
+    check("input: in English a click asks for Chinese", link.toggleCommand == "mode.pinyin")
     let inputEntries = inputMenuEntries(link.state)
     check("input: a T-Input section with checked mode and command ids", inputEntries.map { $0.title } == ["T-Input", "Pinyin", "English", "Words"]
           && inputEntries[0].enabled == false && inputEntries[2].checked && !inputEntries[1].checked
@@ -678,6 +691,7 @@ func runSelfTest() -> Never {
           && fakeLink.posts.last?.1[InputLink.commandKey] as? String == "mode.pinyin" && fakeLink.yields == 1)
     fakeLink.say(inputJSON(pid: 501, inUse: false))
     check("input: the icon does not change when no text field is active", link.mark == .english)
+    check("input: a click switches without an active text field", link.toggleCommand == "mode.pinyin")
     check("input: not in use leaves no section", inputMenuEntries(link.state).isEmpty
           && fakeLink.posts.last?.0 == InputLink.shownName)
     fakeLink.say(inputJSON(pid: 501, inUse: true))
@@ -688,12 +702,12 @@ func runSelfTest() -> Never {
     fakeLink.say(String(repeating: " ", count: 70000) + inputJSON(pid: 501, inUse: true))
     check("input: a broken, oversized or ownerless state is ignored", fakeLink.posts.count == postsBefore && link.state?.pid == 501)
     fakeLink.say(inputJSON(pid: 502, inUse: true, english: false))
-    check("input: Chinese shows once T-Input says it", link.mark == .chinese)
+    check("input: Chinese shows once T-Input says it", link.mark == .chinese && link.toggleCommand == "mode.english")
     fakeLink.watched[501]?()
     check("input: the late end of an earlier T-Input changes nothing", link.state?.pid == 502)
     fakeLink.watched[502]?()
     check("input: T-Input ending removes the section", link.state == nil && inputMenuEntries(link.state).isEmpty)
-    check("input: a T-Input that ended is shown in English, as a new one starts", link.mark == .english)
+    check("input: a T-Input that ended is shown in English, as a new one starts", link.mark == .english && link.toggleCommand == nil)
 
     // Main menu.
     final class MenuTarget: NSObject, MainMenuActions {

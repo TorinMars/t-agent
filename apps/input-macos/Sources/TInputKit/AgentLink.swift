@@ -97,3 +97,11 @@ public struct MergeState: Equatable {
         if appPid == pid { appPid = nil }
     }
 }
+
+/// A click on T-Input's own menu bar item, the same as on T-Agent.app's icon (`statusClickCommand` in StatusMenu.swift).
+public enum ItemClick {
+    /// A plain left click changes the mode; a right, Control- or Option-click and a press that is no click open the menu.
+    public static func switchesMode(leftButton: Bool, control: Bool, option: Bool, command: Bool) -> Bool {
+        leftButton && !control && !option && !command
+    }
+}

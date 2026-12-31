@@ -179,32 +179,60 @@ func statusLabel(_ mark: MenuBarMark) -> String {
     }
 }
 
-/// The tooltip: the service's status, and the mode in words while T-Input is selected.
-func statusToolTip(_ status: String, mark: MenuBarMark) -> String {
+/// The tooltip: the service's status, and the mode in words while T-Input is selected. `switches`: a click changes the mode.
+func statusToolTip(_ status: String, mark: MenuBarMark, switches: Bool = false) -> String {
+    let hint = switches ? "\nClick to switch, right-click for the menu" : ""
     switch mark {
     case .app: return status
-    case .chinese: return status + "\nT-Input: Chinese"
-    case .english: return status + "\nT-Input: English"
+    case .chinese: return status + "\nT-Input: Chinese" + hint
+    case .english: return status + "\nT-Input: English" + hint
     }
 }
 
-/// The NSStatusItem; its menu is rebuilt from `entries()` each time it opens.
+/// What a click on the icon sends: `toggle`, the command that changes T-Input's mode (nil while there is nothing to switch),
+/// for a plain left click. Nil opens the menu: a right, Control- or Option-click, and a press that is no mouse click
+/// (accessibility).
+func statusClickCommand(_ type: NSEvent.EventType?, modifiers: NSEvent.ModifierFlags, toggle: String?) -> String? {
+    guard type == .leftMouseDown, modifiers.isDisjoint(with: [.control, .option, .command]) else { return nil }
+    return toggle
+}
+
+/// The NSStatusItem. It has no menu of its own, so that a click reaches `clicked`; the menu is attached only while it is
+/// open, and rebuilt from `entries()` each time.
 final class StatusMenuController: NSObject, NSMenuDelegate {
     let item: NSStatusItem
     let menu = NSMenu()
     var entries: () -> [MenuEntry]
     var perform: (MenuCommand) -> Void
+    /// Asked at every click: the command that changes T-Input's mode, nil while a click opens the menu.
+    var toggle: () -> String?
 
-    init(entries: @escaping () -> [MenuEntry], perform: @escaping (MenuCommand) -> Void) {
+    init(entries: @escaping () -> [MenuEntry], perform: @escaping (MenuCommand) -> Void,
+         toggle: @escaping () -> String? = { nil }) {
         self.entries = entries
         self.perform = perform
+        self.toggle = toggle
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
         item.button?.image = statusItemImage()
         item.button?.toolTip = "T-Agent"
         menu.autoenablesItems = false
         menu.delegate = self
+        item.button?.target = self
+        item.button?.action = #selector(clicked(_:))
+        item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
+    }
+
+    @objc func clicked(_ sender: Any?) {
+        let event = NSApp.currentEvent
+        if let command = statusClickCommand(event?.type, modifiers: event?.modifierFlags ?? [], toggle: toggle()) {
+            perform(.input(command))
+            return
+        }
+        // With a menu attached, the press opens it as a menu bar menu (highlight and position); it returns once closed.
         item.menu = menu
+        item.button?.performClick(nil)
+        item.menu = nil
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -215,7 +243,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     /// The icon alone, always of the same size: never any text beside it.
     func show(_ mark: MenuBarMark, status: String) {
         item.button?.image = statusItemImage(mark)
-        item.button?.toolTip = statusToolTip(status, mark: mark)
+        item.button?.toolTip = statusToolTip(status, mark: mark, switches: toggle() != nil)
         item.button?.setAccessibilityLabel(statusLabel(mark))
     }
 

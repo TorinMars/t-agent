@@ -126,7 +126,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MainMenuActions, NSMen
             return statusMenuEntries(self.monitor.state, config: self.monitor.config, autoStart: self.preferences.startServiceOnLaunch,
                                      screenshot: self.snipTools.map { snipMenuEntries($0.controller.menuState) } ?? [],
                                      input: inputMenuEntries(self.inputLink?.state))
-        }, perform: { [weak self] command in self?.perform(command) })
+        }, perform: { [weak self] command in self?.perform(command) },
+           toggle: { [weak self] in self?.inputLink?.toggleCommand })
         let inputLink = InputLink(transport: liveInputTransport())
         self.inputLink = inputLink
         inputLink.onChange = { [weak self] in self?.showStatusItem() }

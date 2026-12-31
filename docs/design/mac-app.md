@@ -50,7 +50,7 @@ Only one check is pending at a time, and the answer to an older check is dropped
 - Web addresses: one item per address of app.json (`label: url`). A click copies the URL, and with Option held the item becomes "Open <label> in Browser" (an alternate item). The list comes from app.json `addresses`, read defensively: only `kind` local / lan / remote with an http(s) URL that has a host and no user or password. A missing label becomes This Mac / Local network / Remote. The list is sorted local, lan, remote, without repeats, at most 12, and is the server's own address when empty.
 - Start (only while not running; without a supervisor it explains how), Restart and Stop (only while running under PM2 or launchd). None of them is enabled while a command runs.
 - Start T-Agent when the app opens (a checkbox), and Quit T-Agent app.
-- T-Input: while it is the selected input source the icon shows its mode (U+4E2D or "A" in the same square, never text beside it; "The mode in the menu bar" in [input.md](input.md)), and while it is in use the menu has a "T-Input" section under the status lines (`InputLink.swift`; "One menu bar item with T-Agent.app" in [input.md](input.md)).
+- T-Input: while it is the selected input source the icon shows its mode (U+4E2D or "A" in the same square, never text beside it; "The mode in the menu bar" in [input.md](input.md)), a left click then switches the mode and a right, Control- or Option-click opens the menu, and while it is in use the menu has a "T-Input" section under the status lines (`InputLink.swift`; "One menu bar item with T-Agent.app" in [input.md](input.md)).
 
 **Service control.** By `supervisor` of app.json (`serviceCommand`):
 

@@ -914,6 +914,9 @@ const chatAdapter = {
     let mcpServers = null;
     try { settings = env.TA_CLAUDE_SETTINGS ? JSON.parse(env.TA_CLAUDE_SETTINGS) : null; } catch { settings = null; }
     try { mcpServers = env.TA_MCP_CONFIG ? JSON.parse(env.TA_MCP_CONFIG).mcpServers : null; } catch { mcpServers = null; }
+    // The T-Attention steward's own commands run unasked, whether its folder is trusted or not (services/attention-steward.js).
+    const allow = require('../services/attention-steward').getAttentionSteward().allowRules(Number(taskId), id);
+    if (allow.length) settings = { ...settings, permissions: { ...settings?.permissions, allow: [...(settings?.permissions?.allow || []), ...allow] } };
     // The level of a provider's chat is the person's choice: this variable would override it (terminals keep it).
     if (backend) {
       delete env.CLAUDE_CODE_EFFORT_LEVEL;

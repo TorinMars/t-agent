@@ -127,6 +127,39 @@ test("the server's own host: its adapter, process limit, timers and the transcri
   });
 });
 
+test("the steward's chat session starts with its allow rules; another session, or a steward of another engine, does not", async () => {
+  const rules = require('../lib/steward-rules');
+  const own = newChat();
+  const other = newChat();
+  const instance = require('../services/engine-identity').getEngineIdentity().engine_id;
+  const store = at => db.prepare("INSERT OR REPLACE INTO system_state (key, value, updated_at) VALUES ('attention_steward_v1', ?, CURRENT_TIMESTAMP)")
+    .run(JSON.stringify({ session: { instance: at, task: task.id, terminal: own }, enabled: false, at: 1, by: at }));
+  // With a hook endpoint the launch has settings of its own (the activity hooks), which the rules join.
+  terminal.setHookEndpoint('http://127.0.0.1:4567/hooks/terminal-activity');
+  const before = terminal.chatAdapter.prepare(task.id, own).settings;
+  assert.ok(before.hooks);
+  const asked = before.permissions?.allow || [];
+  try {
+    store(instance);
+    const settings = terminal.chatAdapter.prepare(task.id, own).settings;
+    assert.deepEqual(settings.permissions.allow, [...asked, ...rules.allowRules()]);
+    assert.deepEqual(settings.hooks, before.hooks);
+    assert.deepEqual(terminal.chatAdapter.prepare(task.id, other).settings?.permissions?.allow || [], asked);
+    await withFakeModule(async sdk => {
+      const host = chat.createClaudeChatHost({ adapter: terminal.chatAdapter });
+      host.submit(task.id, own, { id: 'a', text: 'hi' });
+      await until(() => sdk.queries.length, 'the query');
+      assert.deepEqual(sdk.last().options.settings.permissions.allow, [...asked, ...rules.allowRules()]);
+      host.dispose();
+    });
+    store('another-engine');
+    assert.deepEqual(terminal.chatAdapter.prepare(task.id, own).settings?.permissions?.allow || [], asked);
+  } finally {
+    db.prepare("DELETE FROM system_state WHERE key = 'attention_steward_v1'").run();
+    terminal.setHookEndpoint(null);
+  }
+});
+
 test('the default spawn of a root service starts the given command with the three pipes', async () => {
   if (process.platform === 'win32') return;
   await withFakeModule(async sdk => {

@@ -165,6 +165,7 @@
 | Compare (the history panel, a row's "Compare with latest", the slider's divider grip) | swap | 4767044 | `swap` in `Icons.jsx` (the path of `cycleSessions`), 18-20px |
 | Restore this version, Back to latest | undo | 4765837 | `undo` in `Icons.jsx`, 16-20px |
 | The marks of a compared screen: added, removed, changed (the word is always shown too; unchanged has no icon) | plus / minus-square / edit | 7834345 / 4765972 / 4766959 | `add`, `minusSquare`, `edit` in `Icons.jsx`, 16px |
+| News destination and app tile (`#h5-nav-news`) | profile (Ant Design's ProfileOutlined, from `@ant-design/icons-svg`; iconfont.cn id not looked up) | — | `news` in `Icons.jsx`, a card with three bulleted lines; the open book of ReadOutlined is Learn |
 | Learn destination (navigation rail `#h5-nav-learn`) | read | 4766888 | `learn` in `Icons.jsx`, 24px: an open book |
 | Hear it, Play (the Learn page) | sound | 4766907 | `learnSound` in `learn-icons.mjs`, 20px in a text button, 22px as the icon-only "Hear it" of a phone |
 | Stop, Play slowly (the audio row of a Learn practice card on a phone) | pause-circle with a square in place of its bars (the collection has no stop-circle) / dashboard (Ant Design's PauseCircleOutlined / DashboardOutlined; iconfont.cn ids not looked up) | — | `learnStop` / `learnSlow` in `learn-icons.mjs`, 22px icon buttons |

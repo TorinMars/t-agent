@@ -55,6 +55,7 @@ if (storedSchema > 0 && storedSchema < codeSchema) {
 // Schema 23: learn_cards.parts and tip (the parts and the spelling tip of a word that keeps slipping), the same way.
 // Schema 25: learn_cards.context_zh and context_source (an example sentence of a word's own), the same way.
 // Schema 35: the tables learn_checks and learn_sentence_chats (English learning mode), the same way.
+// Schema 36: the tables news_feeds and news_articles of the news reader (services/news.js), the same way.
 const fsrsReplay = require('../services/learn-sync-store').ensureSyncSchema(db);
 if (fsrsReplay && fsrsReplay.replayed) {
   console.log(`Database: the review state of ${fsrsReplay.replayed} learning cards was replayed with FSRS-6 (${fsrsReplay.earlier} due earlier, ${fsrsReplay.later} later, ${fsrsReplay.skipped} kept)`);

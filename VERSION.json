@@ -1,7 +1,7 @@
 {
   "app_version": "2.419.2",
   "api_version": 1,
-  "schema_version": 35,
+  "schema_version": 36,
   "min_remote_api_version": 1,
   "max_remote_api_version": 1,
   "published_at": "2026-12-31T06:48:50.593Z",

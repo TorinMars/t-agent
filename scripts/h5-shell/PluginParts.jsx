@@ -10,6 +10,7 @@ import { BrowserExtSection } from './BrowserExtSettings.jsx';
 import { BrowserAppDefaultSection, BrowserAppProfileSection, BrowserAppRemoteSection, BrowserAppSection } from './BrowserAppSettings.jsx';
 import { TaskPage } from './NotifyRules.jsx';
 import { MailSection } from './MailSettings.jsx';
+import { NewsFeedsSection } from './NewsSettings.jsx';
 import { EngineProxySection } from './EngineProxy.jsx';
 import { MeshSection } from './MeshApp.jsx';
 import { ClipboardDevices } from './ClipboardApp.jsx';
@@ -45,6 +46,7 @@ export function Part({ part, entry, ctx, onOpen }) {
     case 'notifier-plugins': return <TaskPage ctx={ctx} onOpen={onOpen} />;
     case 'notify-rules': case 'attention-calm': case 'attention-summary': case 'attention-guide': case 'attention-start': return null;
     case 'mail-accounts': return <InTab part={part}><MailSection ui={ui} opened={opened} /></InTab>;
+    case 'news-feeds': return <NewsFeedsSection ui={ui} opened={opened} />;
     case 'engine-proxy': return <EngineProxySection ui={ui} active={Boolean(opened)} />;
     case 'clipboard': return <ClipboardDevices ui={ui} active={Boolean(opened)} />;
     case 'editor': return <EditorSettings />;

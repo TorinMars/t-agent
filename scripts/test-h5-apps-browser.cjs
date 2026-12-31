@@ -23,7 +23,7 @@ const TASKS = [{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fi
 const TERMINALS = { 1: [{ terminal_id: 'c1', title: 'Claude: login fix', agent: 'claude' }], 2: [{ terminal_id: 'd1', title: 'Docs shell' }] };
 const WEB_APPS = [
   ['maps', 'Mind maps', 'Outline notes and plans', 'mindmap', true], ['protos', 'Prototypes', 'Screens an agent drew for you to review', 'prototypes', true], ['learn', 'Learn', 'Listen, coach, mistakes and progress for English', 'learn', true],
-  ['mail', 'Mail', 'Read your mailboxes; agents read them with tcli mail', 'mail', true], ['browser', 'Browser', 'Chrome for agent sessions, and T-Browser on Android', 'globe', false],
+  ['mail', 'Mail', 'Read your mailboxes; agents read them with tcli mail', 'mail', true], ['news', 'News', 'Read your news feeds', 'news', true], ['browser', 'Browser', 'Chrome for agent sessions, and T-Browser on Android', 'globe', false],
   ['usage-time', 'Usage time', 'Where your time goes', 'clockCircle', false], ['memories', 'Memories', 'Notes to remember and the weekly digest', 'designDoc', false],
   ['engine-proxy', 'Engine proxy', 'Send this engine\u2019s traffic and its terminals through a proxy', 'desktop', true],
 ];
@@ -219,7 +219,7 @@ async function phoneChecks(browser, reduced) {
   assert.ok(sheet.width >= 389 && Math.abs(sheet.y - 844 * 0.4) < 4, `a bottom sheet at half height: ${JSON.stringify(sheet)}`);
   assert.equal(await page.locator('#h5-all-apps [data-sheet-body]').getAttribute('data-stop'), 'half');
   assert.equal((await page.locator('#h5-all-apps-title').textContent()).trim(), 'All apps');
-  assert.deepEqual(await tileIds(page), ['maps', 'protos', 'learn', 'mail', 'browser', 'memories', 'engine-proxy', 'editor'], 'the apps that are on, no core entry; Usage time is off');
+  assert.deepEqual(await tileIds(page), ['maps', 'protos', 'learn', 'mail', 'news', 'browser', 'memories', 'engine-proxy', 'editor'], 'the apps that are on, no core entry; Usage time is off');
   assert.ok(await page.locator('#h5-all-apps-add').isVisible(), 'the Add or manage tile');
   assert.deepEqual(await pinnedIds(page), ['learn']);
   assert.equal((await page.locator('#h5-all-apps-hint').textContent()).trim(), 'Pinned apps are first on the rail');

@@ -114,6 +114,8 @@ export const MemoriesScreen = screen(() => import('./screen-memories.jsx'), 'Mem
 export const EngineProxyScreen = screen(() => import('./screen-engine-proxy.jsx'), 'EngineProxyPage', state => isApp(state, 'engine-proxy'), ui => ui.actions.closeEngineProxy && ui.actions.closeEngineProxy());
 // The Shared clipboard app (ClipboardApp.jsx): the history and the device switches, a dialog opened from All apps or the search and command bar.
 export const ClipboardScreen = screen(() => import('./screen-clipboard.jsx'), 'ClipboardPage', state => isApp(state, 'clipboard'), ui => ui.actions.closeClipboard && ui.actions.closeClipboard());
+// The News app (NewsApp.jsx): the feeds' articles and the reader, opened from All apps, the search and command bar, a pin or the link /h5?news=1.
+export const NewsScreen = screen(() => import('./screen-news.jsx'), 'NewsPage', state => isApp(state, 'news'), ui => ui.actions.closeNews && ui.actions.closeNews());
 // The Editor app (EditorApp.jsx, with CodeMirror): the files of the shown session's folder.
 export const EditorScreen = screen(() => import('./screen-editor.jsx'), 'EditorPage', state => isApp(state, 'editor'), ui => ui.actions.closeEditor && ui.actions.closeEditor());
 // The Private network app (MeshApp.jsx): the member of this engine in the mesh, a dialog opened from All apps or the search and command bar.

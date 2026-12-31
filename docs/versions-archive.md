@@ -558,3 +558,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.410.1 T-Input: tap shift twice for caps lock, shift works in Chinese mode, and a comma key sits beside the space bar.
 > v2.410.2 Mac: the one menu bar icon shows T, Chinese or A for the input mode; the mark under the cursor is removed
 > v2.410.3 Chat accepts pictures up to 20 MB and scales large ones down before they reach Claude
+> v2.410.4 New icons for T-Agent and the phone browser

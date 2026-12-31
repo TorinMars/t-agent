@@ -555,3 +555,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.409.1 T-Input voice tries every address of the speech service and says why a connection failed
 > v2.409.2 Mac: the Chinese or English mark leaves the menu bar and shows briefly under the text cursor
 > v2.410.0 The phone's VPN resolves system DNS names, and records recent connections you can search and turn into your own routing rules
+> v2.410.1 T-Input: tap shift twice for caps lock, shift works in Chinese mode, and a comma key sits beside the space bar.

@@ -20,6 +20,11 @@ const COMPUTER = { width: 1440, height: 900 };
 const ENGINE = { instance_id: 'inst-t01', name: 'T01' };
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
+// "Nov 25" this year, "Dec 30, 2026" for a day of another year: the year is expected only then.
+const dayPattern = at => {
+  const year = new Date(at).getFullYear();
+  return `[A-Z][a-z]{2} \\d+${year === new Date().getFullYear() ? '' : `, ${year}`}`;
+};
 
 const STEPS = [
   { id: 's1', do: 'go', url: 'https://acme.example/reports' },
@@ -184,7 +189,8 @@ const rowTexts = page => page.locator('.h5-workflow-row').evaluateAll(rows => ro
         ['Download last month’s invoices', 'billing.example· 7 steps · 2 inputs', 'Not run yet', 'default'],
       ], `${label}: the rows`);
       assert.match(rows[0].when, /^(Today|Yesterday) \d\d:\d\d · T01$/);
-      assert.match(rows[1].when, /^Yesterday \d\d:\d\d · T01$|^[A-Z][a-z]{2} \d+ \d\d:\d\d · T01$/);
+      const stoppedAt = await page.evaluate(() => window.wf.runs.wf_bbbbbbbbbb[0].started_at);
+      assert.match(rows[1].when, new RegExp(`^(Yesterday|${dayPattern(stoppedAt)}) \\d\\d:\\d\\d · T01$`));
       assert.equal(rows[2].when, '', 'a workflow never run has no time');
       assert.equal(await page.locator('#h5-browser-workflows-new').textContent(), 'New from a recording');
       assert.equal((await apiCalls(page)).filter(call => call.method === 'GET' && call.url === '/api/browser-workflows').length, 1);
@@ -229,7 +235,8 @@ const rowTexts = page => page.locator('.h5-workflow-row').evaluateAll(rows => ro
       assert.equal(await page.inputValue('#h5-workflow-input-search'), 'Q3 revenue');
       assert.equal(await page.inputValue('#h5-workflow-input-period'), 'Last week');
       const meta = await page.locator('.h5-workflow-meta').textContent();
-      assert.match(meta, /^acme\.example · made from a recording on T01, [A-Z][a-z]{2} \d+$/, label);
+      const recordedAt = await page.evaluate(() => window.wf.docs.wf_aaaaaaaaaa.source.at);
+      assert.match(meta, new RegExp(`^acme\\.example · made from a recording on T01, ${dayPattern(recordedAt)}$`), label);
       const steps = await page.locator('.h5-workflow-step').allTextContents();
       assert.equal(steps.length, 7);
       assert.equal(steps[1], '2Type {search} into “Search reports”');
@@ -465,9 +472,9 @@ const rowTexts = page => page.locator('.h5-workflow-row').evaluateAll(rows => ro
       const wanted = await zh('Done', 'Stopped at step 4', 'Not run yet');
       assert.deepEqual(rows.map(row => row.chip), wanted);
       assert.ok(wanted.every(text => /[^\x00-\x7f]/.test(text)), 'the chips are Chinese');
-      const [steps7, inputs2, today] = await zh('steps', 'inputs', 'Today');
+      const [steps7, inputs2, today, yesterday] = await zh('steps', 'inputs', 'Today', 'Yesterday');
       assert.ok(rows[0].counts.endsWith(`7 ${steps7} · 2 ${inputs2}`), rows[0].counts);
-      assert.ok(rows[0].when.startsWith(`${today} `) && rows[0].when.endsWith(' · T01'), rows[0].when);
+      assert.ok([today, yesterday].some(day => rows[0].when.startsWith(`${day} `)) && rows[0].when.endsWith(' · T01'), rows[0].when); // ten minutes ago: yesterday just after midnight
       assert.equal(await page.locator('#h5-sec-browser-workflows-title').textContent(), (await zh('Browser workflows'))[0]);
       await page.locator('.h5-workflow-row .h5-workflow-open').first().click();
       await page.locator('#h5-workflow-name').waitFor();

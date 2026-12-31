@@ -7,7 +7,7 @@ import { t, tfill } from './common.jsx';
 import { CHIP, placeChip } from './study-layout.mjs';
 import { chipWords, ringOf } from './study-auto.mjs';
 import { progress } from './study-round-model.mjs';
-import { LAYER } from './theme.mjs';
+import { LAYER, PRESS } from './theme.mjs';
 
 const RING_R = 14.25;
 const RING_LENGTH = 2 * Math.PI * RING_R;
@@ -74,6 +74,7 @@ export function StudyChip({ session }) {
         pl: '30px', pr: '14px', py: 0, borderRadius: `${theme.notices.radius.capsule}px`, color: 'text.primary', textAlign: 'left', cursor: 'pointer', font: 'inherit',
         bgcolor: theme.notices.surface, backdropFilter: theme.notices.blur, WebkitBackdropFilter: theme.notices.blur, border: `1px solid ${theme.notices.border}`, boxShadow: theme.notices.shadow,
         WebkitTapHighlightColor: 'transparent', touchAction: 'manipulation', maxWidth: 'calc(100vw - 16px)',
+        ...PRESS,
         '& b': { display: 'block', ...theme.typography.body2, fontWeight: 500, lineHeight: '16px' },
         '& small': { display: 'block', ...theme.typography.caption, lineHeight: '14px', color: theme.palette.text.secondary },
         '& i': { position: 'absolute', left: 12, top: 17, width: 8, height: 8, borderRadius: 4, bgcolor: DOT[words.dot] ? theme.palette[DOT[words.dot].split('.')[0]].main : 'text.disabled' },

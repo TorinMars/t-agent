@@ -13,7 +13,7 @@ import { groupInfo } from './settings-target.mjs';
 import { groupHolds } from './settings-tabs.mjs';
 import { PageId, PageScope } from './page-scope.mjs';
 import { registerCard } from './unsaved-cards.mjs';
-import { dense } from './theme.mjs';
+import { dense, PRESS } from './theme.mjs';
 import { screenDialog } from './screen-dialog.mjs';
 import { failureText } from './failure-text.mjs';
 
@@ -96,7 +96,7 @@ export function SwitchRow({ id, inputId, inputClassName, inputLabel, label, seco
   return (
     <Box
       component="label" id={id} className={['h5-switch-row', className].filter(Boolean).join(' ')} {...rest}
-      sx={{ display: 'flex', alignItems: 'center', gap: 2, minHeight: 48, ...dense({ minHeight: 36 }), minWidth: 0, cursor: disabled ? 'default' : 'pointer', ...sx }}
+      sx={{ display: 'flex', alignItems: 'center', gap: 2, minHeight: 48, ...dense({ minHeight: 36 }), minWidth: 0, cursor: disabled ? 'default' : 'pointer', ...PRESS, ...sx }}
     >
       <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.25, py: 0.5, ...dense({ gap: 0, paddingTop: 0, paddingBottom: 0 }) }}>
         <Typography component="span" variant="body1" className="h5-switch-label" color={disabled ? 'text.disabled' : 'text.primary'} sx={{ overflowWrap: 'anywhere' }}>{label}</Typography>

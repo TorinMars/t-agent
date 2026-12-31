@@ -3,6 +3,7 @@ import Box from '@mui/material/Box';
 import { alpha } from '@mui/material/styles';
 import { t } from './common.jsx';
 import { badgeOf } from './agent-backend.mjs';
+import { PRESS } from './theme.mjs';
 
 // The small blue tag of a Claude session that runs on another backend ("DeepSeek", "GLM"; "Tags" in docs/design/agent-backends.md). It is a tag of the
 // terminal, not a state: it stays after a restart and a resume, and a session on Official has none. It sits after the engine tag in the session header, the
@@ -31,6 +32,7 @@ export const BackendBadge = React.memo(function BackendBadge({ backend, onClick,
           '&::before': { content: '""', position: 'absolute', top: '50%', left: '50%', width: 'max(100%, 44px)', height: 44, transform: 'translate(-50%, -50%)' },
           '@media (hover: hover)': { '&:hover': { bgcolor: alpha(theme.palette.info.main, 0.28) } },
           '&:focus-visible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: 1 },
+          ...PRESS,
         } : null),
       }), ...(Array.isArray(sx) ? sx : sx ? [sx] : [])]}
     >

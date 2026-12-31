@@ -8,6 +8,7 @@
 // menu, the task menu and the session header posts the note with engine-neutral ids. No task, session or device name appears in a beat.
 // H5_SHOT_DIR=<dir> saves screenshots (computer 1440x900, phone 390x844 at 3x).
 const { chromium } = require('playwright');
+const { held } = require('./h5-press-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -269,6 +270,10 @@ async function checkTime(page, server, { touch, wide }) {
   await press(page, touch, page.locator('#h5-usage-days-table'));
   const row = await page.locator('.h5-usage-day-row').nth(3).locator('td').allTextContents();
   assert.deepEqual(row, ['Sat 11-21', '5 h 06 min', '30 min', '36 min']);
+  // A held press tints the day's row until release.
+  const day = await held(page, page.locator('.h5-usage-day-row').nth(3), `day-row-${wide ? 'computer' : 'phone'}`);
+  assert.match(day.down, /linear-gradient/, 'a day row tints while held');
+  assert.equal(day.up, 'none');
   // A day opens its sessions in place.
   await press(page, touch, page.locator('.h5-usage-day-row').nth(6).locator('button'));
   await page.locator('#h5-usage-day-sessions .h5-usage-session').first().waitFor({ state: 'visible' });

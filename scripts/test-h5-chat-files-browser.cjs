@@ -3,6 +3,7 @@
 // real files through the /api/fs router: the thumbnail frames, the row's height, a web picture only after its tap, the viewer and the file chips, at
 // 390px (touch) and 1440px. SCREENSHOTS=<folder> writes pictures.
 const assert = require('node:assert/strict');
+const { held: holdPress } = require('./h5-press-helper.cjs');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -174,6 +175,10 @@ async function check(browser, base, wide) {
   });
   assert.ok(Math.abs(lines.height - lines.bare) < 0.5 && lines.height % lines.line < 0.5, JSON.stringify(lines));
   assert.ok(Math.abs(await rowHeight() - tall) < 1, 'the row did not change its height');
+  // A held press tints the link's text until release.
+  const pressedLink = await holdPress(page, link, `filelink-${wide ? 'computer' : 'phone'}`);
+  assert.match(pressedLink.down, /linear-gradient/, 'a file link tints while held');
+  assert.equal(pressedLink.up, 'none');
   // The web picture: nothing left the page yet.
   assert.deepEqual(web, []);
   assert.equal(await answer.locator('.h5-chat-web').textContent(), 'Show picture from pictures.example.com');

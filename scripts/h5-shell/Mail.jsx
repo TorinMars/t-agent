@@ -18,7 +18,7 @@ import { LayerSub, TopLayer } from './TopLayer.jsx';
 import { Icon } from './Icons.jsx';
 import './mail-icons.mjs';
 import { DENSE_FIELD, POINTER } from './dense-rows.mjs';
-import { TOUCH } from './theme.mjs';
+import { TOUCH, PRESS } from './theme.mjs';
 import { READ_AFTER_MS, appendPage, dateGroup, fullTime, listQuery, markAllBody, neighbour, personText, senderOf, sizeText, timeLabel, withKept, withUnread, withoutMessage } from './mail-model.mjs';
 import { appTarget, clearAppTarget, isApp } from './store.mjs';
 import { useDocumentKey } from './document-key.mjs';
@@ -184,7 +184,7 @@ function Reading({ summary, detail, images, onImages, onToggleRead, onArchive, b
                 <Pill
                   key={item.index} component="a" className="h5-mail-attachment" href={`/api/mail/messages/${encodeURIComponent(view.id)}/attachments/${item.index}`} download={item.filename}
                   label={<><Icon name="attachment" size={14} /><span translate="no" style={{ marginLeft: 4, overflowWrap: 'anywhere' }}>{`${item.filename} (${sizeText(item.size)})`}</span></>}
-                  sx={{ textDecoration: 'none', height: 'auto', minHeight: 24, py: 0.25, whiteSpace: 'normal', [TOUCH]: { minHeight: 44 } }}
+                  sx={{ textDecoration: 'none', height: 'auto', minHeight: 24, py: 0.25, whiteSpace: 'normal', [TOUCH]: { minHeight: 44 }, ...PRESS }}
                 />
               ))}
             </Box>

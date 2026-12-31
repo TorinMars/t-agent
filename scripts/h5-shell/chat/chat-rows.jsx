@@ -14,7 +14,7 @@ import Popper from '@mui/material/Popper';
 import { keep, named, t, tfill } from '../common.jsx';
 import { stepOf } from '../attention-browser-requests.mjs';
 import { Icon } from '../Icons.jsx';
-import { CHAT_SIZE, CHAT_TEXT, SIDE_BY_SIDE, TOUCH } from '../theme.mjs';
+import { CHAT_SIZE, CHAT_TEXT, SIDE_BY_SIDE, TOUCH, PRESS } from '../theme.mjs';
 import { PREVIEW_LINES, agentType, clip, clockTime, duration, money, relativePath, resultNote, stepsSpan, tokens, toolDetail, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
 import { copyText, renderChatMarkdown, splitAddresses, useMarkdown } from './chat-markdown.mjs';
 import { Since } from './Since.jsx';
@@ -74,7 +74,9 @@ export const MARKDOWN_SX = theme => ({
   '& ul, & ol': { pl: 2 }, '& ol': { pl: 2.75 }, '& li': { my: 0.25 }, '& li > p': { my: 0 }, '& li::marker': { color: theme.palette.text.disabled },
   '& a': { color: theme.palette.primary.main },
   // A file link in a sentence (no `href`). To touch, its padding makes the tap area taller and leaves the line's height alone.
-  '& a.h5-chat-filelink': { cursor: 'pointer', textDecoration: 'underline', borderRadius: '2px', '&:focus-visible': { outline: `2px solid ${theme.palette.primary.main}` }, [TOUCH]: { py: '6px' } },
+  '& a.h5-chat-filelink': { cursor: 'pointer', textDecoration: 'underline', borderRadius: '2px', '&:focus-visible': { outline: `2px solid ${theme.palette.primary.main}` }, [TOUCH]: { py: '6px' },
+    backgroundClip: 'content-box', ...PRESS, // a press tints the text, not the taller tap area
+  },
   '& blockquote': { mx: 0, pl: 1.5, borderLeft: 2, borderColor: 'divider', color: 'text.secondary' },
   '& hr': { border: 0, borderTop: 1, borderColor: 'divider', my: 1.5 },
   // Inline code: a monospace face reads larger than the page's font at one size, so it is 12px in the text, and relative in a heading.
@@ -99,6 +101,7 @@ export const MARKDOWN_SX = theme => ({
   '& .h5-chat-copy': {
     border: 0, borderRadius: '8px', px: 1.25, minHeight: 28, cursor: 'pointer', color: 'text.secondary', bgcolor: 'transparent', font: 'inherit', ...theme.typography.caption,
     '@media (hover: hover)': { '&:hover': { bgcolor: theme.palette.action.hover } }, [TOUCH]: { minHeight: 44, minWidth: 44 },
+    ...PRESS,
   },
   '& :is(.hljs-comment, .hljs-quote)': { color: '#a0afc4', fontStyle: 'italic' },
   '& :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal)': { color: '#c5a5ff' },

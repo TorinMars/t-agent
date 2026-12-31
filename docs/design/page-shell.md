@@ -41,7 +41,10 @@ The browser's own tap highlight is off for the whole page: `html { -webkit-tap-h
 
 - **Cause.** Chromium on Android draws its highlight over the largest enclosing box whose computed cursor is a pointer, and iOS Safari over a box that has a click handler (React puts an empty `onclick` on every element with `onClick`). So with reading help on, a tap on one word of a Claude reply flashed the whole text block. MUI's ButtonBase turns the highlight off for itself; hand-made tappable boxes do not.
 - **Rule.** A control shows MUI's ripple or a state of its own. The highlight is never brought back for one element.
+- **The pressed state** (the owner's decision, 2026-12-31). A hand-made control (a button, row, chip, tag, tile or link that is not built on MUI's ButtonBase and has no pressed state of its own) gets the shared `PRESS` of `scripts/h5-shell/theme.mjs`: while it is held, `palette.action.focus` (white at 12%, MD2's pressed overlay) lies over what it shows, as a background image, so its own background colour stays under it. It holds for a finger and a mouse, has no transition, and a disabled button or a row whose input is disabled does not tint. No control picks a colour of its own for this.
+- **Content never tints**: a Claude reply and its text, the person's own message, folded text that opens on a tap, text that turns into a field, scrims and dim layers.
 - Tests: `test/tap-highlight.test.js` (the rule, and no other value in the page's sources) and `scripts/test-h5-chat-reading-help-browser.cjs` (the computed value of every element).
+- `test/press-state.test.js` holds the table of every pointer cursor under `scripts/h5-shell` and how a press on it shows; a new one fails the test until it is added. The held state is checked in the browser scripts of the chat, chat files, settings, agent skills and usage time (`scripts/h5-press-helper.cjs`).
 
 ## When a part cannot be drawn
 

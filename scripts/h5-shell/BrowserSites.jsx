@@ -12,6 +12,7 @@ import { api, errorText, named, t, keep } from './common.jsx';
 import { Held } from './held-dialog.jsx';
 import { Feedback, Hint, Section, useFeedback } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
+import { PRESS } from './theme.mjs';
 
 // "Site library", a part of the Settings group "Plugin market" (`#h5-sec-browser-sites`): the site capability library (what the model has learnt
 // about each website; services/browser-sites.js, "Site library" in docs/design/site-library.md). It is read-only here plus delete; agents write it with `tcli site`.
@@ -103,7 +104,7 @@ export function BrowserSitesSection({ opened }) {
         {!data ? <Hint id="h5-browser-sites-loading">{t('Loading…')}</Hint> : sites.length ? sites.map(item => (
           <Box
             key={item.site} component="button" type="button" className="h5-browser-site" data-site={item.site} onClick={() => setOpen(item.site)}
-            sx={{ textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 0.25, p: 1.25, borderRadius: 1, border: 1, borderColor: 'divider', bgcolor: 'transparent', color: 'inherit', cursor: 'pointer', minWidth: 0, '&:hover': { borderColor: 'primary.main' } }}
+            sx={{ textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 0.25, p: 1.25, borderRadius: 1, border: 1, borderColor: 'divider', bgcolor: 'transparent', color: 'inherit', cursor: 'pointer', minWidth: 0, '&:hover': { borderColor: 'primary.main' }, ...PRESS }}
           >
             <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}><Box component="span" translate="no" sx={{ fontFamily: 'monospace' }}>{item.site}</Box>{item.title && item.title !== item.site ? ` · ${keep(item.title)}` : ''}</Typography>
             {item.summary ? <Typography variant="caption" color="text.secondary" translate="no" sx={{ overflowWrap: 'anywhere' }}>{item.summary}</Typography> : null}

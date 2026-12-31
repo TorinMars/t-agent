@@ -9,6 +9,7 @@
 // - phone 390x844 in Chinese: the texts of the part, the descriptions and the switch are translated.
 // H5_SHOT_DIR=<dir> saves screenshots (phones at 3x).
 const { chromium } = require('playwright');
+const { held } = require('./h5-press-helper.cjs');
 const { openGroup: openSettingsGroup } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -152,6 +153,12 @@ async function testDetails(browser, { wide, chinese }) {
   assert.deepEqual(layout, { cut: false, overlap: false, inside: true }, label);
   const size = await more.evaluate(node => [Math.round(node.getBoundingClientRect().width), Math.round(node.getBoundingClientRect().height)]);
   assert.deepEqual(size, wide ? [28, 28] : [44, 44], `${label}: the button's area`);
+  // A held press on the line tints the row; one on its button leaves the row alone.
+  const onLine = await held(page, row.locator('.h5-list-name'), '', [row]);
+  assert.match(onLine.others[0], /linear-gradient/, `${label}: the row tints while its line is held`);
+  const onButton = await held(page, more, '', [row]);
+  assert.deepEqual(onButton.others, ['none'], `${label}: not for its button`);
+  assert.equal(await open(), 'false');
   await tap('.h5-agent-skill[data-skill="t-attention"] .h5-list-more');
   assert.equal(await open(), 'true');
   assert.equal(await block.isVisible(), true);

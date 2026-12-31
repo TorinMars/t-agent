@@ -11,7 +11,7 @@ import { checkFailureKind, checkFailureText, lastCheckedText, withinLimit } from
 import { blockedText, mainErrorText } from './update-source-text.mjs';
 import { KEEPS_RUNNING, RESTART_COST } from './update-ready-model.mjs';
 import { reasonText } from './restart-all-model.mjs';
-import { HIT_44, TOUCH } from './theme.mjs';
+import { HIT_44, TOUCH, PRESS } from './theme.mjs';
 
 // "Also update" in the Update dialog (Update.jsx): the connected services (the rows of /api/remote-servers) updated together with this machine.
 // Each is checked when the dialog opens (`POST /api/remote-servers/:id/check-update`, all at once, apart from this machine's check). A service with an
@@ -427,7 +427,7 @@ function LinkedRow({ row, locked, choose, onToggle, onRetry, onNow }) {
           <Checkbox checked={row.checked} disabled={locked} onChange={event => onToggle(row.id, event.target.checked)} slotProps={{ input: { id: inputId, className: 'h5-update-linked-check' } }} />
         ) : busy ? <CircularProgress size={18} aria-hidden="true" /> : null}
       </Box>
-      <Box component={box ? 'label' : 'div'} htmlFor={box ? inputId : undefined} sx={{ flex: '1 1 auto', minWidth: 0, py: 0.5, cursor: box ? 'pointer' : 'default' }}>
+      <Box component={box ? 'label' : 'div'} htmlFor={box ? inputId : undefined} sx={{ flex: '1 1 auto', minWidth: 0, py: 0.5, cursor: box ? 'pointer' : 'default', borderRadius: 1, ...(box && !locked ? PRESS : null) }}>
         <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 0.75, minWidth: 0 }}>
           <Box component="span" className="h5-update-linked-name" translate="no" title={row.name} sx={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{row.name}</Box>
           {row.linked ? <Typography component="span" variant="caption" color={greyed ? 'text.disabled' : 'text.secondary'} sx={{ flexShrink: 0 }}>{t('Linked')}</Typography> : null}

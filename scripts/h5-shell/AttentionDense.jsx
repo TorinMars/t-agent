@@ -8,6 +8,7 @@ import { STATUS_LABELS, shortTime } from './attention-model.mjs';
 import { DENSE } from './attention-dense-sizes.mjs';
 import { Words, lunarText, when } from './AttentionDialogs.jsx';
 import { itemText, itemWords } from './keep.mjs';
+import { PRESS } from './theme.mjs';
 
 // The rows of T-Attention with a pointer ("Dense rows with a pointer" in docs/design/page-attention.md): one line of 32px (the status, the title, the
 // facts, the row buttons and the time), a second line only for a task with something to say or to answer. Touch input mode keeps the taller rows.
@@ -92,7 +93,7 @@ export function DenseRow({ rowProps, check, tag, status, title, struck, head, se
             {/* The row's button above opens the task for the keyboard; a click on the text does the same. */}
             <Box
               className="h5-attention-second" title={tooltip} onClick={openProps.onClick}
-              sx={{ ...CUT, flex: '1 1 160px', typography: 'caption', lineHeight: '18px', cursor: 'pointer', '& > * + *::before': { content: '" · "', color: 'text.secondary' } }}
+              sx={{ ...CUT, flex: '1 1 160px', typography: 'caption', lineHeight: '18px', cursor: 'pointer', '& > * + *::before': { content: '" · "', color: 'text.secondary' }, borderRadius: '4px', ...PRESS }}
             >
               {parts.map(part => (part.line ? (
                 <Box component="span" key={part.key} className={part.className} data-kind={part.line.kind} data-icon={part.line.icon} sx={{ color: part.color }}>
@@ -108,7 +109,7 @@ export function DenseRow({ rowProps, check, tag, status, title, struck, head, se
       <Box className="h5-attention-trail" sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', height: lineHeight, mt: '1.5px', '& .MuiIconButton-root': { minWidth: DENSE.button, height: lineHeight, p: 0, m: 0 } }}>
         {buttons}
       </Box>
-      <Box component="span" className="h5-attention-updated" title={updated ? when(item.updated_at) : undefined} onClick={openProps.onClick} sx={{ flex: '0 0 auto', width: 76, pr: 1, mt: '1.5px', textAlign: 'right', typography: 'caption', lineHeight: `${lineHeight}px`, fontVariantNumeric: 'tabular-nums', color: 'text.secondary', whiteSpace: 'nowrap', cursor: 'pointer' }}>{updated}</Box>
+      <Box component="span" className="h5-attention-updated" title={updated ? when(item.updated_at) : undefined} onClick={openProps.onClick} sx={{ flex: '0 0 auto', width: 76, pr: 1, mt: '1.5px', textAlign: 'right', typography: 'caption', lineHeight: `${lineHeight}px`, fontVariantNumeric: 'tabular-nums', color: 'text.secondary', whiteSpace: 'nowrap', cursor: 'pointer', borderRadius: '4px', ...PRESS }}>{updated}</Box>
     </Box>
   );
 }

@@ -57,6 +57,13 @@ export const SIDE_BY_SIDE_HEADER = sideBySide(36, { '& > #h5-usage': { width: 40
 // Measured on the page by scripts/test-h5-phone-targets-browser.cjs ("Phone touch targets" in docs/design/page-bundles-and-tests.md).
 export const HIT_44 = { position: 'relative', '&::after': { content: '""', position: 'absolute', left: 0, right: 0, top: 'calc(50% - 22px)', bottom: 'calc(50% - 22px)' } };
 
+// The pressed state of a hand-made control: one that is not built on MUI's ButtonBase (no ripple) and has no pressed state of its own ("The browser's
+// tap highlight" in docs/design/page-shell.md). While it is held, MD2's pressed overlay lies over what it shows, as a background image, so its own
+// background colour stays under it. A disabled button, and a row whose input is disabled, does not tint. Spread it into the control's style; content
+// that also takes a tap never gets it. test/press-state.test.js holds the table of the controls.
+const pressTint = theme => `linear-gradient(${theme.palette.action.focus}, ${theme.palette.action.focus})`;
+export const PRESS = { '&:active:not(:disabled):not(:has(:disabled))': { backgroundImage: pressTint } };
+
 // Settings as rows (SettingRows.jsx; "Settings rows" in docs/design/settings-rows.md): the numbers of a row, in one place, read as `theme.settings`.
 // `row` / `twoLines`: the smallest height of a row of one line and of two, with a pointer on a computer (`pointer`) and otherwise (`touch`).
 export const SETTINGS_ROWS = Object.freeze({

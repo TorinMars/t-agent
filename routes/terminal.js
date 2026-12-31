@@ -878,6 +878,7 @@ const CHAT_SHELL_START_MS = 10_000;
 
 // What the chat host needs of this server (services/claude-chat.js says what each does).
 let chatAttention = null;
+const chatNaming = new Map(); // the open requests to name a chat session after /clear, by session key; runtime only
 const chatAdapter = {
   row(taskId, id) {
     const row = chatRow(taskId, id);
@@ -938,6 +939,12 @@ const chatAdapter = {
   setSessionId(taskId, id, sessionId) {
     db.prepare("UPDATE task_terminals SET agent_session_id = ? WHERE task_id = ? AND terminal_id = ? AND ui = 'chat'").run(sessionId, Number(taskId), id);
     sessionNames.delete(Number(taskId));
+  },
+  // `/clear` in the chat: the person is asked to name the new session ("Asking for a name after /clear" in docs/design/terminals.md).
+  conversationCleared(taskId, id, sessionId) {
+    if (!isChatRow(taskId, id)) return;
+    chatNaming.set(sessionKey(Number(taskId), id), { taskId: Number(taskId), terminalId: id, session_id: sessionId, at: Date.now() });
+    activityStream.notify();
   },
   saveSettings(taskId, id, settings) {
     if (!isChatRow(taskId, id)) return;
@@ -1258,11 +1265,11 @@ function renameTerminal(taskId, value, requestedTitle) {
     // The agent in a running Claude terminal is renamed too (typed at once, or after a permission question is answered).
     if (isChatRow(taskId, id)) chats().rename(Number(taskId), id, title).catch(error => console.warn(`[terminal] a Claude chat was renamed here, but not in its conversation: ${error.message}`));
     else if (row && KNOWN_AGENTS.has(row.agent)) agentRenames.request(sessionKey(taskId, id), row.agent, title);
-    // A name ends the request to name the session after /clear. The rename makes Claude write the new session's `custom-title` into its transcript, so the
+    // A name ends the request to name the session after /clear (a chat row has no shell). The rename makes Claude write the new session's `custom-title` into its transcript, so the
     // terminal may move to that session now, or a moment later (the file is written after the typed command): checked again twice.
+    endNamingRequest(taskId, id);
     const live = sessions.get(sessionKey(taskId, id));
     if (live) {
-      endNamingRequest(taskId, id);
       followClearedSession(Number(taskId), id, live);
       for (const delay of RENAME_FOLLOW_MS) {
         const timer = nodeTimers.setTimeout(() => { if (sessions.get(sessionKey(taskId, id)) === live) followClearedSession(Number(taskId), id, live); }, delay);
@@ -2163,6 +2170,7 @@ function controlSession(taskId, action, requestedTerminalId) {
       dropFromOrder(id, selectedId);
       tellTerminalDeleted(id, selectedId, gone);
     }
+    endNamingRequest(id, selectedId);
     endAttentionToken(id, selectedId);
     if (action !== 'restart-workdir') terminalEnded(id, selectedId);
     notifyActivity();
@@ -2501,8 +2509,9 @@ function waitingKindSnapshot(taskIds) {
 }
 
 /** The open requests to name a session after `/clear` of the given tasks' listed terminals ("Asking for a name after /clear" in docs/design/terminals.md):
- *  { [taskId]: { [terminalId]: { session_id, at } } }. Runtime state of the live shell, never stored; it ends when the person names the session or skips, when a
- *  newer /clear replaces it, and with the shell. */
+ *  { [taskId]: { [terminalId]: { session_id, at } } }. Runtime state, never stored: of the live shell for a terminal, of `chatNaming` for a chat session (with or
+ *  without a process). It ends when the person names the session or skips, when a newer /clear replaces it, with the shell, and when a chat row is closed,
+ *  restarted or deleted. */
 function namingSnapshot(taskIds) {
   const wanted = new Set();
   for (const taskId of taskIds) wanted.add(Number(taskId));
@@ -2511,16 +2520,24 @@ function namingSnapshot(taskIds) {
     if (!wanted.has(s.taskId) || !s.namingRequest || !isListedTerminal(s.taskId, s.terminalId)) continue;
     (result[s.taskId] ||= {})[s.terminalId] = { session_id: s.namingRequest.session_id, at: s.namingRequest.at };
   }
+  for (const request of chatNaming.values()) {
+    if (!wanted.has(request.taskId) || !isListedTerminal(request.taskId, request.terminalId)) continue;
+    (result[request.taskId] ||= {})[request.terminalId] = { session_id: request.session_id, at: request.at };
+  }
   return result;
 }
 
-/** Ends the naming request of a live terminal (a name was saved, or the person skipped). Returns whether there was one. */
+/** Ends the naming request of a terminal or chat session (a name was saved, or the person skipped). Returns whether there was one. */
 function endNamingRequest(taskId, id) {
+  const key = sessionKey(Number(taskId), id);
+  let had = chatNaming.delete(key);
   const live = sessions.get(sessionKey(taskId, id));
-  if (!live || !live.namingRequest) return false;
-  live.namingRequest = null;
-  activityStream.notify();
-  return true;
+  if (live?.namingRequest) {
+    live.namingRequest = null;
+    had = true;
+  }
+  if (had) activityStream.notify();
+  return had;
 }
 
 /** Background work of the live Claude terminals of the given tasks: { [taskId]: { [terminalId]: { subagents, shells, monitors, tasks, total } } } (terminals with none
@@ -3316,6 +3333,7 @@ function closeTaskTerminals(taskId) {
   endShells(closed);
   if (notebookKernels) notebookKernels.closeTask(taskId);
   if (chatHost) chatHost.closeTask(taskId);
+  for (const [key, request] of chatNaming) if (request.taskId === Number(taskId)) chatNaming.delete(key);
 }
 
 // Sessions after a service restart ("Sessions after a service restart" in docs/design/terminals.md): the terminals that were live when the service

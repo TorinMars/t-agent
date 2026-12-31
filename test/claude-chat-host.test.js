@@ -841,6 +841,46 @@ test('conversation_reset stores the new id, empties the log and tells the pages'
   t.host.dispose();
 });
 
+test('/clear tells the adapter once, and an init or a repeated report does not', async () => {
+  const cleared = [];
+  const t = setup({ adapter: { conversationCleared: (taskId, id, sessionId) => cleared.push([taskId, id, sessionId]) } });
+  const events = t.watch();
+  await t.say('/clear');
+  const query = t.sdk.last();
+  query.init({ session_id: '88888888-2222-4333-8444-555555555555' });
+  await until(() => t.calls.sessionIds.length === 1, 'the id of init');
+  assert.deepEqual(cleared, []);
+  const next = '99999999-2222-4333-8444-555555555555';
+  query.emit({ type: 'conversation_reset', new_conversation_id: next, trigger: 'clear' });
+  query.emit({ type: 'conversation_reset', new_conversation_id: next, trigger: 'clear' });
+  await until(() => of(events, 'reset').length === 2, 'the resets');
+  assert.deepEqual(cleared, [[1, 'a', next]]);
+  t.host.dispose();
+});
+
+test('a name given before the conversation has a file is written when it does; a newer one replaces it', async () => {
+  const file = path.join(root, 'pending-name.jsonl');
+  let ready = false;
+  const t = setup({ adapter: { historyFile: () => (ready ? file : null) } });
+  const names = () => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line).customTitle).filter(Boolean) : []);
+  assert.equal(await t.host.rename(1, 'a', 'First'), false);
+  assert.equal(await t.host.rename(1, 'a', 'Second'), false);
+  // Another conversation than the named one: the name is dropped.
+  assert.equal(await t.host.rename(1, 'b', 'Lost'), false);
+  t.rows.get('1:b').sessionId = '44444444-2222-4333-8444-555555555555';
+  await t.say('hi', 'b');
+  ready = true;
+  t.sdk.last().init({ session_id: '44444444-2222-4333-8444-555555555555' });
+  t.sdk.last().result();
+  await until(() => t.host.snapshot(1, 'b').state === 'idle', 'the turn of b');
+  await t.say('hi', 'a');
+  t.sdk.last().init({ session_id: SESSION });
+  t.sdk.last().result();
+  await until(() => names().length > 0, 'the name');
+  assert.deepEqual(names(), ['Second']);
+  t.host.dispose();
+});
+
 test('a crashed process stops the session, and the next message resumes it', async () => {
   const t = setup();
   const events = t.watch();

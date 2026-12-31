@@ -7,6 +7,7 @@
 //   prepare(taskId, terminalId)      what a process of the session starts with (may throw, e.g. a missing API key): { sessionId, resume, cwd, env,
 //                                    runAs, executable, settings, mcpServers, name, permissionMode, allowDangerouslySkipPermissions, model, effort, backend }
 //   release(taskId, terminalId)      the process of the session ended (the T-Attention token of the start ends)
+//   conversationCleared(taskId, terminalId, id) (optional)  `/clear` moved the row to a new conversation
 //   setSessionId(taskId, terminalId, id), saveSettings(taskId, terminalId, { model, permission_mode, effort }), modeChanged(taskId, terminalId, mode) (optional)
 //   historyFile(taskId, terminalId)  the transcript file, or null
 //   busyElsewhere(taskId, terminalId, sessionId)  true when a Claude terminal runs this conversation now
@@ -472,8 +473,9 @@ function createClaudeChatHost({
     });
     setState(entry);
     noteLeaf(entry);
+    writePendingName(entry.taskId, entry.terminalId);
     cancelTimer(entry.leafTimer);
-    entry.leafTimer = later(LEAF_AFTER_MS, () => { if (!entry.turnActive) noteLeaf(entry); });
+    entry.leafTimer = later(LEAF_AFTER_MS, () => { if (!entry.turnActive) { noteLeaf(entry); writePendingName(entry.taskId, entry.terminalId); } });
     flushQueue(entry, 'idle');
     refreshSendNow(entry);
     armRecycle(entry);
@@ -811,7 +813,9 @@ function createClaudeChatHost({
       const id = message.new_conversation_id;
       emit(entry, { type: 'sdk', message });
       if (typeof id === 'string' && UUID.test(id)) {
+        const moved = id !== entry.info.session_id;
         adapter.setSessionId(entry.taskId, entry.terminalId, id);
+        if (moved) adapter.conversationCleared?.(entry.taskId, entry.terminalId, id);
         entry.info = { ...entry.info, session_id: id, context: null };
         if (entry.info.suggestion) entry.info.suggestion = null;
         entry.usage.reset();
@@ -2014,6 +2018,7 @@ function createClaudeChatHost({
 
   // The row is deleted.
   function forget(taskId, terminalId) {
+    pendingNames.delete(`${Number(taskId)}:${terminalId}`);
     const entry = known(taskId, terminalId);
     if (!entry) return;
     stop(taskId, terminalId);
@@ -2050,20 +2055,41 @@ function createClaudeChatHost({
   const holds = sessionId => [...entries.values()].some(entry => (entry.query || entry.starting) && busy(entry) && entry.info && entry.info.session_id === sessionId);
 
   // The person renamed the row: the conversation gets the name too, written the way the SDK writes it, into the transcript of this session's own
-  // Claude home (the SDK's own place is that of the server process). -> whether it was written (not before the conversation has a file).
+  // Claude home (the SDK's own place is that of the server process). A conversation without a file yet (a name given right after `/clear`) keeps the
+  // name here until the file exists. -> whether it was written now.
+  const pendingNames = new Map(); // `task:terminal` -> { sessionId, title }
   async function rename(taskId, terminalId, title) {
     const row = rowOf(taskId, terminalId);
+    const key = `${Number(taskId)}:${terminalId}`;
+    pendingNames.delete(key); // a newer name replaces the one that waits
     const file = adapter.historyFile(Number(taskId), String(terminalId));
-    if (!file) return false;
+    if (!file) {
+      pendingNames.set(key, { sessionId: row.sessionId, title });
+      return false;
+    }
+    return writeName(row.sessionId, file, title);
+  }
+  async function writeName(sessionId, file, title) {
     const sdk = await loadSdk();
     if (typeof sdk.renameSession !== 'function') return false;
-    await sdk.renameSession(row.sessionId, title, {
+    await sdk.renameSession(sessionId, title, {
       sessionStore: {
         append: async (key, rows) => { fs.appendFileSync(file, rows.map(item => `${JSON.stringify(item)}\n`).join('')); },
         load: async () => null,
       },
     });
     return true;
+  }
+  // The waiting name is written once the conversation has its file; it is dropped when the row is gone or moved to another conversation.
+  function writePendingName(taskId, terminalId) {
+    const key = `${Number(taskId)}:${terminalId}`;
+    const waiting = pendingNames.get(key);
+    if (!waiting) return;
+    if (adapter.row(Number(taskId), String(terminalId))?.sessionId !== waiting.sessionId) { pendingNames.delete(key); return; }
+    const file = adapter.historyFile(Number(taskId), String(terminalId));
+    if (!file) return;
+    pendingNames.delete(key);
+    writeName(waiting.sessionId, file, waiting.title).catch(error => log.warn(`[claude-chat] the name was not written to the conversation: ${cleanMessage(error)}`));
   }
 
   // A Claude terminal is about to continue this conversation: an idle chat process of it ends first.

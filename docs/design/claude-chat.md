@@ -228,7 +228,7 @@ connected at that moment and is never replayed ("Links opened by programs" in [o
 
 The log is in memory, at most 5,000 events or 20 MB (the oldest go); deltas of a finished message are removed. Sequence numbers of a run start at the
 time of its start times 1000, so a cursor of an earlier run is told apart: `reset` with `restarted`. A cursor older than the log gets `log_truncated`.
-After a reset all kept events follow it. `/clear` (`conversation_reset`) stores the new conversation id, empties the log and sends `reset` with
+After a reset all kept events follow it. `/clear` (`conversation_reset`) stores the new conversation id, asks the person to name the new session ("Asking for a name after `/clear`" in [terminals.md](terminals.md)), empties the log and sends `reset` with
 `conversation_reset`.
 
 History is read from the transcript file of the session's Claude home by `lib/claude-transcript.js`: the chain of parents from the newest message, so

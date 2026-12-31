@@ -14,6 +14,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const { closesWithExit } = require('./h5-exit-helper.cjs');
 const { settled } = require('./browser-test-wait.cjs');
+const fx = require('../test-support/claude-chat-fixtures');
 
 // A temporary data folder, so nothing here can reach the person's own data (the page itself only talks to the mocked routes).
 const TEMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-name-ask-browser-'));
@@ -30,6 +31,7 @@ const LOCAL_TASKS = [{ id: 1, title: 'release-notes', status: 'doing' }];
 const baseTerminals = () => [
   { terminal_id: 'cl1', title: 'Claude 1', agent: 'claude' },
   { terminal_id: 'cl2', title: 'Claude 2', agent: 'claude' },
+  { terminal_id: 'ch1', title: 'Chat 1', agent: 'claude', ui: 'chat' },
 ];
 
 async function openPage(browser, wide) {
@@ -69,6 +71,14 @@ async function openPage(browser, wide) {
     }
     if (pathname === '/api/tasks/terminal-activity') return json({ activity: {}, waiting_kind: {}, ...naming() });
     if (/terminal-subagents$/.test(pathname)) return json({});
+    // The chat session: an idle conversation with no messages.
+    const chat = pathname.match(/^\/api\/tasks\/1\/terminals\/ch1\/chat(\/[a-z]+)?$/);
+    if (chat && method === 'GET') {
+      if (!chat[1]) return json({ ui: 'chat', session_id: 'cccccccc-1111-4222-8333-444455556660', live: false, state: 'idle', info: fx.INFO, pending: [], queue: [], send_now: false, todos: [], tasks: [], usage: null, first_seq: 1, last_seq: 0 });
+      if (chat[1] === '/history') return json({ messages: [], next: null });
+      if (chat[1] === '/commands') return json({ commands: [], known: 'session' });
+      if (chat[1] === '/events') return route.fulfill({ status: 200, contentType: 'text/event-stream', body: 'retry: 1000\n\n: open\n\n' });
+    }
     const patch = pathname.match(/^\/api\/tasks\/1\/terminals\/([^/]+)$/);
     if (patch && method === 'PATCH') {
       const body = route.request().postDataJSON();
@@ -217,6 +227,21 @@ async function checks(t) {
   await settled(page);
   await press(page.locator('#h5-name-ask-skip'));
   await dialog(page).waitFor({ state: 'detached', ...SHORT });
+
+  // 7. A chat session that is shown asks the same way (its `/clear` rides the same feed).
+  await show('Chat 1');
+  await page.locator('.h5-chat-root').waitFor(SHORT);
+  server.patches.length = 0;
+  server.naming.ch1 = request('cccccccc-1111-4222-8333-444455556661');
+  await dialog(page).waitFor(SHORT);
+  await settled(page);
+  assert.equal(await page.locator('#h5-name-ask-input').evaluate(node => document.activeElement === node), true, `${size}: the field has the focus over the chat`);
+  await shot(page, `name-ask-chat-${size}.png`);
+  await page.locator('#h5-name-ask-input').fill('Chat name');
+  await press(page.locator('#h5-name-ask-save'));
+  await dialog(page).waitFor({ state: 'detached', ...SHORT });
+  assert.deepEqual(server.patches, [['ch1', { title: 'Chat name' }]], `${size}: the chat row is renamed`);
+  await page.waitForFunction(() => (document.getElementById('h5-session-name') || {}).textContent === 'Chat name', null, SHORT);
 }
 
 (async () => {

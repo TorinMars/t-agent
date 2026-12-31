@@ -414,6 +414,12 @@ async function mouse(browser, base, engine) {
   const card = page.locator('.h5-chat-tap-card');
   const tip = page.locator('.h5-chat-tap-tip');
   await tip.waitFor(WAIT);
+  // A click on empty space: the left margin of the chat view (a fixed point of the window may be a button of the rail, which keeps the selection).
+  const blank = async () => {
+    const view = await page.locator('.h5-chat-scroll').boundingBox();
+    await page.mouse.click(view.x + 20, view.y + view.height / 2);
+    assert.equal(await page.evaluate(() => String(window.getSelection())), '', 'a click on empty space leaves no selection');
+  };
   const alt = async (needle, word) => {
     const box = await wordBox(page, needle, word);
     await page.waitForTimeout(100);
@@ -438,7 +444,7 @@ async function mouse(browser, base, engine) {
   await card.waitFor({ state: 'detached', ...WAIT });
   await alt('All 38 tests', 'committed');
   await card.waitFor(WAIT);
-  await page.mouse.click(5, 450);
+  await blank();
   await card.waitFor({ state: 'detached', ...WAIT });
   assert.equal(await tip.isVisible(), true, 'two uses');
   await alt('All 38 tests', 'committed');
@@ -473,7 +479,7 @@ async function mouse(browser, base, engine) {
   await page.keyboard.press('Escape');
   await card.waitFor({ state: 'detached', ...WAIT });
   // Option+T does the same.
-  await page.mouse.click(5, 450);
+  await blank();
   await drag();
   await go.waitFor(WAIT);
   await page.keyboard.press('Alt+KeyT');

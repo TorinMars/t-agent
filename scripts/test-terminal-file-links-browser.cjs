@@ -95,7 +95,8 @@ let server; let browser; let wss;
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     const fileRequests = [];
-    page.on('request', request => { if (request.url().includes('/files')) fileRequests.push(decodeURIComponent(request.url())); });
+    // The task file API only: the page also reads the list of local file copies (/api/files/links) by itself.
+    page.on('request', request => { if (/\/tasks\/[^/]+\/files\b/.test(new URL(request.url()).pathname)) fileRequests.push(decodeURIComponent(request.url())); });
     await page.addInitScript(() => { window.__testTerms = []; Object.defineProperty(window, 'Terminal', { configurable: true, set(Original) { delete window.Terminal; window.Terminal = class extends Original { constructor(...args) { super(...args); window.__testTerms.push(this); } }; }, get() { return undefined; } }); });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     assert.equal(await page.evaluate(() => document.documentElement.dataset.input), 'pointer', 'a computer with a mouse: pointer mode');

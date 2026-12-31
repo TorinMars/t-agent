@@ -108,6 +108,19 @@ const onTopic = async (page, id, title) => {
   assert.equal(await page.locator('.mm-title').inputValue(), title, 'the right map');
 };
 
+// A task opened from a map shows on T-Attention's desk (its row selected, a phone: its sub-page), with no dialog; the edit view, which has the way back
+// to the map, is one step further: More, then "Edit details".
+async function editFromDesk(page, desk, id, { phone = false } = {}) {
+  const task = page.locator(`${desk} .h5-desk-task[data-key="local:${id}"]`);
+  await task.waitFor(WAIT);
+  assert.equal(await page.locator('#h5-attention-edit').count(), 0, 'no dialog over the desk');
+  const press = locator => (phone ? locator.tap() : locator.click());
+  await settled(page);
+  await press(page.locator(`${desk} .h5-desk-more`)); // a computer: in the pane; a phone: in the header of the sub-page
+  await press(page.locator('.h5-desk-menu .h5-desk-edit'));
+  await page.locator('#h5-attention-edit-name').waitFor(WAIT);
+}
+
 async function computer(browser, base, errors) {
   const { context, page } = await openPage(browser, base, errors);
   const existing = (await api(page, 'POST', '/api/attention', { title: 'Fix the login page', status: 'todo' })).id;
@@ -131,7 +144,7 @@ async function computer(browser, base, errors) {
   await open.waitFor(WAIT);
   await shot(page, 'create-notice.png');
   await open.click();
-  await page.locator('#h5-attention-edit-name').waitFor(WAIT);
+  await editFromDesk(page, '#h5-desk-pane', linkA.id);
   assert.equal(await page.locator('#h5-attention-edit-name').inputValue(), 'Write the release note', 'Open leads to the task');
 
   // The way back from the task's edit view.
@@ -252,7 +265,7 @@ async function phone(browser, base, errors, { map, linkA }) {
   assert.ok(heights.every(height => height >= 44), `touch targets: ${heights}`);
   await page.waitForTimeout(650); // the click of the tap that opened the sheet is swallowed for a moment
   await page.locator('#mm-task-open').tap();
-  await page.locator('#h5-attention-edit-name').waitFor(WAIT);
+  await editFromDesk(page, '#h5-desk-page', linkA.id, { phone: true });
   await page.locator('#h5-attention-edit-map').tap();
   await page.locator('#h5-attention-edit').waitFor({ state: 'detached', ...WAIT });
   await onTopic(page, 'a', 'Release plan');

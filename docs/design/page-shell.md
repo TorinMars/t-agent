@@ -35,6 +35,14 @@ One page for computers and phones since 2.88.0: `public/h5.html` with `public/cs
 
 The page's navigation rail (wide layout), the page layout right of it, the session header and the phone's task drawer: see [page-navigation.md](page-navigation.md).
 
+## The browser's tap highlight
+
+The browser's own tap highlight is off for the whole page: `html { -webkit-tap-highlight-color: transparent; }` in `public/css/h5.css`. The property is inherited, so it covers every element.
+
+- **Cause.** Chromium on Android draws its highlight over the largest enclosing box whose computed cursor is a pointer, and iOS Safari over a box that has a click handler (React puts an empty `onclick` on every element with `onClick`). So with reading help on, a tap on one word of a Claude reply flashed the whole text block. MUI's ButtonBase turns the highlight off for itself; hand-made tappable boxes do not.
+- **Rule.** A control shows MUI's ripple or a state of its own. The highlight is never brought back for one element.
+- Tests: `test/tap-highlight.test.js` (the rule, and no other value in the page's sources) and `scripts/test-h5-chat-reading-help-browser.cjs` (the computed value of every element).
+
 ## When a part cannot be drawn
 
 React takes a whole root away when drawing throws and no boundary catches it. Until v2.337.0 the page had none around its own parts (only the chunks of the lazy screens and of Listen had one, for a failed load), so one missing import in the images of a chat message left a blank page. Now `PartBoundary` (`scripts/h5-shell/PartBoundary.jsx`) keeps a defect to its part:

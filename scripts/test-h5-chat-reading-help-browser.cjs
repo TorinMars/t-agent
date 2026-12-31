@@ -2,7 +2,7 @@
 // routes of test-support/claude-chat-fixtures.js and the real Learn routes over an in-memory database with a stand-in model; the translator's two
 // routes are stand-ins. No model is called.
 // - on, the marks in every answer row of the turn, nothing moves; a marked word and its popover above it; the sentence; a word that is not marked;
-//   Escape and a tap outside; code and links open nothing; the whole translation; off and on again without a request;
+//   Escape and a tap outside; code and links open nothing; the whole translation; off and on again without a request; no browser tap highlight;
 // - in touch input mode a tap on a word of an older answer opens no menu, a tap elsewhere does;
 // - a failure of marking with Retry, and no translator set up;
 // - a long reply: its pieces are marked one by one, a failed piece keeps the others' marks, Retry asks only for it.
@@ -213,6 +213,14 @@ async function flow(browser, base, engine, wide) {
     assert.deepEqual([await button.getAttribute('aria-label'), await button.getAttribute('title'), (await button.textContent()).trim()], [label, label, ''], 'an icon button');
   }
   await shot(t, 'marks');
+  // The text has a pointer cursor, and the browser draws no tap highlight over it or over anything else ("The browser's tap highlight").
+  const taps = await page.evaluate(() => {
+    const look = node => getComputedStyle(node).getPropertyValue('-webkit-tap-highlight-color');
+    const text = document.querySelector('.h5-chat-answer[data-help] .h5-chat-answer-text');
+    const others = [...document.querySelectorAll('*')].filter(node => look(node) !== 'rgba(0, 0, 0, 0)');
+    return { cursor: getComputedStyle(text).cursor, text: look(text), others: others.slice(0, 5).map(node => `${node.tagName} ${node.getAttribute('class') || ''} ${look(node)}`) };
+  });
+  assert.deepEqual(taps, { cursor: 'pointer', text: 'rgba(0, 0, 0, 0)', others: [] });
 
   const word = await tapWord(t, 'nightly sync fails', 'intermittently');
   const pop = page.locator('.h5-chat-word');

@@ -20,6 +20,10 @@
 html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
 body { -webkit-text-size-adjust: 100%; }
 [hidden] { display: none !important; }
+/* The browser's own tap highlight is never the page's pressed state ("The browser's tap highlight" in docs/design/page-shell.md): a browser draws it over
+   the whole box that has a pointer cursor or a click handler, so a tap on one word flashed a whole block. The property is inherited, so this covers every
+   element. A control shows MUI's ripple or a state of its own. */
+html { -webkit-tap-highlight-color: transparent; }
 .h5-sheet-panel { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
 .h5-menu-panel { padding-bottom: max(12px, env(safe-area-inset-bottom)) !important; }
 

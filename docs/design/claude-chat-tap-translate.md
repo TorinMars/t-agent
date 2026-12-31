@@ -10,6 +10,7 @@ The press decides, not the device: a touch or pen press follows the touch rules 
 
 ## Touch
 
+- A tap shows no browser highlight over the reply ("The browser's tap highlight" in [page-shell.md](page-shell.md)).
 - A tap on a word translates the word. A tap inside the tint widens to the sentence, then to the paragraph (one paragraph, list item, heading or table cell), then closes; a level with the same text is skipped. A word outside the tint starts again. Empty space, the close button, Escape and Back close. A first tap on the person's own message only closes.
 - Links, buttons, file chips, referenced files and code blocks keep their own tap, and inline code is not looked up. A press over 600ms or moved over 8px, a tap that stops a scroll (not at the end of the list, where the list follows by itself), and a tap while text is selected translate nothing.
 - In an older reply a tap on a word translates; the Copy menu opens from blank space.

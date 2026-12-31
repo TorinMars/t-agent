@@ -550,3 +550,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.406.1 The nightly full test run is started by a T-Attention scheduled script and cleans up when stopped
 > v2.407.0 Agents in T-Agent terminals can create and run scheduled scripts and set their permissions
 > v2.407.1 Fix the desktop browser's bookmark sync, which failed with a server error on every request
+> v2.408.0 The update notice and dialog list what each newer version brings before you restart

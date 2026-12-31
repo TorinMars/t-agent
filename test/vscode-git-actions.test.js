@@ -356,7 +356,7 @@ test('Fetch all brings remote commits; a change made outside is picked up by the
   assert.ok(view.state().refs.local.some(r => r.name === 'from-outside'));
 });
 
-test('an authentication failure and a missing remote end with a message', async () => {
+test('a remote that cannot be read ends with a message', async () => {
   const w = world();
   git(w.mine, 'remote', 'set-url', 'origin', path.join(w.base, 'gone.git'));
   const view = await open([w.mine]);

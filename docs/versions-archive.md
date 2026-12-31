@@ -568,3 +568,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.411.0 English learning mode: a message written in Chinese gets its English version under it ("In English", with "Ask about it"), and "Say it in English" among its actions
 > v2.411.1 The phone's Recent row is a strip of flat tiles: 4px corners, no fill, a 1px state border, 12px labels (the owner's request)
 > v2.411.2 The Mars app icon's planet is centred on the tile, with the sparkle beside it
+> v2.411.3 The T-Input icon's Moon is centred on the tile, its pen moved with it

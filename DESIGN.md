@@ -223,7 +223,6 @@
 
 One line per release, added by `scripts/release.js`. The newest 20 are here; older ones are in [docs/versions-archive.md](docs/versions-archive.md), where the script moves them.
 
-> v2.411.3 The T-Input icon's Moon is centred on the tile, its pen moved with it
 > v2.411.4 The T-Attention steward's pre-approved commands no longer ask for permission: T-Agent gives its chat session the list, which Claude Code ignored in the untrusted folder.
 > v2.411.5 The phone's Recent row: an open session's border is the state green at 40%, so running and waiting ones stand out (the owner's choice, prototype pr-r6odi24xt6)
 > v2.412.0 Quick phrases above the chat input box: your own short texts, per task or for all sessions, synced everywhere; agents set them with tcli phrases
@@ -243,3 +242,4 @@ One line per release, added by `scripts/release.js`. The newest 20 are here; old
 > v2.416.4 Mac input method: no label in apps that report no text cursor (no more label by the mouse pointer or on plain clicks)
 > v2.417.0 A notification click selects the task on the T-Attention desk instead of opening the edit dialog; the Translate button shows after any mouse selection in a chat reply; Recent rows show a round task icon in place of the task name; the DeepSeek tag reads DS
 > v2.418.0 Chat sessions ask for a name after /clear, and /rename changes the session name in chat and terminals
+> v2.418.1 Fixed a T-Input crash when keys or field switches arrived while the label asked an app for the cursor; screenshot shortcuts work while a T-Agent menu is open in the Mac app

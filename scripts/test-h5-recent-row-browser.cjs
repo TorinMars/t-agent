@@ -198,6 +198,13 @@ async function phone(browser, base, { zh, viewport }) {
   assert.notEqual((await drawn('s1')).edge, 'rgba(0, 0, 0, 0)', 'no state: the divider\'s border');
   await shot(page, `states-${zh ? 'zh-' : ''}${viewport.width}.png`);
 
+  // An open session's green is faded to 40% on a tile that is not current (s1), and full on the current one (t1).
+  await page.evaluate(() => window.H5UI.set({ terminalLive: { local: { 1: ['t1', 's1'] } } }));
+  await page.locator(`${tile('s1')} .h5-ind[data-look="open"]`).waitFor(WAIT);
+  const green = id => page.locator(`${tile(id)} .h5-ind`).evaluate(node => getComputedStyle(node).borderTopColor);
+  assert.equal(await green('s1'), 'rgba(102, 187, 106, 0.4)', 'open and not current: faded');
+  assert.equal(await green('t1'), 'rgb(102, 187, 106)', 'open and current: full');
+
   // A tap switches the session and gives its input the focus; its tile comes to the front.
   await blur(page);
   await page.locator(tile('t2')).tap();

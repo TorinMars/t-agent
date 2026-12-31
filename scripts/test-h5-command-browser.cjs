@@ -25,7 +25,8 @@ const TASKS = [{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fi
 const TERMINALS = { 1: [{ terminal_id: 'c1', title: 'Claude: login fix', agent: 'claude' }], 2: [{ terminal_id: 'd1', title: 'Docs shell' }] };
 const WEB_APPS = [
   ['maps', 'Mind maps', 'Outline notes and plans', 'mindmap'], ['protos', 'Prototypes', 'Screens an agent drew for you to review', 'prototypes'], ['learn', 'Learn', 'Listen, coach, mistakes and progress for English', 'learn'],
-  ['mail', 'Mail', 'Read your mailboxes; agents read them with tcli mail', 'mail'], ['browser', 'Browser extension', 'Lets agent sessions use your Chrome', 'globe'],
+  ['mail', 'Mail', 'Read your mailboxes; agents read them with tcli mail', 'mail'], ['news', 'News', 'Read your news feeds', 'news'],
+  ['browser', 'Browser extension', 'Lets agent sessions use your Chrome', 'globe'],
   ['usage-time', 'Usage time', 'Where your time goes', 'clockCircle'], ['memories', 'Memories', 'Notes to remember and the weekly digest', 'designDoc'],
 ];
 
@@ -184,7 +185,7 @@ async function phoneChecks(browser, reduced) {
   assert.ok(firstHeading.y >= field.y + field.height, 'the first heading is below the field, not scrolled away');
   assert.equal(await page.locator('#h5-command-input').getAttribute('placeholder'), 'Search apps, sessions, tasks and settings');
   assert.deepEqual(await groups(page), ['all', 'suggestions'], 'no Recent apps before an app was opened; no session waits or runs here, so no Jump back to');
-  assert.deepEqual(await rowTitles(page, 'all'), ['maps', 'protos', 'learn', 'mail', 'browser', 'memories', 'editor', 'all-apps'], 'the apps that are on, then the All apps tile; Usage time is off and not listed');
+  assert.deepEqual(await rowTitles(page, 'all'), ['maps', 'protos', 'learn', 'mail', 'news', 'browser', 'memories', 'editor', 'all-apps'], 'the apps that are on, then the All apps tile; Usage time is off and not listed');
   const tiles = await page.locator('.h5-command-tile').evaluateAll(nodes => nodes.map(node => { const r = node.getBoundingClientRect(); return r.height >= 44 && r.width >= 44; }));
   assert.ok(tiles.every(Boolean), 'every tile is a touch target');
   // Every tile draws its icon: a path inside the svg (the Mail tile was an empty square when the mail icons were not loaded).

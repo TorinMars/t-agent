@@ -347,8 +347,14 @@ async function extras(browser, base, engine, size) {
     await shown(page, 'Turn 250');
     await shot(page, `${size}-not-up-to-date.png`);
     engine.chats.t1.fail = false;
+    // Retry takes the capsule away at once, but "Reconnecting…" stays until the new stream is open, and on a computer the list grows by a row when
+    // that line goes. The next step counts changes, so this one ends only when both are done and a frame has shown the page as it then is.
+    const back = page.waitForResponse(res => res.url().includes('/terminals/t1/chat/events') && res.ok(), WAIT);
     await tap(stale.locator('.h5-chat-refresh'));
+    await back;
     await stale.waitFor({ state: 'detached', ...WAIT });
+    await page.locator('.h5-chat-status', { hasText: 'Reconnecting' }).waitFor({ state: 'detached', ...WAIT });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     // A reset: the old rows stay until the new conversation is there.
     engine.chats.t1.delay = 800;
     await page.evaluate(() => { window.__open.start(); });
